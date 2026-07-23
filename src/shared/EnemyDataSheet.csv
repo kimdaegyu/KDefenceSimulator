@@ -1,0 +1,4 @@
+# Edit EnemyDataSheet.csv, then run: scripts/sync-data.ps1
+Id,NameKey,MaxHealth,Speed,Reward
+Grunt,Enemy.Grunt.Name,50,12,10
+Runner,Enemy.Runner.Name,30,20,15

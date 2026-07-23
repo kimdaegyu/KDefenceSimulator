@@ -1,0 +1,4 @@
+# Edit TowerDataSheet.csv, then run: scripts/sync-data.ps1
+Id,NameKey,Cost,Range,Damage,FireRate
+Basic,Tower.Basic.Name,100,25,10,1
+Sniper,Tower.Sniper.Name,250,50,40,0.5
