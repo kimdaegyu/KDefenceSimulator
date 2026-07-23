@@ -1,5 +1,6 @@
 {
-  "name": "KDefenceSimulator",
+  "name": "Game",
+  "servePort": 34872,
   "globIgnorePaths": [
     "src/shared/*Sheet.csv"
   ],
@@ -24,6 +25,9 @@
       "$className": "ServerScriptService",
       "Server": {
         "$path": "src/server"
+      },
+      "Game": {
+        "$path": "places/Game/src/server"
       }
     },
 
@@ -33,6 +37,9 @@
         "$className": "StarterPlayerScripts",
         "Client": {
           "$path": "src/client"
+        },
+        "Game": {
+          "$path": "places/Game/src/client"
         }
       }
     }

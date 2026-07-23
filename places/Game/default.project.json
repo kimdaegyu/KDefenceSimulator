@@ -1,0 +1,47 @@
+{
+  "name": "Game",
+  "servePort": 34872,
+  "globIgnorePaths": [
+    "../../src/shared/*Sheet.csv"
+  ],
+  "tree": {
+    "$className": "DataModel",
+
+    "LocalizationService": {
+      "$className": "LocalizationService",
+      "KDefenceSimulator": {
+        "$path": "../../src/localization/KDefenceSimulator.csv"
+      }
+    },
+
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "../../src/shared"
+      }
+    },
+
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Server": {
+        "$path": "../../src/server"
+      },
+      "Game": {
+        "$path": "src/server"
+      }
+    },
+
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Client": {
+          "$path": "../../src/client"
+        },
+        "Game": {
+          "$path": "src/client"
+        }
+      }
+    }
+  }
+}

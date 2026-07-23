@@ -1,0 +1,41 @@
+{
+  "name": "Lobby",
+  "servePort": 34873,
+  "globIgnorePaths": [
+    "../../src/shared/*Sheet.csv"
+  ],
+  "tree": {
+    "$className": "DataModel",
+
+    "LocalizationService": {
+      "$className": "LocalizationService",
+      "KDefenceSimulator": {
+        "$path": "../../src/localization/KDefenceSimulator.csv"
+      }
+    },
+
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "../../src/shared"
+      }
+    },
+
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Lobby": {
+        "$path": "src/server"
+      }
+    },
+
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Lobby": {
+          "$path": "src/client"
+        }
+      }
+    }
+  }
+}
