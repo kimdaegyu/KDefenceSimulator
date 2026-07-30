@@ -3,6 +3,12 @@ Tower.Basic.Name,Basic Tower,Tower display name,,기본 타워
 Tower.Sniper.Name,Sniper Tower,Tower display name,,저격 타워
 Enemy.Grunt.Name,Grunt,Enemy display name,,그런트
 Enemy.Runner.Name,Runner,Enemy display name,,러너
+Grade.Common.Name,Common,Grade display name,,일반
+Grade.Rare.Name,Rare,Grade display name,,희귀
+Grade.Epic.Name,Epic,Grade display name,,영웅
+Grade.Legendary.Name,Legendary,Grade display name,,전설
+Faction.Player.Name,Player,Faction display name,,아군
+Faction.Enemy.Name,Enemy,Faction display name,,적군
 UI.HUD.Gold,Gold,HUD currency label,,골드
 UI.HUD.Wave,Wave,HUD wave label,,웨이브
 UI.Placement.Cancel,Press Esc to cancel,Placement hint,,Esc 키로 취소

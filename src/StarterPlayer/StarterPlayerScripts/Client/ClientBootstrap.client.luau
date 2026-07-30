@@ -1,0 +1,17 @@
+--!strict
+--[[
+	ClientBootstrap (Client)
+	역할: ReplicatedStorage.Controllers 모듈을 초기화합니다.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Controllers = ReplicatedStorage:WaitForChild("Controllers")
+
+require(Shared:WaitForChild("Util"):WaitForChild("StatUtil")).init()
+
+require(Controllers:WaitForChild("UIController")).init()
+require(Controllers:WaitForChild("PlacementController")).init()
+require(Controllers:WaitForChild("AnimationController")).init()
+require(Controllers:WaitForChild("VFXController")).init()

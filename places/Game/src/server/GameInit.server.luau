@@ -7,7 +7,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local TimeUtil = require(Shared:WaitForChild("TimeUtil"))
+local Util = Shared:WaitForChild("Util")
+local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 
 local currentTime = TimeUtil.getCurrentTimeKst()
 print(`!![Game] Server started at {currentTime.iso} (unix: {currentTime.unix})`)

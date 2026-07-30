@@ -2,7 +2,7 @@
   "name": "Game",
   "servePort": 34872,
   "globIgnorePaths": [
-    "src/shared/*Sheet.csv"
+    "src/ReplicatedStorage/Shared/Table/*Sheet.csv"
   ],
   "tree": {
     "$className": "DataModel",
@@ -17,17 +17,30 @@
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
       "Shared": {
-        "$path": "src/shared"
+        "$path": "src/ReplicatedStorage/Shared"
+      },
+      "Controllers": {
+        "$path": "src/ReplicatedStorage/Controllers"
       }
     },
 
     "ServerScriptService": {
       "$className": "ServerScriptService",
-      "Server": {
-        "$path": "src/server"
+      "Managers": {
+        "$path": "src/ServerScriptService/Managers"
+      },
+      "Services": {
+        "$path": "src/ServerScriptService/Services"
       },
       "Game": {
         "$path": "places/Game/src/server"
+      }
+    },
+
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "Prefabs": {
+        "$path": "src/ServerStorage/Prefabs"
       }
     },
 
@@ -36,7 +49,7 @@
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
         "Client": {
-          "$path": "src/client"
+          "$path": "src/StarterPlayer/StarterPlayerScripts/Client"
         },
         "Game": {
           "$path": "places/Game/src/client"

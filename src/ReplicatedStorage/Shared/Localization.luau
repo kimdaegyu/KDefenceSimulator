@@ -1,12 +1,7 @@
 --!strict
 --[[
 	Localization
-	역할: Roblox LocalizationService + LocalizationTable 키를 통해
-	      플레이어 언어에 맞는 문자열을 조회하는 공유 유틸리티.
-
-	사용 예:
-	  local text = Localization.getText(LocalizationKeys.Tower.Basic.Name, player)
-	  local text = Localization.getTextAsync(LocalizationKeys.UI.HUD.Gold) -- 클라이언트
+	역할: LocalizationTable 키를 통해 플레이어 언어에 맞는 문자열을 조회합니다.
 ]]
 
 local LocalizationService = game:GetService("LocalizationService")
@@ -56,15 +51,6 @@ function Localization.preloadAsync(player: Player?): ()
 	end
 
 	fetchTranslator(targetPlayer)
-end
-
-function Localization.clearCache(player: Player?)
-	if player then
-		translatorCache[player] = nil
-		return
-	end
-
-	table.clear(translatorCache)
 end
 
 function Localization.getTextAsync(key: string, player: Player?): string

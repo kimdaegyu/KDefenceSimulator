@@ -1,10 +1,7 @@
 --!strict
 --[[
 	EnemyData
-	역할: 적 유닛 스탯을 ReplicatedStorage.Shared.Data.EnemyData(CSV)에서 로드합니다.
-	      웨이브 구성은 EnemyId(Id)를 참조하며, 표시 이름은 LocalizationTable 키(NameKey)를 사용합니다.
-
-	데이터 편집: src/shared/EnemyDataSheet.csv (Id, NameKey, MaxHealth, Speed, Reward)
+	역할: 유닛(적) Config. EnemyDataSheet.csv에서 스탯을 로드합니다.
 ]]
 
 local Localization = require(script.Parent:WaitForChild("Localization"))
@@ -27,7 +24,6 @@ local EnemyData = {}
 
 EnemyData.Enemies = DataLoader.loadEnemyRows()
 
--- 웨이브 구성: EnemyId는 EnemyData.csv의 Id와 일치해야 합니다.
 EnemyData.Waves = {
 	[1] = {
 		{ EnemyId = "Grunt", Count = 5, SpawnInterval = 1.5 },

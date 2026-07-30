@@ -2,7 +2,6 @@
 --[[
 	CsvParser
 	역할: CSV 형식 문자열을 파싱하여 행(row) 테이블 배열로 변환합니다.
-	      DataLoader 및 데이터 .txt/.csv 파일 로딩에 사용됩니다.
 ]]
 
 local CsvParser = {}

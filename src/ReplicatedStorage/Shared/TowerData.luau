@@ -1,21 +1,22 @@
 --!strict
 --[[
 	TowerData
-	역할: 타워 종류별 스탯을 ReplicatedStorage.Shared.Data.TowerData(CSV)에서 로드합니다.
-	      표시 이름(NameKey)은 LocalizationTable 키이며, Localization 모듈로 번역 문자열을 조회합니다.
-
-	데이터 편집: src/shared/TowerDataSheet.csv (Id, NameKey, Cost, Range, Damage, FireRate)
+	역할: 타워 Config. TowerDataSheet.csv에서 스탯을 로드합니다.
 ]]
 
 local Localization = require(script.Parent:WaitForChild("Localization"))
 local DataLoader = require(script.Parent:WaitForChild("DataLoader"))
+local Enums = require(script.Parent:WaitForChild("Enums"))
 
 export type TowerStats = {
 	NameKey: string,
 	Cost: number,
 	Range: number,
 	Damage: number,
+	Hp: number,
 	FireRate: number,
+	AttackType: Enums.AttackType,
+	MoveType: Enums.MoveType,
 }
 
 local TowerData = {}
