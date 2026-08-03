@@ -13,9 +13,11 @@ local TableFolder = script.Parent:WaitForChild("Table")
 
 local DATA_INSTANCES = {
 	Tower = "TowerDataSheet",
+	TowerModel = "TowerModelDataSheet",
 	TowerLevel = "TowerLevelDataSheet",
 	Enemy = "EnemyDataSheet",
 	Grade = "GradeDataSheet",
+	StageSummon = "StageSummonDataSheet",
 }
 
 local LOAD_TIMEOUT = 10
@@ -73,10 +75,82 @@ local function parseMoveType(value: string, rowId: string): Enums.MoveType
 	return moveType
 end
 
+local function parseOptionalString(value: string): string?
+	local normalizedValue = string.gsub(value, "^[%s]+", ""):gsub("[%s]+$", "")
+	if normalizedValue == "" then
+		return nil
+	end
+
+	local upperValue = string.upper(normalizedValue)
+	if upperValue == "NULL" or upperValue == "NONE" then
+		return nil
+	end
+
+	return normalizedValue
+end
+
+local function parsePipeSeparatedNumbers(value: string, fieldName: string, rowId: string): { number }
+	local accessoryIds: { number } = {}
+	local normalizedValue = string.gsub(value, "^[%s]+", ""):gsub("[%s]+$", "")
+
+	if normalizedValue == "" then
+		return accessoryIds
+	end
+
+	for token in string.gmatch(normalizedValue, "[^|]+") do
+		local trimmedToken = string.gsub(token, "^[%s]+", ""):gsub("[%s]+$", "")
+		if trimmedToken ~= "" then
+			local assetId = parseNumber(trimmedToken, fieldName, rowId)
+			table.insert(accessoryIds, assetId)
+		end
+	end
+
+	return accessoryIds
+end
+
+local function parseTeamType(value: string, rowId: string): Enums.TeamType
+	local teamType = Enums.parseTeamType(value)
+	if teamType == nil then
+		error(`[DataLoader] Invalid TeamType in row '{rowId}': {value} (expected Blue | Red)`)
+	end
+
+	return teamType
+end
+
+local function parsePositionXZ(value: string, rowId: string): Vector3
+	local xValue: string? = nil
+	local zValue: string? = nil
+
+	for token in string.gmatch(value, "([^|]+)") do
+		local trimmedToken = string.gsub(token, "^[%s]+", ""):gsub("[%s]+$", "")
+		if trimmedToken == "" then
+			continue
+		end
+
+		if xValue == nil then
+			xValue = trimmedToken
+		elseif zValue == nil then
+			zValue = trimmedToken
+		else
+			error(`[DataLoader] Invalid Position in row '{rowId}': {value} (expected x|z)`)
+		end
+	end
+
+	if xValue == nil or zValue == nil then
+		error(`[DataLoader] Invalid Position in row '{rowId}': {value} (expected x|z)`)
+	end
+
+	local x = parseNumber(xValue, "PositionX", rowId)
+	local z = parseNumber(zValue, "PositionZ", rowId)
+
+	return Vector3.new(x, 0, z)
+end
+
 function DataLoader.loadTowerRows(): { [string]: {
 	NameKey: string,
 	Cost: number,
 	Range: number,
+	AggroRadius: number,
 	Damage: number,
 	Hp: number,
 	FireRate: number,
@@ -94,6 +168,7 @@ function DataLoader.loadTowerRows(): { [string]: {
 			NameKey = requireField(row, "NameKey", id),
 			Cost = parseNumber(requireField(row, "Cost", id), "Cost", id),
 			Range = parseNumber(requireField(row, "Range", id), "Range", id),
+			AggroRadius = parseNumber(requireField(row, "AggroRadius", id), "AggroRadius", id),
 			Damage = parseNumber(requireField(row, "Damage", id), "Damage", id),
 			Hp = parseNumber(requireField(row, "Hp", id), "Hp", id),
 			FireRate = parseNumber(requireField(row, "FireRate", id), "FireRate", id),
@@ -103,6 +178,42 @@ function DataLoader.loadTowerRows(): { [string]: {
 	end
 
 	return towers
+end
+
+function DataLoader.loadTowerModelRows(): { [string]: {
+	ShirtID: number,
+	PantsID: number,
+	FaceID: number,
+	AccessoryIDs: { number },
+	Scale: number,
+	Anim_Idle: number,
+	Anim_Walk: number,
+	Anim_Attack: number,
+	Anim_Death: number,
+	ProjectileID: string?,
+} }
+	local csvContent = getCsvContent(DATA_INSTANCES.TowerModel)
+	local parsedRows = CsvParser.parse(csvContent)
+	local models = {}
+
+	for _, row in parsedRows do
+		local id = requireField(row, "Id", "unknown")
+
+		models[id] = {
+			ShirtID = parseNumber(requireField(row, "ShirtID", id), "ShirtID", id),
+			PantsID = parseNumber(requireField(row, "PantsID", id), "PantsID", id),
+			FaceID = parseNumber(requireField(row, "FaceID", id), "FaceID", id),
+			AccessoryIDs = parsePipeSeparatedNumbers(row.AccessoryIDs or "", "AccessoryIDs", id),
+			Scale = parseNumber(requireField(row, "Scale", id), "Scale", id),
+			Anim_Idle = parseNumber(requireField(row, "Anim_Idle", id), "Anim_Idle", id),
+			Anim_Walk = parseNumber(requireField(row, "Anim_Walk", id), "Anim_Walk", id),
+			Anim_Attack = parseNumber(requireField(row, "Anim_Attack", id), "Anim_Attack", id),
+			Anim_Death = parseNumber(requireField(row, "Anim_Death", id), "Anim_Death", id),
+			ProjectileID = parseOptionalString(row.ProjectileID or ""),
+		}
+	end
+
+	return models
 end
 
 function DataLoader.loadTowerLevelRows(): { [number]: {
@@ -169,6 +280,52 @@ function DataLoader.loadGradeRows(): { [string]: {
 	end
 
 	return grades
+end
+
+function DataLoader.loadStageSummonRows(): { [string]: {
+	{
+		SummonSec: number,
+		TeamType: Enums.TeamType,
+		Position: Vector3,
+		ReqLevel: number,
+	}
+} }
+	local csvContent = getCsvContent(DATA_INSTANCES.StageSummon)
+	local parsedRows = CsvParser.parse(csvContent)
+	local stages: { [string]: {
+		{
+			SummonSec: number,
+			TeamType: Enums.TeamType,
+			Position: Vector3,
+			ReqLevel: number,
+		}
+	} } = {}
+
+	for _, row in parsedRows do
+		local stageId = requireField(row, "Id", "unknown")
+		local rowId = `{stageId}@{row.SummonSec or "?"}`
+
+		local entry = {
+			SummonSec = parseNumber(requireField(row, "SummonSec", rowId), "SummonSec", rowId),
+			TeamType = parseTeamType(requireField(row, "TeamType", rowId), rowId),
+			Position = parsePositionXZ(requireField(row, "Position", rowId), rowId),
+			ReqLevel = parseNumber(requireField(row, "ReqLevel", rowId), "ReqLevel", rowId),
+		}
+
+		if stages[stageId] == nil then
+			stages[stageId] = {}
+		end
+
+		table.insert(stages[stageId], entry)
+	end
+
+	for _, summons in stages do
+		table.sort(summons, function(left, right)
+			return left.SummonSec < right.SummonSec
+		end)
+	end
+
+	return stages
 end
 
 return DataLoader

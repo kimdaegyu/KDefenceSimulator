@@ -10,6 +10,28 @@ local function trim(value: string): string
 	return (string.gsub(value, "^[%s]+", ""):gsub("[%s]+$", ""))
 end
 
+local function splitCsvLine(line: string): { string }
+	local columns: { string } = {}
+	local fieldStart = 1
+
+	while fieldStart <= #line do
+		local commaIndex = string.find(line, ",", fieldStart, true)
+		if commaIndex == nil then
+			table.insert(columns, trim(string.sub(line, fieldStart)))
+			break
+		end
+
+		table.insert(columns, trim(string.sub(line, fieldStart, commaIndex - 1)))
+		fieldStart = commaIndex + 1
+	end
+
+	if #line > 0 and string.sub(line, -1) == "," then
+		table.insert(columns, "")
+	end
+
+	return columns
+end
+
 function CsvParser.parse(csvContent: string): { { [string]: string } }
 	local rows: { { [string]: string } } = {}
 	local headers: { string }? = nil
@@ -20,10 +42,7 @@ function CsvParser.parse(csvContent: string): { { [string]: string } }
 			continue
 		end
 
-		local columns: { string } = {}
-		for column in string.gmatch(trimmedLine, "([^,]+)") do
-			table.insert(columns, trim(column))
-		end
+		local columns: { string } = splitCsvLine(trimmedLine)
 
 		if #columns == 0 then
 			continue

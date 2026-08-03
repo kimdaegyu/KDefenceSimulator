@@ -5,7 +5,6 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerStorage = game:GetService("ServerStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -14,12 +13,14 @@ local TowerData = require(Shared:WaitForChild("TowerData"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local MovementService = require(Services:WaitForChild("MovementService"))
+local TowerModelService = require(Services:WaitForChild("TowerModelService"))
 
 export type PlacedTower = {
 	Id: string,
 	TowerType: string,
 	Position: Vector3,
 	MoveType: Enums.MoveType,
+	Model: Model?,
 }
 
 local TowerManager = {}
@@ -61,18 +62,17 @@ function TowerManager.placeTower(towerId: string, position: Vector3, playerMoney
 		return nil
 	end
 
+	local towerModel = TowerModelService.spawnTowerModel(towerId, spawnPosition, instanceId)
+
 	local placedTower: PlacedTower = {
 		Id = instanceId,
 		TowerType = towerId,
 		Position = spawnPosition,
 		MoveType = stats.MoveType,
+		Model = towerModel,
 	}
 
 	table.insert(TowerManager.PlacedTowers, placedTower)
-
-	local prefabs = ServerStorage:FindFirstChild("Prefabs")
-	local _towerPrefab = prefabs and prefabs:FindFirstChild("Towers")
-	-- TODO: Prefabs.Towers에서 모델 Clone 후 Workspace 배치
 
 	return placedTower
 end
@@ -84,6 +84,7 @@ function TowerManager.removeTower(towerId: string): boolean
 				MovementService.releaseBasePoint(tower.Id)
 			end
 
+			TowerModelService.destroyTowerModel(tower.Model)
 			table.remove(TowerManager.PlacedTowers, index)
 			return true
 		end

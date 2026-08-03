@@ -1,4 +1,4 @@
 # Edit TowerDataSheet.csv, then run: scripts/sync-data.ps1
-Id,NameKey,Cost,Range,Damage,Hp,FireRate,AttackType,MoveType
-Basic,Tower.Basic.Name,100,25,10,120,1,Ground,Fix
-Sniper,Tower.Sniper.Name,250,50,40,80,0.5,All,Base
+Id,NameKey,Cost,Range,AggroRadius,Damage,Hp,FireRate,AttackType,MoveType
+Basic,Tower.Basic.Name,100,25,30,10,120,1,Ground,Fix
+Sniper,Tower.Sniper.Name,250,50,60,40,80,0.5,All,Base

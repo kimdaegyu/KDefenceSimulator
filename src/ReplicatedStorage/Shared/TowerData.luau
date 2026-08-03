@@ -12,6 +12,7 @@ export type TowerStats = {
 	NameKey: string,
 	Cost: number,
 	Range: number,
+	AggroRadius: number,
 	Damage: number,
 	Hp: number,
 	FireRate: number,

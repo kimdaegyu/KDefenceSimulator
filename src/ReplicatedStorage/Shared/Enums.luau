@@ -7,6 +7,7 @@
 
 export type AttackType = "All" | "Ground"
 export type MoveType = "Base" | "Fix" | "Walk" | "Fly" | "Fire"
+export type TeamType = "Blue" | "Red"
 
 local Enums = {}
 
@@ -25,6 +26,12 @@ Enums.MoveType = {
 	Fire = "Fire" :: MoveType, -- 경로 무시, 목표를 향해 포물선 이동
 }
 
+-- 팀 타입: Blue(아군), Red(적군)
+Enums.TeamType = {
+	Blue = "Blue" :: TeamType,
+	Red = "Red" :: TeamType,
+}
+
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
 	All = "All",
 	Ground = "Ground",
@@ -38,12 +45,29 @@ local VALID_MOVE_TYPES: { [string]: MoveType } = {
 	Fire = "Fire",
 }
 
+local VALID_TEAM_TYPES: { [string]: TeamType } = {
+	Blue = "Blue",
+	Red = "Red",
+}
+
 function Enums.parseAttackType(value: string): AttackType?
 	return VALID_ATTACK_TYPES[value]
 end
 
 function Enums.parseMoveType(value: string): MoveType?
 	return VALID_MOVE_TYPES[value]
+end
+
+function Enums.parseTeamType(value: string): TeamType?
+	return VALID_TEAM_TYPES[value]
+end
+
+function Enums.getOpposingTeamType(teamType: TeamType): TeamType
+	if teamType == "Blue" then
+		return "Red"
+	end
+
+	return "Blue"
 end
 
 return Enums

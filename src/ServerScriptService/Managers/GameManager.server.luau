@@ -19,11 +19,13 @@ local TowerManager = require(Managers:WaitForChild("TowerManager"))
 local CombatService = require(Services:WaitForChild("CombatService"))
 local MovementService = require(Services:WaitForChild("MovementService"))
 local TargetingService = require(Services:WaitForChild("TargetingService"))
+local TeamService = require(Services:WaitForChild("TeamService"))
 
 local GameManager = {}
 
 function GameManager.init()
 	StatUtil.init()
+	TeamService.init()
 	CombatService.init()
 	MovementService.init()
 	TargetingService.init()

@@ -1,0 +1,4 @@
+# Edit TowerModelDataSheet.csv, then run: scripts/sync-data.ps1
+Id,ShirtID,PantsID,FaceID,AccessoryIDs,Scale,Anim_Idle,Anim_Walk,Anim_Attack,Anim_Death,ProjectileID
+Basic,398634295,398633812,7074786,,1.2,507766388,507777826,522635514,507768133,None
+Sniper,607785314,607785573,7074786,48474313|48474326,0.95,507766388,507777826,1078043327,507768133,Arrow
