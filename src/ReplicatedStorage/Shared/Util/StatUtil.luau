@@ -1,27 +1,28 @@
 --!strict
 --[[
 	StatUtil
-	역할: TowerDataSheet + TowerLevelDataSheet를 조합한 레벨별 타워 스탯을
+	역할: UnitDataSheet + UnitLevelDataSheet를 조합한 레벨별 유닛 스탯을
 	      게임 시작 시 1회 계산해 캐시하고, 조회 시 연산 없이 반환합니다.
 
 	사용 예:
 	  StatUtil.init()
-	  local stats = StatUtil.getTowerStats("Basic", 5)
+	  local stats = StatUtil.getUnitStats("Basic", 5)
 	  print(stats.Damage, stats.Hp)
 ]]
 
 local Shared = script.Parent.Parent
-local DataLoader = require(Shared:WaitForChild("DataLoader"))
-local TowerData = require(Shared:WaitForChild("TowerData"))
+local Data = Shared:WaitForChild("Data")
+local UnitData = require(Data:WaitForChild("UnitData"))
+local UnitLevelData = require(Data:WaitForChild("UnitLevelData"))
 
-export type TowerLevelStats = {
+export type UnitLevelStats = {
 	Damage: number,
 	Hp: number,
 }
 
 local StatUtil = {}
 
-local cache: { [string]: { [number]: TowerLevelStats } } = {}
+local cache: { [string]: { [number]: UnitLevelStats } } = {}
 local isInitialized = false
 
 local function roundToInteger(value: number): number
@@ -33,18 +34,18 @@ function StatUtil.init()
 		return
 	end
 
-	local towerLevelRows = DataLoader.loadTowerLevelRows()
+	local unitLevelRows = UnitLevelData.Levels
 	table.clear(cache)
 
-	for towerId, tower in TowerData.Towers do
-		cache[towerId] = {}
+	for unitId, unit in UnitData.Units do
+		cache[unitId] = {}
 
-		for level, levelRow in towerLevelRows do
+		for level, levelRow in unitLevelRows do
 			local statValue = levelRow.StatValue
 
-			cache[towerId][level] = {
-				Damage = roundToInteger(tower.Damage * statValue),
-				Hp = roundToInteger(tower.Hp * statValue),
+			cache[unitId][level] = {
+				Damage = roundToInteger(unit.Damage * statValue),
+				Hp = roundToInteger(unit.Hp * statValue),
 			}
 		end
 	end
@@ -52,20 +53,20 @@ function StatUtil.init()
 	isInitialized = true
 end
 
-function StatUtil.getTowerStats(towerId: string, level: number): TowerLevelStats?
+function StatUtil.getUnitStats(unitId: string, level: number): UnitLevelStats?
 	if not isInitialized then
 		StatUtil.init()
 	end
 
-	local towerCache = cache[towerId]
-	if towerCache == nil then
-		warn(`[StatUtil] Unknown tower id: {towerId}`)
+	local unitCache = cache[unitId]
+	if unitCache == nil then
+		warn(`[StatUtil] Unknown unit id: {unitId}`)
 		return nil
 	end
 
-	local stats = towerCache[level]
+	local stats = unitCache[level]
 	if stats == nil then
-		warn(`[StatUtil] Unknown level for tower '{towerId}': {level}`)
+		warn(`[StatUtil] Unknown level for unit '{unitId}': {level}`)
 		return nil
 	end
 

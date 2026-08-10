@@ -1,7 +1,7 @@
 --!strict
 --[[
 	UIController
-	역할: HUD, 타워 선택 UI 등 클라이언트 화면 연출을 담당합니다.
+	역할: HUD, 유닛 선택 UI 등 클라이언트 화면 연출을 담당합니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -10,27 +10,28 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
-local TowerData = require(Shared:WaitForChild("TowerData"))
+local Data = Shared:WaitForChild("Data")
+local UnitData = require(Data:WaitForChild("UnitData"))
 
 local UIController = {}
 
-UIController.SelectedTowerId = "Basic"
+UIController.SelectedUnitId = "Basic"
 
 function UIController.init()
 	local player = Players.LocalPlayer
 	local _playerGui = player:WaitForChild("PlayerGui")
 
 	Localization.preloadAsync(player)
-	UIController.bindTowerButtons(player)
+	UIController.bindUnitButtons(player)
 end
 
-function UIController.setSelectedTower(towerId: string)
-	if TowerData.getTower(towerId) == nil then
-		warn(`[UIController] Invalid tower id: {towerId}`)
+function UIController.setSelectedUnit(unitId: string)
+	if UnitData.getUnit(unitId) == nil then
+		warn(`[UIController] Invalid unit id: {unitId}`)
 		return
 	end
 
-	UIController.SelectedTowerId = towerId
+	UIController.SelectedUnitId = unitId
 end
 
 function UIController.updateGold(amount: number)
@@ -45,10 +46,10 @@ function UIController.updateWave(waveNumber: number)
 	-- TODO: HUD 웨이브 텍스트를 `{label}: {waveNumber}` 형태로 갱신
 end
 
-function UIController.bindTowerButtons(player: Player)
-	for _, towerId in TowerData.getAllTowerIds() do
-		local _displayName = TowerData.getLocalizedName(towerId, player)
-		-- TODO: ScreenGui 버튼 라벨 설정 및 setSelectedTower 연결
+function UIController.bindUnitButtons(player: Player)
+	for _, unitId in UnitData.getAllUnitIds() do
+		local _displayName = UnitData.getLocalizedName(unitId, player)
+		-- TODO: ScreenGui 버튼 라벨 설정 및 setSelectedUnit 연결
 	end
 end
 

@@ -48,6 +48,12 @@ local ARRIVE_EPSILON = 0.5
 MovementService.BasePoints = {} :: { Vector3 }
 local occupiedBaseIndices: { [number]: string } = {}
 
+local BASE_TOWER_INDICES: { [Enums.BaseTowerType]: number } = {
+	MainTower = 1,
+	LeftTower = 2,
+	RightTower = 3,
+}
+
 function MovementService.init()
 	table.clear(MovementService.BasePoints)
 	table.clear(occupiedBaseIndices)
@@ -79,6 +85,28 @@ function MovementService.releaseBasePoint(unitId: string)
 			return
 		end
 	end
+end
+
+function MovementService.assignBaseTowerPoint(unitId: string, baseTowerType: Enums.BaseTowerType): Vector3?
+	local index = BASE_TOWER_INDICES[baseTowerType]
+	if index == nil then
+		warn(`[MovementService] Unknown base tower type '{baseTowerType}'.`)
+		return nil
+	end
+
+	local point = MovementService.BasePoints[index]
+	if point == nil then
+		warn(`[MovementService] Base point for '{baseTowerType}' is not configured.`)
+		return nil
+	end
+
+	if occupiedBaseIndices[index] ~= nil then
+		warn(`[MovementService] Base point for '{baseTowerType}' is already occupied.`)
+		return nil
+	end
+
+	occupiedBaseIndices[index] = unitId
+	return point
 end
 
 -- MoveType에 따라 스폰 위치를 결정합니다.

@@ -1,8 +1,8 @@
-# Edit StageSummonDataSheet.csv, then run: scripts/sync-data.ps1
-# Position: x|z (예: 0|40)
-Id,SummonSec,TeamType,Position,ReqLevel
-Stage1,5,Red,0|40,1
-Stage1,12,Red,10|40,1
-Stage1,8,Blue,-30|0,1
-Stage2,3,Red,-20|40,5
-Stage2,15,Blue,0|0,5
+# Edit StageSummonDataSheet.csv, then run: scripts/sync-data.ps1,,,
+Id,SummonSec,TeamType,BaseTowerType,UnitId
+Stage1,0,Red,MainTower,MainTower
+Stage1,0,Red,LeftTower,SubTower
+Stage1,0,Red,RightTower,SubTower
+Stage1,0,Blue,MainTower,MainTower
+Stage1,0,Blue,LeftTower,SubTower
+Stage1,0,Blue,RightTower,SubTower

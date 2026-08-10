@@ -1,41 +1,61 @@
 --!strict
 --[[
 	LocalizationKeys
-	역할: LocalizationTable Key 상수 모음.
+	??븷: LocalizationTable Key ?곸닔 紐⑥쓬.
+	二쇱쓽: scripts/sync-localization.ps1 ???먮룞 ?앹꽦?⑸땲?? ?섎룞 ?몄쭛?섏? 留덉꽭??
 ]]
 
 local LocalizationKeys = {
-	Tower = {
-		Basic = { Name = "Tower.Basic.Name" },
-		Sniper = { Name = "Tower.Sniper.Name" },
-	},
-
-	Enemy = {
-		Grunt = { Name = "Enemy.Grunt.Name" },
-		Runner = { Name = "Enemy.Runner.Name" },
-	},
-
-	Grade = {
-		Common = { Name = "Grade.Common.Name" },
-		Rare = { Name = "Grade.Rare.Name" },
-		Epic = { Name = "Grade.Epic.Name" },
-		Legendary = { Name = "Grade.Legendary.Name" },
-	},
-
-	Faction = {
-		Player = { Name = "Faction.Player.Name" },
-		Enemy = { Name = "Faction.Enemy.Name" },
-	},
-
-	UI = {
-		HUD = {
-			Gold = "UI.HUD.Gold",
-			Wave = "UI.HUD.Wave",
+		Grade = {
+			Champion = {
+				Name = "Grade.Champion.Name",
+			},
+			Common = {
+				Name = "Grade.Common.Name",
+			},
+			Epic = {
+				Name = "Grade.Epic.Name",
+			},
+			Legendary = {
+				Name = "Grade.Legendary.Name",
+			},
+			Rare = {
+				Name = "Grade.Rare.Name",
+			},
 		},
-		Placement = {
-			Cancel = "UI.Placement.Cancel",
+		Stage = {
+			Stage1 = {
+				Name = "Stage.Stage1.Name",
+			},
+			Stage2 = {
+				Name = "Stage.Stage2.Name",
+			},
 		},
-	},
+		Tower = {
+			Basic = {
+				Name = "Tower.Basic.Name",
+			},
+			Sniper = {
+				Name = "Tower.Sniper.Name",
+			},
+		},
+		UI = {
+			HUD = {
+				Gold = "UI.HUD.Gold",
+				Wave = "UI.HUD.Wave",
+			},
+			Placement = {
+				Cancel = "UI.Placement.Cancel",
+			},
+		},
+		Unit = {
+			MainTower = {
+				Name = "Unit.MainTower.Name",
+			},
+			SubTower = {
+				Name = "Unit.SubTower.Name",
+			},
+		},
 }
 
 return LocalizationKeys

@@ -2,16 +2,145 @@
 --[[
 	AnimationController
 	역할: 유닛·타워 애니메이션 재생 등 클라이언트 연출을 담당합니다.
+
+	최적화:
+	  - R15 리그(Motor6D) 구성은 서버에서 1회만 수행하고 클라이언트는 복제 결과만 사용합니다.
+	  - Humanoid는 R15 AnimationTrack 재생에 필요하지만, 클라이언트에서는 Animator 재생만 담당합니다.
 ]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Util = Shared:WaitForChild("Util")
+local Enums = require(Shared:WaitForChild("Enums"))
+local UnitAnimationUtil = require(Util:WaitForChild("UnitAnimationUtil"))
+local UnitFaceUtil = require(Util:WaitForChild("UnitFaceUtil"))
+
+type UnitState = "Idle" | "Moving" | "Attacking" | "Dead"
 
 local AnimationController = {}
 
-function AnimationController.init()
-	-- TODO: Animator 캐시, 공통 애니메이션 트랙 로드
+local trackedModels: { [Model]: boolean } = {}
+local UNIT_READY_TIMEOUT = 10
+
+local function onUnitStateChanged(unitModel: Model)
+	local unitStateValue = unitModel:GetAttribute("UnitState")
+	if typeof(unitStateValue) ~= "string" then
+		return
+	end
+
+	local parsedState = Enums.parseUnitState(unitStateValue)
+	if parsedState == nil then
+		return
+	end
+
+	UnitAnimationUtil.playStateAnimation(unitModel, parsedState :: UnitState)
 end
 
-function AnimationController.playUnitAnimation(_unitModel: Model, _animationId: string)
-	-- TODO: 유닛 이동/공격/사망 애니메이션 재생
+local function waitForUnitHumanoid(unitModel: Model): Humanoid?
+	local humanoidInstance = unitModel:WaitForChild("Humanoid", UNIT_READY_TIMEOUT)
+	if humanoidInstance ~= nil and humanoidInstance:IsA("Humanoid") then
+		return humanoidInstance
+	end
+
+	return unitModel:FindFirstChildOfClass("Humanoid")
+end
+
+local function trackUnitModel(unitModel: Model)
+	if trackedModels[unitModel] then
+		return
+	end
+
+	trackedModels[unitModel] = true
+
+	task.spawn(function()
+		if unitModel.Parent == nil then
+			trackedModels[unitModel] = nil
+			return
+		end
+
+		local humanoid = waitForUnitHumanoid(unitModel)
+		if humanoid == nil then
+			trackedModels[unitModel] = nil
+			return
+		end
+
+		UnitFaceUtil.applySmileExpression(unitModel)
+
+		unitModel:GetAttributeChangedSignal("UnitState"):Connect(function()
+			onUnitStateChanged(unitModel)
+		end)
+
+		unitModel.Destroying:Connect(function()
+			UnitFaceUtil.stopSmileExpression(unitModel)
+			UnitAnimationUtil.stopUnitAnimation(unitModel)
+			trackedModels[unitModel] = nil
+		end)
+
+		onUnitStateChanged(unitModel)
+	end)
+end
+
+local function watchUnitsFolder(unitsFolder: Folder)
+	for _, child in unitsFolder:GetChildren() do
+		if child:IsA("Model") then
+			trackUnitModel(child)
+		end
+	end
+
+	unitsFolder.ChildAdded:Connect(function(child)
+		if child:IsA("Model") then
+			trackUnitModel(child)
+		end
+	end)
+end
+
+function AnimationController.init()
+	local existingFolder = Workspace:FindFirstChild("Units")
+	if existingFolder and existingFolder:IsA("Folder") then
+		watchUnitsFolder(existingFolder)
+	end
+
+	Workspace.ChildAdded:Connect(function(child: Instance)
+		if not child:IsA("Folder") then
+			return
+		end
+		if child.Name ~= "Units" then
+			return
+		end
+
+		watchUnitsFolder(child)
+	end)
+end
+
+function AnimationController.playUnitAnimation(unitModel: Model, animationId: string)
+	local humanoid = unitModel:FindFirstChildOfClass("Humanoid")
+	if humanoid == nil then
+		return
+	end
+
+	local animator = humanoid:FindFirstChildOfClass("Animator")
+	if animator == nil then
+		return
+	end
+
+	UnitAnimationUtil.stopUnitAnimation(unitModel)
+
+	local animation = Instance.new("Animation")
+	animation.AnimationId = animationId
+
+	local success, loadedTrack = pcall(function()
+		return animator:LoadAnimation(animation)
+	end)
+	animation:Destroy()
+
+	if not success then
+		return
+	end
+
+	local track = loadedTrack :: AnimationTrack
+	track:Play()
 end
 
 return AnimationController

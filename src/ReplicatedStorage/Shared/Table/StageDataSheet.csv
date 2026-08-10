@@ -1,0 +1,4 @@
+# Edit StageDataSheet.csv, then run: scripts/sync-data.ps1
+Id,NameKey,ReqLevel
+Stage1,Stage.Stage1.Name,1
+Stage2,Stage.Stage2.Name,5

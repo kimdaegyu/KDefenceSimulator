@@ -1,0 +1,41 @@
+--!strict
+--[[
+	UnitModelData
+	역할: 유닛 R15 BlockAvatar 외형·애니메이션 Config. UnitModelDataSheet.csv에서 로드합니다.
+	      FaceID 는 Dynamic Head Face Animation rbxassetid 입니다.
+]]
+
+local Shared = script.Parent.Parent
+local DataLoader = require(Shared:WaitForChild("DataLoader"))
+
+export type UnitModelStats = {
+	ShirtID: number,
+	PantsID: number,
+	FaceID: number,
+	AccessoryIDs: { number },
+	Scale: number,
+	Anim_Idle: number,
+	Anim_Walk: number,
+	Anim_Attack: number,
+	Anim_Death: number,
+	ProjectileID: string?,
+}
+
+local UnitModelData = {}
+
+UnitModelData.Models = DataLoader.loadUnitModelRows()
+
+function UnitModelData.getModel(unitId: string): UnitModelStats?
+	return UnitModelData.Models[unitId]
+end
+
+function UnitModelData.getAllModelIds(): { string }
+	local ids = {}
+	for id in UnitModelData.Models do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	return ids
+end
+
+return UnitModelData

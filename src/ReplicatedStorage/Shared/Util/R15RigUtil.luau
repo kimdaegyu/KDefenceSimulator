@@ -1,0 +1,205 @@
+--!strict
+--[[
+	R15RigUtil
+	역할: 표준 R15 BlockAvatar Motor6D 조인트 검증·보정 (서버 전용).
+	      클라이언트는 서버에서 구성된 리그가 복제되므로 이 모듈을 호출하지 않습니다.
+]]
+
+export type JointDefinition = {
+	Name: string,
+	Part0Name: string,
+	Part1Name: string,
+	C0: CFrame,
+	C1: CFrame,
+}
+
+local R15RigUtil = {}
+
+local STANDARD_R15_JOINTS: { JointDefinition } = {
+	{
+		Name = "RootJoint",
+		Part0Name = "HumanoidRootPart",
+		Part1Name = "LowerTorso",
+		C0 = CFrame.new(),
+		C1 = CFrame.new(),
+	},
+	{
+		Name = "Waist",
+		Part0Name = "LowerTorso",
+		Part1Name = "UpperTorso",
+		C0 = CFrame.new(0, 0.2, 0),
+		C1 = CFrame.new(0, -0.8, 0),
+	},
+	{
+		Name = "Neck",
+		Part0Name = "UpperTorso",
+		Part1Name = "Head",
+		C0 = CFrame.new(0, 1, 0),
+		C1 = CFrame.new(0, -0.5, 0),
+	},
+	{
+		Name = "LeftShoulder",
+		Part0Name = "UpperTorso",
+		Part1Name = "LeftUpperArm",
+		C0 = CFrame.new(-1, 0.5, 0),
+		C1 = CFrame.new(0.5, 0.5, 0),
+	},
+	{
+		Name = "RightShoulder",
+		Part0Name = "UpperTorso",
+		Part1Name = "RightUpperArm",
+		C0 = CFrame.new(1, 0.5, 0),
+		C1 = CFrame.new(-0.5, 0.5, 0),
+	},
+	{
+		Name = "LeftElbow",
+		Part0Name = "LeftUpperArm",
+		Part1Name = "LeftLowerArm",
+		C0 = CFrame.new(0, -0.4, 0),
+		C1 = CFrame.new(0, 0.4, 0),
+	},
+	{
+		Name = "RightElbow",
+		Part0Name = "RightUpperArm",
+		Part1Name = "RightLowerArm",
+		C0 = CFrame.new(0, -0.4, 0),
+		C1 = CFrame.new(0, 0.4, 0),
+	},
+	{
+		Name = "LeftWrist",
+		Part0Name = "LeftLowerArm",
+		Part1Name = "LeftHand",
+		C0 = CFrame.new(0, -0.4, 0),
+		C1 = CFrame.new(0, 0.2, 0),
+	},
+	{
+		Name = "RightWrist",
+		Part0Name = "RightLowerArm",
+		Part1Name = "RightHand",
+		C0 = CFrame.new(0, -0.4, 0),
+		C1 = CFrame.new(0, 0.2, 0),
+	},
+	{
+		Name = "LeftHip",
+		Part0Name = "LowerTorso",
+		Part1Name = "LeftUpperLeg",
+		C0 = CFrame.new(-0.5, -1, 0),
+		C1 = CFrame.new(0, 0.6, 0),
+	},
+	{
+		Name = "RightHip",
+		Part0Name = "LowerTorso",
+		Part1Name = "RightUpperLeg",
+		C0 = CFrame.new(0.5, -1, 0),
+		C1 = CFrame.new(0, 0.6, 0),
+	},
+	{
+		Name = "LeftKnee",
+		Part0Name = "LeftUpperLeg",
+		Part1Name = "LeftLowerLeg",
+		C0 = CFrame.new(0, -0.4, 0),
+		C1 = CFrame.new(0, 0.4, 0),
+	},
+	{
+		Name = "RightKnee",
+		Part0Name = "RightUpperLeg",
+		Part1Name = "RightLowerLeg",
+		C0 = CFrame.new(0, -0.4, 0),
+		C1 = CFrame.new(0, 0.4, 0),
+	},
+	{
+		Name = "LeftAnkle",
+		Part0Name = "LeftLowerLeg",
+		Part1Name = "LeftFoot",
+		C0 = CFrame.new(0, -0.4, 0),
+		C1 = CFrame.new(0, 0.2, 0),
+	},
+	{
+		Name = "RightAnkle",
+		Part0Name = "RightLowerLeg",
+		Part1Name = "RightFoot",
+		C0 = CFrame.new(0, -0.4, 0),
+		C1 = CFrame.new(0, 0.2, 0),
+	},
+}
+
+local function ensureMotor6D(model: Model, joint: JointDefinition): boolean
+	local part0 = model:FindFirstChild(joint.Part0Name)
+	local part1 = model:FindFirstChild(joint.Part1Name)
+
+	if part0 == nil or not part0:IsA("BasePart") then
+		return false
+	end
+
+	if part1 == nil or not part1:IsA("BasePart") then
+		return false
+	end
+
+	local motor = part1:FindFirstChild(joint.Name)
+	if motor == nil or not motor:IsA("Motor6D") then
+		if motor ~= nil then
+			motor:Destroy()
+		end
+
+		motor = Instance.new("Motor6D")
+		motor.Name = joint.Name
+		motor.Parent = part1
+	end
+
+	local motor6D = motor :: Motor6D
+	motor6D.Part0 = part0
+	motor6D.Part1 = part1
+	motor6D.C0 = joint.C0
+	motor6D.C1 = joint.C1
+
+	return true
+end
+
+local function configureUnitHumanoid(humanoid: Humanoid)
+	humanoid.RigType = Enum.HumanoidRigType.R15
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	humanoid.AutoRotate = false
+	humanoid.EvaluateStateMachine = false
+	humanoid.BreakJointsOnDeath = false
+
+	if humanoid:FindFirstChildOfClass("Animator") == nil then
+		local animator = Instance.new("Animator")
+		animator.Parent = humanoid
+	end
+end
+
+function R15RigUtil.ensureMotor6DJoints(model: Model): boolean
+	local rootPart = model:FindFirstChild("HumanoidRootPart")
+	if rootPart and rootPart:IsA("BasePart") then
+		model.PrimaryPart = rootPart
+	end
+
+	local allValid = true
+	for _, joint in STANDARD_R15_JOINTS do
+		if not ensureMotor6D(model, joint) then
+			allValid = false
+		end
+	end
+
+	return allValid
+end
+
+function R15RigUtil.ensureR15Rig(model: Model): boolean
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if humanoid == nil then
+		warn(`[R15RigUtil] Humanoid not found in model '{model.Name}'.`)
+		return false
+	end
+
+	configureUnitHumanoid(humanoid)
+
+	local jointsValid = R15RigUtil.ensureMotor6DJoints(model)
+	if not jointsValid then
+		warn(`[R15RigUtil] Incomplete R15 joints for model '{model.Name}'.`)
+	end
+
+	return jointsValid
+end
+
+return R15RigUtil

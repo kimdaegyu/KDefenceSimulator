@@ -7,7 +7,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local EnemyData = require(Shared:WaitForChild("EnemyData"))
+local Data = Shared:WaitForChild("Data")
+local UnitData = require(Data:WaitForChild("UnitData"))
 
 local CombatService = {}
 
@@ -25,13 +26,13 @@ function CombatService.applyDamage(unitId: string, damage: number, currentHealth
 	return newHealth, isDead
 end
 
-function CombatService.getUnitMaxHealth(unitId: string): number?
-	local stats = EnemyData.getEnemy(unitId)
-	if stats == nil then
+function CombatService.getUnitMaxHealth(unitType: string): number?
+	local unitStats = UnitData.getUnit(unitType)
+	if unitStats == nil then
 		return nil
 	end
 
-	return stats.MaxHealth
+	return unitStats.Hp
 end
 
 return CombatService

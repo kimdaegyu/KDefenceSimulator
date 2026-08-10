@@ -12,11 +12,11 @@ local DataLoader = {}
 local TableFolder = script.Parent:WaitForChild("Table")
 
 local DATA_INSTANCES = {
-	Tower = "TowerDataSheet",
-	TowerModel = "TowerModelDataSheet",
-	TowerLevel = "TowerLevelDataSheet",
-	Enemy = "EnemyDataSheet",
+	Unit = "UnitDataSheet",
+	UnitModel = "UnitModelDataSheet",
+	UnitLevel = "UnitLevelDataSheet",
 	Grade = "GradeDataSheet",
+	Stage = "StageDataSheet",
 	StageSummon = "StageSummonDataSheet",
 }
 
@@ -117,36 +117,16 @@ local function parseTeamType(value: string, rowId: string): Enums.TeamType
 	return teamType
 end
 
-local function parsePositionXZ(value: string, rowId: string): Vector3
-	local xValue: string? = nil
-	local zValue: string? = nil
-
-	for token in string.gmatch(value, "([^|]+)") do
-		local trimmedToken = string.gsub(token, "^[%s]+", ""):gsub("[%s]+$", "")
-		if trimmedToken == "" then
-			continue
-		end
-
-		if xValue == nil then
-			xValue = trimmedToken
-		elseif zValue == nil then
-			zValue = trimmedToken
-		else
-			error(`[DataLoader] Invalid Position in row '{rowId}': {value} (expected x|z)`)
-		end
+local function parseBaseTowerType(value: string, rowId: string): Enums.BaseTowerType
+	local baseTowerType = Enums.parseBaseTowerType(value)
+	if baseTowerType == nil then
+		error(`[DataLoader] Invalid BaseTowerType in row '{rowId}': {value} (expected MainTower | LeftTower | RightTower)`)
 	end
 
-	if xValue == nil or zValue == nil then
-		error(`[DataLoader] Invalid Position in row '{rowId}': {value} (expected x|z)`)
-	end
-
-	local x = parseNumber(xValue, "PositionX", rowId)
-	local z = parseNumber(zValue, "PositionZ", rowId)
-
-	return Vector3.new(x, 0, z)
+	return baseTowerType
 end
 
-function DataLoader.loadTowerRows(): { [string]: {
+function DataLoader.loadUnitRows(): { [string]: {
 	NameKey: string,
 	Cost: number,
 	Range: number,
@@ -157,14 +137,14 @@ function DataLoader.loadTowerRows(): { [string]: {
 	AttackType: Enums.AttackType,
 	MoveType: Enums.MoveType,
 } }
-	local csvContent = getCsvContent(DATA_INSTANCES.Tower)
+	local csvContent = getCsvContent(DATA_INSTANCES.Unit)
 	local parsedRows = CsvParser.parse(csvContent)
-	local towers = {}
+	local units = {}
 
 	for _, row in parsedRows do
 		local id = requireField(row, "Id", "unknown")
 
-		towers[id] = {
+		units[id] = {
 			NameKey = requireField(row, "NameKey", id),
 			Cost = parseNumber(requireField(row, "Cost", id), "Cost", id),
 			Range = parseNumber(requireField(row, "Range", id), "Range", id),
@@ -177,10 +157,10 @@ function DataLoader.loadTowerRows(): { [string]: {
 		}
 	end
 
-	return towers
+	return units
 end
 
-function DataLoader.loadTowerModelRows(): { [string]: {
+function DataLoader.loadUnitModelRows(): { [string]: {
 	ShirtID: number,
 	PantsID: number,
 	FaceID: number,
@@ -192,7 +172,7 @@ function DataLoader.loadTowerModelRows(): { [string]: {
 	Anim_Death: number,
 	ProjectileID: string?,
 } }
-	local csvContent = getCsvContent(DATA_INSTANCES.TowerModel)
+	local csvContent = getCsvContent(DATA_INSTANCES.UnitModel)
 	local parsedRows = CsvParser.parse(csvContent)
 	local models = {}
 
@@ -216,10 +196,10 @@ function DataLoader.loadTowerModelRows(): { [string]: {
 	return models
 end
 
-function DataLoader.loadTowerLevelRows(): { [number]: {
+function DataLoader.loadUnitLevelRows(): { [number]: {
 	StatValue: number,
 } }
-	local csvContent = getCsvContent(DATA_INSTANCES.TowerLevel)
+	local csvContent = getCsvContent(DATA_INSTANCES.UnitLevel)
 	local parsedRows = CsvParser.parse(csvContent)
 	local levels = {}
 
@@ -232,30 +212,6 @@ function DataLoader.loadTowerLevelRows(): { [number]: {
 	end
 
 	return levels
-end
-
-function DataLoader.loadEnemyRows(): { [string]: {
-	NameKey: string,
-	MaxHealth: number,
-	Speed: number,
-	Reward: number,
-} }
-	local csvContent = getCsvContent(DATA_INSTANCES.Enemy)
-	local parsedRows = CsvParser.parse(csvContent)
-	local enemies = {}
-
-	for _, row in parsedRows do
-		local id = requireField(row, "Id", "unknown")
-
-		enemies[id] = {
-			NameKey = requireField(row, "NameKey", id),
-			MaxHealth = parseNumber(requireField(row, "MaxHealth", id), "MaxHealth", id),
-			Speed = parseNumber(requireField(row, "Speed", id), "Speed", id),
-			Reward = parseNumber(requireField(row, "Reward", id), "Reward", id),
-		}
-	end
-
-	return enemies
 end
 
 function DataLoader.loadGradeRows(): { [string]: {
@@ -282,12 +238,32 @@ function DataLoader.loadGradeRows(): { [string]: {
 	return grades
 end
 
+function DataLoader.loadStageRows(): { [string]: {
+	NameKey: string,
+	ReqLevel: number,
+} }
+	local csvContent = getCsvContent(DATA_INSTANCES.Stage)
+	local parsedRows = CsvParser.parse(csvContent)
+	local stages = {}
+
+	for _, row in parsedRows do
+		local id = requireField(row, "Id", "unknown")
+
+		stages[id] = {
+			NameKey = requireField(row, "NameKey", id),
+			ReqLevel = parseNumber(requireField(row, "ReqLevel", id), "ReqLevel", id),
+		}
+	end
+
+	return stages
+end
+
 function DataLoader.loadStageSummonRows(): { [string]: {
 	{
 		SummonSec: number,
 		TeamType: Enums.TeamType,
-		Position: Vector3,
-		ReqLevel: number,
+		BaseTowerType: Enums.BaseTowerType,
+		UnitId: string,
 	}
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.StageSummon)
@@ -296,8 +272,8 @@ function DataLoader.loadStageSummonRows(): { [string]: {
 		{
 			SummonSec: number,
 			TeamType: Enums.TeamType,
-			Position: Vector3,
-			ReqLevel: number,
+			BaseTowerType: Enums.BaseTowerType,
+			UnitId: string,
 		}
 	} } = {}
 
@@ -308,8 +284,8 @@ function DataLoader.loadStageSummonRows(): { [string]: {
 		local entry = {
 			SummonSec = parseNumber(requireField(row, "SummonSec", rowId), "SummonSec", rowId),
 			TeamType = parseTeamType(requireField(row, "TeamType", rowId), rowId),
-			Position = parsePositionXZ(requireField(row, "Position", rowId), rowId),
-			ReqLevel = parseNumber(requireField(row, "ReqLevel", rowId), "ReqLevel", rowId),
+			BaseTowerType = parseBaseTowerType(requireField(row, "BaseTowerType", rowId), rowId),
+			UnitId = requireField(row, "UnitId", rowId),
 		}
 
 		if stages[stageId] == nil then

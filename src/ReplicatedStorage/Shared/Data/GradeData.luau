@@ -4,9 +4,10 @@
 	역할: 유닛 등급 Config. GradeDataSheet.csv에서 스탯을 로드합니다.
 ]]
 
-local CommonUtil = require(script.Parent:WaitForChild("Util"):WaitForChild("CommonUtil"))
-local DataLoader = require(script.Parent:WaitForChild("DataLoader"))
-local Localization = require(script.Parent:WaitForChild("Localization"))
+local Shared = script.Parent.Parent
+local CommonUtil = require(Shared:WaitForChild("Util"):WaitForChild("CommonUtil"))
+local DataLoader = require(Shared:WaitForChild("DataLoader"))
+local Localization = require(Shared:WaitForChild("Localization"))
 
 export type GradeStats = {
 	NameKey: string,

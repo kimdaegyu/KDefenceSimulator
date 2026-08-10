@@ -8,6 +8,8 @@
 export type AttackType = "All" | "Ground"
 export type MoveType = "Base" | "Fix" | "Walk" | "Fly" | "Fire"
 export type TeamType = "Blue" | "Red"
+export type UnitState = "Idle" | "Moving" | "Attacking" | "Dead"
+export type BaseTowerType = "MainTower" | "LeftTower" | "RightTower"
 
 local Enums = {}
 
@@ -32,6 +34,21 @@ Enums.TeamType = {
 	Red = "Red" :: TeamType,
 }
 
+-- 유닛 상태: 대기, 이동, 공격, 사망
+Enums.UnitState = {
+	Idle = "Idle" :: UnitState,
+	Moving = "Moving" :: UnitState,
+	Attacking = "Attacking" :: UnitState,
+	Dead = "Dead" :: UnitState,
+}
+
+-- 초기 배치 타워 타입
+Enums.BaseTowerType = {
+	MainTower = "MainTower" :: BaseTowerType,
+	LeftTower = "LeftTower" :: BaseTowerType,
+	RightTower = "RightTower" :: BaseTowerType,
+}
+
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
 	All = "All",
 	Ground = "Ground",
@@ -50,6 +67,19 @@ local VALID_TEAM_TYPES: { [string]: TeamType } = {
 	Red = "Red",
 }
 
+local VALID_UNIT_STATES: { [string]: UnitState } = {
+	Idle = "Idle",
+	Moving = "Moving",
+	Attacking = "Attacking",
+	Dead = "Dead",
+}
+
+local VALID_BASE_TOWER_TYPES: { [string]: BaseTowerType } = {
+	MainTower = "MainTower",
+	LeftTower = "LeftTower",
+	RightTower = "RightTower",
+}
+
 function Enums.parseAttackType(value: string): AttackType?
 	return VALID_ATTACK_TYPES[value]
 end
@@ -60,6 +90,14 @@ end
 
 function Enums.parseTeamType(value: string): TeamType?
 	return VALID_TEAM_TYPES[value]
+end
+
+function Enums.parseUnitState(value: string): UnitState?
+	return VALID_UNIT_STATES[value]
+end
+
+function Enums.parseBaseTowerType(value: string): BaseTowerType?
+	return VALID_BASE_TOWER_TYPES[value]
 end
 
 function Enums.getOpposingTeamType(teamType: TeamType): TeamType

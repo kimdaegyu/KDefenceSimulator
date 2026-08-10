@@ -6,6 +6,7 @@
 	      - 각도: 캐릭터를 바라보는 방향 고정 (회전 없음)
 ]]
 
+--[[
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -14,7 +15,7 @@ local player = Players.LocalPlayer
 local camera = Workspace.CurrentCamera
 
 -- 캐릭터 기준 카메라 오프셋 (월드 좌표, 회전 없음)
-local OFFSET_UP = 60
+local OFFSET_UP = 80
 local OFFSET_BACK = 10 -- Roblox 기준 뒤쪽(+Z)
 
 local followTarget: BasePart? = nil
@@ -78,6 +79,7 @@ RunService:BindToRenderStep("FollowCamera", Enum.RenderPriority.Camera.Value + 1
 	applyFollowCamera()
 end)
 
+
 player.CharacterAdded:Connect(onCharacterAdded)
 player.CharacterRemoving:Connect(onCharacterRemoving)
 
@@ -88,3 +90,4 @@ end)
 if player.Character then
 	onCharacterAdded(player.Character)
 end
+]]

@@ -1,0 +1,6 @@
+# Edit UnitDataSheet.csv, then run: scripts/sync-data.ps1,,,,,,,,
+Id,NameKey,Cost,Range,AggroRadius,Damage,Hp,FireRate,AttackType,MoveType
+MainTower,Unit.MainTower.Name,0,20,20,10,200,1,All,Base
+SubTower,Unit.SubTower.Name,0,15,15,5,150,1,All,Base
+Basic,Tower.Basic.Name,100,3,15,10,120,1,Ground,Walk
+Sniper,Tower.Sniper.Name,250,10,15,40,80,0.5,All,Walk
