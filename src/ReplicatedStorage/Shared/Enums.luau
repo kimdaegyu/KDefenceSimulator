@@ -9,7 +9,8 @@ export type AttackType = "All" | "Ground"
 export type MoveType = "Base" | "Fix" | "Walk" | "Fly" | "Fire"
 export type TeamType = "Blue" | "Red"
 export type UnitState = "Idle" | "Moving" | "Attacking" | "Dead"
-export type BaseTowerType = "MainTower" | "LeftTower" | "RightTower"
+export type BaseTowerType = "MainTower" | "LeftTower" | "RightTower" | "Unit"
+export type SummonPositionType = "Left" | "Right"
 
 local Enums = {}
 
@@ -47,6 +48,13 @@ Enums.BaseTowerType = {
 	MainTower = "MainTower" :: BaseTowerType,
 	LeftTower = "LeftTower" :: BaseTowerType,
 	RightTower = "RightTower" :: BaseTowerType,
+	Unit = "Unit" :: BaseTowerType,
+}
+
+-- 소환 위치 타입: 좌/우 레인
+Enums.SummonPositionType = {
+	Left = "Left" :: SummonPositionType,
+	Right = "Right" :: SummonPositionType,
 }
 
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
@@ -78,6 +86,12 @@ local VALID_BASE_TOWER_TYPES: { [string]: BaseTowerType } = {
 	MainTower = "MainTower",
 	LeftTower = "LeftTower",
 	RightTower = "RightTower",
+	Unit = "Unit",
+}
+
+local VALID_SUMMON_POSITION_TYPES: { [string]: SummonPositionType } = {
+	Left = "Left",
+	Right = "Right",
 }
 
 function Enums.parseAttackType(value: string): AttackType?
@@ -98,6 +112,10 @@ end
 
 function Enums.parseBaseTowerType(value: string): BaseTowerType?
 	return VALID_BASE_TOWER_TYPES[value]
+end
+
+function Enums.parseSummonPositionType(value: string): SummonPositionType?
+	return VALID_SUMMON_POSITION_TYPES[value]
 end
 
 function Enums.getOpposingTeamType(teamType: TeamType): TeamType

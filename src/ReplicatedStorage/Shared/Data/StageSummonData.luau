@@ -13,6 +13,7 @@ export type StageSummonEntry = {
 	TeamType: Enums.TeamType,
 	BaseTowerType: Enums.BaseTowerType,
 	UnitId: string,
+	SummonPositionType: Enums.SummonPositionType?,
 }
 
 local StageSummonData = {}

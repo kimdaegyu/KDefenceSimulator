@@ -5,10 +5,10 @@
 
 	흐름:
 	  1. init(stageId)로 초기화. StageSummonData에서 해당 스테이지의 소환 목록을 읽습니다.
-	  2. SummonSec == 0 인 항목은 즉시, 그 외에는 SummonSec 후에 팀·타워 위치에 배치합니다.
-	  3. 타워 유닛은 Workspace.Map.{RedFaction|BlueFaction}.{MainTower|LeftTower|RightTower}
-	     Part(또는 Model) 윗면 위에 배치되며, 유닛 HP가 곧 타워 HP입니다. 유닛 제거 시 타워도 제거됩니다.
-	  4. Red 유닛은 Orientation.Y = 180 (Blue 방향), Blue 유닛은 Orientation.Y = 0 (Red 방향).
+	  2. SummonSec == 0 인 항목은 즉시, 그 외에는 SummonSec 후에 배치합니다.
+	  3. BaseTowerType 이 타워(Main/Left/Right)면 해당 타워 Part 위에 배치합니다.
+	  4. BaseTowerType 이 Unit 이면 Workspace.Map.SummonPosition.{Left|Right} 에 배치합니다.
+	  5. Red 유닛은 Orientation.Y = 180 (Blue 방향), Blue 유닛은 Orientation.Y = 0 (Red 방향).
 
 	승패 규칙:
 	  - 상대 팀 MainTower를 먼저 제거하면 즉시 승리
@@ -24,8 +24,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
-type TeamType = "Blue" | "Red"
-type BaseTowerType = "MainTower" | "LeftTower" | "RightTower"
+type TeamType = Enums.TeamType
+type BaseTowerType = Enums.BaseTowerType
+type SummonPositionType = Enums.SummonPositionType
 local StageSummonData = require(Data:WaitForChild("StageSummonData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 
@@ -57,6 +58,7 @@ local MAP_LOAD_TIMEOUT = 30
 local TOWER_STAND_SURFACE_Y = 5
 
 local MAP_LOAD_FACTION_FOLDERS = { "RedFaction", "BlueFaction" }
+local SUMMON_POSITION_FOLDER_NAME = "SummonPosition"
 
 local FACTION_FOLDER_NAMES: { [TeamType]: string } = {
 	Blue = "BlueFaction",
@@ -128,6 +130,44 @@ local function getTowerObject(teamType: TeamType, baseTowerType: BaseTowerType, 
 	end
 
 	return towerObject
+end
+
+local function getSummonPositionPart(
+	summonPositionType: SummonPositionType,
+	shouldWait: boolean?
+): BasePart?
+	local map = Workspace:FindFirstChild("Map")
+	if map == nil then
+		if shouldWait then
+			map = Workspace:WaitForChild("Map", MAP_LOAD_TIMEOUT)
+		end
+		if map == nil then
+			warn("[InGameService] Workspace.Map not found.")
+			return nil
+		end
+	end
+
+	local summonFolder = map:FindFirstChild(SUMMON_POSITION_FOLDER_NAME)
+	if summonFolder == nil and shouldWait then
+		summonFolder = map:WaitForChild(SUMMON_POSITION_FOLDER_NAME, MAP_LOAD_TIMEOUT)
+	end
+	if summonFolder == nil then
+		warn(`[InGameService] Workspace.Map.{SUMMON_POSITION_FOLDER_NAME} not found.`)
+		return nil
+	end
+
+	local summonPart = summonFolder:FindFirstChild(summonPositionType)
+	if summonPart == nil and shouldWait then
+		summonPart = summonFolder:WaitForChild(summonPositionType, MAP_LOAD_TIMEOUT)
+	end
+	if summonPart == nil or not summonPart:IsA("BasePart") then
+		warn(
+			`[InGameService] Summon position part '{summonPositionType}' not found under {summonFolder:GetFullName()}.`
+		)
+		return nil
+	end
+
+	return summonPart
 end
 
 local function waitForInitialMap(): boolean
@@ -229,16 +269,44 @@ local function getUnitFeetBottomY(model: Model): number?
 	return lowestY
 end
 
-local function placeUnitOnTower(model: Model?, towerObject: Instance, yawDegrees: number)
-	if model == nil then
-		return
+local function getMapGroundSurfaceY(standX: number, standZ: number): number
+	-- SummonPosition 마커 Part 가 아닌 실제 지면을 Raycast 로 찾습니다.
+	local rayOrigin = Vector3.new(standX, 200, standZ)
+	local rayDirection = Vector3.new(0, -400, 0)
+
+	local excludeInstances: { Instance } = {}
+	local map = Workspace:FindFirstChild("Map")
+	if map ~= nil then
+		local summonFolder = map:FindFirstChild(SUMMON_POSITION_FOLDER_NAME)
+		if summonFolder ~= nil then
+			table.insert(excludeInstances, summonFolder)
+		end
 	end
 
-	local towerStandPosition = getTowerStandPosition(towerObject)
-	local standX = towerStandPosition.X
-	local standZ = towerStandPosition.Z
-	local surfaceY = getTowerSurfaceY(towerObject, standX, standZ)
+	local unitsFolder = Workspace:FindFirstChild("Units")
+	if unitsFolder ~= nil then
+		table.insert(excludeInstances, unitsFolder)
+	end
 
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = excludeInstances
+
+	local hit = Workspace:Raycast(rayOrigin, rayDirection, params)
+	if hit ~= nil then
+		return hit.Position.Y
+	end
+
+	return TOWER_STAND_SURFACE_Y
+end
+
+local function alignUnitFeetToSurface(
+	model: Model,
+	standX: number,
+	standZ: number,
+	surfaceY: number,
+	yawDegrees: number
+)
 	local rootPart = model:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 
@@ -254,24 +322,47 @@ local function placeUnitOnTower(model: Model?, towerObject: Instance, yawDegrees
 		task.wait()
 	end
 
-	-- 1) 타워 위에 임시 배치
 	model:PivotTo(buildUnitPlacementCFrame(Vector3.new(standX, surfaceY + 50, standZ), yawDegrees))
 
-	-- 2) 발 Part → HipHeight → BoundingBox 순으로 발바닥 Y 를 구해 surfaceY 에 맞춥니다.
-	local bottomY = getUnitFeetBottomY(model)
-	if bottomY == nil and humanoid ~= nil and humanoid.HipHeight > 0 then
+	local feetBottomY = getUnitFeetBottomY(model)
+	if feetBottomY == nil and humanoid ~= nil and humanoid.HipHeight > 0 then
 		local rootY = surfaceY + humanoid.HipHeight
 		model:PivotTo(buildUnitPlacementCFrame(Vector3.new(standX, rootY, standZ), yawDegrees))
 		return
 	end
 
-	if bottomY == nil then
+	local bottomY: number
+	if feetBottomY == nil then
 		local boundingCFrame, boundingSize = model:GetBoundingBox()
 		bottomY = boundingCFrame.Position.Y - boundingSize.Y * 0.5
+	else
+		bottomY = feetBottomY
 	end
 
 	local rootY = model:GetPivot().Position.Y + (surfaceY - bottomY)
 	model:PivotTo(buildUnitPlacementCFrame(Vector3.new(standX, rootY, standZ), yawDegrees))
+end
+
+local function placeUnitOnTower(model: Model?, towerObject: Instance, yawDegrees: number)
+	if model == nil then
+		return
+	end
+
+	local towerStandPosition = getTowerStandPosition(towerObject)
+	local standX = towerStandPosition.X
+	local standZ = towerStandPosition.Z
+	local surfaceY = getTowerSurfaceY(towerObject, standX, standZ)
+
+	alignUnitFeetToSurface(model, standX, standZ, surfaceY, yawDegrees)
+end
+
+local function placeUnitOnGround(model: Model?, standX: number, standZ: number, yawDegrees: number)
+	if model == nil then
+		return
+	end
+
+	local surfaceY = getMapGroundSurfaceY(standX, standZ)
+	alignUnitFeetToSurface(model, standX, standZ, surfaceY, yawDegrees)
 end
 
 local function getTowerUnitHp(unitId: string): number
@@ -281,6 +372,15 @@ local function getTowerUnitHp(unitId: string): number
 	end
 
 	return DEFAULT_TOWER_HP
+end
+
+local function getUnitMoveType(unitId: string): Enums.MoveType
+	local unitStats = UnitData.getUnit(unitId)
+	if unitStats ~= nil then
+		return unitStats.MoveType
+	end
+
+	return Enums.MoveType.Walk
 end
 
 local function countAliveTowers(teamType: TeamType): number
@@ -492,6 +592,65 @@ local function spawnTowerUnit(
 	}
 end
 
+local function spawnStageUnit(
+	stageId: string,
+	entry: StageSummonData.StageSummonEntry,
+	index: number,
+	shouldWaitForMap: boolean?
+)
+	local summonPositionType = entry.SummonPositionType
+	if summonPositionType == nil then
+		warn(`[InGameService] Stage unit summon #{index} in '{stageId}' is missing SummonPositionType.`)
+		return
+	end
+
+	local summonPart = getSummonPositionPart(summonPositionType :: SummonPositionType, shouldWaitForMap)
+	if summonPart == nil then
+		return
+	end
+
+	local instanceId = `{stageId}_{entry.TeamType}_Unit_{summonPositionType}_{index}`
+	local model = UnitModelService.createUnitModel(entry.UnitId, instanceId)
+	if model == nil then
+		warn(`[InGameService] Failed to create stage unit model '{instanceId}'.`)
+		return
+	end
+
+	UnitModelService.publishUnitModel(model)
+
+	local standX = summonPart.Position.X
+	local standZ = summonPart.Position.Z
+	placeUnitOnGround(model, standX, standZ, TEAM_YAW_DEGREES[entry.TeamType])
+
+	local spawnedUnit = UnitManager.SpawnUnit({
+		InstanceId = instanceId,
+		UnitType = entry.UnitId,
+		Position = model:GetPivot().Position,
+		MaxHealth = getTowerUnitHp(entry.UnitId),
+		MoveType = getUnitMoveType(entry.UnitId),
+		TeamType = entry.TeamType,
+		Model = model,
+	})
+
+	if spawnedUnit == nil then
+		warn(`[InGameService] Failed to spawn stage unit '{instanceId}'.`)
+		model:Destroy()
+	end
+end
+
+local function dispatchStageSummon(
+	stageId: string,
+	entry: StageSummonData.StageSummonEntry,
+	index: number,
+	shouldWaitForMap: boolean?
+)
+	if entry.BaseTowerType == Enums.BaseTowerType.Unit then
+		spawnStageUnit(stageId, entry, index, shouldWaitForMap)
+	else
+		spawnTowerUnit(stageId, entry, index, shouldWaitForMap)
+	end
+end
+
 function InGameService.init(stageId: string)
 	InGameService.CurrentStageId = stageId
 	InGameService.MatchResult = nil
@@ -524,7 +683,7 @@ function InGameService.init(stageId: string)
 	if #immediateSummons > 0 then
 		if waitForInitialMap() then
 			for _, summon in immediateSummons do
-				spawnTowerUnit(stageId, summon.Entry, summon.Index, false)
+				dispatchStageSummon(stageId, summon.Entry, summon.Index, false)
 			end
 		end
 	end
@@ -537,7 +696,7 @@ function InGameService.init(stageId: string)
 		local summonIndex = summon.Index
 		local thread = task.delay(summonEntry.SummonSec, function()
 			if InGameService.IsMatchActive then
-				spawnTowerUnit(stageId, summonEntry, summonIndex, true)
+				dispatchStageSummon(stageId, summonEntry, summonIndex, true)
 			end
 		end)
 		table.insert(scheduledThreads, thread)

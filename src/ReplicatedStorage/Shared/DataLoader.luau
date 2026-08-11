@@ -120,10 +120,24 @@ end
 local function parseBaseTowerType(value: string, rowId: string): Enums.BaseTowerType
 	local baseTowerType = Enums.parseBaseTowerType(value)
 	if baseTowerType == nil then
-		error(`[DataLoader] Invalid BaseTowerType in row '{rowId}': {value} (expected MainTower | LeftTower | RightTower)`)
+		error(`[DataLoader] Invalid BaseTowerType in row '{rowId}': {value} (expected MainTower | LeftTower | RightTower | Unit)`)
 	end
 
 	return baseTowerType
+end
+
+local function parseOptionalSummonPositionType(value: string, rowId: string): Enums.SummonPositionType?
+	local trimmed = string.gsub(value, "^%s*(.-)%s*$", "%1")
+	if trimmed == "" or trimmed == "None" or trimmed == "NULL" then
+		return nil
+	end
+
+	local summonPositionType = Enums.parseSummonPositionType(trimmed)
+	if summonPositionType == nil then
+		error(`[DataLoader] Invalid SummonPositionType in row '{rowId}': {value} (expected Left | Right)`)
+	end
+
+	return summonPositionType
 end
 
 function DataLoader.loadUnitRows(): { [string]: {
@@ -264,6 +278,7 @@ function DataLoader.loadStageSummonRows(): { [string]: {
 		TeamType: Enums.TeamType,
 		BaseTowerType: Enums.BaseTowerType,
 		UnitId: string,
+		SummonPositionType: Enums.SummonPositionType?,
 	}
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.StageSummon)
@@ -274,6 +289,7 @@ function DataLoader.loadStageSummonRows(): { [string]: {
 			TeamType: Enums.TeamType,
 			BaseTowerType: Enums.BaseTowerType,
 			UnitId: string,
+			SummonPositionType: Enums.SummonPositionType?,
 		}
 	} } = {}
 
@@ -286,6 +302,7 @@ function DataLoader.loadStageSummonRows(): { [string]: {
 			TeamType = parseTeamType(requireField(row, "TeamType", rowId), rowId),
 			BaseTowerType = parseBaseTowerType(requireField(row, "BaseTowerType", rowId), rowId),
 			UnitId = requireField(row, "UnitId", rowId),
+			SummonPositionType = parseOptionalSummonPositionType(row.SummonPositionType or "", rowId),
 		}
 
 		if stages[stageId] == nil then
