@@ -5,19 +5,22 @@
 	      CSV에 새 타입 값을 추가할 때 이 모듈의 정의·파서도 함께 갱신하세요.
 ]]
 
-export type AttackType = "All" | "Ground"
+export type AttackType = "All" | "Ground" | "Tower"
 export type MoveType = "Base" | "Fix" | "Walk" | "Fly" | "Fire"
 export type TeamType = "Blue" | "Red"
-export type UnitState = "Idle" | "Moving" | "Attacking" | "Dead"
-export type BaseTowerType = "MainTower" | "LeftTower" | "RightTower" | "Unit"
+export type UnitState = "Idle" | "Moving" | "Attacking" | "Dead" | "Stunned"
+export type BaseTowerType = "MainTower" | "LeftTower" | "RightTower" | "Unit" | "NormalTower"
 export type SummonPositionType = "Left" | "Right"
+export type RangeType = "Melee" | "Ranged"
+export type DamageType = "Single" | "Multi"
 
 local Enums = {}
 
 -- 공격 타입: 타겟팅 가능한 대상 범위
 Enums.AttackType = {
-	All = "All" :: AttackType, -- 지상·공중 모두 타겟팅 가능
-	Ground = "Ground" :: AttackType, -- 지상 유닛만 타겟팅 가능
+	All = "All" :: AttackType, -- 모두 타겟팅 가능
+	Ground = "Ground" :: AttackType, -- Fly 제외 타겟팅 가능
+	Tower = "Tower" :: AttackType, -- Base, Fix 만 타겟팅 가능
 }
 
 -- 이동 타입: 배치·이동 AI 동작 방식
@@ -35,20 +38,22 @@ Enums.TeamType = {
 	Red = "Red" :: TeamType,
 }
 
--- 유닛 상태: 대기, 이동, 공격, 사망
+-- 유닛 상태: 대기, 이동, 공격, 사망, 기절
 Enums.UnitState = {
 	Idle = "Idle" :: UnitState,
 	Moving = "Moving" :: UnitState,
 	Attacking = "Attacking" :: UnitState,
 	Dead = "Dead" :: UnitState,
+	Stunned = "Stunned" :: UnitState,
 }
 
--- 초기 배치 타워 타입
+-- 타워/소환 배치 타입
 Enums.BaseTowerType = {
-	MainTower = "MainTower" :: BaseTowerType,
-	LeftTower = "LeftTower" :: BaseTowerType,
-	RightTower = "RightTower" :: BaseTowerType,
-	Unit = "Unit" :: BaseTowerType,
+	MainTower = "MainTower" :: BaseTowerType, -- 시작 시 Main 타워 위치
+	LeftTower = "LeftTower" :: BaseTowerType, -- 시작 시 Left 타워 위치
+	RightTower = "RightTower" :: BaseTowerType, -- 시작 시 Right 타워 위치
+	Unit = "Unit" :: BaseTowerType, -- SummonPosition 기준 유닛 소환
+	NormalTower = "NormalTower" :: BaseTowerType, -- 인게임 시작 후 배치되는 타워
 }
 
 -- 소환 위치 타입: 좌/우 레인
@@ -57,9 +62,22 @@ Enums.SummonPositionType = {
 	Right = "Right" :: SummonPositionType,
 }
 
+-- 사거리 타입: 근거리 / 원거리
+Enums.RangeType = {
+	Melee = "Melee" :: RangeType, -- 근거리
+	Ranged = "Ranged" :: RangeType, -- 원거리
+}
+
+-- 데미지 타입: 단일 / 광역
+Enums.DamageType = {
+	Single = "Single" :: DamageType, -- 단일 데미지
+	Multi = "Multi" :: DamageType, -- 광역 데미지
+}
+
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
 	All = "All",
 	Ground = "Ground",
+	Tower = "Tower",
 }
 
 local VALID_MOVE_TYPES: { [string]: MoveType } = {
@@ -80,6 +98,7 @@ local VALID_UNIT_STATES: { [string]: UnitState } = {
 	Moving = "Moving",
 	Attacking = "Attacking",
 	Dead = "Dead",
+	Stunned = "Stunned",
 }
 
 local VALID_BASE_TOWER_TYPES: { [string]: BaseTowerType } = {
@@ -87,11 +106,22 @@ local VALID_BASE_TOWER_TYPES: { [string]: BaseTowerType } = {
 	LeftTower = "LeftTower",
 	RightTower = "RightTower",
 	Unit = "Unit",
+	NormalTower = "NormalTower",
 }
 
 local VALID_SUMMON_POSITION_TYPES: { [string]: SummonPositionType } = {
 	Left = "Left",
 	Right = "Right",
+}
+
+local VALID_RANGE_TYPES: { [string]: RangeType } = {
+	Melee = "Melee",
+	Ranged = "Ranged",
+}
+
+local VALID_DAMAGE_TYPES: { [string]: DamageType } = {
+	Single = "Single",
+	Multi = "Multi",
 }
 
 function Enums.parseAttackType(value: string): AttackType?
@@ -116,6 +146,14 @@ end
 
 function Enums.parseSummonPositionType(value: string): SummonPositionType?
 	return VALID_SUMMON_POSITION_TYPES[value]
+end
+
+function Enums.parseRangeType(value: string): RangeType?
+	return VALID_RANGE_TYPES[value]
+end
+
+function Enums.parseDamageType(value: string): DamageType?
+	return VALID_DAMAGE_TYPES[value]
 end
 
 function Enums.getOpposingTeamType(teamType: TeamType): TeamType

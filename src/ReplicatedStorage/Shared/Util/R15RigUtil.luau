@@ -1,7 +1,9 @@
 --!strict
 --[[
 	R15RigUtil
-	역할: 표준 R15 BlockAvatar Motor6D 조인트 검증·보정 (서버 전용).
+	역할: 표준 R15 Motor6D 조인트 검증·Humanoid 설정 (서버 전용).
+	      R15 Mesh Avatar(2016) 생성 시 조인트 C0/C1 은 CreateHumanoidModelFromDescription
+	      결과를 유지하고, 누락된 Motor6D 만 보정합니다.
 	      클라이언트는 서버에서 구성된 리그가 복제되므로 이 모듈을 호출하지 않습니다.
 ]]
 
@@ -9,6 +11,7 @@ export type JointDefinition = {
 	Name: string,
 	Part0Name: string,
 	Part1Name: string,
+	-- 누락 Motor 생성 시에만 사용하는 폴백 (Mesh Avatar 기존 조인트는 덮어쓰지 않음)
 	C0: CFrame,
 	C1: CFrame,
 }
@@ -136,21 +139,29 @@ local function ensureMotor6D(model: Model, joint: JointDefinition): boolean
 	end
 
 	local motor = part1:FindFirstChild(joint.Name)
-	if motor == nil or not motor:IsA("Motor6D") then
-		if motor ~= nil then
-			motor:Destroy()
+	if motor ~= nil and motor:IsA("Motor6D") then
+		local motor6D = motor :: Motor6D
+		-- Mesh Avatar 등 생성기 조인트는 C0/C1 을 유지하고 Part 연결만 보정합니다.
+		if motor6D.Part0 ~= part0 then
+			motor6D.Part0 = part0
 		end
-
-		motor = Instance.new("Motor6D")
-		motor.Name = joint.Name
-		motor.Parent = part1
+		if motor6D.Part1 ~= part1 then
+			motor6D.Part1 = part1
+		end
+		return true
 	end
 
-	local motor6D = motor :: Motor6D
-	motor6D.Part0 = part0
-	motor6D.Part1 = part1
-	motor6D.C0 = joint.C0
-	motor6D.C1 = joint.C1
+	if motor ~= nil then
+		motor:Destroy()
+	end
+
+	local created = Instance.new("Motor6D")
+	created.Name = joint.Name
+	created.Part0 = part0
+	created.Part1 = part1
+	created.C0 = joint.C0
+	created.C1 = joint.C1
+	created.Parent = part1
 
 	return true
 end

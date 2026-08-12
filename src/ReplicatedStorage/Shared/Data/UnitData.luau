@@ -19,6 +19,14 @@ export type UnitStats = {
 	FireRate: number,
 	AttackType: Enums.AttackType,
 	MoveType: Enums.MoveType,
+	Speed: number,
+	RangeType: Enums.RangeType,
+	-- 공격 애니메이션 진행률(0~1). Melee 데미지 적용 / Ranged 발사 시점
+	DamageRate: number,
+	ProjectileSpeed: number,
+	DamageType: Enums.DamageType,
+	-- 발사체 광역 데미지 범위. DamageType=Single 이면 0
+	ProjectileDamageRange: number,
 }
 
 local UnitData = {}

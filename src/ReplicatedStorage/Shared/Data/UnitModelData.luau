@@ -1,7 +1,7 @@
 --!strict
 --[[
 	UnitModelData
-	역할: 유닛 R15 BlockAvatar 외형·애니메이션 Config. UnitModelDataSheet.csv에서 로드합니다.
+	역할: 유닛 R15 Mesh Avatar(2016) 외형·애니메이션 Config. UnitModelDataSheet.csv에서 로드합니다.
 	      FaceID 는 Dynamic Head Face Animation rbxassetid 입니다.
 ]]
 

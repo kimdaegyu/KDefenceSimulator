@@ -17,8 +17,6 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local UnitAnimationUtil = require(Util:WaitForChild("UnitAnimationUtil"))
 local UnitFaceUtil = require(Util:WaitForChild("UnitFaceUtil"))
 
-type UnitState = "Idle" | "Moving" | "Attacking" | "Dead"
-
 local AnimationController = {}
 
 local trackedModels: { [Model]: boolean } = {}
@@ -35,7 +33,17 @@ local function onUnitStateChanged(unitModel: Model)
 		return
 	end
 
-	UnitAnimationUtil.playStateAnimation(unitModel, parsedState :: UnitState)
+	UnitAnimationUtil.playStateAnimation(unitModel, parsedState)
+end
+
+-- FireRate 주기마다 서버가 AttackSwing 을 올려 공격 애니를 재시작합니다.
+local function onAttackSwingChanged(unitModel: Model)
+	local unitStateValue = unitModel:GetAttribute("UnitState")
+	if unitStateValue ~= Enums.UnitState.Attacking then
+		return
+	end
+
+	UnitAnimationUtil.playStateAnimation(unitModel, Enums.UnitState.Attacking)
 end
 
 local function waitForUnitHumanoid(unitModel: Model): Humanoid?
@@ -70,6 +78,10 @@ local function trackUnitModel(unitModel: Model)
 
 		unitModel:GetAttributeChangedSignal("UnitState"):Connect(function()
 			onUnitStateChanged(unitModel)
+		end)
+
+		unitModel:GetAttributeChangedSignal("AttackSwing"):Connect(function()
+			onAttackSwingChanged(unitModel)
 		end)
 
 		unitModel.Destroying:Connect(function()

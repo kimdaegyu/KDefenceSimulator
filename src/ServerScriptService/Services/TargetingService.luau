@@ -1,14 +1,17 @@
 --!strict
 --[[
 	TargetingService
-	역할: 유닛 타겟팅(사거리 내 적 탐색, 우선순위) 연산을 담당합니다.
+	역할: 시야(AggroRadius) 기반 타겟 탐색·고정(Lock)을 담당합니다.
 
-	AttackType 규칙:
-	  - Ground: MoveType이 'Fly'이거나 공중 상태(IsAirborne)인 유닛은 타겟팅 제외
-	  - All: 지상·공중 모든 유닛 타겟팅 가능
+	규칙:
+	  - 0.1초 주기로 시야 내 적 중 가장 가까운 대상을 첫 타겟으로 지정
+	  - 타겟은 사망 / 시야 이탈 / Stunned 전까지 유지 (Flipping 방지)
+	  - Stunned 시 타겟 리셋
 
-	TeamType 규칙:
-	  - Blue / Red 팀이 다를 때만 적대 관계로 타겟팅합니다.
+	AttackType:
+	  - All: 모두 가능
+	  - Ground: Fly / IsAirborne 제외
+	  - Tower: Base, Fix 만 가능
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -24,26 +27,64 @@ export type TargetCandidate = {
 	Distance: number,
 	MoveType: Enums.MoveType,
 	TeamType: Enums.TeamType,
-	IsAirborne: boolean?, -- MoveType과 무관하게 일시적으로 공중에 뜬 상태 (예: 넉백, 점프)
+	IsAirborne: boolean?,
+}
+
+-- 타겟팅 틱에 필요한 최소 유닛 스냅샷 (UnitManager 순환 참조 방지)
+export type TargetingUnit = {
+	Id: string,
+	UnitType: string,
+	Position: Vector3,
+	TeamType: Enums.TeamType?,
+	MoveType: Enums.MoveType?,
+	State: Enums.UnitState,
+	TargetId: string?,
+	IsAirborne: boolean?,
+	Health: number,
+	-- 타워 Cylinder 등. 어그로는 중심거리가 아닌 표면 거리 기준.
+	CollisionRadius: number?,
 }
 
 local TargetingService = {}
 
+-- 기본 시야 스캔 주기 (고정)
+local SIGHT_INTERVAL = 0.1
+local SPATIAL_CELL_SIZE = 20
+
+local lockedTargets: { [string]: string } = {}
+-- 레인 끝에서 AggroRadius 밖 타워를 향해 이동할 때 유지하는 목표물 잠금
+local objectiveTargets: { [string]: string } = {}
+local sightAccumulators: { [string]: number } = {}
+
+-- Spatial hash: cellKey -> { unitId, ... } (매 틱 재구축, 인스턴스 접근 없음)
+local spatialGrid: { [string]: { string } } = {}
+local unitIndex: { [string]: TargetingUnit } = {}
+
 function TargetingService.init()
-	-- TODO: 타겟 후보 갱신 주기 설정
+	table.clear(lockedTargets)
+	table.clear(objectiveTargets)
+	table.clear(sightAccumulators)
+	table.clear(spatialGrid)
+	table.clear(unitIndex)
+end
+
+function TargetingService.reset()
+	TargetingService.init()
 end
 
 function TargetingService.isHostile(attackerTeamType: Enums.TeamType, targetTeamType: Enums.TeamType): boolean
 	return attackerTeamType ~= targetTeamType
 end
 
--- AttackType 기준으로 해당 후보를 타겟팅할 수 있는지 판정합니다.
 function TargetingService.canTarget(attackType: Enums.AttackType, candidate: TargetCandidate): boolean
 	if attackType == Enums.AttackType.All then
 		return true
 	end
 
-	-- Ground: 공중 유닛 제외
+	if attackType == Enums.AttackType.Tower then
+		return candidate.MoveType == Enums.MoveType.Base or candidate.MoveType == Enums.MoveType.Fix
+	end
+
 	if candidate.MoveType == Enums.MoveType.Fly then
 		return false
 	end
@@ -55,24 +96,355 @@ function TargetingService.canTarget(attackType: Enums.AttackType, candidate: Tar
 	return true
 end
 
+local function distanceSquaredXZ(a: Vector3, b: Vector3): number
+	local dx = a.X - b.X
+	local dz = a.Z - b.Z
+	return dx * dx + dz * dz
+end
+
+-- 타워 등 CollisionRadius 를 반영한 표면까지 거리 (XZ).
+local function surfaceDistanceXZ(from: Vector3, to: Vector3, collisionRadius: number?): number
+	local centerDist = math.sqrt(distanceSquaredXZ(from, to))
+	local radius = collisionRadius or 0
+	return math.max(0, centerDist - radius)
+end
+
+local function cellKey(x: number, z: number): string
+	return `{math.floor(x / SPATIAL_CELL_SIZE)}_{math.floor(z / SPATIAL_CELL_SIZE)}`
+end
+
+local function rebuildSpatialGrid(units: { TargetingUnit })
+	table.clear(spatialGrid)
+	table.clear(unitIndex)
+
+	for _, unit in units do
+		if unit.Health <= 0 or unit.State == Enums.UnitState.Dead then
+			continue
+		end
+
+		unitIndex[unit.Id] = unit
+		local key = cellKey(unit.Position.X, unit.Position.Z)
+		local bucket = spatialGrid[key]
+		if bucket == nil then
+			bucket = {}
+			spatialGrid[key] = bucket
+		end
+		table.insert(bucket, unit.Id)
+	end
+end
+
+function TargetingService.getLockedTargetId(attackerId: string): string?
+	return lockedTargets[attackerId]
+end
+
+function TargetingService.clearTarget(attackerId: string)
+	lockedTargets[attackerId] = nil
+	objectiveTargets[attackerId] = nil
+	sightAccumulators[attackerId] = nil
+end
+
+-- 타겟만 해제하고 다음 틱에 즉시 재탐색하도록 시야 주기를 준비합니다.
+function TargetingService.releaseLockForRescan(attackerId: string)
+	lockedTargets[attackerId] = nil
+	objectiveTargets[attackerId] = nil
+	sightAccumulators[attackerId] = SIGHT_INTERVAL
+end
+
+local isAliveEnemy: (TargetingUnit, TargetingUnit, Enums.AttackType) -> boolean
+
+-- 즉시 시야 내 최단 적을 잠금. 레인 끝(Node_B1)에서 MainTower 즉시 포착용.
+function TargetingService.acquireNearestNow(unit: TargetingUnit, aggroRadius: number): string?
+	local nearestId = TargetingService.findNearestInSight(unit, aggroRadius)
+	if nearestId ~= nil then
+		lockedTargets[unit.Id] = nearestId
+		objectiveTargets[unit.Id] = nil
+		unit.TargetId = nearestId
+		sightAccumulators[unit.Id] = 0
+		return nearestId
+	end
+
+	lockedTargets[unit.Id] = nil
+	objectiveTargets[unit.Id] = nil
+	unit.TargetId = nil
+	return nil
+end
+
+-- 레인 마지막 Node에서 더 이동할 Node가 없을 때 가장 가까운 적 타워를 목표로 지정합니다.
+-- 일반 이동 중에는 AggroRadius 규칙을 유지하고, 경로 끝에서만 목표물 탐색 범위를 제한하지 않습니다.
+function TargetingService.acquireNearestObjectiveNow(unit: TargetingUnit): string?
+	local stats = UnitData.getUnit(unit.UnitType)
+	if stats == nil then
+		return nil
+	end
+
+	local nearestId: string? = nil
+	local nearestSurfaceDistance = math.huge
+
+	for candidateId, candidate in unitIndex do
+		local moveType = candidate.MoveType or Enums.MoveType.Walk
+		if moveType ~= Enums.MoveType.Base and moveType ~= Enums.MoveType.Fix then
+			continue
+		end
+
+		if not isAliveEnemy(unit, candidate, stats.AttackType) then
+			continue
+		end
+
+		local surfaceDistance =
+			surfaceDistanceXZ(unit.Position, candidate.Position, candidate.CollisionRadius)
+		if surfaceDistance < nearestSurfaceDistance then
+			nearestSurfaceDistance = surfaceDistance
+			nearestId = candidateId
+		end
+	end
+
+	if nearestId ~= nil then
+		lockedTargets[unit.Id] = nearestId
+		objectiveTargets[unit.Id] = nearestId
+		unit.TargetId = nearestId
+		sightAccumulators[unit.Id] = 0
+		return nearestId
+	end
+
+	lockedTargets[unit.Id] = nil
+	objectiveTargets[unit.Id] = nil
+	unit.TargetId = nil
+	return nil
+end
+
+function TargetingService.clearTargetIfStunned(attackerId: string, state: Enums.UnitState)
+	if state == Enums.UnitState.Stunned then
+		TargetingService.clearTarget(attackerId)
+	end
+end
+
+function TargetingService.onUnitRemoved(unitId: string)
+	TargetingService.clearTarget(unitId)
+
+	-- 이 유닛을 타겟으로 잡고 있던 공격자는 다음 틱에 즉시 재탐색
+	for attackerId, targetId in lockedTargets do
+		if targetId == unitId then
+			TargetingService.releaseLockForRescan(attackerId)
+		end
+	end
+end
+
+isAliveEnemy = function(
+	attacker: TargetingUnit,
+	candidate: TargetingUnit,
+	attackType: Enums.AttackType
+): boolean
+	if candidate.Id == attacker.Id then
+		return false
+	end
+
+	if candidate.Health <= 0 or candidate.State == Enums.UnitState.Dead then
+		return false
+	end
+
+	local attackerTeam = attacker.TeamType
+	local candidateTeam = candidate.TeamType
+	if attackerTeam == nil or candidateTeam == nil then
+		return false
+	end
+
+	if not TargetingService.isHostile(attackerTeam, candidateTeam) then
+		return false
+	end
+
+	local moveType = candidate.MoveType or Enums.MoveType.Walk
+	local probe: TargetCandidate = {
+		UnitId = candidate.Id,
+		Position = candidate.Position,
+		Distance = 0,
+		MoveType = moveType,
+		TeamType = candidateTeam,
+		IsAirborne = candidate.IsAirborne,
+	}
+
+	return TargetingService.canTarget(attackType, probe)
+end
+
+-- 시야(AggroRadius) 내 가장 가까운 적 Id. 없으면 nil.
+-- 거리는 대상 CollisionRadius 바깥 표면 기준 (Node_B1 옆 MainTower 어그로용).
+function TargetingService.findNearestInSight(attacker: TargetingUnit, aggroRadius: number): string?
+	local stats = UnitData.getUnit(attacker.UnitType)
+	if stats == nil then
+		return nil
+	end
+
+	local attackType = stats.AttackType
+	local bestId: string? = nil
+	local bestSurfaceDist = aggroRadius
+
+	local cellRadius = math.ceil(aggroRadius / SPATIAL_CELL_SIZE) + 1
+	local originCX = math.floor(attacker.Position.X / SPATIAL_CELL_SIZE)
+	local originCZ = math.floor(attacker.Position.Z / SPATIAL_CELL_SIZE)
+
+	for cx = originCX - cellRadius, originCX + cellRadius do
+		for cz = originCZ - cellRadius, originCZ + cellRadius do
+			local bucket = spatialGrid[`{cx}_{cz}`]
+			if bucket == nil then
+				continue
+			end
+
+			for _, candidateId in bucket do
+				local candidate = unitIndex[candidateId]
+				if candidate == nil or not isAliveEnemy(attacker, candidate, attackType) then
+					continue
+				end
+
+				local surfaceDist =
+					surfaceDistanceXZ(attacker.Position, candidate.Position, candidate.CollisionRadius)
+				if surfaceDist <= bestSurfaceDist then
+					bestSurfaceDist = surfaceDist
+					bestId = candidateId
+				end
+			end
+		end
+	end
+
+	return bestId
+end
+
+local function isTargetStillValid(attacker: TargetingUnit, targetId: string, aggroRadius: number): boolean
+	local target = unitIndex[targetId]
+	if target == nil then
+		return false
+	end
+
+	local stats = UnitData.getUnit(attacker.UnitType)
+	if stats == nil then
+		return false
+	end
+
+	if not isAliveEnemy(attacker, target, stats.AttackType) then
+		return false
+	end
+
+	return surfaceDistanceXZ(attacker.Position, target.Position, target.CollisionRadius) <= aggroRadius
+end
+
+-- 유닛별 타겟 잠금 갱신. TargetId 필드를 동기화해 반환용으로 units 테이블을 직접 수정합니다.
+function TargetingService.tick(units: { TargetingUnit }, deltaTime: number)
+	rebuildSpatialGrid(units)
+
+	for _, unit in units do
+		if unit.Health <= 0 or unit.State == Enums.UnitState.Dead then
+			TargetingService.clearTarget(unit.Id)
+			unit.TargetId = nil
+			continue
+		end
+
+		if unit.State == Enums.UnitState.Stunned then
+			TargetingService.clearTarget(unit.Id)
+			unit.TargetId = nil
+			continue
+		end
+
+		if unit.TeamType == nil then
+			continue
+		end
+
+		local stats = UnitData.getUnit(unit.UnitType)
+		if stats == nil then
+			continue
+		end
+
+		local aggroRadius = stats.AggroRadius
+		local lockedId = lockedTargets[unit.Id]
+		local objectiveId = objectiveTargets[unit.Id]
+
+		-- 레인 끝에서 지정한 원거리 타워를 추적하는 중에도 시야 스캔은 계속합니다.
+		-- AggroRadius 안에 적이 들어오면 원거리 목표보다 해당 적을 우선합니다.
+		if objectiveId ~= nil and lockedId == objectiveId then
+			local nearestInSight = TargetingService.findNearestInSight(unit, aggroRadius)
+			if nearestInSight ~= nil then
+				objectiveTargets[unit.Id] = nil
+				lockedTargets[unit.Id] = nearestInSight
+				unit.TargetId = nearestInSight
+				sightAccumulators[unit.Id] = 0
+				continue
+			end
+
+			local objective = unitIndex[objectiveId]
+			if objective ~= nil and isAliveEnemy(unit, objective, stats.AttackType) then
+				unit.TargetId = objectiveId
+				continue
+			end
+
+			lockedTargets[unit.Id] = nil
+			objectiveTargets[unit.Id] = nil
+			unit.TargetId = nil
+			lockedId = nil
+		end
+
+		-- 잠금 유지: 유효하면 재탐색하지 않음 (Flipping 방지)
+		if lockedId ~= nil then
+			if isTargetStillValid(unit, lockedId, aggroRadius) then
+				unit.TargetId = lockedId
+				continue
+			end
+
+			-- 타겟 소실/무효: 잠금 해제 후 즉시 재탐색 (시야 주기 대기 없음)
+			lockedTargets[unit.Id] = nil
+			sightAccumulators[unit.Id] = 0
+
+			local nearestId = TargetingService.findNearestInSight(unit, aggroRadius)
+			if nearestId ~= nil then
+				lockedTargets[unit.Id] = nearestId
+				unit.TargetId = nearestId
+			else
+				unit.TargetId = nil
+			end
+			continue
+		end
+
+		local accumulator = (sightAccumulators[unit.Id] or 0) + deltaTime
+		if accumulator < SIGHT_INTERVAL then
+			sightAccumulators[unit.Id] = accumulator
+			unit.TargetId = nil
+			continue
+		end
+
+		sightAccumulators[unit.Id] = accumulator - SIGHT_INTERVAL
+
+		local nearestId = TargetingService.findNearestInSight(unit, aggroRadius)
+		if nearestId ~= nil then
+			lockedTargets[unit.Id] = nearestId
+			unit.TargetId = nearestId
+		else
+			unit.TargetId = nil
+		end
+	end
+end
+
+-- 하위 호환: 사거리 내 후보 필터 (Combat AOE 등에서 사용)
 function TargetingService.findTargetsInRange(
 	unitPosition: Vector3,
-	unitId: string,
+	unitTypeId: string,
 	attackerTeamType: Enums.TeamType,
 	candidates: { TargetCandidate }
 ): { TargetCandidate }
-	local unitStats = UnitData.getUnit(unitId)
+	local unitStats = UnitData.getUnit(unitTypeId)
 	if unitStats == nil then
 		return {}
 	end
 
 	local results: { TargetCandidate } = {}
+	local range = unitStats.Range
+	local rangeSq = range * range
+
 	for _, candidate in candidates do
 		if not TargetingService.isHostile(attackerTeamType, candidate.TeamType) then
 			continue
 		end
 
-		if candidate.Distance > unitStats.Range then
+		local distSq = if candidate.Distance > 0
+			then candidate.Distance * candidate.Distance
+			else distanceSquaredXZ(unitPosition, candidate.Position)
+
+		if distSq > rangeSq then
 			continue
 		end
 
@@ -80,7 +452,9 @@ function TargetingService.findTargetsInRange(
 			continue
 		end
 
-		table.insert(results, candidate)
+		local enriched = table.clone(candidate)
+		enriched.Distance = math.sqrt(distSq)
+		table.insert(results, enriched)
 	end
 
 	table.sort(results, function(a, b)
@@ -92,12 +466,16 @@ end
 
 function TargetingService.selectPrimaryTarget(
 	unitPosition: Vector3,
-	unitId: string,
+	unitTypeId: string,
 	attackerTeamType: Enums.TeamType,
 	candidates: { TargetCandidate }
 ): TargetCandidate?
-	local inRange = TargetingService.findTargetsInRange(unitPosition, unitId, attackerTeamType, candidates)
+	local inRange = TargetingService.findTargetsInRange(unitPosition, unitTypeId, attackerTeamType, candidates)
 	return inRange[1]
+end
+
+function TargetingService.getSightInterval(): number
+	return SIGHT_INTERVAL
 end
 
 return TargetingService

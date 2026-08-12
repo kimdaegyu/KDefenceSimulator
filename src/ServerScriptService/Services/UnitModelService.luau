@@ -1,7 +1,7 @@
 --!strict
 --[[
 	UnitModelService
-	역할: UnitModelDataSheet 기반 R15 BlockAvatar 유닛 모델 생성·설정.
+	역할: UnitModelDataSheet 기반 R15 Mesh Avatar(2016 / Robloxian 2.0) 유닛 모델 생성·설정.
 ]]
 
 local InsertService = game:GetService("InsertService")
@@ -19,7 +19,7 @@ local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 local UnitModelService = {}
 
 local unitsFolder: Folder? = nil
-local pendingAccessoryDescriptions: { [Model]: HumanoidDescription } = {}
+local pendingAccessoryDescriptions: { [Model]: HumanoidDescription? } = {}
 
 local function getUnitsFolder(): Folder
 	if unitsFolder == nil then
@@ -43,8 +43,22 @@ end
 
 --local WHITE_COLOR = Color3.fromRGB(255, 255, 255)
 --local WHITE_BRICK_COLOR = BrickColor.new("White")
-local LIGHT_ORANGE_COLOR = Color3.fromRGB(234,184,146)
+local LIGHT_ORANGE_COLOR = Color3.fromRGB(234, 184, 146)
 local LIGHT_ORANGE_BRICK_COLOR = BrickColor.new("Light orange")
+
+-- Rig Builder "R15 Mesh Avatar (2016)" 에 해당하는 Robloxian 2.0 limb 패키지
+-- Catalog Bundle 238 "Man" BodyPart 에셋 (R6/R15ArtistIntent 폴더 포함)
+local R15_MESH_MAN_BUNDLE = {
+	Torso = 86500008,
+	RightArm = 86500036,
+	LeftArm = 86500054,
+	LeftLeg = 86500064,
+	RightLeg = 86500078,
+	Head = 10725826963, -- Man Face DynamicHead
+}
+
+-- Man UserOutfit — Outfit 기반 Description 이 가장 안전합니다.
+local R15_MESH_MAN_OUTFIT_ID = 131929496
 
 type AccessoryPlan = {
 	AssetId: number,
@@ -88,6 +102,14 @@ local function inspectAccessoryAsset(assetId: number): AccessoryPlan?
 	return plan
 end
 
+type LayeredAccessoryDesc = {
+	AssetId: number,
+	AccessoryType: Enum.AccessoryType,
+	Order: number,
+	IsLayered: boolean,
+	Puffiness: number,
+}
+
 local function appendAccessoryPlans(description: HumanoidDescription, accessoryIds: { number })
 	if #accessoryIds == 0 then
 		return
@@ -95,8 +117,7 @@ local function appendAccessoryPlans(description: HumanoidDescription, accessoryI
 
 	local rigidHatIds: { number } = {}
 	local rigidHairIds: { number } = {}
-	local layeredAccessories: { { AssetId: number, AccessoryType: Enum.AccessoryType, Order: number, IsLayered: boolean } } =
-		{}
+	local layeredAccessories: { LayeredAccessoryDesc } = {}
 	local layeredOrder = 1
 
 	for _, assetId in accessoryIds do
@@ -111,6 +132,7 @@ local function appendAccessoryPlans(description: HumanoidDescription, accessoryI
 				AccessoryType = plan.AccessoryType,
 				Order = layeredOrder,
 				IsLayered = true,
+				Puffiness = 0,
 			})
 			layeredOrder += 1
 		elseif plan.AccessoryType == Enum.AccessoryType.Hair then
@@ -137,7 +159,7 @@ local function appendAccessoryPlans(description: HumanoidDescription, accessoryI
 	end
 
 	if #layeredAccessories > 0 then
-		description:SetAccessories(layeredAccessories, false)
+		description:SetAccessories(layeredAccessories :: any, false)
 	end
 end
 
@@ -145,8 +167,61 @@ local function descriptionHasLayeredAccessories(description: HumanoidDescription
 	return #description:GetAccessories(false) > 0
 end
 
+local function clearOutfitCosmetics(description: HumanoidDescription)
+	description.HatAccessory = ""
+	description.HairAccessory = ""
+	description.FaceAccessory = ""
+	description.NeckAccessory = ""
+	description.ShouldersAccessory = ""
+	description.FrontAccessory = ""
+	description.BackAccessory = ""
+	description.WaistAccessory = ""
+	description.Shirt = 0
+	description.Pants = 0
+	description.GraphicTShirt = 0
+	pcall(function()
+		description:SetAccessories({}, false)
+	end)
+end
+
+local function applyManMeshBodyParts(description: HumanoidDescription)
+	-- BodyPart(AssetType 27~31) 만 설정. Head 는 Outfit/DynamicHead 값을 유지합니다.
+	description.Torso = R15_MESH_MAN_BUNDLE.Torso
+	description.LeftArm = R15_MESH_MAN_BUNDLE.LeftArm
+	description.RightArm = R15_MESH_MAN_BUNDLE.RightArm
+	description.LeftLeg = R15_MESH_MAN_BUNDLE.LeftLeg
+	description.RightLeg = R15_MESH_MAN_BUNDLE.RightLeg
+end
+
+local function createBaseMeshDescription(): HumanoidDescription
+	-- Outfit 에서 가져오면 R15ArtistIntent 폴더가 보장된 limb ID 가 들어갑니다.
+	local asyncOk, asyncDesc = pcall(function()
+		return (Players :: any):GetHumanoidDescriptionFromOutfitIdAsync(R15_MESH_MAN_OUTFIT_ID)
+	end)
+	if asyncOk and typeof(asyncDesc) == "Instance" and asyncDesc:IsA("HumanoidDescription") then
+		return asyncDesc
+	end
+
+	local syncOk, syncDesc = pcall(function()
+		return Players:GetHumanoidDescriptionFromOutfitId(R15_MESH_MAN_OUTFIT_ID)
+	end)
+	if syncOk and typeof(syncDesc) == "Instance" and syncDesc:IsA("HumanoidDescription") then
+		return syncDesc
+	end
+
+	local fallback = Instance.new("HumanoidDescription")
+	applyManMeshBodyParts(fallback)
+	return fallback
+end
+
 local function buildHumanoidDescription(modelStats: UnitModelData.UnitModelStats): HumanoidDescription
-	local description = Instance.new("HumanoidDescription")
+	local description = createBaseMeshDescription()
+	clearOutfitCosmetics(description)
+
+	-- Outfit 로드가 비었거나 실패한 경우에만 Catalog BodyPart ID 로 보정
+	if description.Torso == 0 or description.LeftArm == 0 then
+		applyManMeshBodyParts(description)
+	end
 
 	description.HeadColor = LIGHT_ORANGE_COLOR
 	description.TorsoColor = LIGHT_ORANGE_COLOR
@@ -160,7 +235,9 @@ local function buildHumanoidDescription(modelStats: UnitModelData.UnitModelStats
 	description.WidthScale = scale
 	description.DepthScale = scale
 	description.HeadScale = scale
+	-- 클래식 R15 Mesh 비율 유지 (Rthro 아님)
 	description.BodyTypeScale = 0
+	description.ProportionScale = 0
 
 	if modelStats.ShirtID > 0 then
 		description.Shirt = modelStats.ShirtID
@@ -172,6 +249,18 @@ local function buildHumanoidDescription(modelStats: UnitModelData.UnitModelStats
 	appendAccessoryPlans(description, modelStats.AccessoryIDs)
 
 	return description
+end
+
+local function createR15MeshModel(description: HumanoidDescription): Model
+	-- Async API 우선, 미지원 환경에서는 sync 폴백
+	local asyncSuccess, asyncModel = pcall(function()
+		return (Players :: any):CreateHumanoidModelFromDescriptionAsync(description, Enum.HumanoidRigType.R15)
+	end)
+	if asyncSuccess and typeof(asyncModel) == "Instance" and asyncModel:IsA("Model") then
+		return asyncModel
+	end
+
+	return Players:CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R15)
 end
 
 local function applyBodyColorsWhite(model: Model)
@@ -255,7 +344,7 @@ end
 
 local function applyAccessoryDescription(humanoid: Humanoid, description: HumanoidDescription, instanceId: string)
 	local success, err = pcall(function()
-		humanoid:ApplyDescription(description)
+		humanoid:ApplyDescriptionAsync(description)
 	end)
 
 	if not success then
@@ -276,6 +365,7 @@ local function applyModelMetadata(model: Model, unitId: string, modelStats: Unit
 	end
 
 	model:SetAttribute("UnitState", Enums.UnitState.Idle)
+	model:SetAttribute("AttackSwing", 0)
 	model:SetAttribute("RigReady", true)
 end
 
@@ -287,11 +377,12 @@ function UnitModelService.createUnitModel(unitId: string, instanceId: string): M
 	end
 
 	local description = buildHumanoidDescription(modelStats)
-	local model = Players:CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R15)
+	local model = createR15MeshModel(description)
 	model.Name = instanceId
 
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 
+	-- Mesh Avatar 조인트 C0/C1 은 생성 결과를 유지하고 Humanoid 설정만 보정합니다.
 	R15RigUtil.ensureR15Rig(model)
 	applyAppearanceFromStats(model, modelStats)
 	applyModelMetadata(model, unitId, modelStats)

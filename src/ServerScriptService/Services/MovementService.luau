@@ -1,17 +1,29 @@
 --!strict
 --[[
 	MovementService
-	역할: MoveType별 배치·이동 로직을 담당합니다.
+	역할: MoveType별 배치·이동 및 경로 Node 기반 진영 이동을 담당합니다.
 
 	MoveType 규칙:
-	  - Base: 게임 시작 시 지정된 본진(BasePoints) 3곳 중 빈 자리에 배치
-	  - Fix:  소환 위치에 고정 (이동 AI 동작 없음)
-	  - Walk: 경로 노드(Waypoints)를 따라 순차적으로 지상 이동
-	  - Fly:  경로 노드 무시, 목표 지점을 향해 공중 고도를 유지하며 직선 이동
-	  - Fire: 경로 노드 무시, 목표 지점을 향해 포물선을 그리며 이동
+	  - Base / Fix: 이동 없음
+	  - Walk: Paths Node_* 를 따라 상대 진영으로 이동. River 불가 / Bridge 가능.
+	  - Fly: 경로 무시, 공중 고도 유지 직선 이동
+	  - Fire: 경로 무시, 포물선 이동
+
+	Walk Node 규칙:
+	  - Blue: 기준 Z 보다 작은 Z 의 Node 중 XZ 최단
+	  - Red: 기준 Z 보다 큰 Z 의 Node 중 XZ 최단
+	  - 도착 시 기준 Z = 도착 Node.Z (같은 Node 재선택 방지)
+	  - 전진 Node 가 없으면 레인 끝 → 정지 후 타워 등 타겟 대기
+	  - 도착 판정: 거리 / separation 목표 도달 / 레인 내 Z 평면 통과
+	  - Node 는 X,Z 만 사용 (Y 는 유닛 높이 유지)
+
+	유닛 겹침 방지 (물리 미사용):
+	  - 이동 목표/슬롯을 XZ 수학으로 예약·보정
+	  - 목표에 다른 유닛·예약 슬롯이 있으면 주변 후보로 재배치
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Enums = require(Shared:WaitForChild("Enums"))
@@ -21,32 +33,114 @@ export type MovingUnit = {
 	MoveType: Enums.MoveType,
 	Position: Vector3,
 	Speed: number,
-
-	-- Walk 전용
 	Waypoints: { Vector3 }?,
 	WaypointIndex: number,
-
-	-- Fly / Fire 전용
 	Goal: Vector3?,
-
-	-- Fire 전용 (포물선 진행률 0~1)
 	Origin: Vector3?,
 	Progress: number,
-
 	IsArrived: boolean,
+}
+
+export type PathNode = {
+	Name: string,
+	X: number,
+	Z: number,
+}
+
+-- 겹침 검사용 점유 스냅샷 (UnitManager 순환 참조 방지)
+export type Occupant = {
+	Id: string,
+	X: number,
+	Z: number,
+}
+
+type WalkZone = {
+	CFrame: CFrame,
+	HalfSize: Vector3,
+}
+
+type ReservedSlot = {
+	X: number,
+	Z: number,
+}
+
+type AttackSlot = {
+	TargetId: string,
+	Key: string,
+	Radius: number,
+	Angle: number,
+	LastX: number,
+	LastZ: number,
+	BestDistanceSq: number,
+	StuckElapsed: number,
+}
+
+type AttackSlotCandidate = {
+	Key: string,
+	Radius: number,
+	Angle: number,
+	X: number,
+	Z: number,
+	DistanceSq: number,
 }
 
 local MovementService = {}
 
--- Fly 이동 시 유지할 공중 고도 (스터드)
 local FLY_HEIGHT = 15
--- Fire 포물선의 최대 높이 (스터드)
 local FIRE_ARC_HEIGHT = 20
--- 도착 판정 거리
 local ARRIVE_EPSILON = 0.5
+-- separation 슬롯 오프셋(UNIT_SPACING≈2.2) 안에서도 도착으로 인정
+local NODE_ARRIVE_EPSILON = 3.5
+-- Z 평면 통과 판정 시 레인에서 너무 벗어나면 무시
+local NODE_PASS_X_TOLERANCE = 6
+-- 다음 Node 선택 시 같은 레인(X 근접)만 후보로 사용 → 타 레인 Node 로의 횡단 방지
+local LANE_X_TOLERANCE = 14
+local WALK_ZONE_EPSILON = 0.05
+local DEFAULT_MOVE_SPEED = 10
+
+-- 유닛 간 최소 XZ 간격 (스터드). 물리 충돌 대신 목표/위치 보정에 사용합니다.
+local UNIT_SPACING = 2.2
+local UNIT_SPACING_SQ = UNIT_SPACING * UNIT_SPACING
+-- 목표 보정 시 유지할 예약 반경 (desired 와의 거리)
+local SLOT_KEEP_DISTANCE = UNIT_SPACING * 1.75
+local SLOT_RING_STEP = UNIT_SPACING
+local MAX_SLOT_RINGS = 4
+local SLOT_ANGLES_PER_RING = 8
+-- 타겟 주변 공격 슬롯. 정체 시 다른 슬롯으로 재배정합니다.
+local ATTACK_RING_SPACING = UNIT_SPACING * 0.9
+local ATTACK_SLOT_ARRIVE_EPSILON = 0.6
+local ATTACK_SLOT_STUCK_DISTANCE = 0.03
+local ATTACK_SLOT_REASSIGN_SECONDS = 0.35
+
+local ENVIRONMENT_FOLDER_NAME = "Environment"
+local PATHS_FOLDER_NAME = "Paths"
+local RIVER_PART_NAME = "River"
+local BRIDGE_PART_NAMES = { "LeftBridge", "RightBridge" }
+local NODE_NAME_PREFIX = "Node_"
 
 MovementService.BasePoints = {} :: { Vector3 }
 local occupiedBaseIndices: { [number]: string } = {}
+
+local riverZone: WalkZone? = nil
+local bridgeZones: { WalkZone } = {}
+local walkZonesBound = false
+local walkZonesBindWarned = false
+
+local pathNodes: { PathNode } = {}
+local pathNodesBound = false
+local pathNodesBindWarned = false
+
+-- 유닛별 현재 목표 Node. 도착 시 afterZ 기준으로 다음 Node 를 고릅니다.
+local unitNodeGoals: { [string]: PathNode } = {}
+-- 타워 추적 등으로 레인 밖으로 이동해도 원래 레인을 찾기 위한 기준 X
+local unitLaneX: { [string]: number } = {}
+-- 마지막 Node 에 도착해 더 이상 전진 Node 가 없음 (제자리 Node 재선택 방지)
+local unitLaneEnded: { [string]: boolean } = {}
+-- 유닛별 예약된 이동/대기 슬롯 (XZ). 다른 유닛 목표 보정 시 충돌 검사에 사용.
+local reservedSlots: { [string]: ReservedSlot } = {}
+-- 유닛별 공격 슬롯과 슬롯 소유자.
+local attackSlots: { [string]: AttackSlot } = {}
+local attackSlotOwners: { [string]: string } = {}
 
 local BASE_TOWER_INDICES: { [Enums.BaseTowerType]: number } = {
 	MainTower = 1,
@@ -54,18 +148,813 @@ local BASE_TOWER_INDICES: { [Enums.BaseTowerType]: number } = {
 	RightTower = 3,
 }
 
+local function toWalkZone(part: BasePart): WalkZone
+	return {
+		CFrame = part.CFrame,
+		HalfSize = part.Size * 0.5 + Vector3.new(WALK_ZONE_EPSILON, 0, WALK_ZONE_EPSILON),
+	}
+end
+
+local function containsPointXZ(zone: WalkZone, worldPosition: Vector3): boolean
+	local localPosition = zone.CFrame:PointToObjectSpace(worldPosition)
+	local halfSize = zone.HalfSize
+	return math.abs(localPosition.X) <= halfSize.X and math.abs(localPosition.Z) <= halfSize.Z
+end
+
+local function findEnvironmentPart(environment: Instance, partName: string): BasePart?
+	local child = environment:FindFirstChild(partName)
+	if child ~= nil and child:IsA("BasePart") then
+		return child
+	end
+
+	return nil
+end
+
+local function distanceSquaredXZ(ax: number, az: number, bx: number, bz: number): number
+	local dx = ax - bx
+	local dz = az - bz
+	return dx * dx + dz * dz
+end
+
+function MovementService.bindWalkEnvironment(shouldWait: boolean?): boolean
+	table.clear(bridgeZones)
+	riverZone = nil
+	walkZonesBound = false
+
+	local map = Workspace:FindFirstChild("Map")
+	if map == nil and shouldWait then
+		map = Workspace:WaitForChild("Map", 30)
+	end
+	if map == nil then
+		if not walkZonesBindWarned then
+			walkZonesBindWarned = true
+			warn("[MovementService] Workspace.Map not found. Walk river blocking is disabled.")
+		end
+		return false
+	end
+
+	local environment = map:FindFirstChild(ENVIRONMENT_FOLDER_NAME)
+	if environment == nil and shouldWait then
+		environment = map:WaitForChild(ENVIRONMENT_FOLDER_NAME, 30)
+	end
+	if environment == nil then
+		if not walkZonesBindWarned then
+			walkZonesBindWarned = true
+			warn(`[MovementService] Workspace.Map.{ENVIRONMENT_FOLDER_NAME} not found. Walk river blocking is disabled.`)
+		end
+		return false
+	end
+
+	local riverPart = findEnvironmentPart(environment, RIVER_PART_NAME)
+	if riverPart == nil then
+		if not walkZonesBindWarned then
+			walkZonesBindWarned = true
+			warn(`[MovementService] {RIVER_PART_NAME} not found under Environment. Walk river blocking is disabled.`)
+		end
+		return false
+	end
+
+	riverZone = toWalkZone(riverPart)
+
+	for _, bridgeName in BRIDGE_PART_NAMES do
+		local bridgePart = findEnvironmentPart(environment, bridgeName)
+		if bridgePart ~= nil then
+			table.insert(bridgeZones, toWalkZone(bridgePart))
+		else
+			warn(`[MovementService] Bridge part '{bridgeName}' not found under Environment.`)
+		end
+	end
+
+	walkZonesBound = true
+	walkZonesBindWarned = false
+	return true
+end
+
+-- Workspace.Map.Paths 하위 Node_* Part 의 X,Z 를 캐시합니다.
+function MovementService.bindPathNodes(shouldWait: boolean?): boolean
+	table.clear(pathNodes)
+	pathNodesBound = false
+
+	local map = Workspace:FindFirstChild("Map")
+	if map == nil and shouldWait then
+		map = Workspace:WaitForChild("Map", 30)
+	end
+	if map == nil then
+		if not pathNodesBindWarned then
+			pathNodesBindWarned = true
+			warn("[MovementService] Workspace.Map not found. Path nodes disabled.")
+		end
+		return false
+	end
+
+	local pathsFolder = map:FindFirstChild(PATHS_FOLDER_NAME)
+	if pathsFolder == nil and shouldWait then
+		pathsFolder = map:WaitForChild(PATHS_FOLDER_NAME, 30)
+	end
+	if pathsFolder == nil then
+		if not pathNodesBindWarned then
+			pathNodesBindWarned = true
+			warn(`[MovementService] Workspace.Map.{PATHS_FOLDER_NAME} not found. Path nodes disabled.`)
+		end
+		return false
+	end
+
+	for _, descendant in pathsFolder:GetDescendants() do
+		if descendant:IsA("BasePart") and string.sub(descendant.Name, 1, #NODE_NAME_PREFIX) == NODE_NAME_PREFIX then
+			local parent = descendant.Parent
+			local nodeName = if parent ~= nil and parent ~= pathsFolder
+				then `{parent.Name}.{descendant.Name}`
+				else descendant.Name
+			table.insert(pathNodes, {
+				Name = nodeName,
+				X = descendant.Position.X,
+				Z = descendant.Position.Z,
+			})
+		end
+	end
+
+	if #pathNodes == 0 then
+		if not pathNodesBindWarned then
+			pathNodesBindWarned = true
+			warn(`[MovementService] No '{NODE_NAME_PREFIX}*' parts under {PATHS_FOLDER_NAME}.`)
+		end
+		return false
+	end
+
+	pathNodesBound = true
+	pathNodesBindWarned = false
+	return true
+end
+
+local function ensureWalkZonesBound()
+	if walkZonesBound or walkZonesBindWarned then
+		return
+	end
+
+	MovementService.bindWalkEnvironment(false)
+end
+
+local function ensurePathNodesBound()
+	if pathNodesBound or pathNodesBindWarned then
+		return
+	end
+
+	MovementService.bindPathNodes(false)
+end
+
+function MovementService.isWalkablePosition(position: Vector3): boolean
+	ensureWalkZonesBound()
+
+	local river = riverZone
+	if river == nil then
+		return true
+	end
+
+	if not containsPointXZ(river, position) then
+		return true
+	end
+
+	for _, bridge in bridgeZones do
+		if containsPointXZ(bridge, position) then
+			return true
+		end
+	end
+
+	return false
+end
+
+local function isNodeForward(teamType: Enums.TeamType, nodeZ: number, referenceZ: number): boolean
+	if teamType == Enums.TeamType.Blue then
+		return nodeZ < referenceZ
+	end
+
+	return nodeZ > referenceZ
+end
+
+local function selectNextPathNodeInfo(
+	teamType: Enums.TeamType,
+	posX: number,
+	posZ: number,
+	afterZ: number?,
+	laneX: number?
+): PathNode?
+	ensurePathNodesBound()
+	if #pathNodes == 0 then
+		return nil
+	end
+
+	local referenceZ = if afterZ ~= nil then afterZ else posZ
+	local laneReferenceX = if laneX ~= nil then laneX else posX
+	local arriveSq = NODE_ARRIVE_EPSILON * NODE_ARRIVE_EPSILON
+	local bestNode: PathNode? = nil
+	local bestDistSq = math.huge
+
+	for _, node in pathNodes do
+		if not isNodeForward(teamType, node.Z, referenceZ) then
+			continue
+		end
+
+		-- 다른 레인(Left/Right) Node 로 새지 않도록 X 근접만 허용
+		if math.abs(node.X - laneReferenceX) > LANE_X_TOLERANCE then
+			continue
+		end
+
+		-- 이미 도착권 안인 Node 는 후보에서 제외 (단말 Node 재선택 루프 방지)
+		local distSq = distanceSquaredXZ(posX, posZ, node.X, node.Z)
+		if distSq <= arriveSq then
+			continue
+		end
+
+		if distSq < bestDistSq then
+			bestDistSq = distSq
+			bestNode = node
+		end
+	end
+
+	return bestNode
+end
+
+-- 목표 Node 도착: 거리 또는 (레인 근처에서) Z 평면 통과.
+local function hasArrivedAtNode(
+	teamType: Enums.TeamType,
+	position: Vector3,
+	node: PathNode,
+	separatedGoal: Vector3?
+): boolean
+	local distToNodeSq = distanceSquaredXZ(position.X, position.Z, node.X, node.Z)
+	local arriveSq = NODE_ARRIVE_EPSILON * NODE_ARRIVE_EPSILON
+	if distToNodeSq <= arriveSq then
+		return true
+	end
+
+	-- separation 으로 실제 걷는 목표에 이미 붙었고, Node 자체와도 충분히 가까우면 도착
+	if separatedGoal ~= nil then
+		local distToSeparatedSq =
+			distanceSquaredXZ(position.X, position.Z, separatedGoal.X, separatedGoal.Z)
+		if distToSeparatedSq <= ARRIVE_EPSILON * ARRIVE_EPSILON and distToNodeSq <= arriveSq * 2.25 then
+			return true
+		end
+	end
+
+	-- 전진 방향으로 Node Z 를 넘겼고 X 가 레인 안이면 도착으로 처리 (제자리 걸음 루프 방지)
+	if math.abs(position.X - node.X) > NODE_PASS_X_TOLERANCE then
+		return false
+	end
+
+	if teamType == Enums.TeamType.Blue then
+		return position.Z <= node.Z + ARRIVE_EPSILON
+	end
+
+	return position.Z >= node.Z - ARRIVE_EPSILON
+end
+
+-- 팀 진영 방향으로 다음 Node 를 고릅니다.
+-- afterZ 가 있으면 해당 Z 를 이미 통과한 것으로 보고, 그보다 앞쪽 Node 만 후보로 씁니다.
+-- (도착 직후 position.Z 가 Node 와 거의 같아 같은 Node 를 재선택하는 루프 방지)
+function MovementService.selectNextPathNode(
+	teamType: Enums.TeamType,
+	position: Vector3,
+	afterZ: number?
+): Vector3?
+	local node = selectNextPathNodeInfo(teamType, position.X, position.Z, afterZ, position.X)
+	if node == nil then
+		return nil
+	end
+
+	return Vector3.new(node.X, position.Y, node.Z)
+end
+
+function MovementService.clearUnitPath(unitId: string)
+	unitNodeGoals[unitId] = nil
+	unitLaneX[unitId] = nil
+	unitLaneEnded[unitId] = nil
+	reservedSlots[unitId] = nil
+	local attackSlot = attackSlots[unitId]
+	if attackSlot ~= nil then
+		if attackSlotOwners[attackSlot.Key] == unitId then
+			attackSlotOwners[attackSlot.Key] = nil
+		end
+		attackSlots[unitId] = nil
+	end
+end
+
+function MovementService.registerUnitPathOrigin(unitId: string, position: Vector3)
+	if unitLaneX[unitId] == nil then
+		unitLaneX[unitId] = position.X
+	end
+end
+
+function MovementService.hasReachedLaneEnd(unitId: string): boolean
+	return unitLaneEnded[unitId] == true
+end
+
+function MovementService.getDefaultMoveSpeed(): number
+	return DEFAULT_MOVE_SPEED
+end
+
+local function isSlotFree(x: number, z: number, unitId: string, occupants: { Occupant }): boolean
+	for _, occupant in occupants do
+		if occupant.Id == unitId then
+			continue
+		end
+
+		local dx = occupant.X - x
+		local dz = occupant.Z - z
+		if dx * dx + dz * dz < UNIT_SPACING_SQ then
+			return false
+		end
+	end
+
+	for otherId, slot in reservedSlots do
+		if otherId == unitId then
+			continue
+		end
+
+		local dx = slot.X - x
+		local dz = slot.Z - z
+		if dx * dx + dz * dz < UNIT_SPACING_SQ then
+			return false
+		end
+	end
+
+	return true
+end
+
+local function reserveSlot(unitId: string, x: number, z: number)
+	reservedSlots[unitId] = { X = x, Z = z }
+end
+
+-- 현재 위치를 슬롯으로 예약 (공격 중 정지 등). 다른 유닛이 같은 좌표로 오지 않게 합니다.
+function MovementService.reserveCurrentSlot(unitId: string, position: Vector3)
+	reserveSlot(unitId, position.X, position.Z)
+end
+
+function MovementService.releaseAttackSlot(unitId: string)
+	local attackSlot = attackSlots[unitId]
+	if attackSlot ~= nil and attackSlotOwners[attackSlot.Key] == unitId then
+		attackSlotOwners[attackSlot.Key] = nil
+	end
+	attackSlots[unitId] = nil
+	reservedSlots[unitId] = nil
+end
+
+function MovementService.releaseTargetAttackSlots(targetId: string)
+	for unitId, attackSlot in attackSlots do
+		if attackSlot.TargetId == targetId then
+			if attackSlotOwners[attackSlot.Key] == unitId then
+				attackSlotOwners[attackSlot.Key] = nil
+			end
+			attackSlots[unitId] = nil
+			reservedSlots[unitId] = nil
+		end
+	end
+end
+
+local function getAttackSlotPosition(targetPosition: Vector3, attackSlot: AttackSlot, y: number): Vector3
+	return Vector3.new(
+		targetPosition.X + math.cos(attackSlot.Angle) * attackSlot.Radius,
+		y,
+		targetPosition.Z + math.sin(attackSlot.Angle) * attackSlot.Radius
+	)
+end
+
+local function isAttackCandidateFree(
+	candidate: AttackSlotCandidate,
+	unitId: string,
+	targetId: string,
+	occupants: { Occupant },
+	requireWalkable: boolean
+): boolean
+	if attackSlotOwners[candidate.Key] ~= nil and attackSlotOwners[candidate.Key] ~= unitId then
+		return false
+	end
+
+	for otherUnitId, otherAttackSlot in attackSlots do
+		if otherUnitId == unitId or otherAttackSlot.TargetId ~= targetId then
+			continue
+		end
+
+		local candidateRelativeX = math.cos(candidate.Angle) * candidate.Radius
+		local candidateRelativeZ = math.sin(candidate.Angle) * candidate.Radius
+		local otherRelativeX = math.cos(otherAttackSlot.Angle) * otherAttackSlot.Radius
+		local otherRelativeZ = math.sin(otherAttackSlot.Angle) * otherAttackSlot.Radius
+		local dx = otherRelativeX - candidateRelativeX
+		local dz = otherRelativeZ - candidateRelativeZ
+		if dx * dx + dz * dz < UNIT_SPACING_SQ then
+			return false
+		end
+	end
+
+	local candidatePosition = Vector3.new(candidate.X, 0, candidate.Z)
+	if requireWalkable and not MovementService.isWalkablePosition(candidatePosition) then
+		return false
+	end
+
+	for _, occupant in occupants do
+		if occupant.Id == unitId or occupant.Id == targetId then
+			continue
+		end
+
+		local dx = occupant.X - candidate.X
+		local dz = occupant.Z - candidate.Z
+		if dx * dx + dz * dz < UNIT_SPACING_SQ then
+			return false
+		end
+	end
+
+	for otherId, slot in reservedSlots do
+		if otherId == unitId or otherId == targetId then
+			continue
+		end
+
+		local dx = slot.X - candidate.X
+		local dz = slot.Z - candidate.Z
+		if dx * dx + dz * dz < UNIT_SPACING_SQ then
+			return false
+		end
+	end
+
+	return true
+end
+
+-- 타겟 둘레의 동심원 슬롯 중 현재 위치에서 가까운 빈 슬롯을 배정합니다.
+-- 모든 슬롯은 공격 사거리 안에 생성되며, 여러 유닛이 같은 접근점을 두고 경쟁하지 않습니다.
+function MovementService.getAttackPosition(
+	unitId: string,
+	targetId: string,
+	position: Vector3,
+	targetPosition: Vector3,
+	targetCollisionRadius: number,
+	attackRange: number,
+	occupants: { Occupant },
+	requireWalkable: boolean,
+	deltaTime: number
+): Vector3
+	local existing = attackSlots[unitId]
+	local excludedKey: string? = nil
+	if existing ~= nil and existing.TargetId ~= targetId then
+		MovementService.releaseAttackSlot(unitId)
+		existing = nil
+	end
+
+	if existing ~= nil then
+		local goal = getAttackSlotPosition(targetPosition, existing, position.Y)
+		local movedSq = distanceSquaredXZ(position.X, position.Z, existing.LastX, existing.LastZ)
+		local goalDistSq = distanceSquaredXZ(position.X, position.Z, goal.X, goal.Z)
+		local madeProgress = goalDistSq + 0.01 < existing.BestDistanceSq
+		if
+			goalDistSq > ATTACK_SLOT_ARRIVE_EPSILON * ATTACK_SLOT_ARRIVE_EPSILON
+			and (
+				movedSq <= ATTACK_SLOT_STUCK_DISTANCE * ATTACK_SLOT_STUCK_DISTANCE
+				or not madeProgress
+			)
+		then
+			existing.StuckElapsed += deltaTime
+		else
+			existing.StuckElapsed = 0
+		end
+		if madeProgress then
+			existing.BestDistanceSq = goalDistSq
+		end
+		existing.LastX = position.X
+		existing.LastZ = position.Z
+
+		if existing.StuckElapsed < ATTACK_SLOT_REASSIGN_SECONDS then
+			reserveSlot(unitId, goal.X, goal.Z)
+			return goal
+		end
+
+		-- 같은 위치에서 진행하지 못하면 즉시 슬롯을 포기하고 다른 각도/링을 찾습니다.
+		excludedKey = existing.Key
+		MovementService.releaseAttackSlot(unitId)
+	end
+
+	local maximumRadius = targetCollisionRadius + math.max(attackRange - 0.15, 0.5)
+	local minimumRadius = math.min(
+		maximumRadius,
+		targetCollisionRadius + UNIT_SPACING
+	)
+	local ringCount = math.max(1, math.ceil((maximumRadius - minimumRadius) / ATTACK_RING_SPACING) + 1)
+	local candidates: { AttackSlotCandidate } = {}
+
+	for ringIndex = 1, ringCount do
+		local radius = math.min(maximumRadius, minimumRadius + (ringIndex - 1) * ATTACK_RING_SPACING)
+		local slotCount = math.max(6, math.floor((math.pi * 2 * radius) / UNIT_SPACING))
+		for slotIndex = 0, slotCount - 1 do
+			local angle = (slotIndex / slotCount) * math.pi * 2
+			local candidateX = targetPosition.X + math.cos(angle) * radius
+			local candidateZ = targetPosition.Z + math.sin(angle) * radius
+			table.insert(candidates, {
+				Key = `{targetId}:{ringIndex}:{slotIndex}`,
+				Radius = radius,
+				Angle = angle,
+				X = candidateX,
+				Z = candidateZ,
+				DistanceSq = distanceSquaredXZ(position.X, position.Z, candidateX, candidateZ),
+			})
+		end
+	end
+
+	table.sort(candidates, function(a, b)
+		if a.DistanceSq == b.DistanceSq then
+			return a.Key < b.Key
+		end
+		return a.DistanceSq < b.DistanceSq
+	end)
+
+	for _, candidate in candidates do
+		if candidate.Key == excludedKey then
+			continue
+		end
+		if not isAttackCandidateFree(candidate, unitId, targetId, occupants, requireWalkable) then
+			continue
+		end
+
+		local attackSlot: AttackSlot = {
+			TargetId = targetId,
+			Key = candidate.Key,
+			Radius = candidate.Radius,
+			Angle = candidate.Angle,
+			LastX = position.X,
+			LastZ = position.Z,
+			BestDistanceSq = candidate.DistanceSq,
+			StuckElapsed = 0,
+		}
+		attackSlots[unitId] = attackSlot
+		attackSlotOwners[candidate.Key] = unitId
+		reserveSlot(unitId, candidate.X, candidate.Z)
+		return Vector3.new(candidate.X, position.Y, candidate.Z)
+	end
+
+	-- 모든 후보가 순간적으로 막혔으면 현재 위치에서 Walk를 반복하지 않고 대기합니다.
+	MovementService.reserveCurrentSlot(unitId, position)
+	return position
+end
+
+function MovementService.isAtAttackPosition(position: Vector3, attackPosition: Vector3): boolean
+	return distanceSquaredXZ(position.X, position.Z, attackPosition.X, attackPosition.Z)
+		<= ATTACK_SLOT_ARRIVE_EPSILON * ATTACK_SLOT_ARRIVE_EPSILON
+end
+
+function MovementService.hasAttackSlot(unitId: string): boolean
+	return attackSlots[unitId] ~= nil
+end
+
+--[[
+	desired 목표가 비어 있으면 그대로, 점유 중이면 주변 링 후보로 보정합니다.
+	물리/Raycast 없이 XZ 거리 + (Walk 시) walkable 검사만 사용합니다.
+]]
+function MovementService.resolveSeparationGoal(
+	unitId: string,
+	desiredGoal: Vector3,
+	occupants: { Occupant },
+	requireWalkable: boolean?
+): Vector3
+	local desiredX = desiredGoal.X
+	local desiredZ = desiredGoal.Z
+	local goalY = desiredGoal.Y
+	local mustWalkable = requireWalkable == true
+
+	local existing = reservedSlots[unitId]
+	if existing ~= nil then
+		local keepDx = existing.X - desiredX
+		local keepDz = existing.Z - desiredZ
+		local keepDistSq = keepDx * keepDx + keepDz * keepDz
+		if keepDistSq <= SLOT_KEEP_DISTANCE * SLOT_KEEP_DISTANCE and isSlotFree(existing.X, existing.Z, unitId, occupants) then
+			local keepPos = Vector3.new(existing.X, goalY, existing.Z)
+			if not mustWalkable or MovementService.isWalkablePosition(keepPos) then
+				return keepPos
+			end
+		end
+	end
+
+	if isSlotFree(desiredX, desiredZ, unitId, occupants) then
+		local direct = Vector3.new(desiredX, goalY, desiredZ)
+		if not mustWalkable or MovementService.isWalkablePosition(direct) then
+			reserveSlot(unitId, desiredX, desiredZ)
+			return direct
+		end
+	end
+
+	-- 링/각도 후보로 빈 슬롯 탐색 (저비용, 결정적)
+	for ring = 1, MAX_SLOT_RINGS do
+		local radius = SLOT_RING_STEP * ring
+		local angleCount = SLOT_ANGLES_PER_RING * ring
+		for angleIndex = 0, angleCount - 1 do
+			local angle = (angleIndex / angleCount) * math.pi * 2
+			local candidateX = desiredX + math.cos(angle) * radius
+			local candidateZ = desiredZ + math.sin(angle) * radius
+			if not isSlotFree(candidateX, candidateZ, unitId, occupants) then
+				continue
+			end
+
+			local candidate = Vector3.new(candidateX, goalY, candidateZ)
+			if mustWalkable and not MovementService.isWalkablePosition(candidate) then
+				continue
+			end
+
+			reserveSlot(unitId, candidateX, candidateZ)
+			return candidate
+		end
+	end
+
+	-- 후보를 못 찾으면 desired 를 유지하되 예약은 갱신
+	reserveSlot(unitId, desiredX, desiredZ)
+	return Vector3.new(desiredX, goalY, desiredZ)
+end
+
+-- 이동 결과가 다른 유닛과 너무 가까우면 XZ 로 밀어냅니다 (물리 없음).
+function MovementService.separatePosition(
+	unitId: string,
+	position: Vector3,
+	occupants: { Occupant },
+	requireWalkable: boolean?
+): Vector3
+	local x = position.X
+	local z = position.Z
+	local pushX = 0
+	local pushZ = 0
+	local pushCount = 0
+
+	for _, occupant in occupants do
+		if occupant.Id == unitId then
+			continue
+		end
+
+		local dx = x - occupant.X
+		local dz = z - occupant.Z
+		local distSq = dx * dx + dz * dz
+		if distSq >= UNIT_SPACING_SQ or distSq < 1e-8 then
+			if distSq < 1e-8 then
+				-- 완전 중첩: 유닛 Id 해시로 결정적 방향 분리
+				local hash = 0
+				for i = 1, #unitId do
+					hash += string.byte(unitId, i)
+				end
+				local angle = (hash % 16) * (math.pi * 2 / 16)
+				pushX += math.cos(angle) * UNIT_SPACING
+				pushZ += math.sin(angle) * UNIT_SPACING
+				pushCount += 1
+			end
+			continue
+		end
+
+		local dist = math.sqrt(distSq)
+		local push = (UNIT_SPACING - dist) / dist
+		pushX += dx * push
+		pushZ += dz * push
+		pushCount += 1
+	end
+
+	if pushCount == 0 then
+		return position
+	end
+
+	local separated = Vector3.new(x + pushX, position.Y, z + pushZ)
+	if requireWalkable == true and not MovementService.isWalkablePosition(separated) then
+		return position
+	end
+
+	reserveSlot(unitId, separated.X, separated.Z)
+	return separated
+end
+
+-- goal 방향으로 speed*dt 만큼 이동. Walk 이면 강/다리 검사.
+function MovementService.stepToward(
+	position: Vector3,
+	goal: Vector3,
+	speed: number,
+	deltaTime: number,
+	moveType: Enums.MoveType
+): Vector3
+	local flatGoal = Vector3.new(goal.X, position.Y, goal.Z)
+	local toGoal = flatGoal - position
+	local distance = toGoal.Magnitude
+	local stepDistance = speed * deltaTime
+
+	if distance <= math.max(stepDistance, ARRIVE_EPSILON) then
+		local arrived = Vector3.new(flatGoal.X, position.Y, flatGoal.Z)
+		if moveType == Enums.MoveType.Walk and not MovementService.isWalkablePosition(arrived) then
+			return position
+		end
+		return arrived
+	end
+
+	local nextPosition = position + toGoal.Unit * stepDistance
+	if moveType == Enums.MoveType.Walk and not MovementService.isWalkablePosition(nextPosition) then
+		return position
+	end
+
+	return nextPosition
+end
+
+-- 전투 AI용 Walk 이동: 타겟이 있으면 타겟으로, 없으면 Node 진영 이동.
+-- inAttackRange 이면 정지. 새 위치를 반환합니다.
+-- occupants 가 있으면 목표 좌표를 겹치지 않게 보정합니다.
+function MovementService.stepCombatWalk(
+	unitId: string,
+	teamType: Enums.TeamType,
+	position: Vector3,
+	speed: number,
+	deltaTime: number,
+	targetPosition: Vector3?,
+	inAttackRange: boolean,
+	occupants: { Occupant }?
+): Vector3
+	if inAttackRange then
+		MovementService.reserveCurrentSlot(unitId, position)
+		return position
+	end
+
+	local separationOccupants = occupants or {}
+	MovementService.registerUnitPathOrigin(unitId, position)
+
+	if targetPosition ~= nil then
+		-- 타겟 추적 중에도 기존 Node 진행 상태를 보존합니다.
+		-- 타겟 제거 후 공격 전 경로로 즉시 복귀할 수 있어야 합니다.
+		local separatedGoal =
+			MovementService.resolveSeparationGoal(unitId, targetPosition, separationOccupants, true)
+		return MovementService.stepToward(position, separatedGoal, speed, deltaTime, Enums.MoveType.Walk)
+	end
+
+	-- 레인 끝(단말 Node)에 도달한 뒤 타겟이 없으면 정지 → 타워 등 재탐색/공격 대기
+	if unitLaneEnded[unitId] then
+		MovementService.reserveCurrentSlot(unitId, position)
+		return position
+	end
+
+	local nodeGoal = unitNodeGoals[unitId]
+	if nodeGoal == nil then
+		local laneX = unitLaneX[unitId] or position.X
+		nodeGoal = selectNextPathNodeInfo(teamType, position.X, position.Z, nil, laneX)
+		if nodeGoal ~= nil then
+			unitNodeGoals[unitId] = nodeGoal
+			unitLaneX[unitId] = nodeGoal.X
+		else
+			-- 전진 Node 가 하나도 없으면 레인 끝으로 간주
+			unitLaneEnded[unitId] = true
+			MovementService.reserveCurrentSlot(unitId, position)
+			return position
+		end
+	end
+
+	if nodeGoal == nil then
+		return position
+	end
+
+	local nodeGoalPosition = Vector3.new(nodeGoal.X, position.Y, nodeGoal.Z)
+	local separatedNodeGoal =
+		MovementService.resolveSeparationGoal(unitId, nodeGoalPosition, separationOccupants, true)
+
+	if hasArrivedAtNode(teamType, position, nodeGoal, separatedNodeGoal) then
+		-- 같은 레인에서 도착 Node.Z 보다 앞쪽만 후보
+		local arrivedZ = nodeGoal.Z
+		local laneX = nodeGoal.X
+		unitNodeGoals[unitId] = nil
+		local nextNode = selectNextPathNodeInfo(teamType, position.X, position.Z, arrivedZ, laneX)
+		if nextNode == nil then
+			unitLaneEnded[unitId] = true
+			MovementService.reserveCurrentSlot(unitId, position)
+			return position
+		end
+
+		unitNodeGoals[unitId] = nextNode
+		unitLaneX[unitId] = nextNode.X
+		nodeGoal = nextNode
+		nodeGoalPosition = Vector3.new(nodeGoal.X, position.Y, nodeGoal.Z)
+		separatedNodeGoal =
+			MovementService.resolveSeparationGoal(unitId, nodeGoalPosition, separationOccupants, true)
+	end
+
+	return MovementService.stepToward(position, separatedNodeGoal, speed, deltaTime, Enums.MoveType.Walk)
+end
+
 function MovementService.init()
 	table.clear(MovementService.BasePoints)
 	table.clear(occupiedBaseIndices)
+	table.clear(bridgeZones)
+	table.clear(pathNodes)
+	table.clear(unitNodeGoals)
+	table.clear(unitLaneX)
+	table.clear(unitLaneEnded)
+	table.clear(reservedSlots)
+	table.clear(attackSlots)
+	table.clear(attackSlotOwners)
+	riverZone = nil
+	walkZonesBound = false
+	walkZonesBindWarned = false
+	pathNodesBound = false
+	pathNodesBindWarned = false
+
+	MovementService.bindWalkEnvironment(false)
+	MovementService.bindPathNodes(false)
 end
 
--- 게임 시작 시 본진 3곳 위치를 등록합니다.
 function MovementService.setBasePoints(basePoints: { Vector3 })
 	MovementService.BasePoints = table.clone(basePoints)
 	table.clear(occupiedBaseIndices)
 end
 
--- Base 타입: 비어 있는 본진 위치를 할당합니다. 가득 찼으면 nil을 반환합니다.
 function MovementService.assignBasePoint(unitId: string): Vector3?
 	for index, point in MovementService.BasePoints do
 		if occupiedBaseIndices[index] == nil then
@@ -94,11 +983,12 @@ function MovementService.assignBaseTowerPoint(unitId: string, baseTowerType: Enu
 		return nil
 	end
 
-	local point = MovementService.BasePoints[index]
-	if point == nil then
+	if index > #MovementService.BasePoints then
 		warn(`[MovementService] Base point for '{baseTowerType}' is not configured.`)
 		return nil
 	end
+
+	local point = MovementService.BasePoints[index]
 
 	if occupiedBaseIndices[index] ~= nil then
 		warn(`[MovementService] Base point for '{baseTowerType}' is already occupied.`)
@@ -109,7 +999,6 @@ function MovementService.assignBaseTowerPoint(unitId: string, baseTowerType: Enu
 	return point
 end
 
--- MoveType에 따라 스폰 위치를 결정합니다.
 function MovementService.resolveSpawnPosition(
 	unitId: string,
 	moveType: Enums.MoveType,
@@ -128,17 +1017,21 @@ local function stepWalk(unit: MovingUnit, deltaTime: number)
 		return
 	end
 
-	local target = waypoints[unit.WaypointIndex]
-	if target == nil then
+	if unit.WaypointIndex > #waypoints then
 		unit.IsArrived = true
 		return
 	end
 
+	local target = waypoints[unit.WaypointIndex]
 	local toTarget = target - unit.Position
 	local distance = toTarget.Magnitude
 	local stepDistance = unit.Speed * deltaTime
 
 	if distance <= math.max(stepDistance, ARRIVE_EPSILON) then
+		if not MovementService.isWalkablePosition(target) then
+			return
+		end
+
 		unit.Position = target
 
 		if unit.WaypointIndex >= #waypoints then
@@ -149,7 +1042,12 @@ local function stepWalk(unit: MovingUnit, deltaTime: number)
 		return
 	end
 
-	unit.Position += toTarget.Unit * stepDistance
+	local nextPosition = unit.Position + toTarget.Unit * stepDistance
+	if not MovementService.isWalkablePosition(nextPosition) then
+		return
+	end
+
+	unit.Position = nextPosition
 end
 
 local function stepFly(unit: MovingUnit, deltaTime: number)
@@ -158,7 +1056,6 @@ local function stepFly(unit: MovingUnit, deltaTime: number)
 		return
 	end
 
-	-- 수평으로는 목표를 향해 직선 이동, 수직으로는 공중 고도 유지
 	local flyTarget = Vector3.new(goal.X, goal.Y + FLY_HEIGHT, goal.Z)
 	local toTarget = flyTarget - unit.Position
 	local distance = toTarget.Magnitude
@@ -186,11 +1083,9 @@ local function stepFire(unit: MovingUnit, deltaTime: number)
 		return
 	end
 
-	-- 진행률 기반 포물선 보간
 	unit.Progress = math.min(1, unit.Progress + (unit.Speed * deltaTime) / totalDistance)
 
 	local linear = origin:Lerp(goal, unit.Progress)
-	-- sin 곡선으로 포물선 높이 적용 (시작 0 → 중간 최고점 → 끝 0)
 	local arcOffset = math.sin(unit.Progress * math.pi) * FIRE_ARC_HEIGHT
 	unit.Position = Vector3.new(linear.X, linear.Y + arcOffset, linear.Z)
 
@@ -199,14 +1094,12 @@ local function stepFire(unit: MovingUnit, deltaTime: number)
 	end
 end
 
--- 매 프레임(또는 틱) 호출: MoveType에 따라 유닛 위치를 갱신합니다.
 function MovementService.step(unit: MovingUnit, deltaTime: number)
 	if unit.IsArrived then
 		return
 	end
 
 	if unit.MoveType == Enums.MoveType.Base or unit.MoveType == Enums.MoveType.Fix then
-		-- 고정형: 이동 AI 없음
 		return
 	end
 
@@ -219,7 +1112,6 @@ function MovementService.step(unit: MovingUnit, deltaTime: number)
 	end
 end
 
--- MovingUnit 생성 헬퍼
 function MovementService.createMovingUnit(
 	unitId: string,
 	moveType: Enums.MoveType,

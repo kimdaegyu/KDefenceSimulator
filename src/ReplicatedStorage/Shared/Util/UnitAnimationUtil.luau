@@ -4,17 +4,23 @@
 	역할: 유닛 모델의 UnitState에 맞는 애니메이션 재생.
 ]]
 
-type UnitState = "Idle" | "Moving" | "Attacking" | "Dead"
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Enums = require(Shared:WaitForChild("Enums"))
 
 local UnitAnimationUtil = {}
 
 local activeTracks: { [Model]: AnimationTrack } = {}
+-- Walk 애니 기본 재생 속도 기준 (UnitData.Speed=10 과 MovementService 기본 이동 속도)
+local REFERENCE_MOVE_SPEED = 10
 
-local STATE_ANIMATION_ATTRIBUTES: { [UnitState]: string } = {
+-- Stunned 는 전용 클립이 없어 Idle 을 유지합니다.
+local STATE_ANIMATION_ATTRIBUTES: { [Enums.UnitState]: string } = {
 	Idle = "Anim_Idle",
 	Moving = "Anim_Walk",
 	Attacking = "Anim_Attack",
 	Dead = "Anim_Death",
+	Stunned = "Anim_Idle",
 }
 
 local function getAnimator(unitModel: Model): Animator?
@@ -40,7 +46,7 @@ function UnitAnimationUtil.stopUnitAnimation(unitModel: Model)
 	end
 end
 
-function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: UnitState): AnimationTrack?
+function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: Enums.UnitState): AnimationTrack?
 	local attributeName = STATE_ANIMATION_ATTRIBUTES[unitState]
 	if attributeName == nil then
 		return nil
@@ -71,10 +77,36 @@ function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: UnitS
 		return nil
 	end
 
-	track.Looped = unitState ~= "Dead"
-	track.Priority = Enum.AnimationPriority.Idle
+	track.Looped = unitState ~= "Dead" and unitState ~= "Attacking"
+	track.Priority = if unitState == "Attacking" then Enum.AnimationPriority.Action else Enum.AnimationPriority.Idle
+
 	track:Play()
 	activeTracks[unitModel] = track
+
+	-- Length 는 Play 이후에 확정되는 경우가 있어 재생 속도를 그 다음에 맞춥니다.
+	local attackDuration = unitModel:GetAttribute("AttackDuration")
+	if unitState == "Attacking" and typeof(attackDuration) == "number" and attackDuration > 0 then
+		local length = track.Length
+		if length > 0 then
+			track:AdjustSpeed(length / attackDuration)
+		else
+			task.defer(function()
+				if activeTracks[unitModel] ~= track then
+					return
+				end
+				local deferredLength = track.Length
+				if deferredLength > 0 then
+					track:AdjustSpeed(deferredLength / attackDuration)
+				end
+			end)
+		end
+	elseif unitState == "Moving" then
+		local moveSpeed = unitModel:GetAttribute("MoveSpeed")
+		if typeof(moveSpeed) == "number" and moveSpeed > 0 then
+			local walkSpeedScale = moveSpeed / REFERENCE_MOVE_SPEED
+			track:AdjustSpeed(walkSpeedScale)
+		end
+	end
 
 	return track
 end

@@ -10,8 +10,11 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
+local Util = Shared:WaitForChild("Util")
+local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local UnitData = require(Data:WaitForChild("UnitData"))
+local StatUtil = require(Util:WaitForChild("StatUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local MovementService = require(Services:WaitForChild("MovementService"))
@@ -21,10 +24,15 @@ export type SpawnUnitParams = {
 	InstanceId: string,
 	UnitType: string,
 	Position: Vector3,
-	MaxHealth: number,
+	-- 미지정 시 StatUtil(Level) 로 계산. Level 스탯이 있으면 Level 값을 우선합니다.
+	MaxHealth: number?,
 	MoveType: Enums.MoveType?,
 	TeamType: Enums.TeamType?,
 	Model: Model?,
+	-- 타워 Cylinder 등 충돌 반지름 (XZ). 일반 유닛은 0.
+	CollisionRadius: number?,
+	-- 미지정 시 Constants.Unit.TemporaryLevel 사용
+	Level: number?,
 }
 
 export type SpawnedUnit = {
@@ -32,10 +40,25 @@ export type SpawnedUnit = {
 	UnitType: string,
 	Position: Vector3,
 	Health: number,
+	MaxHealth: number,
+	-- Level 배율이 적용된 공격력
+	Damage: number,
+	Level: number,
 	MoveType: Enums.MoveType?,
 	TeamType: Enums.TeamType?,
 	State: Enums.UnitState,
 	Model: Model?,
+	TargetId: string?,
+	-- 런타임 FireRate (버프 적용 가능). 초 단위 공격 주기.
+	FireRate: number,
+	AttackElapsed: number,
+	DamageAppliedThisSwing: boolean,
+	IsAirborne: boolean?,
+	MoveSpeed: number,
+	-- 모델이 바라보는 XZ 단위 방향
+	FacingDirection: Vector3,
+	-- XZ 충돌 반지름. 공격 사거리는 (중심거리 - CollisionRadius) 기준.
+	CollisionRadius: number,
 }
 
 local UnitManager = {}
@@ -43,19 +66,24 @@ local UnitManager = {}
 UnitManager.AliveUnits = {} :: { SpawnedUnit }
 
 local unitRemovedCallbacks: { (SpawnedUnit) -> () } = {}
+local stateUpdatesFrozen = false
 
 function UnitManager.init()
 	table.clear(UnitManager.AliveUnits)
+	stateUpdatesFrozen = false
 end
 
--- 유닛이 제거(사망 포함)될 때 호출할 콜백을 등록합니다.
 function UnitManager.onUnitRemoved(callback: (SpawnedUnit) -> ())
 	table.insert(unitRemovedCallbacks, callback)
 end
 
 local function notifyUnitRemoved(unit: SpawnedUnit)
 	for _, callback in unitRemovedCallbacks do
-		task.spawn(callback, unit)
+		-- 타겟/전투 상태 정리는 다음 프레임으로 미루지 않고 제거와 같은 흐름에서 완료합니다.
+		local success, err = pcall(callback, unit)
+		if not success then
+			warn(`[UnitManager] Unit removal callback failed for '{unit.Id}': {err}`)
+		end
 	end
 end
 
@@ -69,6 +97,131 @@ function UnitManager.getUnit(instanceId: string): SpawnedUnit?
 	return nil
 end
 
+function UnitManager.setState(unit: SpawnedUnit, state: Enums.UnitState)
+	if stateUpdatesFrozen and state ~= Enums.UnitState.Idle then
+		return
+	end
+
+	if unit.State == state then
+		-- 모델 Attribute 가 어긋난 경우에도 Idle 고정이 보이도록 맞춤
+		local model = unit.Model
+		if model ~= nil and model:GetAttribute("UnitState") ~= state then
+			model:SetAttribute("UnitState", state)
+		end
+		return
+	end
+
+	unit.State = state
+	local model = unit.Model
+	if model ~= nil then
+		if state == Enums.UnitState.Attacking then
+			model:SetAttribute("AttackDuration", unit.FireRate)
+		end
+		model:SetAttribute("UnitState", state)
+	end
+end
+
+-- 매치 종료 등: 서버 상태와 모델 Attribute 를 무조건 동기화
+function UnitManager.forceState(unit: SpawnedUnit, state: Enums.UnitState)
+	unit.State = state
+	local model = unit.Model
+	if model ~= nil then
+		if state == Enums.UnitState.Attacking then
+			model:SetAttribute("AttackDuration", unit.FireRate)
+		end
+		model:SetAttribute("UnitState", state)
+	end
+end
+
+function UnitManager.setStateUpdatesFrozen(frozen: boolean)
+	stateUpdatesFrozen = frozen
+end
+
+-- FireRate 주기마다 공격 애니를 1회 다시 재생합니다.
+-- Idle↔Attacking 토글은 복제 합쳐짐으로 클라이언트가 변화를 못 볼 수 있어 AttackSwing 카운터를 사용합니다.
+function UnitManager.replayAttackAnimation(unit: SpawnedUnit)
+	if stateUpdatesFrozen then
+		return
+	end
+
+	local model = unit.Model
+	if model == nil then
+		return
+	end
+
+	unit.State = Enums.UnitState.Attacking
+	model:SetAttribute("AttackDuration", unit.FireRate)
+
+	if model:GetAttribute("UnitState") ~= Enums.UnitState.Attacking then
+		model:SetAttribute("UnitState", Enums.UnitState.Attacking)
+	end
+
+	local swing = model:GetAttribute("AttackSwing")
+	local nextSwing = if typeof(swing) == "number" then swing + 1 else 1
+	model:SetAttribute("AttackSwing", nextSwing)
+end
+
+function UnitManager.setFireRate(unit: SpawnedUnit, fireRate: number)
+	unit.FireRate = math.max(0.05, fireRate)
+	if unit.State == Enums.UnitState.Attacking and unit.Model ~= nil then
+		unit.Model:SetAttribute("AttackDuration", unit.FireRate)
+	end
+end
+
+function UnitManager.syncModelPosition(unit: SpawnedUnit)
+	local model = unit.Model
+	if model == nil then
+		return
+	end
+
+	local position = unit.Position
+	local facingDirection = unit.FacingDirection
+	if facingDirection.Magnitude > 1e-4 then
+		model:PivotTo(CFrame.lookAt(position, position + facingDirection))
+	else
+		local pivot = model:GetPivot()
+		model:PivotTo(CFrame.new(position) * (pivot - pivot.Position))
+	end
+end
+
+function UnitManager.syncModelFacing(unit: SpawnedUnit)
+	local model = unit.Model
+	if model == nil then
+		return
+	end
+
+	local facingDirection = unit.FacingDirection
+	if facingDirection.Magnitude <= 1e-4 then
+		return
+	end
+
+	local pivotPosition = model:GetPivot().Position
+	model:PivotTo(CFrame.lookAt(pivotPosition, pivotPosition + facingDirection))
+end
+
+function UnitManager.setFacingPosition(unit: SpawnedUnit, targetPosition: Vector3)
+	local direction = Vector3.new(
+		targetPosition.X - unit.Position.X,
+		0,
+		targetPosition.Z - unit.Position.Z
+	)
+	if direction.Magnitude <= 1e-4 then
+		return
+	end
+
+	unit.FacingDirection = direction.Unit
+end
+
+function UnitManager.syncModelHealth(unit: SpawnedUnit)
+	local model = unit.Model
+	if model == nil then
+		return
+	end
+
+	model:SetAttribute("Health", unit.Health)
+	model:SetAttribute("MaxHealth", unit.MaxHealth)
+end
+
 function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 	local unitStats = UnitData.getUnit(params.UnitType)
 	local model: Model? = params.Model
@@ -77,21 +230,82 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		model = UnitModelService.spawnUnitModel(params.UnitType, params.Position, params.InstanceId)
 	end
 
+	local moveType = params.MoveType
+	if moveType == nil and unitStats ~= nil then
+		moveType = unitStats.MoveType
+	end
+
+	local level = params.Level or Constants.Unit.TemporaryLevel
+	local levelStats = StatUtil.getUnitStats(params.UnitType, level)
+
+	local maxHealth = params.MaxHealth
+	local damage = 0
+	if levelStats ~= nil then
+		maxHealth = levelStats.Hp
+		damage = levelStats.Damage
+	elseif maxHealth == nil and unitStats ~= nil then
+		maxHealth = unitStats.Hp
+		damage = unitStats.Damage
+	elseif maxHealth == nil then
+		maxHealth = 1
+	elseif unitStats ~= nil then
+		damage = unitStats.Damage
+	end
+
+	local moveSpeed = MovementService.getDefaultMoveSpeed()
+	if unitStats ~= nil then
+		moveSpeed = unitStats.Speed
+	end
+
+	local facingDirection = Vector3.new(0, 0, -1)
+	if model ~= nil then
+		local lookVector = model:GetPivot().LookVector
+		local flatLook = Vector3.new(lookVector.X, 0, lookVector.Z)
+		if flatLook.Magnitude > 1e-4 then
+			facingDirection = flatLook.Unit
+		end
+	end
+
 	local spawnedUnit: SpawnedUnit = {
 		Id = params.InstanceId,
 		UnitType = params.UnitType,
 		Position = params.Position,
-		Health = params.MaxHealth,
-		MoveType = params.MoveType,
+		Health = maxHealth,
+		MaxHealth = maxHealth,
+		Damage = damage,
+		Level = level,
+		MoveType = moveType,
 		TeamType = params.TeamType,
 		State = Enums.UnitState.Idle,
 		Model = model,
+		TargetId = nil,
+		FireRate = if unitStats ~= nil then unitStats.FireRate else 1,
+		AttackElapsed = 0,
+		DamageAppliedThisSwing = false,
+		IsAirborne = false,
+		MoveSpeed = moveSpeed,
+		FacingDirection = facingDirection,
+		CollisionRadius = params.CollisionRadius or 0,
 	}
 
 	if unitStats == nil then
 		local prefabs = ServerStorage:FindFirstChild("Prefabs")
 		local _unitsFolder = prefabs and prefabs:FindFirstChild("Units")
-		-- TODO: Prefabs.Units에서 유닛 모델 Clone 후 Workspace 배치
+	end
+
+	if model ~= nil then
+		model:SetAttribute("UnitState", Enums.UnitState.Idle)
+		model:SetAttribute("UnitLevel", level)
+		model:SetAttribute("Health", maxHealth)
+		model:SetAttribute("MaxHealth", maxHealth)
+		model:SetAttribute("MoveSpeed", moveSpeed)
+		if moveType ~= nil then
+			model:SetAttribute("MoveType", moveType)
+		end
+	end
+
+	if moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fire then
+		MovementService.registerUnitPathOrigin(spawnedUnit.Id, spawnedUnit.Position)
 	end
 
 	table.insert(UnitManager.AliveUnits, spawnedUnit)
@@ -105,6 +319,7 @@ function UnitManager.RemoveUnit(instanceId: string): boolean
 				MovementService.releaseBasePoint(unit.Id)
 			end
 
+			MovementService.clearUnitPath(unit.Id)
 			UnitModelService.destroyUnitModel(unit.Model)
 			table.remove(UnitManager.AliveUnits, index)
 			notifyUnitRemoved(unit)
@@ -116,15 +331,7 @@ function UnitManager.RemoveUnit(instanceId: string): boolean
 end
 
 function UnitManager.onUnitDefeated(unitId: string)
-	for index, unit in UnitManager.AliveUnits do
-		if unit.Id == unitId then
-			table.remove(UnitManager.AliveUnits, index)
-			notifyUnitRemoved(unit)
-			break
-		end
-	end
-
-	-- TODO: 유닛 사망 후 보상 및 스테이지 진행 처리
+	UnitManager.RemoveUnit(unitId)
 end
 
 return UnitManager

@@ -4,9 +4,13 @@
 	역할: UnitDataSheet + UnitLevelDataSheet를 조합한 레벨별 유닛 스탯을
 	      게임 시작 시 1회 계산해 캐시하고, 조회 시 연산 없이 반환합니다.
 
+	계산:
+	  Damage = round(UnitData.Damage * UnitLevelData.StatValue)
+	  Hp     = round(UnitData.Hp * UnitLevelData.StatValue)
+
 	사용 예:
 	  StatUtil.init()
-	  local stats = StatUtil.getUnitStats("Basic", 5)
+	  local stats = StatUtil.getUnitStats("Basic", 11) -- TemporaryLevel
 	  print(stats.Damage, stats.Hp)
 ]]
 

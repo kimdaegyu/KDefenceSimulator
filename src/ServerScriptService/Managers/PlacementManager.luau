@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
+local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local StageSummonData = require(Data:WaitForChild("StageSummonData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
@@ -111,9 +112,9 @@ function PlacementManager.requestPlacement(
 		InstanceId = instanceId,
 		UnitType = unitId,
 		Position = spawnPosition,
-		MaxHealth = stats.Hp,
 		MoveType = stats.MoveType,
 		TeamType = teamType or Enums.TeamType.Blue,
+		Level = Constants.Unit.TemporaryLevel,
 	})
 
 	if spawnedUnit == nil then

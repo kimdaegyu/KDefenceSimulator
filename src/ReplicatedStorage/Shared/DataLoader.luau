@@ -60,7 +60,7 @@ end
 local function parseAttackType(value: string, rowId: string): Enums.AttackType
 	local attackType = Enums.parseAttackType(value)
 	if attackType == nil then
-		error(`[DataLoader] Invalid AttackType in row '{rowId}': {value} (expected All | Ground)`)
+		error(`[DataLoader] Invalid AttackType in row '{rowId}': {value} (expected All | Ground | Tower)`)
 	end
 
 	return attackType
@@ -73,6 +73,52 @@ local function parseMoveType(value: string, rowId: string): Enums.MoveType
 	end
 
 	return moveType
+end
+
+local function parseRangeType(value: string, rowId: string): Enums.RangeType
+	local rangeType = Enums.parseRangeType(value)
+	if rangeType == nil then
+		error(`[DataLoader] Invalid RangeType in row '{rowId}': {value} (expected Melee | Ranged)`)
+	end
+
+	return rangeType
+end
+
+local function parseDamageRate(value: string, rowId: string): number
+	local damageRate = parseNumber(value, "DamageRate", rowId)
+	if damageRate < 0 or damageRate > 1 then
+		error(`[DataLoader] Invalid DamageRate in row '{rowId}': {value} (expected 0 ~ 1)`)
+	end
+
+	return damageRate
+end
+
+local function parseDamageType(value: string, rowId: string): Enums.DamageType
+	local damageType = Enums.parseDamageType(value)
+	if damageType == nil then
+		error(`[DataLoader] Invalid DamageType in row '{rowId}': {value} (expected Single | Multi)`)
+	end
+
+	return damageType
+end
+
+local function parseProjectileDamageRange(
+	value: string,
+	rowId: string,
+	damageType: Enums.DamageType
+): number
+	local projectileDamageRange = parseNumber(value, "ProjectileDamageRange", rowId)
+	if projectileDamageRange < 0 then
+		error(`[DataLoader] Invalid ProjectileDamageRange in row '{rowId}': {value} (expected >= 0)`)
+	end
+
+	if damageType == Enums.DamageType.Single and projectileDamageRange ~= 0 then
+		error(
+			`[DataLoader] ProjectileDamageRange must be 0 when DamageType is Single in row '{rowId}' (got {value})`
+		)
+	end
+
+	return projectileDamageRange
 end
 
 local function parseOptionalString(value: string): string?
@@ -120,7 +166,7 @@ end
 local function parseBaseTowerType(value: string, rowId: string): Enums.BaseTowerType
 	local baseTowerType = Enums.parseBaseTowerType(value)
 	if baseTowerType == nil then
-		error(`[DataLoader] Invalid BaseTowerType in row '{rowId}': {value} (expected MainTower | LeftTower | RightTower | Unit)`)
+		error(`[DataLoader] Invalid BaseTowerType in row '{rowId}': {value} (expected MainTower | LeftTower | RightTower | Unit | NormalTower)`)
 	end
 
 	return baseTowerType
@@ -150,6 +196,12 @@ function DataLoader.loadUnitRows(): { [string]: {
 	FireRate: number,
 	AttackType: Enums.AttackType,
 	MoveType: Enums.MoveType,
+	Speed: number,
+	RangeType: Enums.RangeType,
+	DamageRate: number,
+	ProjectileSpeed: number,
+	DamageType: Enums.DamageType,
+	ProjectileDamageRange: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Unit)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -157,6 +209,7 @@ function DataLoader.loadUnitRows(): { [string]: {
 
 	for _, row in parsedRows do
 		local id = requireField(row, "Id", "unknown")
+		local damageType = parseDamageType(requireField(row, "DamageType", id), id)
 
 		units[id] = {
 			NameKey = requireField(row, "NameKey", id),
@@ -168,6 +221,16 @@ function DataLoader.loadUnitRows(): { [string]: {
 			FireRate = parseNumber(requireField(row, "FireRate", id), "FireRate", id),
 			AttackType = parseAttackType(requireField(row, "AttackType", id), id),
 			MoveType = parseMoveType(requireField(row, "MoveType", id), id),
+			Speed = parseNumber(requireField(row, "Speed", id), "Speed", id),
+			RangeType = parseRangeType(requireField(row, "RangeType", id), id),
+			DamageRate = parseDamageRate(requireField(row, "DamageRate", id), id),
+			ProjectileSpeed = parseNumber(requireField(row, "ProjectileSpeed", id), "ProjectileSpeed", id),
+			DamageType = damageType,
+			ProjectileDamageRange = parseProjectileDamageRange(
+				requireField(row, "ProjectileDamageRange", id),
+				id,
+				damageType
+			),
 		}
 	end
 

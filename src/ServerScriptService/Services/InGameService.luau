@@ -29,11 +29,14 @@ type BaseTowerType = Enums.BaseTowerType
 type SummonPositionType = Enums.SummonPositionType
 local StageSummonData = require(Data:WaitForChild("StageSummonData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
+local StatUtil = require(Shared:WaitForChild("Util"):WaitForChild("StatUtil"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
 local CostManager = require(Managers:WaitForChild("CostManager"))
 local UnitManager = require(Managers:WaitForChild("UnitManager"))
+local CombatService = require(Services:WaitForChild("CombatService"))
+local MovementService = require(Services:WaitForChild("MovementService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 
 export type TowerRecord = {
@@ -197,6 +200,10 @@ local function waitForInitialMap(): boolean
 		end
 	end
 
+	-- Walk 유닛용 River/Bridge footprint 캐시 (맵 로드 후 1회)
+	MovementService.bindWalkEnvironment(false)
+	MovementService.bindPathNodes(false)
+
 	return true
 end
 
@@ -211,6 +218,16 @@ local function getTowerStandPosition(towerObject: Instance): Vector3
 	end
 
 	return Vector3.new(position.X, TOWER_STAND_SURFACE_Y, position.Z)
+end
+
+-- Cylinder Part: Size.Y/Z 가 지름. Main(6,8,8)→r=4, Sub(6,6,6)→r=3.
+local function getTowerCollisionRadius(towerObject: Instance): number
+	if towerObject:IsA("BasePart") then
+		return math.max(towerObject.Size.Y, towerObject.Size.Z) * 0.5
+	end
+
+	local _, size = (towerObject :: Model):GetBoundingBox()
+	return math.max(size.Y, size.Z) * 0.5
 end
 
 local function buildUnitPlacementCFrame(position: Vector3, yawDegrees: number): CFrame
@@ -366,6 +383,11 @@ local function placeUnitOnGround(model: Model?, standX: number, standZ: number, 
 end
 
 local function getTowerUnitHp(unitId: string): number
+	local levelStats = StatUtil.getUnitStats(unitId, Constants.Unit.TemporaryLevel)
+	if levelStats ~= nil then
+		return levelStats.Hp
+	end
+
 	local unitStats = UnitData.getUnit(unitId)
 	if unitStats ~= nil then
 		return unitStats.Hp
@@ -486,6 +508,9 @@ local function endMatch(winner: TeamType?, reason: string)
 	table.clear(scheduledThreads)
 
 	CostManager.stopMatch()
+	-- Heartbeat 를 먼저 끊어 mid-tick 이 Idle 을 Moving 으로 덮어쓰지 않게 함
+	CombatService.stop()
+	CombatService.freezeAllUnitsIdle()
 
 	if winner ~= nil then
 		print(`[InGameService] Match ended. Winner: {winner} ({reason})`)
@@ -576,6 +601,7 @@ local function spawnTowerUnit(
 		MoveType = Enums.MoveType.Fix,
 		TeamType = entry.TeamType,
 		Model = model,
+		CollisionRadius = getTowerCollisionRadius(towerObject),
 	})
 
 	if spawnedUnit == nil then
@@ -646,6 +672,10 @@ local function dispatchStageSummon(
 )
 	if entry.BaseTowerType == Enums.BaseTowerType.Unit then
 		spawnStageUnit(stageId, entry, index, shouldWaitForMap)
+	elseif entry.BaseTowerType == Enums.BaseTowerType.NormalTower then
+		warn(
+			`[InGameService] Stage summon #{index} in '{stageId}' uses NormalTower; that type is for mid-match placement only.`
+		)
 	else
 		spawnTowerUnit(stageId, entry, index, shouldWaitForMap)
 	end
@@ -668,6 +698,8 @@ function InGameService.init(stageId: string)
 	end
 
 	InGameService.IsMatchActive = true
+	CombatService.setEnabled(true)
+	CombatService.start()
 
 	local immediateSummons: { { Entry: StageSummonData.StageSummonEntry, Index: number } } = {}
 	local delayedSummons: { { Entry: StageSummonData.StageSummonEntry, Index: number } } = {}
@@ -680,11 +712,10 @@ function InGameService.init(stageId: string)
 		end
 	end
 
-	if #immediateSummons > 0 then
-		if waitForInitialMap() then
-			for _, summon in immediateSummons do
-				dispatchStageSummon(stageId, summon.Entry, summon.Index, false)
-			end
+	local mapReady = waitForInitialMap()
+	if mapReady and #immediateSummons > 0 then
+		for _, summon in immediateSummons do
+			dispatchStageSummon(stageId, summon.Entry, summon.Index, false)
 		end
 	end
 

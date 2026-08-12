@@ -16,6 +16,26 @@ export type MatchConstants = {
 	FeverStartSeconds: number,
 }
 
+export type UnitConstants = {
+	-- Level 시스템 연동 전 임시 레벨. 이후 저장 Level 로 교체합니다.
+	TemporaryLevel: number,
+}
+
+export type SoundIds = {
+	BgmMatch: number,
+	UnitHit: number,
+}
+
+export type SoundConstants = {
+	BgmVolume: number,
+	SfxVolume: number,
+	-- 동일 SFX 키당 동시에 재생 가능한 최대 Sound 인스턴스 수
+	MaxConcurrentSfx: number,
+	-- 동일 SFX 재호출을 무시하는 최소 간격 (초)
+	SfxCooldownSeconds: number,
+	Ids: SoundIds,
+}
+
 local Constants = {}
 
 Constants.Energy = {
@@ -29,5 +49,21 @@ Constants.Match = {
 	DurationSeconds = 180,
 	FeverStartSeconds = 120,
 } :: MatchConstants
+
+Constants.Unit = {
+	TemporaryLevel = 11,
+} :: UnitConstants
+
+-- SoundId 는 Studio 에 업로드한 에셋 ID 로 교체하세요. 0 이면 재생하지 않습니다.
+Constants.Sound = {
+	BgmVolume = 0.45,
+	SfxVolume = 0.7,
+	MaxConcurrentSfx = 4,
+	SfxCooldownSeconds = 0.04,
+	Ids = {
+		BgmMatch = 0,
+		UnitHit = 0,
+	},
+} :: SoundConstants
 
 return Constants
