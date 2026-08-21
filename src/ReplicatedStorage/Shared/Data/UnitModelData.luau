@@ -23,13 +23,13 @@ export type UnitModelStats = {
 
 local UnitModelData = {}
 
-UnitModelData.Models = DataLoader.loadUnitModelRows()
+UnitModelData.Models = DataLoader.loadUnitModelRows() :: { [number]: UnitModelStats }
 
-function UnitModelData.getModel(unitId: string): UnitModelStats?
+function UnitModelData.getModel(unitId: number): UnitModelStats?
 	return UnitModelData.Models[unitId]
 end
 
-function UnitModelData.getAllModelIds(): { string }
+function UnitModelData.getAllModelIds(): { number }
 	local ids = {}
 	for id in UnitModelData.Models do
 		table.insert(ids, id)

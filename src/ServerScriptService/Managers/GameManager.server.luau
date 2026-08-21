@@ -33,7 +33,7 @@ function GameManager.init()
 	MovementService.init()
 	TargetingService.init()
 	UnitManager.init()
-	PlacementManager.init("Stage1")
+	PlacementManager.init(1) -- StageDataSheet.Id = 1 (Stage1)
 
 	-- TODO: 맵 로드 후 실제 본진 위치로 교체 (Workspace의 BasePoint 파트 참조)
 	MovementService.setBasePoints({
@@ -43,7 +43,7 @@ function GameManager.init()
 	})
 
 	-- 인게임 매치 시작 (초기 타워 배치 + 3분 타이머)
-	InGameService.init("Stage1")
+	InGameService.init(1) -- StageDataSheet.Id = 1 (Stage1)
 end
 
 GameManager.init()

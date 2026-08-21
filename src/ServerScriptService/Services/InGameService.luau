@@ -40,7 +40,7 @@ local MovementService = require(Services:WaitForChild("MovementService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 
 export type TowerRecord = {
-	UnitId: string,
+	UnitId: number,
 	TeamType: TeamType,
 	BaseTowerType: BaseTowerType,
 	TowerObject: Instance,
@@ -75,10 +75,10 @@ local TEAM_YAW_DEGREES: { [TeamType]: number } = {
 }
 
 InGameService.IsMatchActive = false
-InGameService.CurrentStageId = ""
+InGameService.CurrentStageId = 0
 InGameService.MatchResult = nil :: MatchResult?
 
-local towerRecords: { [string]: TowerRecord } = {}
+local towerRecords: { [number]: TowerRecord } = {}
 local matchStartClock = 0
 local matchTimerThread: thread? = nil
 local statusLogThread: thread? = nil
@@ -382,7 +382,7 @@ local function placeUnitOnGround(model: Model?, standX: number, standZ: number, 
 	alignUnitFeetToSurface(model, standX, standZ, surfaceY, yawDegrees)
 end
 
-local function getTowerUnitHp(unitId: string): number
+local function getTowerUnitHp(unitId: number): number
 	local levelStats = StatUtil.getUnitStats(unitId, Constants.Unit.TemporaryLevel)
 	if levelStats ~= nil then
 		return levelStats.Hp
@@ -396,7 +396,7 @@ local function getTowerUnitHp(unitId: string): number
 	return DEFAULT_TOWER_HP
 end
 
-local function getUnitMoveType(unitId: string): Enums.MoveType
+local function getUnitMoveType(unitId: number): Enums.MoveType
 	local unitStats = UnitData.getUnit(unitId)
 	if unitStats ~= nil then
 		return unitStats.MoveType
@@ -563,7 +563,7 @@ local function handleUnitRemoved(unit: UnitManager.SpawnedUnit)
 end
 
 local function spawnTowerUnit(
-	stageId: string,
+	stageId: number,
 	entry: StageSummonData.StageSummonEntry,
 	index: number,
 	shouldWaitForMap: boolean?
@@ -578,7 +578,7 @@ local function spawnTowerUnit(
 		return
 	end
 
-	local instanceId = `{stageId}_{entry.TeamType}_{entry.BaseTowerType}_{index}`
+	local instanceId = UnitManager.allocateInstanceId()
 	local towerHp = getTowerUnitHp(entry.UnitId)
 
 	local model = UnitModelService.createUnitModel(entry.UnitId, instanceId)
@@ -619,7 +619,7 @@ local function spawnTowerUnit(
 end
 
 local function spawnStageUnit(
-	stageId: string,
+	stageId: number,
 	entry: StageSummonData.StageSummonEntry,
 	index: number,
 	shouldWaitForMap: boolean?
@@ -635,7 +635,7 @@ local function spawnStageUnit(
 		return
 	end
 
-	local instanceId = `{stageId}_{entry.TeamType}_Unit_{summonPositionType}_{index}`
+	local instanceId = UnitManager.allocateInstanceId()
 	local model = UnitModelService.createUnitModel(entry.UnitId, instanceId)
 	if model == nil then
 		warn(`[InGameService] Failed to create stage unit model '{instanceId}'.`)
@@ -665,7 +665,7 @@ local function spawnStageUnit(
 end
 
 local function dispatchStageSummon(
-	stageId: string,
+	stageId: number,
 	entry: StageSummonData.StageSummonEntry,
 	index: number,
 	shouldWaitForMap: boolean?
@@ -681,7 +681,7 @@ local function dispatchStageSummon(
 	end
 end
 
-function InGameService.init(stageId: string)
+function InGameService.init(stageId: number)
 	InGameService.CurrentStageId = stageId
 	InGameService.MatchResult = nil
 	table.clear(towerRecords)

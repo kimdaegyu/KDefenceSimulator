@@ -30,11 +30,11 @@ export type PlacementRequestResult = {
 
 local PlacementManager = {}
 
-PlacementManager.CurrentStageId = ""
+PlacementManager.CurrentStageId = 0
 PlacementManager.PlacementCount = 0
 
-function PlacementManager.init(stageId: string?)
-	PlacementManager.CurrentStageId = stageId or "Stage1"
+function PlacementManager.init(stageId: number?)
+	PlacementManager.CurrentStageId = stageId or 1
 	PlacementManager.PlacementCount = 0
 
 	-- 초기 타워 배치는 InGameService.init()이 StageSummonData 기반으로 수행합니다.
@@ -63,7 +63,7 @@ function PlacementManager.isPlacementZoneValid(position: Vector3): boolean
 	return false
 end
 
-function PlacementManager.canPlace(player: Player, unitId: string, position: Vector3): boolean
+function PlacementManager.canPlace(player: Player, unitId: number, position: Vector3): boolean
 	local stats = UnitData.getUnit(unitId)
 	if stats == nil then
 		return false
@@ -82,7 +82,7 @@ end
 
 function PlacementManager.requestPlacement(
 	player: Player,
-	unitId: string,
+	unitId: number,
 	position: Vector3,
 	teamType: Enums.TeamType?
 ): PlacementRequestResult?
@@ -100,7 +100,7 @@ function PlacementManager.requestPlacement(
 	end
 
 	PlacementManager.PlacementCount += 1
-	local instanceId = `{unitId}_{PlacementManager.PlacementCount}`
+	local instanceId = UnitManager.allocateInstanceId()
 
 	local spawnPosition = MovementService.resolveSpawnPosition(instanceId, stats.MoveType, position)
 	if spawnPosition == nil then
@@ -128,7 +128,7 @@ function PlacementManager.requestPlacement(
 	}
 end
 
-function PlacementManager.placeInitialUnits(stageId: string)
+function PlacementManager.placeInitialUnits(stageId: number)
 	local summons = StageSummonData.getStageSummons(stageId)
 	if summons == nil then
 		warn(`[PlacementManager] Stage '{stageId}' has no summon data.`)
@@ -138,7 +138,7 @@ function PlacementManager.placeInitialUnits(stageId: string)
 	for index, summonEntry in summons do
 		local spawnInitialUnit = function()
 			PlacementManager.PlacementCount += 1
-			local instanceId = `{stageId}_Initial_{index}`
+			local instanceId = UnitManager.allocateInstanceId()
 
 			local spawnPosition =
 				MovementService.assignBaseTowerPoint(instanceId, summonEntry.BaseTowerType)
@@ -151,7 +151,7 @@ function PlacementManager.placeInitialUnits(stageId: string)
 
 			UnitManager.SpawnUnit({
 				InstanceId = instanceId,
-				UnitType = stageId,
+				UnitType = summonEntry.UnitId,
 				Position = spawnPosition,
 				MaxHealth = 1,
 				MoveType = Enums.MoveType.Base,

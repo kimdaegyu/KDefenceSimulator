@@ -31,13 +31,13 @@ export type UnitStats = {
 
 local UnitData = {}
 
-UnitData.Units = DataLoader.loadUnitRows()
+UnitData.Units = DataLoader.loadUnitRows() :: { [number]: UnitStats }
 
-function UnitData.getUnit(unitId: string): UnitStats?
+function UnitData.getUnit(unitId: number): UnitStats?
 	return UnitData.Units[unitId]
 end
 
-function UnitData.getAllUnitIds(): { string }
+function UnitData.getAllUnitIds(): { number }
 	local ids = {}
 	for id in UnitData.Units do
 		table.insert(ids, id)
@@ -46,7 +46,7 @@ function UnitData.getAllUnitIds(): { string }
 	return ids
 end
 
-function UnitData.getLocalizedName(unitId: string, player: Player?): string?
+function UnitData.getLocalizedName(unitId: number, player: Player?): string?
 	local unit = UnitData.getUnit(unitId)
 	if unit == nil then
 		return nil

@@ -10,7 +10,7 @@
 
 	사용 예:
 	  StatUtil.init()
-	  local stats = StatUtil.getUnitStats("Basic", 11) -- TemporaryLevel
+	  local stats = StatUtil.getUnitStats(101, 11) -- Basic, TemporaryLevel
 	  print(stats.Damage, stats.Hp)
 ]]
 
@@ -26,7 +26,7 @@ export type UnitLevelStats = {
 
 local StatUtil = {}
 
-local cache: { [string]: { [number]: UnitLevelStats } } = {}
+local cache: { [number]: { [number]: UnitLevelStats } } = {}
 local isInitialized = false
 
 local function roundToInteger(value: number): number
@@ -57,7 +57,7 @@ function StatUtil.init()
 	isInitialized = true
 end
 
-function StatUtil.getUnitStats(unitId: string, level: number): UnitLevelStats?
+function StatUtil.getUnitStats(unitId: number, level: number): UnitLevelStats?
 	if not isInitialized then
 		StatUtil.init()
 	end

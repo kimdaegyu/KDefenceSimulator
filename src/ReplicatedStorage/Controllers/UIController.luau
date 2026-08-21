@@ -15,7 +15,8 @@ local UnitData = require(Data:WaitForChild("UnitData"))
 
 local UIController = {}
 
-UIController.SelectedUnitId = "Basic"
+-- Basic (UnitDataSheet.Id = 101)
+UIController.SelectedUnitId = 101
 
 function UIController.init()
 	local player = Players.LocalPlayer
@@ -25,7 +26,7 @@ function UIController.init()
 	UIController.bindUnitButtons(player)
 end
 
-function UIController.setSelectedUnit(unitId: string)
+function UIController.setSelectedUnit(unitId: number)
 	if UnitData.getUnit(unitId) == nil then
 		warn(`[UIController] Invalid unit id: {unitId}`)
 		return

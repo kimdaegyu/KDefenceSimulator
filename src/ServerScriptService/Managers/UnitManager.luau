@@ -21,8 +21,8 @@ local MovementService = require(Services:WaitForChild("MovementService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 
 export type SpawnUnitParams = {
-	InstanceId: string,
-	UnitType: string,
+	InstanceId: number,
+	UnitType: number,
 	Position: Vector3,
 	-- 미지정 시 StatUtil(Level) 로 계산. Level 스탯이 있으면 Level 값을 우선합니다.
 	MaxHealth: number?,
@@ -36,8 +36,8 @@ export type SpawnUnitParams = {
 }
 
 export type SpawnedUnit = {
-	Id: string,
-	UnitType: string,
+	Id: number,
+	UnitType: number,
 	Position: Vector3,
 	Health: number,
 	MaxHealth: number,
@@ -48,7 +48,7 @@ export type SpawnedUnit = {
 	TeamType: Enums.TeamType?,
 	State: Enums.UnitState,
 	Model: Model?,
-	TargetId: string?,
+	TargetId: number?,
 	-- 런타임 FireRate (버프 적용 가능). 초 단위 공격 주기.
 	FireRate: number,
 	AttackElapsed: number,
@@ -67,10 +67,17 @@ UnitManager.AliveUnits = {} :: { SpawnedUnit }
 
 local unitRemovedCallbacks: { (SpawnedUnit) -> () } = {}
 local stateUpdatesFrozen = false
+local nextInstanceId = 0
 
 function UnitManager.init()
 	table.clear(UnitManager.AliveUnits)
 	stateUpdatesFrozen = false
+	nextInstanceId = 0
+end
+
+function UnitManager.allocateInstanceId(): number
+	nextInstanceId += 1
+	return nextInstanceId
 end
 
 function UnitManager.onUnitRemoved(callback: (SpawnedUnit) -> ())
@@ -87,7 +94,7 @@ local function notifyUnitRemoved(unit: SpawnedUnit)
 	end
 end
 
-function UnitManager.getUnit(instanceId: string): SpawnedUnit?
+function UnitManager.getUnit(instanceId: number): SpawnedUnit?
 	for _, unit in UnitManager.AliveUnits do
 		if unit.Id == instanceId then
 			return unit
@@ -312,7 +319,7 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 	return spawnedUnit
 end
 
-function UnitManager.RemoveUnit(instanceId: string): boolean
+function UnitManager.RemoveUnit(instanceId: number): boolean
 	for index, unit in UnitManager.AliveUnits do
 		if unit.Id == instanceId then
 			if unit.MoveType == Enums.MoveType.Base then
@@ -330,7 +337,7 @@ function UnitManager.RemoveUnit(instanceId: string): boolean
 	return false
 end
 
-function UnitManager.onUnitDefeated(unitId: string)
+function UnitManager.onUnitDefeated(unitId: number)
 	UnitManager.RemoveUnit(unitId)
 end
 

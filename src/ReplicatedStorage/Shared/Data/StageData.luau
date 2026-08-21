@@ -15,13 +15,13 @@ export type StageStats = {
 
 local StageData = {}
 
-StageData.Stages = DataLoader.loadStageRows()
+StageData.Stages = DataLoader.loadStageRows() :: { [number]: StageStats }
 
-function StageData.getStage(stageId: string): StageStats?
+function StageData.getStage(stageId: number): StageStats?
 	return StageData.Stages[stageId]
 end
 
-function StageData.getAllStageIds(): { string }
+function StageData.getAllStageIds(): { number }
 	local stageIds = {}
 	for stageId in StageData.Stages do
 		table.insert(stageIds, stageId)
@@ -30,7 +30,7 @@ function StageData.getAllStageIds(): { string }
 	return stageIds
 end
 
-function StageData.getRequiredLevel(stageId: string): number?
+function StageData.getRequiredLevel(stageId: number): number?
 	local stage = StageData.getStage(stageId)
 	if stage == nil then
 		return nil
@@ -39,7 +39,7 @@ function StageData.getRequiredLevel(stageId: string): number?
 	return stage.ReqLevel
 end
 
-function StageData.isStageUnlocked(stageId: string, accountLevel: number): boolean
+function StageData.isStageUnlocked(stageId: number, accountLevel: number): boolean
 	local requiredLevel = StageData.getRequiredLevel(stageId)
 	if requiredLevel == nil then
 		return false
@@ -48,7 +48,7 @@ function StageData.isStageUnlocked(stageId: string, accountLevel: number): boole
 	return accountLevel >= requiredLevel
 end
 
-function StageData.getUnlockedStageIds(accountLevel: number): { string }
+function StageData.getUnlockedStageIds(accountLevel: number): { number }
 	local unlockedStageIds = {}
 
 	for _, stageId in StageData.getAllStageIds() do
@@ -60,7 +60,7 @@ function StageData.getUnlockedStageIds(accountLevel: number): { string }
 	return unlockedStageIds
 end
 
-function StageData.getLocalizedName(stageId: string, player: Player?): string?
+function StageData.getLocalizedName(stageId: number, player: Player?): string?
 	local stage = StageData.getStage(stageId)
 	if stage == nil then
 		return nil

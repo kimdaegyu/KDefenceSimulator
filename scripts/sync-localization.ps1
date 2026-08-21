@@ -1,5 +1,5 @@
-# NameKey / Localization CSV 키를 동기화합니다.
-# - Table 데이터시트의 NameKey를 수집
+# NameKey / DescKey / TitleKey / Localization CSV 키를 동기화합니다.
+# - Table 데이터시트의 *Key 컬럼을 수집
 # - KDefenceSimulator.csv에 없는 키는 Source, ko-kr = Key 로 추가 (기존 번역은 유지)
 # - LocalizationKeys.luau 를 CSV 키 기준으로 재생성
 
@@ -10,16 +10,10 @@ $tableDir = Join-Path $repoRoot "src\ReplicatedStorage\Shared\Table"
 $localizationCsvPath = Join-Path $repoRoot "src\localization\KDefenceSimulator.csv"
 $localizationKeysPath = Join-Path $repoRoot "src\ReplicatedStorage\Shared\LocalizationKeys.luau"
 
-$nameKeySheetFiles = @(
-	"UnitDataSheet.csv",
-	"GradeDataSheet.csv",
-	"StageDataSheet.csv"
-)
-
 function Get-CsvRows($path) {
-	$lines = Get-Content -Path $path -Encoding UTF8 | Where-Object {
+	$lines = @(Get-Content -Path $path -Encoding UTF8 | Where-Object {
 		$_ -and ($_ -notmatch '^\s*#')
-	}
+	})
 
 	if ($lines.Count -lt 2) {
 		return @()
@@ -41,21 +35,20 @@ function Get-CsvRows($path) {
 	return $rows
 }
 
-function Get-NameKeysFromSheets {
+function Get-LocalizationKeysFromSheets {
 	$keys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+	$sheetFiles = @(Get-ChildItem -Path $tableDir -Filter "*Sheet.csv")
 
-	foreach ($fileName in $nameKeySheetFiles) {
-		$path = Join-Path $tableDir $fileName
-		if (-not (Test-Path $path)) {
-			Write-Warning "Missing sheet: $path"
-			continue
-		}
+	foreach ($sheetFile in $sheetFiles) {
+		foreach ($row in Get-CsvRows $sheetFile.FullName) {
+			foreach ($property in $row.PSObject.Properties) {
+				if ($property.Name -notmatch 'Key$') {
+					continue
+				}
 
-		foreach ($row in Get-CsvRows $path) {
-			if ($row.PSObject.Properties.Name -contains "NameKey") {
-				$nameKey = [string]$row.NameKey
-				if (-not [string]::IsNullOrWhiteSpace($nameKey)) {
-					[void]$keys.Add($nameKey.Trim())
+				$key = [string]$property.Value
+				if (-not [string]::IsNullOrWhiteSpace($key)) {
+					[void]$keys.Add($key.Trim())
 				}
 			}
 		}
@@ -252,7 +245,7 @@ return LocalizationKeys
 	Write-TextFileWithRetry $localizationKeysPath ($content.TrimEnd() + "`r`n")
 }
 
-$nameKeys = Get-NameKeysFromSheets
+$nameKeys = Get-LocalizationKeysFromSheets
 $existing = Get-ExistingLocalizationRows
 $header = $existing.Header
 $rowsByKey = $existing.RowsByKey

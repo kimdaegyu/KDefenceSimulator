@@ -30,10 +30,10 @@ local TargetingService = require(Services:WaitForChild("TargetingService"))
 
 type Projectile = {
 	Id: string,
-	OwnerId: string,
+	OwnerId: number,
 	OwnerTeam: Enums.TeamType,
-	OwnerUnitType: string,
-	TargetId: string?,
+	OwnerUnitType: number,
+	TargetId: number?,
 	Position: Vector3,
 	Goal: Vector3,
 	Speed: number,
@@ -183,13 +183,13 @@ function CombatService.calculateDamage(baseDamage: number, _defense: number?): n
 	return baseDamage
 end
 
-function CombatService.applyDamage(unitId: string, damage: number, currentHealth: number): (number, boolean)
+function CombatService.applyDamage(unitId: number, damage: number, currentHealth: number): (number, boolean)
 	local newHealth = math.max(0, currentHealth - damage)
 	local isDead = newHealth <= 0
 	return newHealth, isDead
 end
 
-function CombatService.getUnitMaxHealth(unitType: string, level: number?): number?
+function CombatService.getUnitMaxHealth(unitType: number, level: number?): number?
 	local resolvedLevel = level or Constants.Unit.TemporaryLevel
 	local levelStats = StatUtil.getUnitStats(unitType, resolvedLevel)
 	if levelStats ~= nil then
@@ -204,7 +204,7 @@ function CombatService.getUnitMaxHealth(unitType: string, level: number?): numbe
 	return unitStats.Hp
 end
 
-function CombatService.getUnitDamage(unitType: string, level: number?): number?
+function CombatService.getUnitDamage(unitType: number, level: number?): number?
 	local resolvedLevel = level or Constants.Unit.TemporaryLevel
 	local levelStats = StatUtil.getUnitStats(unitType, resolvedLevel)
 	if levelStats ~= nil then
@@ -219,7 +219,7 @@ function CombatService.getUnitDamage(unitType: string, level: number?): number?
 	return unitStats.Damage
 end
 
-local function dealDamageToUnit(target: UnitManager.SpawnedUnit, amount: number, attackerId: string)
+local function dealDamageToUnit(target: UnitManager.SpawnedUnit, amount: number, attackerId: number)
 	local applied = CombatService.calculateDamage(amount, nil)
 	local newHealth, isDead = CombatService.applyDamage(target.Id, applied, target.Health)
 	target.Health = newHealth
@@ -434,7 +434,7 @@ local function stepAttack(attacker: UnitManager.SpawnedUnit, stats: UnitData.Uni
 	end
 end
 
-local function syncOccupantPosition(occupants: { MovementService.Occupant }, unitId: string, position: Vector3)
+local function syncOccupantPosition(occupants: { MovementService.Occupant }, unitId: number, position: Vector3)
 	for _, occupant in occupants do
 		if occupant.Id == unitId then
 			occupant.X = position.X

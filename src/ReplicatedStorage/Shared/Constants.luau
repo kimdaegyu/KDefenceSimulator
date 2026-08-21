@@ -36,6 +36,16 @@ export type SoundConstants = {
 	Ids: SoundIds,
 }
 
+export type ItemIdConstants = {
+	Gold: number,
+	Ruby: number,
+	CommonShardTicket: number,
+	RareShardTicket: number,
+	EpicShardTicket: number,
+	LegendaryShardTicket: number,
+	ChampionShardTicket: number,
+}
+
 local Constants = {}
 
 Constants.Energy = {
@@ -65,5 +75,16 @@ Constants.Sound = {
 		UnitHit = 0,
 	},
 } :: SoundConstants
+
+-- ItemDataSheet.Id
+Constants.ItemId = {
+	Gold = 1,
+	Ruby = 2,
+	CommonShardTicket = 11,
+	RareShardTicket = 12,
+	EpicShardTicket = 13,
+	LegendaryShardTicket = 14,
+	ChampionShardTicket = 15,
+} :: ItemIdConstants
 
 return Constants

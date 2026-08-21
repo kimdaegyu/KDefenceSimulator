@@ -6,21 +6,14 @@
 
 local Shared = script.Parent.Parent
 local DataLoader = require(Shared:WaitForChild("DataLoader"))
-local Enums = require(Shared:WaitForChild("Enums"))
 
-export type StageSummonEntry = {
-	SummonSec: number,
-	TeamType: Enums.TeamType,
-	BaseTowerType: Enums.BaseTowerType,
-	UnitId: string,
-	SummonPositionType: Enums.SummonPositionType?,
-}
+export type StageSummonEntry = DataLoader.StageSummonEntry
 
 local StageSummonData = {}
 
 StageSummonData.Stages = DataLoader.loadStageSummonRows()
 
-function StageSummonData.getStageSummons(stageId: string): { StageSummonEntry }?
+function StageSummonData.getStageSummons(stageId: number): { StageSummonEntry }?
 	return StageSummonData.Stages[stageId]
 end
 

@@ -352,7 +352,7 @@ local function applyAccessoryDescription(humanoid: Humanoid, description: Humano
 	end
 end
 
-local function applyModelMetadata(model: Model, unitId: string, modelStats: UnitModelData.UnitModelStats)
+local function applyModelMetadata(model: Model, unitId: number, modelStats: UnitModelData.UnitModelStats)
 	model:SetAttribute("UnitType", unitId)
 	model:SetAttribute("FaceID", modelStats.FaceID)
 	model:SetAttribute("Anim_Idle", modelStats.Anim_Idle)
@@ -369,7 +369,7 @@ local function applyModelMetadata(model: Model, unitId: string, modelStats: Unit
 	model:SetAttribute("RigReady", true)
 end
 
-function UnitModelService.createUnitModel(unitId: string, instanceId: string): Model?
+function UnitModelService.createUnitModel(unitId: number, instanceId: number): Model?
 	local modelStats = UnitModelData.getModel(unitId)
 	if modelStats == nil then
 		warn(`[UnitModelService] No model data for unit '{unitId}'.`)
@@ -378,7 +378,8 @@ function UnitModelService.createUnitModel(unitId: string, instanceId: string): M
 
 	local description = buildHumanoidDescription(modelStats)
 	local model = createR15MeshModel(description)
-	model.Name = instanceId
+	model.Name = tostring(instanceId)
+	model:SetAttribute("InstanceId", instanceId)
 
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 
@@ -415,7 +416,7 @@ function UnitModelService.publishUnitModel(model: Model)
 	applyAccessoryDescription(humanoid, description, model.Name)
 
 	local unitType = model:GetAttribute("UnitType")
-	if typeof(unitType) == "string" then
+	if typeof(unitType) == "number" then
 		local modelStats = UnitModelData.getModel(unitType)
 		if modelStats ~= nil then
 			applyClothingFromStats(model, modelStats)
@@ -423,7 +424,7 @@ function UnitModelService.publishUnitModel(model: Model)
 	end
 end
 
-function UnitModelService.spawnUnitModel(unitId: string, position: Vector3, instanceId: string): Model?
+function UnitModelService.spawnUnitModel(unitId: number, position: Vector3, instanceId: number): Model?
 	local model = UnitModelService.createUnitModel(unitId, instanceId)
 	if model == nil then
 		return nil

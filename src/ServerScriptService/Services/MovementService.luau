@@ -29,7 +29,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Enums = require(Shared:WaitForChild("Enums"))
 
 export type MovingUnit = {
-	Id: string,
+	Id: number,
 	MoveType: Enums.MoveType,
 	Position: Vector3,
 	Speed: number,
@@ -49,7 +49,7 @@ export type PathNode = {
 
 -- 겹침 검사용 점유 스냅샷 (UnitManager 순환 참조 방지)
 export type Occupant = {
-	Id: string,
+	Id: number,
 	X: number,
 	Z: number,
 }
@@ -65,7 +65,7 @@ type ReservedSlot = {
 }
 
 type AttackSlot = {
-	TargetId: string,
+	TargetId: number,
 	Key: string,
 	Radius: number,
 	Angle: number,
@@ -119,7 +119,7 @@ local BRIDGE_PART_NAMES = { "LeftBridge", "RightBridge" }
 local NODE_NAME_PREFIX = "Node_"
 
 MovementService.BasePoints = {} :: { Vector3 }
-local occupiedBaseIndices: { [number]: string } = {}
+local occupiedBaseIndices: { [number]: number } = {}
 
 local riverZone: WalkZone? = nil
 local bridgeZones: { WalkZone } = {}
@@ -131,16 +131,16 @@ local pathNodesBound = false
 local pathNodesBindWarned = false
 
 -- 유닛별 현재 목표 Node. 도착 시 afterZ 기준으로 다음 Node 를 고릅니다.
-local unitNodeGoals: { [string]: PathNode } = {}
+local unitNodeGoals: { [number]: PathNode } = {}
 -- 타워 추적 등으로 레인 밖으로 이동해도 원래 레인을 찾기 위한 기준 X
-local unitLaneX: { [string]: number } = {}
+local unitLaneX: { [number]: number } = {}
 -- 마지막 Node 에 도착해 더 이상 전진 Node 가 없음 (제자리 Node 재선택 방지)
-local unitLaneEnded: { [string]: boolean } = {}
+local unitLaneEnded: { [number]: boolean } = {}
 -- 유닛별 예약된 이동/대기 슬롯 (XZ). 다른 유닛 목표 보정 시 충돌 검사에 사용.
-local reservedSlots: { [string]: ReservedSlot } = {}
+local reservedSlots: { [number]: ReservedSlot } = {}
 -- 유닛별 공격 슬롯과 슬롯 소유자.
-local attackSlots: { [string]: AttackSlot } = {}
-local attackSlotOwners: { [string]: string } = {}
+local attackSlots: { [number]: AttackSlot } = {}
+local attackSlotOwners: { [string]: number } = {}
 
 local BASE_TOWER_INDICES: { [Enums.BaseTowerType]: number } = {
 	MainTower = 1,
@@ -424,7 +424,7 @@ function MovementService.selectNextPathNode(
 	return Vector3.new(node.X, position.Y, node.Z)
 end
 
-function MovementService.clearUnitPath(unitId: string)
+function MovementService.clearUnitPath(unitId: number)
 	unitNodeGoals[unitId] = nil
 	unitLaneX[unitId] = nil
 	unitLaneEnded[unitId] = nil
@@ -438,13 +438,13 @@ function MovementService.clearUnitPath(unitId: string)
 	end
 end
 
-function MovementService.registerUnitPathOrigin(unitId: string, position: Vector3)
+function MovementService.registerUnitPathOrigin(unitId: number, position: Vector3)
 	if unitLaneX[unitId] == nil then
 		unitLaneX[unitId] = position.X
 	end
 end
 
-function MovementService.hasReachedLaneEnd(unitId: string): boolean
+function MovementService.hasReachedLaneEnd(unitId: number): boolean
 	return unitLaneEnded[unitId] == true
 end
 
@@ -452,7 +452,7 @@ function MovementService.getDefaultMoveSpeed(): number
 	return DEFAULT_MOVE_SPEED
 end
 
-local function isSlotFree(x: number, z: number, unitId: string, occupants: { Occupant }): boolean
+local function isSlotFree(x: number, z: number, unitId: number, occupants: { Occupant }): boolean
 	for _, occupant in occupants do
 		if occupant.Id == unitId then
 			continue
@@ -480,16 +480,16 @@ local function isSlotFree(x: number, z: number, unitId: string, occupants: { Occ
 	return true
 end
 
-local function reserveSlot(unitId: string, x: number, z: number)
+local function reserveSlot(unitId: number, x: number, z: number)
 	reservedSlots[unitId] = { X = x, Z = z }
 end
 
 -- 현재 위치를 슬롯으로 예약 (공격 중 정지 등). 다른 유닛이 같은 좌표로 오지 않게 합니다.
-function MovementService.reserveCurrentSlot(unitId: string, position: Vector3)
+function MovementService.reserveCurrentSlot(unitId: number, position: Vector3)
 	reserveSlot(unitId, position.X, position.Z)
 end
 
-function MovementService.releaseAttackSlot(unitId: string)
+function MovementService.releaseAttackSlot(unitId: number)
 	local attackSlot = attackSlots[unitId]
 	if attackSlot ~= nil and attackSlotOwners[attackSlot.Key] == unitId then
 		attackSlotOwners[attackSlot.Key] = nil
@@ -498,7 +498,7 @@ function MovementService.releaseAttackSlot(unitId: string)
 	reservedSlots[unitId] = nil
 end
 
-function MovementService.releaseTargetAttackSlots(targetId: string)
+function MovementService.releaseTargetAttackSlots(targetId: number)
 	for unitId, attackSlot in attackSlots do
 		if attackSlot.TargetId == targetId then
 			if attackSlotOwners[attackSlot.Key] == unitId then
@@ -520,8 +520,8 @@ end
 
 local function isAttackCandidateFree(
 	candidate: AttackSlotCandidate,
-	unitId: string,
-	targetId: string,
+	unitId: number,
+	targetId: number,
 	occupants: { Occupant },
 	requireWalkable: boolean
 ): boolean
@@ -580,8 +580,8 @@ end
 -- 타겟 둘레의 동심원 슬롯 중 현재 위치에서 가까운 빈 슬롯을 배정합니다.
 -- 모든 슬롯은 공격 사거리 안에 생성되며, 여러 유닛이 같은 접근점을 두고 경쟁하지 않습니다.
 function MovementService.getAttackPosition(
-	unitId: string,
-	targetId: string,
+	unitId: number,
+	targetId: number,
 	position: Vector3,
 	targetPosition: Vector3,
 	targetCollisionRadius: number,
@@ -696,7 +696,7 @@ function MovementService.isAtAttackPosition(position: Vector3, attackPosition: V
 		<= ATTACK_SLOT_ARRIVE_EPSILON * ATTACK_SLOT_ARRIVE_EPSILON
 end
 
-function MovementService.hasAttackSlot(unitId: string): boolean
+function MovementService.hasAttackSlot(unitId: number): boolean
 	return attackSlots[unitId] ~= nil
 end
 
@@ -705,7 +705,7 @@ end
 	물리/Raycast 없이 XZ 거리 + (Walk 시) walkable 검사만 사용합니다.
 ]]
 function MovementService.resolveSeparationGoal(
-	unitId: string,
+	unitId: number,
 	desiredGoal: Vector3,
 	occupants: { Occupant },
 	requireWalkable: boolean?
@@ -765,7 +765,7 @@ end
 
 -- 이동 결과가 다른 유닛과 너무 가까우면 XZ 로 밀어냅니다 (물리 없음).
 function MovementService.separatePosition(
-	unitId: string,
+	unitId: number,
 	position: Vector3,
 	occupants: { Occupant },
 	requireWalkable: boolean?
@@ -787,11 +787,7 @@ function MovementService.separatePosition(
 		if distSq >= UNIT_SPACING_SQ or distSq < 1e-8 then
 			if distSq < 1e-8 then
 				-- 완전 중첩: 유닛 Id 해시로 결정적 방향 분리
-				local hash = 0
-				for i = 1, #unitId do
-					hash += string.byte(unitId, i)
-				end
-				local angle = (hash % 16) * (math.pi * 2 / 16)
+				local angle = (unitId % 16) * (math.pi * 2 / 16)
 				pushX += math.cos(angle) * UNIT_SPACING
 				pushZ += math.sin(angle) * UNIT_SPACING
 				pushCount += 1
@@ -852,7 +848,7 @@ end
 -- inAttackRange 이면 정지. 새 위치를 반환합니다.
 -- occupants 가 있으면 목표 좌표를 겹치지 않게 보정합니다.
 function MovementService.stepCombatWalk(
-	unitId: string,
+	unitId: number,
 	teamType: Enums.TeamType,
 	position: Vector3,
 	speed: number,
@@ -955,7 +951,7 @@ function MovementService.setBasePoints(basePoints: { Vector3 })
 	table.clear(occupiedBaseIndices)
 end
 
-function MovementService.assignBasePoint(unitId: string): Vector3?
+function MovementService.assignBasePoint(unitId: number): Vector3?
 	for index, point in MovementService.BasePoints do
 		if occupiedBaseIndices[index] == nil then
 			occupiedBaseIndices[index] = unitId
@@ -967,7 +963,7 @@ function MovementService.assignBasePoint(unitId: string): Vector3?
 	return nil
 end
 
-function MovementService.releaseBasePoint(unitId: string)
+function MovementService.releaseBasePoint(unitId: number)
 	for index, occupantId in occupiedBaseIndices do
 		if occupantId == unitId then
 			occupiedBaseIndices[index] = nil
@@ -976,7 +972,7 @@ function MovementService.releaseBasePoint(unitId: string)
 	end
 end
 
-function MovementService.assignBaseTowerPoint(unitId: string, baseTowerType: Enums.BaseTowerType): Vector3?
+function MovementService.assignBaseTowerPoint(unitId: number, baseTowerType: Enums.BaseTowerType): Vector3?
 	local index = BASE_TOWER_INDICES[baseTowerType]
 	if index == nil then
 		warn(`[MovementService] Unknown base tower type '{baseTowerType}'.`)
@@ -1000,7 +996,7 @@ function MovementService.assignBaseTowerPoint(unitId: string, baseTowerType: Enu
 end
 
 function MovementService.resolveSpawnPosition(
-	unitId: string,
+	unitId: number,
 	moveType: Enums.MoveType,
 	requestedPosition: Vector3
 ): Vector3?
@@ -1113,7 +1109,7 @@ function MovementService.step(unit: MovingUnit, deltaTime: number)
 end
 
 function MovementService.createMovingUnit(
-	unitId: string,
+	unitId: number,
 	moveType: Enums.MoveType,
 	spawnPosition: Vector3,
 	speed: number,

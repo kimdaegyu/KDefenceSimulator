@@ -18,6 +18,11 @@ local DATA_INSTANCES = {
 	Grade = "GradeDataSheet",
 	Stage = "StageDataSheet",
 	StageSummon = "StageSummonDataSheet",
+	AccountLevel = "AccountLevelDataSheet",
+	Item = "ItemDataSheet",
+	Achievement = "AchievementDataSheet",
+	Pass = "PassDataSheet",
+	Reward = "RewardDataSheet",
 }
 
 local LOAD_TIMEOUT = 10
@@ -43,6 +48,24 @@ local function parseNumber(value: string, fieldName: string, rowId: string): num
 	local numberValue = tonumber(value)
 	if numberValue == nil then
 		error(`[DataLoader] Invalid number for {fieldName} in row '{rowId}': {value}`)
+	end
+
+	return numberValue
+end
+
+local function parseId(value: string, fieldName: string, rowId: string): number
+	local id = parseNumber(value, fieldName, rowId)
+	if id ~= math.floor(id) then
+		error(`[DataLoader] Invalid integer for {fieldName} in row '{rowId}': {value}`)
+	end
+
+	return id
+end
+
+local function parseNonNegative(value: string, fieldName: string, rowId: string): number
+	local numberValue = parseNumber(value, fieldName, rowId)
+	if numberValue < 0 then
+		error(`[DataLoader] Invalid {fieldName} in row '{rowId}': {value} (expected >= 0)`)
 	end
 
 	return numberValue
@@ -186,7 +209,7 @@ local function parseOptionalSummonPositionType(value: string, rowId: string): En
 	return summonPositionType
 end
 
-function DataLoader.loadUnitRows(): { [string]: {
+function DataLoader.loadUnitRows(): { [number]: {
 	NameKey: string,
 	Cost: number,
 	Range: number,
@@ -208,27 +231,28 @@ function DataLoader.loadUnitRows(): { [string]: {
 	local units = {}
 
 	for _, row in parsedRows do
-		local id = requireField(row, "Id", "unknown")
-		local damageType = parseDamageType(requireField(row, "DamageType", id), id)
+		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		local damageType = parseDamageType(requireField(row, "DamageType", rowId), rowId)
 
 		units[id] = {
-			NameKey = requireField(row, "NameKey", id),
-			Cost = parseNumber(requireField(row, "Cost", id), "Cost", id),
-			Range = parseNumber(requireField(row, "Range", id), "Range", id),
-			AggroRadius = parseNumber(requireField(row, "AggroRadius", id), "AggroRadius", id),
-			Damage = parseNumber(requireField(row, "Damage", id), "Damage", id),
-			Hp = parseNumber(requireField(row, "Hp", id), "Hp", id),
-			FireRate = parseNumber(requireField(row, "FireRate", id), "FireRate", id),
-			AttackType = parseAttackType(requireField(row, "AttackType", id), id),
-			MoveType = parseMoveType(requireField(row, "MoveType", id), id),
-			Speed = parseNumber(requireField(row, "Speed", id), "Speed", id),
-			RangeType = parseRangeType(requireField(row, "RangeType", id), id),
-			DamageRate = parseDamageRate(requireField(row, "DamageRate", id), id),
-			ProjectileSpeed = parseNumber(requireField(row, "ProjectileSpeed", id), "ProjectileSpeed", id),
+			NameKey = requireField(row, "NameKey", rowId),
+			Cost = parseNumber(requireField(row, "Cost", rowId), "Cost", rowId),
+			Range = parseNumber(requireField(row, "Range", rowId), "Range", rowId),
+			AggroRadius = parseNumber(requireField(row, "AggroRadius", rowId), "AggroRadius", rowId),
+			Damage = parseNumber(requireField(row, "Damage", rowId), "Damage", rowId),
+			Hp = parseNumber(requireField(row, "Hp", rowId), "Hp", rowId),
+			FireRate = parseNumber(requireField(row, "FireRate", rowId), "FireRate", rowId),
+			AttackType = parseAttackType(requireField(row, "AttackType", rowId), rowId),
+			MoveType = parseMoveType(requireField(row, "MoveType", rowId), rowId),
+			Speed = parseNumber(requireField(row, "Speed", rowId), "Speed", rowId),
+			RangeType = parseRangeType(requireField(row, "RangeType", rowId), rowId),
+			DamageRate = parseDamageRate(requireField(row, "DamageRate", rowId), rowId),
+			ProjectileSpeed = parseNumber(requireField(row, "ProjectileSpeed", rowId), "ProjectileSpeed", rowId),
 			DamageType = damageType,
 			ProjectileDamageRange = parseProjectileDamageRange(
-				requireField(row, "ProjectileDamageRange", id),
-				id,
+				requireField(row, "ProjectileDamageRange", rowId),
+				rowId,
 				damageType
 			),
 		}
@@ -237,7 +261,7 @@ function DataLoader.loadUnitRows(): { [string]: {
 	return units
 end
 
-function DataLoader.loadUnitModelRows(): { [string]: {
+function DataLoader.loadUnitModelRows(): { [number]: {
 	ShirtID: number,
 	PantsID: number,
 	FaceID: number,
@@ -254,18 +278,19 @@ function DataLoader.loadUnitModelRows(): { [string]: {
 	local models = {}
 
 	for _, row in parsedRows do
-		local id = requireField(row, "Id", "unknown")
+		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
 
 		models[id] = {
-			ShirtID = parseNumber(requireField(row, "ShirtID", id), "ShirtID", id),
-			PantsID = parseNumber(requireField(row, "PantsID", id), "PantsID", id),
-			FaceID = parseNumber(requireField(row, "FaceID", id), "FaceID", id),
-			AccessoryIDs = parsePipeSeparatedNumbers(row.AccessoryIDs or "", "AccessoryIDs", id),
-			Scale = parseNumber(requireField(row, "Scale", id), "Scale", id),
-			Anim_Idle = parseNumber(requireField(row, "Anim_Idle", id), "Anim_Idle", id),
-			Anim_Walk = parseNumber(requireField(row, "Anim_Walk", id), "Anim_Walk", id),
-			Anim_Attack = parseNumber(requireField(row, "Anim_Attack", id), "Anim_Attack", id),
-			Anim_Death = parseNumber(requireField(row, "Anim_Death", id), "Anim_Death", id),
+			ShirtID = parseNumber(requireField(row, "ShirtID", rowId), "ShirtID", rowId),
+			PantsID = parseNumber(requireField(row, "PantsID", rowId), "PantsID", rowId),
+			FaceID = parseNumber(requireField(row, "FaceID", rowId), "FaceID", rowId),
+			AccessoryIDs = parsePipeSeparatedNumbers(row.AccessoryIDs or "", "AccessoryIDs", rowId),
+			Scale = parseNumber(requireField(row, "Scale", rowId), "Scale", rowId),
+			Anim_Idle = parseNumber(requireField(row, "Anim_Idle", rowId), "Anim_Idle", rowId),
+			Anim_Walk = parseNumber(requireField(row, "Anim_Walk", rowId), "Anim_Walk", rowId),
+			Anim_Attack = parseNumber(requireField(row, "Anim_Attack", rowId), "Anim_Attack", rowId),
+			Anim_Death = parseNumber(requireField(row, "Anim_Death", rowId), "Anim_Death", rowId),
 			ProjectileID = parseOptionalString(row.ProjectileID or ""),
 		}
 	end
@@ -315,7 +340,7 @@ function DataLoader.loadGradeRows(): { [string]: {
 	return grades
 end
 
-function DataLoader.loadStageRows(): { [string]: {
+function DataLoader.loadStageRows(): { [number]: {
 	NameKey: string,
 	ReqLevel: number,
 } }
@@ -324,47 +349,40 @@ function DataLoader.loadStageRows(): { [string]: {
 	local stages = {}
 
 	for _, row in parsedRows do
-		local id = requireField(row, "Id", "unknown")
+		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
 
 		stages[id] = {
-			NameKey = requireField(row, "NameKey", id),
-			ReqLevel = parseNumber(requireField(row, "ReqLevel", id), "ReqLevel", id),
+			NameKey = requireField(row, "NameKey", rowId),
+			ReqLevel = parseNumber(requireField(row, "ReqLevel", rowId), "ReqLevel", rowId),
 		}
 	end
 
 	return stages
 end
 
-function DataLoader.loadStageSummonRows(): { [string]: {
-	{
-		SummonSec: number,
-		TeamType: Enums.TeamType,
-		BaseTowerType: Enums.BaseTowerType,
-		UnitId: string,
-		SummonPositionType: Enums.SummonPositionType?,
-	}
-} }
+export type StageSummonEntry = {
+	SummonSec: number,
+	TeamType: Enums.TeamType,
+	BaseTowerType: Enums.BaseTowerType,
+	UnitId: number,
+	SummonPositionType: Enums.SummonPositionType?,
+}
+
+function DataLoader.loadStageSummonRows(): { [number]: { StageSummonEntry } }
 	local csvContent = getCsvContent(DATA_INSTANCES.StageSummon)
 	local parsedRows = CsvParser.parse(csvContent)
-	local stages: { [string]: {
-		{
-			SummonSec: number,
-			TeamType: Enums.TeamType,
-			BaseTowerType: Enums.BaseTowerType,
-			UnitId: string,
-			SummonPositionType: Enums.SummonPositionType?,
-		}
-	} } = {}
+	local stages: { [number]: { StageSummonEntry } } = {}
 
 	for _, row in parsedRows do
-		local stageId = requireField(row, "Id", "unknown")
+		local stageId = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
 		local rowId = `{stageId}@{row.SummonSec or "?"}`
 
 		local entry = {
 			SummonSec = parseNumber(requireField(row, "SummonSec", rowId), "SummonSec", rowId),
 			TeamType = parseTeamType(requireField(row, "TeamType", rowId), rowId),
 			BaseTowerType = parseBaseTowerType(requireField(row, "BaseTowerType", rowId), rowId),
-			UnitId = requireField(row, "UnitId", rowId),
+			UnitId = parseId(requireField(row, "UnitId", rowId), "UnitId", rowId),
 			SummonPositionType = parseOptionalSummonPositionType(row.SummonPositionType or "", rowId),
 		}
 
@@ -382,6 +400,163 @@ function DataLoader.loadStageSummonRows(): { [string]: {
 	end
 
 	return stages
+end
+
+function DataLoader.loadAccountLevelRows(): { [number]: {
+	MinExp: number,
+	MaxExp: number,
+} }
+	local csvContent = getCsvContent(DATA_INSTANCES.AccountLevel)
+	local parsedRows = CsvParser.parse(csvContent)
+	local levels = {}
+
+	for _, row in parsedRows do
+		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		local minExp = parseNonNegative(requireField(row, "MinExp", rowId), "MinExp", rowId)
+		local maxExp = parseNonNegative(requireField(row, "MaxExp", rowId), "MaxExp", rowId)
+		if minExp > maxExp then
+			error(`[DataLoader] MinExp must be <= MaxExp in row '{rowId}'`)
+		end
+
+		levels[id] = {
+			MinExp = minExp,
+			MaxExp = maxExp,
+		}
+	end
+
+	return levels
+end
+
+function DataLoader.loadItemRows(): { [number]: {
+	NameKey: string,
+	DescKey: string,
+	MinCount: number,
+	MaxCount: number,
+} }
+	local csvContent = getCsvContent(DATA_INSTANCES.Item)
+	local parsedRows = CsvParser.parse(csvContent)
+	local items = {}
+
+	for _, row in parsedRows do
+		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		local minCount = parseNonNegative(requireField(row, "MinCount", rowId), "MinCount", rowId)
+		local maxCount = parseNonNegative(requireField(row, "MaxCount", rowId), "MaxCount", rowId)
+		if minCount > maxCount then
+			error(`[DataLoader] MinCount must be <= MaxCount in row '{rowId}'`)
+		end
+
+		items[id] = {
+			NameKey = requireField(row, "NameKey", rowId),
+			DescKey = requireField(row, "DescKey", rowId),
+			MinCount = minCount,
+			MaxCount = maxCount,
+		}
+	end
+
+	return items
+end
+
+function DataLoader.loadAchievementRows(): { [number]: {
+	NameKey: string,
+	DescKey: string,
+	TitleKey: string,
+	StageId: number,
+	StageStep: number,
+	ClearRemainSec: number,
+	RewardId: number,
+} }
+	local csvContent = getCsvContent(DATA_INSTANCES.Achievement)
+	local parsedRows = CsvParser.parse(csvContent)
+	local achievements = {}
+
+	for _, row in parsedRows do
+		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+
+		achievements[id] = {
+			NameKey = requireField(row, "NameKey", rowId),
+			DescKey = requireField(row, "DescKey", rowId),
+			TitleKey = requireField(row, "TitleKey", rowId),
+			StageId = parseId(requireField(row, "StageId", rowId), "StageId", rowId),
+			StageStep = parseNonNegative(requireField(row, "StageStep", rowId), "StageStep", rowId),
+			ClearRemainSec = parseNonNegative(requireField(row, "ClearRemainSec", rowId), "ClearRemainSec", rowId),
+			RewardId = parseId(requireField(row, "RewardId", rowId), "RewardId", rowId),
+		}
+	end
+
+	return achievements
+end
+
+export type PassStep = {
+	StepId: number,
+	StepExp: number,
+	StepRewardId: number,
+	StepPaidRewardId: number,
+}
+
+function DataLoader.loadPassRows(): { [number]: { PassStep } }
+	local csvContent = getCsvContent(DATA_INSTANCES.Pass)
+	local parsedRows = CsvParser.parse(csvContent)
+	local passes: { [number]: { PassStep } } = {}
+
+	for _, row in parsedRows do
+		local passId = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = `{passId}@{row.StepId or "?"}`
+
+		local entry: PassStep = {
+			StepId = parseId(requireField(row, "StepId", rowId), "StepId", rowId),
+			StepExp = parseNonNegative(requireField(row, "StepExp", rowId), "StepExp", rowId),
+			StepRewardId = parseId(requireField(row, "StepRewardId", rowId), "StepRewardId", rowId),
+			StepPaidRewardId = parseId(requireField(row, "StepPaidRewardId", rowId), "StepPaidRewardId", rowId),
+		}
+
+		if passes[passId] == nil then
+			passes[passId] = {}
+		end
+
+		table.insert(passes[passId], entry)
+	end
+
+	for _, steps in passes do
+		table.sort(steps, function(left, right)
+			return left.StepId < right.StepId
+		end)
+	end
+
+	return passes
+end
+
+function DataLoader.loadRewardRows(): { [number]: {
+	FixUnitId: number,
+	FixUnitPartCount: number,
+	FixItemId: number,
+	FixItemCount: number,
+	BoxGrade: number,
+} }
+	local csvContent = getCsvContent(DATA_INSTANCES.Reward)
+	local parsedRows = CsvParser.parse(csvContent)
+	local rewards = {}
+
+	for _, row in parsedRows do
+		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		local boxGrade = parseNonNegative(requireField(row, "BoxGrade", rowId), "BoxGrade", rowId)
+		if boxGrade > 5 then
+			error(`[DataLoader] Invalid BoxGrade in row '{rowId}': {boxGrade} (expected 0 ~ 5)`)
+		end
+
+		rewards[id] = {
+			FixUnitId = parseNonNegative(requireField(row, "FixUnitId", rowId), "FixUnitId", rowId),
+			FixUnitPartCount = parseNonNegative(requireField(row, "FixUnitPartCount", rowId), "FixUnitPartCount", rowId),
+			FixItemId = parseNonNegative(requireField(row, "FixItemId", rowId), "FixItemId", rowId),
+			FixItemCount = parseNonNegative(requireField(row, "FixItemCount", rowId), "FixItemCount", rowId),
+			BoxGrade = boxGrade,
+		}
+	end
+
+	return rewards
 end
 
 return DataLoader

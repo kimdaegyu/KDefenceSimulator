@@ -4,8 +4,30 @@ Grade.Common.Name,Common,Grade display name,,일반
 Grade.Epic.Name,Epic,Grade display name,,영웅
 Grade.Legendary.Name,Legendary,Grade display name,,전설
 Grade.Rare.Name,Rare,Grade display name,,희귀
+Item.Gold.Desc,Standard currency for shop purchases and unit level up,Item description,,일반적인 게임 재화. 상점 상품 구입 및 유닛 레벨업에 사용합니다.
+Item.Gold.Name,Gold,Item display name,,골드
+Item.Ruby.Desc,Premium currency for shop purchases and selected unit shards,Item description,,특수 게임 재화. 상점 상품 구입 및 지정된 유닛 조각 구입에 사용합니다.
+Item.Ruby.Name,Ruby,Item display name,,루비
+Item.ShardTicket.Champion.Desc,Exchange 1:1 for any Champion grade unit shard,Item description,,모든 Champion 등급 유닛 조각으로 1대1 교환합니다.
+Item.ShardTicket.Champion.Name,Champion Shard Ticket,Item display name,,Champion 등급 유닛 조각 교환권
+Item.ShardTicket.Common.Desc,Exchange 1:1 for any Common grade unit shard,Item description,,모든 Common 등급 유닛 조각으로 1대1 교환합니다.
+Item.ShardTicket.Common.Name,Common Shard Ticket,Item display name,,Common 등급 유닛 조각 교환권
+Item.ShardTicket.Epic.Desc,Exchange 1:1 for any Epic grade unit shard,Item description,,모든 Epic 등급 유닛 조각으로 1대1 교환합니다.
+Item.ShardTicket.Epic.Name,Epic Shard Ticket,Item display name,,Epic 등급 유닛 조각 교환권
+Item.ShardTicket.Legendary.Desc,Exchange 1:1 for any Legendary grade unit shard,Item description,,모든 Legendary 등급 유닛 조각으로 1대1 교환합니다.
+Item.ShardTicket.Legendary.Name,Legendary Shard Ticket,Item display name,,Legendary 등급 유닛 조각 교환권
+Item.ShardTicket.Rare.Desc,Exchange 1:1 for any Rare grade unit shard,Item description,,모든 Rare 등급 유닛 조각으로 1대1 교환합니다.
+Item.ShardTicket.Rare.Name,Rare Shard Ticket,Item display name,,Rare 등급 유닛 조각 교환권
 Stage.Stage1.Name,Stage.Stage1.Name,,,Stage.Stage1.Name
+Stage.Stage10.Name,Stage.Stage10.Name,,,Stage.Stage10.Name
 Stage.Stage2.Name,Stage.Stage2.Name,,,Stage.Stage2.Name
+Stage.Stage3.Name,Stage.Stage3.Name,,,Stage.Stage3.Name
+Stage.Stage4.Name,Stage.Stage4.Name,,,Stage.Stage4.Name
+Stage.Stage5.Name,Stage.Stage5.Name,,,Stage.Stage5.Name
+Stage.Stage6.Name,Stage.Stage6.Name,,,Stage.Stage6.Name
+Stage.Stage7.Name,Stage.Stage7.Name,,,Stage.Stage7.Name
+Stage.Stage8.Name,Stage.Stage8.Name,,,Stage.Stage8.Name
+Stage.Stage9.Name,Stage.Stage9.Name,,,Stage.Stage9.Name
 Tower.Basic.Name,Basic Tower,Tower display name,,기본 타워
 Tower.Sniper.Name,Sniper Tower,Tower display name,,저격 타워
 UI.HUD.Gold,Gold,HUD currency label,,골드

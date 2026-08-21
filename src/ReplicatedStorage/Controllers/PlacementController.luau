@@ -28,7 +28,7 @@ function PlacementController.init()
 	PlacementController.bindInput(player)
 end
 
-function PlacementController.startPlacement(unitId: string)
+function PlacementController.startPlacement(unitId: number)
 	local stats = UnitData.getUnit(unitId)
 	if stats == nil then
 		return
@@ -63,7 +63,7 @@ function PlacementController.getPlacementPosition(player: Player): Vector3?
 	return nil
 end
 
-function PlacementController.confirmPlacement(unitId: string, position: Vector3)
+function PlacementController.confirmPlacement(unitId: number, position: Vector3)
 	-- TODO: RemoteEvent로 서버 PlacementManager에 배치 요청
 	PlacementController.cancelPlacement()
 end
