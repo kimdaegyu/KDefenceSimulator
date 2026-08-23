@@ -10,5 +10,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 
+local Controllers = ReplicatedStorage:WaitForChild("Controllers")
+require(Controllers:WaitForChild("PlayerDataController")).init()
+
 local currentTime = TimeUtil.getCurrentTimeKst()
 print(`[Lobby]^_^ Client loaded at {currentTime.iso} (unix: {currentTime.unix})`)

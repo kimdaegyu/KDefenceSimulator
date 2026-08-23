@@ -5,10 +5,16 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
+
+local Services = ServerScriptService:WaitForChild("Services")
+local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+
+PlayerDataService.init()
 
 local currentTime = TimeUtil.getCurrentTimeKst()
 print(`[Lobby]^_^ Server started at {currentTime.iso} (unix: {currentTime.unix})`)

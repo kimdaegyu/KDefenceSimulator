@@ -20,6 +20,7 @@ local CostManager = require(Managers:WaitForChild("CostManager"))
 local CombatService = require(Services:WaitForChild("CombatService"))
 local InGameService = require(Services:WaitForChild("InGameService"))
 local MovementService = require(Services:WaitForChild("MovementService"))
+local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local TargetingService = require(Services:WaitForChild("TargetingService"))
 local TeamService = require(Services:WaitForChild("TeamService"))
 
@@ -27,6 +28,8 @@ local GameManager = {}
 
 function GameManager.init()
 	StatUtil.init()
+	-- 다른 시스템이 유저 데이터를 참조하기 전에 로드가 시작되도록 가장 먼저 초기화합니다.
+	PlayerDataService.init()
 	TeamService.init()
 	CostManager.init()
 	CombatService.init()

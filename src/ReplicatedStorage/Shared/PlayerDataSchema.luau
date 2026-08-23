@@ -1,0 +1,318 @@
+--!strict
+--[[
+	PlayerDataSchema
+	역할: 유저 PlayerData 의 스키마 정의. 기본값 생성, 저장 데이터 보정, 검증을 제공합니다.
+
+	DataStore 는 JSON 만 저장할 수 있어 정수 키가 문자열로 되돌아오므로,
+	Id 를 키로 쓰는 맵은 모두 문자열 키로 정의합니다.
+]]
+
+-- Id 를 문자열 키로 쓰는 맵. 예) RewardIds["10101"] = 2 (10101 보상 2개 보유)
+export type CountMap = { [string]: number }
+export type FlagMap = { [string]: boolean }
+
+export type AccountData = {
+	XP: number,
+	Level: number,
+	-- 장착한 타이틀 ID. 0 이면 미장착
+	EquippedTitle: number,
+	-- 아직 수령하지 않은 보상들
+	RewardIds: CountMap,
+	-- 오늘 수령한 보상들. LastDailyReset 이 바뀔 때 비워집니다
+	DailyClaimedRewards: CountMap,
+	-- 마지막 일일 초기화 날짜(UTC)를 YYYYMMDD 정수로 저장. 예) 20260823
+	LastDailyReset: number,
+	-- 처리 완료된 영수증. ProcessedReceipts[receiptId] = true
+	ProcessedReceipts: FlagMap,
+	FirstJoinDate: number,
+	LastLoginDate: number,
+}
+
+export type ItemsData = {
+	Gold: number,
+	Ruby: number,
+	CommonShardTicket: number,
+	RareShardTicket: number,
+	EpicShardTicket: number,
+	LegendaryShardTicket: number,
+	ChampionShardTicket: number,
+}
+
+export type AchievementsData = {
+	-- ClearIds[achievementId] = 달성 시각(Unix Timestamp)
+	ClearIds: CountMap,
+}
+
+export type UnitRecord = {
+	Level: number,
+	-- 지금까지 획득한 누적 조각 수
+	TotalFragments: number,
+	-- 레벨업에 사용하고 남은 조각 수
+	RemainingFragments: number,
+}
+
+-- 키는 PlayerDataSchema.unitKey(unitId) 형식입니다. 예) Units["Unit_101"]
+export type UnitsData = { [string]: UnitRecord }
+
+export type PassProgress = {
+	-- 시즌 ID. 년+월 형식. 예) 202608
+	CurrentSeasonId: number,
+	-- PassDataSheet.Id
+	PassId: number,
+	PassXP: number,
+	-- ClaimedFree["1"] = true (1단계 무료 보상 수령 완료)
+	ClaimedFree: FlagMap,
+	ClaimedPaid: FlagMap,
+	-- 최종 단계 이후 반복 보상을 받은 횟수
+	ClaimedRepeat: number,
+}
+
+export type SettingsData = {
+	BGMVolume: number,
+	SFXVolume: number,
+	ShowDamageText: boolean,
+}
+
+export type PlayerData = {
+	Version: number,
+	Account: AccountData,
+	Items: ItemsData,
+	Achievements: AchievementsData,
+	Units: UnitsData,
+	Pass: PassProgress,
+	Settings: SettingsData,
+}
+
+local UNIT_KEY_PREFIX = "Unit_"
+
+local PlayerDataSchema = {}
+
+--[[
+	스키마 버전. 필드를 추가하는 것만으로는 올릴 필요가 없습니다(reconcile 이 채워줌).
+	기존 필드의 의미나 형식을 바꿀 때만 올리고 PlayerDataService 의 migrations 에
+	변환 함수를 함께 추가하세요.
+]]
+PlayerDataSchema.VERSION = 1
+
+function PlayerDataSchema.unitKey(unitId: number): string
+	return UNIT_KEY_PREFIX .. tostring(unitId)
+end
+
+function PlayerDataSchema.createDefault(): PlayerData
+	return {
+		Version = PlayerDataSchema.VERSION,
+		Account = {
+			XP = 0,
+			Level = 1,
+			EquippedTitle = 0,
+			RewardIds = {},
+			DailyClaimedRewards = {},
+			LastDailyReset = 0,
+			ProcessedReceipts = {},
+			FirstJoinDate = 0,
+			LastLoginDate = 0,
+		},
+		Items = {
+			Gold = 0,
+			Ruby = 0,
+			CommonShardTicket = 0,
+			RareShardTicket = 0,
+			EpicShardTicket = 0,
+			LegendaryShardTicket = 0,
+			ChampionShardTicket = 0,
+		},
+		Achievements = {
+			ClearIds = {},
+		},
+		Units = {},
+		Pass = {
+			CurrentSeasonId = 0,
+			PassId = 0,
+			PassXP = 0,
+			ClaimedFree = {},
+			ClaimedPaid = {},
+			ClaimedRepeat = 0,
+		},
+		Settings = {
+			BGMVolume = 1.0,
+			SFXVolume = 1.0,
+			ShowDamageText = true,
+		},
+	}
+end
+
+local function isFiniteNumber(value: any): boolean
+	-- value ~= value 는 NaN 판정입니다. DataStore 는 NaN/무한대를 저장하지 못합니다.
+	return typeof(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+local function toNumber(value: any, fallback: number): number
+	if not isFiniteNumber(value) then
+		return fallback
+	end
+
+	return value
+end
+
+local function toInteger(value: any, fallback: number): number
+	if not isFiniteNumber(value) then
+		return fallback
+	end
+
+	return math.floor(value)
+end
+
+local function toBoolean(value: any, fallback: boolean): boolean
+	if typeof(value) ~= "boolean" then
+		return fallback
+	end
+
+	return value
+end
+
+local function toTable(value: any): { [any]: any }
+	if typeof(value) ~= "table" then
+		return {}
+	end
+
+	return value
+end
+
+local function toCountMap(value: any): CountMap
+	local result: CountMap = {}
+
+	for key, count in toTable(value) do
+		if not isFiniteNumber(count) then
+			continue
+		end
+
+		local keyType = typeof(key)
+		if keyType ~= "string" and keyType ~= "number" then
+			continue
+		end
+
+		result[tostring(key)] = math.floor(count)
+	end
+
+	return result
+end
+
+local function toFlagMap(value: any): FlagMap
+	local result: FlagMap = {}
+
+	for key, flag in toTable(value) do
+		if flag ~= true then
+			continue
+		end
+
+		local keyType = typeof(key)
+		if keyType ~= "string" and keyType ~= "number" then
+			continue
+		end
+
+		result[tostring(key)] = true
+	end
+
+	return result
+end
+
+local function toUnitsData(value: any): UnitsData
+	local result: UnitsData = {}
+
+	for key, record in toTable(value) do
+		if typeof(key) ~= "string" or typeof(record) ~= "table" then
+			continue
+		end
+
+		result[key] = {
+			Level = math.max(toInteger(record.Level, 1), 1),
+			TotalFragments = math.max(toInteger(record.TotalFragments, 0), 0),
+			RemainingFragments = math.max(toInteger(record.RemainingFragments, 0), 0),
+		}
+	end
+
+	return result
+end
+
+--[[
+	저장되어 있던 값을 현재 스키마에 맞는 완전한 PlayerData 로 보정합니다.
+
+	누락된 필드는 기본값으로 채우고, 스키마에 없는 필드는 버리며, 형식이 깨진 값은
+	기본값으로 되돌립니다. 어떤 입력에도 에러를 던지지 않으므로 문서를 열 때
+	그대로 통과시켜도 안전합니다.
+
+	새 필드를 스키마에 추가할 때 마이그레이션을 따로 쓰지 않아도 되는 이유가 이 함수입니다.
+]]
+function PlayerDataSchema.reconcile(value: any): PlayerData
+	local source = toTable(value)
+	local defaults = PlayerDataSchema.createDefault()
+
+	local account = toTable(source.Account)
+	local items = toTable(source.Items)
+	local achievements = toTable(source.Achievements)
+	local pass = toTable(source.Pass)
+	local settings = toTable(source.Settings)
+
+	return {
+		Version = PlayerDataSchema.VERSION,
+		Account = {
+			XP = math.max(toInteger(account.XP, defaults.Account.XP), 0),
+			Level = math.max(toInteger(account.Level, defaults.Account.Level), 1),
+			EquippedTitle = math.max(toInteger(account.EquippedTitle, defaults.Account.EquippedTitle), 0),
+			RewardIds = toCountMap(account.RewardIds),
+			DailyClaimedRewards = toCountMap(account.DailyClaimedRewards),
+			LastDailyReset = math.max(toInteger(account.LastDailyReset, defaults.Account.LastDailyReset), 0),
+			ProcessedReceipts = toFlagMap(account.ProcessedReceipts),
+			FirstJoinDate = math.max(toInteger(account.FirstJoinDate, defaults.Account.FirstJoinDate), 0),
+			LastLoginDate = math.max(toInteger(account.LastLoginDate, defaults.Account.LastLoginDate), 0),
+		},
+		Items = {
+			Gold = math.max(toInteger(items.Gold, defaults.Items.Gold), 0),
+			Ruby = math.max(toInteger(items.Ruby, defaults.Items.Ruby), 0),
+			CommonShardTicket = math.max(toInteger(items.CommonShardTicket, defaults.Items.CommonShardTicket), 0),
+			RareShardTicket = math.max(toInteger(items.RareShardTicket, defaults.Items.RareShardTicket), 0),
+			EpicShardTicket = math.max(toInteger(items.EpicShardTicket, defaults.Items.EpicShardTicket), 0),
+			LegendaryShardTicket = math.max(
+				toInteger(items.LegendaryShardTicket, defaults.Items.LegendaryShardTicket),
+				0
+			),
+			ChampionShardTicket = math.max(
+				toInteger(items.ChampionShardTicket, defaults.Items.ChampionShardTicket),
+				0
+			),
+		},
+		Achievements = {
+			ClearIds = toCountMap(achievements.ClearIds),
+		},
+		Units = toUnitsData(source.Units),
+		Pass = {
+			CurrentSeasonId = math.max(toInteger(pass.CurrentSeasonId, defaults.Pass.CurrentSeasonId), 0),
+			PassId = math.max(toInteger(pass.PassId, defaults.Pass.PassId), 0),
+			PassXP = math.max(toInteger(pass.PassXP, defaults.Pass.PassXP), 0),
+			ClaimedFree = toFlagMap(pass.ClaimedFree),
+			ClaimedPaid = toFlagMap(pass.ClaimedPaid),
+			ClaimedRepeat = math.max(toInteger(pass.ClaimedRepeat, defaults.Pass.ClaimedRepeat), 0),
+		},
+		Settings = {
+			BGMVolume = math.clamp(toNumber(settings.BGMVolume, defaults.Settings.BGMVolume), 0, 1),
+			SFXVolume = math.clamp(toNumber(settings.SFXVolume, defaults.Settings.SFXVolume), 0, 1),
+			ShowDamageText = toBoolean(settings.ShowDamageText, defaults.Settings.ShowDamageText),
+		},
+	}
+end
+
+--[[
+	DocumentService 가 문서를 열고 저장할 때마다 호출하는 검증 함수입니다.
+
+	DocumentService 는 반환된 boolean 만 사용하고 두 번째 값은 버리므로, 이 함수는
+	값을 고치지 않고 판정만 합니다. 실제 보정은 문서를 열 때 reconcile 이 담당합니다.
+]]
+function PlayerDataSchema.check(value: unknown): (boolean, PlayerData)
+	if typeof(value) ~= "table" then
+		return false, PlayerDataSchema.createDefault()
+	end
+
+	return true, PlayerDataSchema.reconcile(value)
+end
+
+return PlayerDataSchema

@@ -36,6 +36,12 @@ export type SoundConstants = {
 	Ids: SoundIds,
 }
 
+export type PlayerDataConstants = {
+	DataStoreName: string,
+	-- 다른 시스템이 PlayerDataService.waitFor 로 로드를 기다리는 최대 시간 (초)
+	LoadTimeoutSeconds: number,
+}
+
 export type ItemIdConstants = {
 	Gold: number,
 	Ruby: number,
@@ -75,6 +81,12 @@ Constants.Sound = {
 		UnitHit = 0,
 	},
 } :: SoundConstants
+
+-- DataStoreName 을 바꾸면 기존 저장 데이터와 분리됩니다. 운영 중에는 변경하지 마세요.
+Constants.PlayerData = {
+	DataStoreName = "PlayerData",
+	LoadTimeoutSeconds = 30,
+} :: PlayerDataConstants
 
 -- ItemDataSheet.Id
 Constants.ItemId = {

@@ -26,8 +26,18 @@
 
     "ServerScriptService": {
       "$className": "ServerScriptService",
+      "Services": {
+        "$path": "../../src/ServerScriptService/Services"
+      },
       "Lobby": {
         "$path": "src/server"
+      }
+    },
+
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "Packages": {
+        "$path": "../../src/ServerStorage/Packages"
       }
     },
 

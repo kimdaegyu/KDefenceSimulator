@@ -41,6 +41,9 @@
       "$className": "ServerStorage",
       "Prefabs": {
         "$path": "../../src/ServerStorage/Prefabs"
+      },
+      "Packages": {
+        "$path": "../../src/ServerStorage/Packages"
       }
     },
 

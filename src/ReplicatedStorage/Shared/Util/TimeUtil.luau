@@ -10,21 +10,37 @@ export type CurrentTime = {
 	iso: string,
 }
 
+-- DateTime:ToUniversalTime() 은 타입 정의상 { any } 라서 필드 접근이 막힙니다.
+-- 실제 반환값은 아래 구조이므로 여기서 한 번만 형변환해 씁니다.
+export type DateParts = {
+	Year: number,
+	Month: number,
+	Day: number,
+	Hour: number,
+	Minute: number,
+	Second: number,
+	Millisecond: number,
+}
+
 local TimeUtil = {}
 
 local KST_OFFSET_SECONDS = 9 * 60 * 60
+
+local function toUniversalParts(dateTime: DateTime): DateParts
+	return dateTime:ToUniversalTime() :: any
+end
 
 local function formatComponents(year: number, month: number, day: number, hour: number, minute: number, second: number): string
 	return string.format("%04d-%02d-%02d %02d:%02d:%02d", year, month, day, hour, minute, second)
 end
 
 local function formatUtc(dateTime: DateTime): string
-	local utc = dateTime:ToUniversalTime()
+	local utc = toUniversalParts(dateTime)
 	return formatComponents(utc.Year, utc.Month, utc.Day, utc.Hour, utc.Minute, utc.Second)
 end
 
 local function formatKst(unix: number): string
-	local kstAsUtc = DateTime.fromUnixTimestamp(unix + KST_OFFSET_SECONDS):ToUniversalTime()
+	local kstAsUtc = toUniversalParts(DateTime.fromUnixTimestamp(unix + KST_OFFSET_SECONDS))
 	return formatComponents(
 		kstAsUtc.Year,
 		kstAsUtc.Month,
@@ -52,6 +68,15 @@ function TimeUtil.getCurrentTime(): CurrentTime
 		dateTime = dateTime,
 		iso = formatUtc(dateTime),
 	}
+end
+
+--[[
+	오늘 날짜(UTC)를 YYYYMMDD 정수로 돌려줍니다. 예) 20260823
+	일일 초기화처럼 '날짜가 바뀌었는지'를 비교할 때 씁니다.
+]]
+function TimeUtil.getUtcDateStamp(): number
+	local utc = toUniversalParts(TimeUtil.getCurrentDateTime())
+	return utc.Year * 10000 + utc.Month * 100 + utc.Day
 end
 
 function TimeUtil.getCurrentTimeKst(): CurrentTime
