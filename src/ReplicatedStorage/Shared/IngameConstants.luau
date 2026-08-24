@@ -14,6 +14,11 @@ export type TeamYawDegrees = {
 	Red: number,
 }
 
+export type VFXConstants = {
+	TowerDestroy: string,
+	UnitDestroy: string,
+}
+
 local IngameConstants = {}
 
 IngameConstants.Energy = {
@@ -24,5 +29,10 @@ IngameConstants.TeamYawDegrees = {
 	Blue = 0,
 	Red = 180,
 } :: TeamYawDegrees
+
+IngameConstants.VFX = {
+	TowerDestroy = "TowerDestroy",
+	UnitDestroy = "UnitDestroy",
+} :: VFXConstants
 
 return IngameConstants

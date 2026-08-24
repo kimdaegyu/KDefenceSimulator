@@ -4,20 +4,21 @@
 	역할: 랜드스케이프 전투 HUD 를 코드로 생성합니다.
 	      레이아웃은 Clash Royale 전투 화면을 참고하되, 모바일·PC 가로 화면에 맞춰
 	      Scale + UISizeConstraint 로 4:3 ~ 22:9 비율을 소화합니다.
+	      덱 트레이는 하단 중앙에 배경/테두리 없이 올려 전장 시야를 가리지 않습니다.
 ]]
 
 local TweenService = game:GetService("TweenService")
 
 local CARD_SLOT_COUNT = 4
-local CARD_ASPECT_RATIO = 0.72 -- width / height
+local CARD_ASPECT_RATIO = 1
 local ENERGY_SEGMENT_COUNT = 10
 
--- 중앙 상단 / 우상단 / 우하단 패널이 같은 값을 씁니다. 0 = 불투명, 1 = 완전 투명
+-- 중앙 상단 / 우상단 패널이 같은 값을 씁니다. 0 = 불투명, 1 = 완전 투명
 local PANEL_BACKGROUND_TRANSPARENCY = 0.22
 
 -- 중앙 상단 · 우상단 칩의 화면 상단 여백
 local HUD_PAD_TOP = UDim.new(0.01, 2)
--- 우상단 · 우하단 패널의 화면 우측 여백
+-- 우상단 칩·카메라 리셋 버튼의 화면 우측 여백
 local HUD_PAD_RIGHT = UDim.new(0.01, 2)
 
 local TOP_CHIP_WIDTH_SCALE = 0.22
@@ -27,9 +28,11 @@ local TOP_CHIP_MIN_WIDTH = 140
 -- 스테이지 이름 + 남은 시간을 한 칩에 넣습니다. 현재 대비 20% 축소.
 local TIMER_CHIP_WIDTH_SCALE = TOP_CHIP_WIDTH_SCALE * 0.85 * 0.8
 
--- 우하단 트레이: 카드 슬롯 영역은 기존 화면 비율을 유지하고, 나머지 여백은 5px 로 조입니다.
+-- 하단 덱 트레이: 카드 슬롯 영역은 기존 화면 비율을 유지합니다.
 -- 이전 트레이(0.344 x 0.33, 패딩 좌우 1.8% / 상하 4%, 덱 행 70%, 카드 열 82%, 게이지 행 18%)에서 환산했습니다.
 local TRAY_GAP_PX = 5
+local DECK_ENERGY_GAP_PX = 5
+local CARD_SLOT_GAP_PX = 24
 local CARD_AREA_WIDTH_SCALE = 0.344 * (1 - 0.036) * 0.82
 local CARD_AREA_HEIGHT_SCALE = 0.33 * (1 - 0.08) * 0.7
 local NEXT_COL_WIDTH_SCALE = 0.344 * (1 - 0.036) * 0.16
@@ -37,10 +40,15 @@ local ENERGY_ROW_HEIGHT_SCALE = 0.33 * (1 - 0.08) * 0.18 * 1.5
 -- 다음 카드 영역은 가로·세로 모두 현재 대비 120%, 게이지 가로는 현재 대비 90%
 local NEXT_AREA_SCALE = 0.6 * 1.2
 local ENERGY_WIDTH_SCALE = 0.9
--- 카드 슬롯과 트레이 오른쪽 테두리 사이
-local CARD_AREA_RIGHT_GAP_PX = 2
--- 우하단 트레이와 카메라 리셋 버튼 사이
-local CAMERA_RESET_GAP_PX = 8
+-- 게이지는 기존 계산값 대비 넓이 150%, 높이 20%
+local ENERGY_WIDTH_MULTIPLIER = 1.5
+local ENERGY_HEIGHT_MULTIPLIER = 0.2
+local CARD_IDLE_STROKE_TRANSPARENCY = 0.35
+local CARD_SELECTED_STROKE_TRANSPARENCY = 0.05
+local CARD_SLOT_SIZE_SCALE = 0.64
+local NEXT_CAPTION_OVERLAP_PX = 3
+local MAX_LABEL_UP_OFFSET_PX = 2
+local NEXT_SPACER_EXTRA_PX = 12
 
 local COLOR = {
 	Tray = Color3.fromRGB(16, 28, 64),
@@ -49,6 +57,7 @@ local COLOR = {
 	Card = Color3.fromRGB(36, 58, 110),
 	CardEmpty = Color3.fromRGB(22, 32, 58),
 	CardSelected = Color3.fromRGB(255, 214, 96),
+	CardIdleStroke = Color3.fromRGB(230, 236, 255),
 	PortraitA = Color3.fromRGB(72, 118, 196),
 	PortraitB = Color3.fromRGB(176, 132, 64),
 	Cost = Color3.fromRGB(168, 72, 230),
@@ -72,7 +81,6 @@ export type CardView = {
 export type CardWidgets = {
 	Button: ImageButton,
 	Portrait: Frame,
-	NameLabel: TextLabel,
 	CostBadge: Frame,
 	CostLabel: TextLabel,
 	EmptyLabel: TextLabel,
@@ -202,14 +210,13 @@ local function createCard(name: string, parent: Instance, isPreview: boolean): C
 	button.Image = ""
 	button.ImageTransparency = 1
 	button.ScaleType = Enum.ScaleType.Fit
+	button.ClipsDescendants = false
 	button.Parent = parent
 
 	if isPreview then
-		button.Size = UDim2.fromScale(1, 0.72)
-		button.AnchorPoint = Vector2.new(0.5, 0.5)
-		button.Position = UDim2.fromScale(0.5, 0.58)
+		button.AnchorPoint = Vector2.new(0.5, 1)
+		button.Position = UDim2.new(0.5, 0, 1, 0)
 	else
-		button.Size = UDim2.fromScale(0.2, 0.92)
 		button.LayoutOrder = 0
 	end
 
@@ -219,29 +226,21 @@ local function createCard(name: string, parent: Instance, isPreview: boolean): C
 	aspect.Parent = button
 
 	applyCorner(button, 0.1)
-	local selectionStroke = applyStroke(button, COLOR.CardSelected, 2.5, 1)
+	local selectionStroke = applyStroke(button, COLOR.CardIdleStroke, 2, CARD_IDLE_STROKE_TRANSPARENCY)
 
 	local portrait = Instance.new("Frame")
 	portrait.Name = "Portrait"
 	portrait.BackgroundColor3 = COLOR.CardEmpty
 	portrait.BorderSizePixel = 0
-	portrait.Size = UDim2.fromScale(1, 0.72)
+	portrait.Size = UDim2.fromScale(1, 1)
 	portrait.Parent = button
 	applyCorner(portrait, 0.08)
-
-	local nameLabel = createShadowText("Name", button)
-	nameLabel.AnchorPoint = Vector2.new(0.5, 1)
-	nameLabel.Position = UDim2.fromScale(0.5, 0.86)
-	nameLabel.Size = UDim2.fromScale(0.9, 0.16)
-	nameLabel.Text = ""
-	nameLabel.TextXAlignment = Enum.TextXAlignment.Center
-	applyTextSize(nameLabel, 8, 16)
 
 	local costBadge = Instance.new("Frame")
 	costBadge.Name = "CostBadge"
 	costBadge.AnchorPoint = Vector2.new(0.5, 1)
-	costBadge.Position = UDim2.fromScale(0.5, 1.02)
-	costBadge.Size = UDim2.fromScale(0.42, 0.22)
+	costBadge.Position = UDim2.fromScale(0.5, 1)
+	costBadge.Size = UDim2.fromScale(0.38, 0.26)
 	costBadge.BackgroundColor3 = COLOR.Cost
 	costBadge.BorderSizePixel = 0
 	costBadge.ZIndex = 3
@@ -261,7 +260,7 @@ local function createCard(name: string, parent: Instance, isPreview: boolean): C
 
 	local emptyLabel = createShadowText("Empty", button)
 	emptyLabel.AnchorPoint = Vector2.new(0.5, 0.5)
-	emptyLabel.Position = UDim2.fromScale(0.5, 0.42)
+	emptyLabel.Position = UDim2.fromScale(0.5, 0.46)
 	emptyLabel.Size = UDim2.fromScale(0.7, 0.24)
 	emptyLabel.Text = ""
 	emptyLabel.TextColor3 = COLOR.TextMuted
@@ -275,7 +274,6 @@ local function createCard(name: string, parent: Instance, isPreview: boolean): C
 	return {
 		Button = button,
 		Portrait = portrait,
-		NameLabel = nameLabel,
 		CostBadge = costBadge,
 		CostLabel = costLabel,
 		EmptyLabel = emptyLabel,
@@ -286,32 +284,60 @@ local function applyCardView(widgets: CardWidgets, card: CardView?, emptyText: s
 	local hasUnit = card ~= nil and card.UnitId ~= nil
 	widgets.EmptyLabel.Visible = not hasUnit and emptyText ~= ""
 	widgets.EmptyLabel.Text = if hasUnit then "" else emptyText
-	widgets.NameLabel.Visible = hasUnit
 	widgets.CostBadge.Visible = hasUnit
 
 	if not hasUnit or card == nil then
 		widgets.Portrait.BackgroundColor3 = COLOR.CardEmpty
 		widgets.Button.BackgroundColor3 = COLOR.CardEmpty
-		widgets.NameLabel.Text = ""
 		widgets.CostLabel.Text = ""
 		return
 	end
 
 	widgets.Portrait.BackgroundColor3 = portraitColor(card.UnitId)
 	widgets.Button.BackgroundColor3 = COLOR.Card
-	widgets.NameLabel.Text = card.Name
 	widgets.CostLabel.Text = tostring(card.Cost)
 	widgets.CostBadge.BackgroundColor3 = if card.Affordable then COLOR.Cost else COLOR.CostLocked
 	widgets.Portrait.BackgroundTransparency = if card.Affordable then 0 else 0.28
 end
 
-local function createEnergyBar(parent: Instance): (Frame, Frame, TextLabel, TextLabel)
+local function createEnergyCurrentColumn(parent: Instance): (Frame, TextLabel)
+	local column = Instance.new("Frame")
+	column.Name = "EnergyValues"
+	column.BackgroundTransparency = 1
+	column.ClipsDescendants = false
+	column.LayoutOrder = 1
+	column.Parent = parent
+
+	local currentLabel = createShadowText("Current", column)
+	currentLabel.AnchorPoint = Vector2.new(0, 1)
+	currentLabel.Position = UDim2.new(0, 4, 1, 0)
+	currentLabel.Size = UDim2.new(1, -8, 0.58, 0)
+	currentLabel.Font = Enum.Font.GothamBold
+	currentLabel.Text = "0"
+	currentLabel.TextColor3 = COLOR.Text
+	currentLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	currentLabel.TextStrokeTransparency = 0.15
+	currentLabel.TextXAlignment = Enum.TextXAlignment.Left
+	currentLabel.TextYAlignment = Enum.TextYAlignment.Bottom
+	applyTextSize(currentLabel, 24, 48)
+
+	return column, currentLabel
+end
+
+local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, TextLabel)
+	local section = Instance.new("Frame")
+	section.Name = "EnergySection"
+	section.BackgroundTransparency = 1
+	section.ClipsDescendants = false
+	section.LayoutOrder = 2
+	section.Parent = parent
+
 	local row = Instance.new("Frame")
 	row.Name = "EnergyRow"
 	row.BackgroundTransparency = 1
 	row.ClipsDescendants = false
-	row.LayoutOrder = 2
-	row.Parent = parent
+	row.Size = UDim2.fromScale(1, 1)
+	row.Parent = section
 
 	-- CanvasGroup + UICorner 가 자식 Fill 을 캡슐 형태로 잘라, 사각형 Fill 이
 	-- 트랙의 둥근 양 끝을 덮지 않게 합니다. 외곽선은 그 위에 따로 올립니다.
@@ -322,7 +348,7 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, TextLabel, Text
 	track.Size = UDim2.fromScale(1, 1)
 	track.ZIndex = 1
 	track.Parent = row
-	applyCorner(track, 0.2)
+	applyCorner(track, 0.5)
 
 	local fill = Instance.new("Frame")
 	fill.Name = "Fill"
@@ -331,7 +357,7 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, TextLabel, Text
 	fill.Size = UDim2.fromScale(0, 1)
 	fill.ZIndex = 1
 	fill.Parent = track
-	applyCorner(fill, 0.2)
+	applyCorner(fill, 0.5)
 
 	local ticks = Instance.new("Frame")
 	ticks.Name = "Ticks"
@@ -359,43 +385,35 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, TextLabel, Text
 	outline.Size = UDim2.fromScale(1, 1)
 	outline.ZIndex = 3
 	outline.Parent = row
-	applyCorner(outline, 0.2)
+	applyCorner(outline, 0.5)
 	applyStroke(outline, Color3.fromRGB(255, 255, 255), 1, 0.75)
 
-	-- 참조 이미지처럼 현재 수량은 바 앞쪽 위에 겹치고, 최대값은 그 바로 아래에 둡니다.
-	local values = Instance.new("Frame")
-	values.Name = "Values"
-	values.BackgroundTransparency = 1
-	values.AnchorPoint = Vector2.new(-0.1, 0.3)
-	values.Position = UDim2.new(0, 6, 0, 0)
-	values.Size = UDim2.new(0.28, 0, 1.55, 0)
-	values.ZIndex = 5
-	values.Parent = row
+	local overlay = Instance.new("Frame")
+	overlay.Name = "LabelOverlay"
+	overlay.BackgroundTransparency = 1
+	overlay.Size = UDim2.fromScale(1, 1)
+	overlay.ZIndex = 5
+	overlay.Parent = row
 
-	local currentLabel = createShadowText("Current", values)
-	currentLabel.Size = UDim2.fromScale(1, 0.62)
-	currentLabel.Font = Enum.Font.GothamBold
-	currentLabel.Text = "0"
-	currentLabel.TextColor3 = COLOR.Text
-	currentLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-	currentLabel.TextStrokeTransparency = 0.15
-	currentLabel.TextXAlignment = Enum.TextXAlignment.Left
-	currentLabel.TextYAlignment = Enum.TextYAlignment.Bottom
-	applyTextSize(currentLabel, 24, 48)
+	local overlayPadding = Instance.new("UIPadding")
+	overlayPadding.PaddingLeft = UDim.new(0, 8)
+	overlayPadding.Parent = overlay
 
-	local maxLabel = createShadowText("Max", values)
-	maxLabel.Position = UDim2.fromScale(0, 0.62)
-	maxLabel.Size = UDim2.fromScale(1, 0.38)
+	local maxLabel = createShadowText("Max", overlay)
+	maxLabel.AnchorPoint = Vector2.new(0, 0.5)
+	maxLabel.Position = UDim2.new(0, 0, 0.5, -MAX_LABEL_UP_OFFSET_PX)
+	maxLabel.Size = UDim2.fromOffset(0, 0)
+	maxLabel.AutomaticSize = Enum.AutomaticSize.XY
 	maxLabel.Font = Enum.Font.GothamBold
 	maxLabel.Text = ""
 	maxLabel.TextColor3 = COLOR.EnergyFill
 	maxLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 	maxLabel.TextStrokeTransparency = 0
 	maxLabel.TextXAlignment = Enum.TextXAlignment.Left
-	maxLabel.TextYAlignment = Enum.TextYAlignment.Top
-	applyTextSize(maxLabel, 8, 14)
+	maxLabel.TextYAlignment = Enum.TextYAlignment.Center
+	applyTextSize(maxLabel, 10, 18)
 
-	return row, fill, currentLabel, maxLabel
+	return section, row, fill, maxLabel
 end
 
 local function createCameraIcon(parent: Instance)
@@ -534,29 +552,18 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local tray = Instance.new("Frame")
 	tray.Name = "DeckTray"
-	tray.AnchorPoint = Vector2.new(1, 1)
-	tray.Position = UDim2.new(1 - HUD_PAD_RIGHT.Scale, -HUD_PAD_RIGHT.Offset, 1, 0)
-	tray.BackgroundColor3 = COLOR.Tray
-	tray.BackgroundTransparency = PANEL_BACKGROUND_TRANSPARENCY
+	tray.AnchorPoint = Vector2.new(0.5, 1)
+	tray.Position = UDim2.fromScale(0.5, 1)
+	tray.BackgroundTransparency = 1
 	tray.BorderSizePixel = 0
 	tray.ClipsDescendants = false
 	tray.Parent = root
 
-	applyCorner(tray, 0.06)
-	applyStroke(tray, COLOR.TrayStroke, 1.6, 0.35)
-
-	local trayPadding = Instance.new("UIPadding")
-	trayPadding.PaddingTop = UDim.new(0, TRAY_GAP_PX)
-	trayPadding.PaddingBottom = UDim.new(0, TRAY_GAP_PX)
-	trayPadding.PaddingLeft = UDim.new(0, TRAY_GAP_PX)
-	trayPadding.PaddingRight = UDim.new(0, CARD_AREA_RIGHT_GAP_PX)
-	trayPadding.Parent = tray
-
 	local trayLayout = Instance.new("UIListLayout")
 	trayLayout.FillDirection = Enum.FillDirection.Vertical
-	trayLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	trayLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	trayLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	trayLayout.Padding = UDim.new(0, TRAY_GAP_PX)
+	trayLayout.Padding = UDim.new(0, DECK_ENERGY_GAP_PX)
 	trayLayout.Parent = tray
 
 	local deckRow = Instance.new("Frame")
@@ -568,39 +575,46 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local deckLayout = Instance.new("UIListLayout")
 	deckLayout.FillDirection = Enum.FillDirection.Horizontal
 	deckLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
-	deckLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	deckLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	deckLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	deckLayout.Padding = UDim.new(0, TRAY_GAP_PX)
 	deckLayout.Parent = deckRow
 
-	local nextColumn = Instance.new("Frame")
-	nextColumn.Name = "NextColumn"
-	nextColumn.BackgroundTransparency = 1
-	nextColumn.LayoutOrder = 1
-	nextColumn.Parent = deckRow
+	local energyValues, energyCurrentLabel = createEnergyCurrentColumn(deckRow)
 
-	local nextCaption = createShadowText("NextCaption", nextColumn)
-	nextCaption.Size = UDim2.fromScale(1, 0.18)
+	local nextSpacer = Instance.new("Frame")
+	nextSpacer.Name = "NextSpacer"
+	nextSpacer.BackgroundTransparency = 1
+	nextSpacer.ClipsDescendants = false
+	nextSpacer.LayoutOrder = 2
+	nextSpacer.Parent = deckRow
+
+	local nextCard = createCard("NextCard", nextSpacer, true)
+	nextCard.Button.Active = false
+
+	local nextCaption = createShadowText("NextCaption", nextCard.Button)
+	nextCaption.AnchorPoint = Vector2.new(0.5, 1)
+	nextCaption.Position = UDim2.new(0.5, 0, 0, NEXT_CAPTION_OVERLAP_PX)
+	nextCaption.AutomaticSize = Enum.AutomaticSize.XY
+	nextCaption.Size = UDim2.fromOffset(0, 0)
 	nextCaption.Text = ""
 	nextCaption.TextColor3 = COLOR.TextMuted
 	nextCaption.TextXAlignment = Enum.TextXAlignment.Center
+	nextCaption.ZIndex = 5
 	applyTextSize(nextCaption, 8, 14)
-
-	local nextCard = createCard("NextCard", nextColumn, true)
-	nextCard.Button.Active = false
 
 	local cardsColumn = Instance.new("Frame")
 	cardsColumn.Name = "CardsColumn"
 	cardsColumn.BackgroundTransparency = 1
-	cardsColumn.LayoutOrder = 2
+	cardsColumn.LayoutOrder = 3
 	cardsColumn.Parent = deckRow
 
 	local cardsLayout = Instance.new("UIListLayout")
 	cardsLayout.FillDirection = Enum.FillDirection.Horizontal
 	cardsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	cardsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	cardsLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	cardsLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	cardsLayout.Padding = UDim.new(0.01, 0)
+	cardsLayout.Padding = UDim.new(0, CARD_SLOT_GAP_PX)
 	cardsLayout.Parent = cardsColumn
 
 	local cards: { CardWidgets } = {}
@@ -610,7 +624,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		table.insert(cards, card)
 	end
 
-	local energyRow, energyFill, energyCurrentLabel, energyMaxLabel = createEnergyBar(tray)
+	local energySection, energyRow, energyFill, energyMaxLabel = createEnergyBar(tray)
 	local energyMaxCaption = ""
 	local cameraResetButton = createCameraResetButton(root)
 
@@ -694,38 +708,45 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		return Vector2.new(1280, 720)
 	end
 
-	-- 카드 슬롯은 화면 비율로 크기를 고정하고, 트레이는 그 둘레를 5px 로만 감쌉니다.
-	-- 왼쪽 여백은 요청에 없어 우측·상단과 같이 5px 로 맞춰 빈 공간을 만들지 않습니다.
+	-- 카드·Next 는 정사각형(기준 대비 64%)이며, 슬롯 하단과 에너지 게이지 사이는 5px 입니다.
 	local function layoutTray()
 		local viewport = getViewportSize()
-		local cardsWidth = CARD_AREA_WIDTH_SCALE * viewport.X
 		local cardsHeight = CARD_AREA_HEIGHT_SCALE * viewport.Y
+		local cardSize = math.floor(cardsHeight * CARD_SLOT_SIZE_SCALE)
+		local cardsWidth = cardSize * CARD_SLOT_COUNT + CARD_SLOT_GAP_PX * (CARD_SLOT_COUNT - 1)
+		local nextSize = math.floor(cardsHeight * NEXT_AREA_SCALE * CARD_SLOT_SIZE_SCALE)
+		local spacerWidth = nextSize + NEXT_SPACER_EXTRA_PX
+		local deckRowHeight = cardSize
+		local previousCardsWidth = CARD_AREA_WIDTH_SCALE * viewport.X
 		local previousNextWidth = NEXT_COL_WIDTH_SCALE * viewport.X
-		local nextWidth = previousNextWidth * NEXT_AREA_SCALE
-		local nextHeight = cardsHeight * NEXT_AREA_SCALE
-		local energyHeight = ENERGY_ROW_HEIGHT_SCALE * viewport.Y
-		local previousContentWidth = previousNextWidth + TRAY_GAP_PX + cardsWidth
-		local deckWidth = nextWidth + TRAY_GAP_PX + cardsWidth
-		local energyWidth = previousContentWidth * ENERGY_WIDTH_SCALE
-		-- 게이지가 카드 행보다 넓어지면 트레이가 다시 커지므로, 덱 행 너비를 넘지 않게 합니다.
-		energyWidth = math.min(energyWidth, deckWidth)
+		local previousContentWidth = previousNextWidth + TRAY_GAP_PX + previousCardsWidth
+		local previousDeckWidth = previousNextWidth * NEXT_AREA_SCALE + TRAY_GAP_PX + previousCardsWidth
+		local previousEnergyWidth = math.min(previousContentWidth * ENERGY_WIDTH_SCALE, previousDeckWidth)
+		local energyWidth = previousEnergyWidth * ENERGY_WIDTH_MULTIPLIER
+		local energyHeight = ENERGY_ROW_HEIGHT_SCALE * viewport.Y * ENERGY_HEIGHT_MULTIPLIER
+		local cardRowWidth = spacerWidth + TRAY_GAP_PX + cardsWidth
+		local energyLabelWidth = math.max(energyWidth - cardRowWidth - TRAY_GAP_PX, 56)
+		local deckWidth = energyLabelWidth + TRAY_GAP_PX + cardRowWidth
+		local trayWidth = math.max(deckWidth, energyWidth)
+		local leftPad = safePadding.PaddingLeft.Scale * viewport.X + safePadding.PaddingLeft.Offset
 
-		cardsColumn.Size = UDim2.fromOffset(cardsWidth, cardsHeight)
-		nextColumn.Size = UDim2.fromOffset(nextWidth, nextHeight)
-		deckRow.Size = UDim2.fromOffset(deckWidth, cardsHeight)
+		nextCard.Button.Size = UDim2.fromOffset(nextSize, nextSize)
+		for _, card in cards do
+			card.Button.Size = UDim2.fromOffset(cardSize, cardSize)
+		end
+
+		energyValues.Size = UDim2.fromOffset(energyLabelWidth, deckRowHeight)
+		nextSpacer.Size = UDim2.fromOffset(spacerWidth, deckRowHeight)
+		cardsColumn.Size = UDim2.fromOffset(cardsWidth, deckRowHeight)
+		deckRow.Size = UDim2.fromOffset(deckWidth, deckRowHeight)
 		energyRow.Size = UDim2.fromOffset(energyWidth, energyHeight)
-		local trayWidth = deckWidth + TRAY_GAP_PX + CARD_AREA_RIGHT_GAP_PX
-		local trayHeight = cardsHeight + energyHeight + TRAY_GAP_PX * 3
-		tray.Size = UDim2.fromOffset(trayWidth, trayHeight)
+		energySection.Size = UDim2.fromOffset(energyWidth, energyHeight)
+		tray.Size = UDim2.fromOffset(trayWidth, deckRowHeight + DECK_ENERGY_GAP_PX + energyHeight)
+		tray.Position = UDim2.new(0.5, -math.floor(leftPad * 0.5 + 0.5), 1, 0)
 
-		local buttonSize = math.floor(math.clamp(energyHeight + 22, 52, 72) * 0.6)
+		local buttonSize = math.floor(math.clamp(ENERGY_ROW_HEIGHT_SCALE * viewport.Y + 22, 52, 72) * 0.6)
 		cameraResetButton.Size = UDim2.fromOffset(buttonSize, buttonSize)
-		cameraResetButton.Position = UDim2.new(
-			1 - HUD_PAD_RIGHT.Scale,
-			-HUD_PAD_RIGHT.Offset - trayWidth - CAMERA_RESET_GAP_PX,
-			1,
-			0
-		)
+		cameraResetButton.Position = UDim2.new(1 - HUD_PAD_RIGHT.Scale, -HUD_PAD_RIGHT.Offset, 1, 0)
 	end
 
 	layoutTray()
@@ -752,7 +773,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		for index, card in cards do
 			local stroke = card.Button:FindFirstChild("SelectionStroke")
 			if stroke ~= nil and stroke:IsA("UIStroke") then
-				stroke.Transparency = if selectedIndex == index then 0.05 else 1
+				local isSelected = selectedIndex == index
+				stroke.Color = if isSelected then COLOR.CardSelected else COLOR.CardIdleStroke
+				stroke.Thickness = if isSelected then 2.5 else 2
+				stroke.Transparency = if isSelected then CARD_SELECTED_STROKE_TRANSPARENCY else CARD_IDLE_STROKE_TRANSPARENCY
 			end
 		end
 	end

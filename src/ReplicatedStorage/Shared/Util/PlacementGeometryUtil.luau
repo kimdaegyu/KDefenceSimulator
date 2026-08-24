@@ -33,7 +33,11 @@ local CORRECT_CACHE_EPSILON_SQ = 0.25
 local NO_SPAWN_ZONE_NAMES = { "AllTower", "NoLeftTower", "NoRightTower", "NoTower" }
 local GROUND_NAMES = { "BlueGround", "RedGround" }
 local TOWER_NAMES = { "MainTower", "LeftTower", "RightTower" }
+local SIDE_FOLDER_NAME = "Side"
+local WALL_PART_NAME = "Wall"
 local MESH_PROBE_HEIGHT = 200
+local GROUND_RAY_ORIGIN_Y = 200
+local GROUND_RAY_DISTANCE = 400
 
 local PlacementGeometryUtil = {}
 
@@ -147,6 +151,40 @@ end
 
 local function getMap(): Instance?
 	return Workspace:FindFirstChild("Map")
+end
+
+local function getGroundFolder(): Instance?
+	local map = getMap()
+	if map == nil then
+		return nil
+	end
+	return map:FindFirstChild("Ground")
+end
+
+local function snapResultToGroundSurface(position: Vector3?): Vector3?
+	if position == nil then
+		return nil
+	end
+
+	local groundY = PlacementGeometryUtil.getGroundSurfaceY(position.X, position.Z)
+	if groundY == nil then
+		return nil
+	end
+
+	return Vector3.new(position.X, groundY, position.Z)
+end
+
+local function addWallZones(result: { ZoneBox }, map: Instance)
+	local side = map:FindFirstChild(SIDE_FOLDER_NAME)
+	if side == nil then
+		return
+	end
+
+	for _, descendant in side:GetDescendants() do
+		if descendant:IsA("BasePart") and descendant.Name == WALL_PART_NAME then
+			table.insert(result, toZoneBox(descendant))
+		end
+	end
 end
 
 local function getBasePart(parent: Instance?, name: string): BasePart?
@@ -291,6 +329,7 @@ local function getForbiddenZones(mode: string?, moveType: Enums.MoveType): { Zon
 
 	if map ~= nil then
 		addBlueTowerZones(result, map)
+		addWallZones(result, map)
 	else
 		return result
 	end
@@ -398,6 +437,40 @@ function PlacementGeometryUtil.isFinitePosition(position: Vector3): boolean
 		and math.abs(position.X) <= MAX_ABSOLUTE_COORDINATE
 		and math.abs(position.Y) <= MAX_ABSOLUTE_COORDINATE
 		and math.abs(position.Z) <= MAX_ABSOLUTE_COORDINATE
+end
+
+function PlacementGeometryUtil.getGroundSurfaceY(standX: number, standZ: number): number?
+	local groundFolder = getGroundFolder()
+	if groundFolder == nil then
+		return nil
+	end
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { groundFolder }
+
+	local hit = Workspace:Raycast(
+		Vector3.new(standX, GROUND_RAY_ORIGIN_Y, standZ),
+		Vector3.new(0, -GROUND_RAY_DISTANCE, 0),
+		params
+	)
+	if hit ~= nil then
+		return hit.Position.Y
+	end
+	return nil
+end
+
+function PlacementGeometryUtil.raycastGround(origin: Vector3, direction: Vector3): RaycastResult?
+	local groundFolder = getGroundFolder()
+	if groundFolder == nil then
+		return nil
+	end
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { groundFolder }
+
+	return Workspace:Raycast(origin, direction, params)
 end
 
 function PlacementGeometryUtil.getPlacementRadius(unitId: number): number?
@@ -854,6 +927,8 @@ function PlacementGeometryUtil.findClosestValidPosition(
 		end
 		result = best
 	end
+
+	result = snapResultToGroundSurface(result)
 
 	lastCorrectionUnitId = unitId
 	lastCorrectionMode = mode

@@ -18,6 +18,7 @@ local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local Constants = require(Shared:WaitForChild("Constants"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
@@ -57,33 +58,76 @@ local projectiles: { Projectile } = {}
 local nextProjectileId = 0
 local modelSyncAccumulator = 0
 local projectileVisualRemote: RemoteEvent? = nil
+local worldVfxRemote: RemoteEvent? = nil
 local isRemovalCallbackRegistered = false
+
+local function getCombatRemotesFolder(): Folder
+	local existingFolder = ReplicatedStorage:FindFirstChild("CombatRemotes")
+	if existingFolder ~= nil then
+		assert(existingFolder:IsA("Folder"), "CombatRemotes must be a Folder")
+		return existingFolder
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = "CombatRemotes"
+	folder.Parent = ReplicatedStorage
+	return folder
+end
+
+local function ensureNamedRemote(name: string): RemoteEvent
+	local folder = getCombatRemotesFolder()
+	local existing = folder:FindFirstChild(name)
+	if existing ~= nil then
+		assert(existing:IsA("RemoteEvent"), `{name} must be a RemoteEvent`)
+		return existing
+	end
+
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = name
+	remote.Parent = folder
+	return remote
+end
 
 local function ensureRemotes(): RemoteEvent
 	local cached = projectileVisualRemote
 	if cached ~= nil then
+		if worldVfxRemote == nil then
+			worldVfxRemote = ensureNamedRemote("WorldVFX")
+		end
 		return cached
 	end
 
-	local folder = ReplicatedStorage:FindFirstChild("CombatRemotes")
-	if folder == nil then
-		folder = Instance.new("Folder")
-		folder.Name = "CombatRemotes"
-		folder.Parent = ReplicatedStorage
-	end
-
-	local existing = folder:FindFirstChild("ProjectileVisual")
-	local remote: RemoteEvent
-	if existing ~= nil and existing:IsA("RemoteEvent") then
-		remote = existing
-	else
-		remote = Instance.new("RemoteEvent")
-		remote.Name = "ProjectileVisual"
-		remote.Parent = folder
-	end
-
+	local remote = ensureNamedRemote("ProjectileVisual")
 	projectileVisualRemote = remote
+	worldVfxRemote = ensureNamedRemote("WorldVFX")
 	return remote
+end
+
+local function getUnitModelScale(unitType: number): number
+	local modelStats = UnitModelData.getModel(unitType)
+	if modelStats == nil then
+		return 1
+	end
+	return math.max(0.25, modelStats.Scale)
+end
+
+local function isTowerMoveType(moveType: Enums.MoveType?): boolean
+	return moveType == Enums.MoveType.Base or moveType == Enums.MoveType.Fix
+end
+
+function CombatService.playWorldEffect(effectId: string, position: Vector3, scale: number)
+	ensureRemotes()
+	local remote = worldVfxRemote
+	if remote == nil then
+		return
+	end
+
+	remote:FireAllClients({
+		Action = "Play",
+		EffectId = effectId,
+		Position = position,
+		Scale = scale,
+	})
 end
 
 local function distanceSquaredXZ(a: Vector3, b: Vector3): number
@@ -158,6 +202,15 @@ function CombatService.init()
 					UnitManager.setState(attacker, Enums.UnitState.Moving)
 				end
 			end
+		end
+
+		-- 타워(Base/Fix) 폭발은 InGameService 가 타워 오브젝트 위치에서 재생합니다.
+		if not isTowerMoveType(unit.MoveType) then
+			CombatService.playWorldEffect(
+				IngameConstants.VFX.UnitDestroy,
+				unit.Position,
+				getUnitModelScale(unit.UnitType)
+			)
 		end
 	end)
 end

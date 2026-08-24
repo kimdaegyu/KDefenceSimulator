@@ -354,6 +354,11 @@ function UnitManager.RemoveUnit(instanceId: number): boolean
 				MovementService.releaseBasePoint(unit.Id)
 			end
 
+			local model = unit.Model
+			if model ~= nil and model.Parent ~= nil then
+				unit.Position = model:GetPivot().Position
+			end
+
 			MovementService.clearUnitPath(unit.Id)
 			UnitModelService.destroyUnitModel(unit.Model)
 			unitsById[instanceId] = nil

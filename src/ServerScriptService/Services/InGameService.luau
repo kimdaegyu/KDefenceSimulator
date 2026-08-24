@@ -33,6 +33,7 @@ type BaseTowerType = Enums.BaseTowerType
 type SummonPositionType = Enums.SummonPositionType
 local StageSummonData = require(Data:WaitForChild("StageSummonData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
+local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
@@ -576,6 +577,24 @@ local function evaluateTimeUp()
 	end
 end
 
+local function getInstanceWorldPosition(instance: Instance): Vector3
+	if instance:IsA("BasePart") then
+		return instance.Position
+	end
+	if instance:IsA("Model") then
+		return instance:GetPivot().Position
+	end
+	return Vector3.zero
+end
+
+local function getUnitModelScale(unitType: number): number
+	local modelStats = UnitModelData.getModel(unitType)
+	if modelStats == nil then
+		return 1
+	end
+	return math.max(0.25, modelStats.Scale)
+end
+
 local function handleUnitRemoved(unit: UnitManager.SpawnedUnit)
 	local record = towerRecords[unit.Id]
 	if record == nil then
@@ -591,7 +610,16 @@ local function handleUnitRemoved(unit: UnitManager.SpawnedUnit)
 		publishRedNoSpawnZoneMode()
 	end
 
-	-- 유닛이 제거되면 해당 타워 오브젝트도 제거
+	-- 타워 구조물 위치에서 공용 폭발 이펙트를 재생한 뒤 오브젝트를 제거합니다.
+	local effectPosition = unit.Position
+	if record.TowerObject.Parent ~= nil then
+		effectPosition = getInstanceWorldPosition(record.TowerObject)
+	end
+	CombatService.playWorldEffect(
+		IngameConstants.VFX.TowerDestroy,
+		effectPosition,
+		getUnitModelScale(unit.UnitType)
+	)
 	if record.TowerObject.Parent ~= nil then
 		record.TowerObject:Destroy()
 	end

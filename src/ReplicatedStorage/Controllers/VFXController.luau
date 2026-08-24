@@ -4,11 +4,17 @@
 	역할: 이펙트(VFX), 피격·스폰·투사체 연출 등 클라이언트 VFX를 담당합니다.
 
 	투사체: 서버는 수학 판정만 하고, 클라이언트는 Spawn 패킷으로 시각 보간만 수행합니다.
+	제거 이펙트: 서버 WorldVFX 패킷을 받아 타워 폭발 / 유닛 소멸 공용 연출을 재생합니다.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Util = Shared:WaitForChild("Util")
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local WorldVFXUtil = require(Util:WaitForChild("WorldVFXUtil"))
 
 local VFXController = {}
 
@@ -109,6 +115,38 @@ local function onHeartbeat(deltaTime: number)
 	end
 end
 
+function VFXController.playAtPosition(effectId: string, position: Vector3, scale: number?)
+	local resolvedScale = if typeof(scale) == "number" then scale else 1
+
+	if effectId == IngameConstants.VFX.TowerDestroy then
+		WorldVFXUtil.playTowerDestroy(position, resolvedScale)
+	elseif effectId == IngameConstants.VFX.UnitDestroy then
+		WorldVFXUtil.playUnitDestroy(position, resolvedScale)
+	end
+end
+
+local function onWorldVfxEvent(payload: any)
+	if typeof(payload) ~= "table" then
+		return
+	end
+	if payload.Action ~= "Play" then
+		return
+	end
+
+	local effectId = payload.EffectId
+	local position = payload.Position
+	local scale = payload.Scale
+	if typeof(effectId) ~= "string" or typeof(position) ~= "Vector3" then
+		return
+	end
+
+	VFXController.playAtPosition(
+		effectId,
+		position,
+		if typeof(scale) == "number" then scale else 1
+	)
+end
+
 function VFXController.init()
 	local remotesFolder = ReplicatedStorage:WaitForChild("CombatRemotes", 30)
 	if remotesFolder == nil then
@@ -134,13 +172,16 @@ function VFXController.init()
 		end
 	end)
 
+	local worldVfxRemote = remotesFolder:WaitForChild("WorldVFX", 30)
+	if worldVfxRemote == nil or not worldVfxRemote:IsA("RemoteEvent") then
+		warn("[VFXController] WorldVFX RemoteEvent not found.")
+	else
+		worldVfxRemote.OnClientEvent:Connect(onWorldVfxEvent)
+	end
+
 	if heartbeatConnection == nil then
 		heartbeatConnection = RunService.Heartbeat:Connect(onHeartbeat)
 	end
-end
-
-function VFXController.playAtPosition(_effectId: string, _position: Vector3)
-	-- TODO: 지정 위치에 VFX 재생
 end
 
 return VFXController

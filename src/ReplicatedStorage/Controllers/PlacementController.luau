@@ -2,9 +2,11 @@
 --[[
 	PlacementController
 	역할: 카드/키보드 선택, 클릭·드래그 소환 시도, 영역 미리보기와 서버 요청을 담당합니다.
+	      하단 덱 트레이의 투명 영역(에너지 라벨·게이지 등)은 월드 소환 입력을 막지 않습니다.
 ]]
 
 local Players = game:GetService("Players")
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -85,18 +87,59 @@ local function setNoSpawnZoneVisible(isVisible: boolean)
 	end
 end
 
+local DECK_CARD_NAME_PATTERN = "^Card_%d+$"
+
+local function isDeckCardButton(instance: Instance): boolean
+	if not instance:IsA("GuiButton") then
+		return false
+	end
+
+	local button = instance :: GuiButton
+	return button.Active and string.match(instance.Name, DECK_CARD_NAME_PATTERN) ~= nil
+end
+
 local function isPlacementGuiObject(guiObject: GuiObject): boolean
 	local current: Instance? = guiObject
 	while current ~= nil do
-		if current:IsA("GuiButton") then
+		if current.Name == "DeckTray" then
+			-- 하단 덱 트레이의 투명 영역(에너지·게이지 등)은 소환 위치에 관여하지 않습니다.
+			return false
+		end
+		if current.Name == "TimerChip" or current.Name == "CameraReset" then
 			return true
 		end
-		if current.Name == "DeckTray" or current.Name == "TimerChip" or current.Name == "CameraReset" then
+		if isDeckCardButton(current) then
 			return true
+		end
+		if current:IsA("GuiButton") then
+			local button = current :: GuiButton
+			if button.Active and current:FindFirstAncestor("MatchResultOverlay") ~= nil then
+				return true
+			end
 		end
 		current = current.Parent
 	end
 	return false
+end
+
+local function getScreenMouseLocation(): Vector2
+	return UserInputService:GetMouseLocation()
+end
+
+local function toViewportPosition(screenPosition: Vector2): Vector2
+	local inset = GuiService:GetGuiInset()
+	return Vector2.new(screenPosition.X, screenPosition.Y - inset.Y)
+end
+
+local function raycastGround(screenPosition: Vector2): RaycastResult?
+	local camera = Workspace.CurrentCamera
+	if camera == nil then
+		return nil
+	end
+
+	local viewportPosition = toViewportPosition(screenPosition)
+	local ray = camera:ViewportPointToRay(viewportPosition.X, viewportPosition.Y)
+	return PlacementGeometryUtil.raycastGround(ray.Origin, ray.Direction * RAY_DISTANCE)
 end
 
 local function isPointerOverGui(position: Vector2): boolean
@@ -112,49 +155,7 @@ local function screenPositionForInput(input: InputObject?): Vector2
 	if input ~= nil and input.UserInputType == Enum.UserInputType.Touch then
 		return Vector2.new(input.Position.X, input.Position.Y)
 	end
-	return UserInputService:GetMouseLocation()
-end
-
-local function raycastWorld(position: Vector2): RaycastResult?
-	local camera = Workspace.CurrentCamera
-	if camera == nil then
-		return nil
-	end
-
-	local ray = camera:ViewportPointToRay(position.X, position.Y)
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	local excluded: { Instance } = {}
-	if player.Character ~= nil then
-		table.insert(excluded, player.Character)
-	end
-	if PlacementController.PreviewPart ~= nil then
-		table.insert(excluded, PlacementController.PreviewPart)
-	end
-	local units = Workspace:FindFirstChild("Units")
-	if units ~= nil then
-		table.insert(excluded, units)
-	end
-	local map = Workspace:FindFirstChild("Map")
-	if map ~= nil then
-		local noSpawnZone = map:FindFirstChild("NoSpawnZone")
-		if noSpawnZone ~= nil then
-			table.insert(excluded, noSpawnZone)
-		end
-		local summonPosition = map:FindFirstChild("SummonPosition")
-		if summonPosition ~= nil then
-			table.insert(excluded, summonPosition)
-		end
-		for _, factionName in { "BlueFaction", "RedFaction" } do
-			local faction = map:FindFirstChild(factionName)
-			if faction ~= nil then
-				table.insert(excluded, faction)
-			end
-		end
-	end
-	params.FilterDescendantsInstances = excluded
-	params.IgnoreWater = false
-	return Workspace:Raycast(ray.Origin, ray.Direction * RAY_DISTANCE, params)
+	return getScreenMouseLocation()
 end
 
 local function ensurePreviewPart(unitId: number): Part?
@@ -199,7 +200,7 @@ local function updatePreviewAt(position: Vector2): Vector3?
 		return nil
 	end
 
-	local hit = raycastWorld(position)
+	local hit = raycastGround(position)
 	if hit == nil then
 		hidePreview()
 		return nil
@@ -408,7 +409,7 @@ local function bindInput()
 		elseif worldInput ~= nil then
 			currentPosition = screenPositionForInput(worldInput)
 		elseif not UserInputService.TouchEnabled then
-			currentPosition = UserInputService:GetMouseLocation()
+			currentPosition = getScreenMouseLocation()
 		end
 
 		if currentPosition ~= nil then
@@ -428,7 +429,7 @@ local function refreshPlacementAfterZoneModeChanged()
 		setNoSpawnZoneVisible(true)
 		local currentPosition = pointerPosition
 		if currentPosition == nil and not UserInputService.TouchEnabled then
-			currentPosition = UserInputService:GetMouseLocation()
+			currentPosition = getScreenMouseLocation()
 		end
 		if currentPosition ~= nil then
 			updatePreviewAt(currentPosition)
