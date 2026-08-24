@@ -5,7 +5,6 @@
 ]]
 
 export type EnergyConstants = {
-	Starting: number,
 	Min: number,
 	Max: number,
 	RegenPerSecond: number,
@@ -55,7 +54,6 @@ export type ItemIdConstants = {
 local Constants = {}
 
 Constants.Energy = {
-	Starting = 5,
 	Min = 0,
 	Max = 10,
 	RegenPerSecond = 1,

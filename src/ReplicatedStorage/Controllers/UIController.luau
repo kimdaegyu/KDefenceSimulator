@@ -6,24 +6,356 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Controllers = ReplicatedStorage:WaitForChild("Controllers")
+local CameraController = require(Controllers:WaitForChild("CameraController"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
+local Constants = require(Shared:WaitForChild("Constants"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local Enums = require(Shared:WaitForChild("Enums"))
+local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
 local Data = Shared:WaitForChild("Data")
+local StageData = require(Data:WaitForChild("StageData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
+local HudBuilder = require(Controllers:WaitForChild("HudBuilder"))
+
+export type BattleHud = HudBuilder.BattleHud
+
+local MATCH_STATE_NAME = "MatchState"
+local DECK_SLOT_COUNT = HudBuilder.CardSlotCount
 
 local UIController = {}
 
 -- Basic (UnitDataSheet.Id = 101)
 UIController.SelectedUnitId = 101
 
+local hud: BattleHud? = nil
+local deckUnitIds: { number } = {}
+local lastDisplayedSecond: number? = nil
+local hasShownMatchHud = false
+local isMatchResultPlaying = false
+local cardPressedListeners: { (index: number, input: InputObject) -> () } = {}
+
+local function getPlaceableUnitIds(): { number }
+	local unitIds = {}
+
+	for _, unitId in UnitData.getAllUnitIds() do
+		local stats = UnitData.getUnit(unitId)
+		if stats ~= nil and stats.ReqEnergy > 0 then
+			table.insert(unitIds, unitId)
+		end
+	end
+
+	return unitIds
+end
+
+local function getCurrentEnergy(player: Player): number
+	local energy = player:GetAttribute("CurrentEnergy")
+	if typeof(energy) ~= "number" then
+		return IngameConstants.Energy.Starting
+	end
+
+	return energy
+end
+
+local function getMatchState(): Folder?
+	local existing = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
+	if existing ~= nil and existing:IsA("Folder") then
+		return existing
+	end
+
+	return nil
+end
+
+local function resolveStageName(player: Player, stageId: number): string
+	local localized = StageData.getLocalizedName(stageId, player)
+	if localized ~= nil and localized ~= "" then
+		local stage = StageData.getStage(stageId)
+		if stage == nil or localized ~= stage.NameKey then
+			return localized
+		end
+	end
+
+	return `Stage {stageId}`
+end
+
+local function isMatchActive(): boolean
+	local matchState = getMatchState()
+	if matchState == nil then
+		return false
+	end
+
+	return matchState:GetAttribute("IsMatchActive") == true
+end
+
+local function getRemainingSeconds(): number?
+	local matchState = getMatchState()
+	if matchState == nil then
+		return nil
+	end
+
+	local matchEndUnix = matchState:GetAttribute("MatchEndUnix")
+	if typeof(matchEndUnix) ~= "number" then
+		return nil
+	end
+
+	return math.max(0, matchEndUnix - TimeUtil.getCurrentUnixTime())
+end
+
+local function getStageId(): number?
+	local matchState = getMatchState()
+	if matchState == nil then
+		return nil
+	end
+
+	local stageId = matchState:GetAttribute("StageId")
+	if typeof(stageId) ~= "number" or stageId <= 0 then
+		return nil
+	end
+
+	return stageId
+end
+
+local function getWinner(): Enums.TeamType?
+	local matchState = getMatchState()
+	if matchState == nil then
+		return nil
+	end
+
+	local value = matchState:GetAttribute("Winner")
+	if typeof(value) ~= "string" then
+		return nil
+	end
+
+	return Enums.parseTeamType(value)
+end
+
+local function showMatchResultUi(player: Player)
+	local currentHud = hud
+	if currentHud == nil then
+		return
+	end
+
+	local isVictory = getWinner() == Enums.TeamType.Blue
+	currentHud.showMatchResult(
+		isVictory,
+		if isVictory
+			then Localization.getTextAsync(LocalizationKeys.UI.Result.StageClear, player)
+			else Localization.getTextAsync(LocalizationKeys.UI.Result.Defeated, player),
+		Localization.getTextAsync(LocalizationKeys.UI.Result.Confirm, player)
+	)
+end
+
+local function beginMatchResultSequence(player: Player)
+	if isMatchResultPlaying then
+		return
+	end
+	isMatchResultPlaying = true
+	CameraController.setInputLocked(true)
+	CameraController.tweenToDefault(0.5)
+
+	task.spawn(function()
+		task.wait(0.5)
+		local deadline = os.clock() + 2
+		while os.clock() < deadline do
+			local matchState = getMatchState()
+			if matchState ~= nil and matchState:GetAttribute("MatchResultPhase") == "Result" then
+				break
+			end
+			task.wait(0.05)
+		end
+		showMatchResultUi(player)
+	end)
+end
+
+local function makeCardView(player: Player, unitId: number?, energy: number): HudBuilder.CardView?
+	if unitId == nil then
+		return nil
+	end
+
+	local stats = UnitData.getUnit(unitId)
+	if stats == nil then
+		return nil
+	end
+
+	return {
+		UnitId = unitId,
+		Name = UnitData.getLocalizedName(unitId, player) or tostring(unitId),
+		Cost = stats.ReqEnergy,
+		Affordable = energy >= stats.ReqEnergy,
+	}
+end
+
+local function refreshCards(player: Player)
+	local currentHud = hud
+	if currentHud == nil then
+		return
+	end
+
+	local energy = getCurrentEnergy(player)
+	for index = 1, DECK_SLOT_COUNT do
+		currentHud.setCard(index, makeCardView(player, deckUnitIds[index], energy))
+	end
+
+	currentHud.setNextCard(makeCardView(player, deckUnitIds[1], energy))
+	currentHud.setEnergy(energy, Constants.Energy.Max)
+end
+
+local function refreshMatchChrome(player: Player)
+	local currentHud = hud
+	if currentHud == nil then
+		return
+	end
+
+	if isMatchActive() then
+		hasShownMatchHud = true
+		currentHud.setTimerVisible(true)
+
+		local stageId = getStageId()
+		if stageId ~= nil then
+			currentHud.setStageName(resolveStageName(player, stageId))
+		end
+		return
+	end
+
+	if not hasShownMatchHud then
+		currentHud.setTimerVisible(false)
+	end
+end
+
+local function refreshStage(player: Player)
+	refreshMatchChrome(player)
+end
+
+local function refreshTimer()
+	local currentHud = hud
+	if currentHud == nil then
+		return
+	end
+
+	if not isMatchActive() and not hasShownMatchHud then
+		currentHud.setTimerVisible(false)
+		return
+	end
+
+	local remainingSeconds = getRemainingSeconds()
+	if remainingSeconds == nil then
+		return
+	end
+
+	local remaining = math.floor(remainingSeconds + 0.5)
+	if lastDisplayedSecond == remaining then
+		return
+	end
+
+	lastDisplayedSecond = remaining
+	currentHud.setRemainingSeconds(remaining)
+end
+
+function UIController.selectDeckIndex(index: number): number?
+	local unitId = deckUnitIds[index]
+	if unitId == nil then
+		return nil
+	end
+
+	UIController.setSelectedUnit(unitId)
+	return unitId
+end
+
+function UIController.getDeckUnitId(index: number): number?
+	return deckUnitIds[index]
+end
+
+function UIController.onCardPressed(callback: (index: number, input: InputObject) -> ())
+	table.insert(cardPressedListeners, callback)
+end
+
 function UIController.init()
 	local player = Players.LocalPlayer
-	local _playerGui = player:WaitForChild("PlayerGui")
+	local playerGui = player:WaitForChild("PlayerGui")
 
 	Localization.preloadAsync(player)
-	UIController.bindUnitButtons(player)
+
+	if hud ~= nil then
+		hud.destroy()
+	end
+
+	hasShownMatchHud = false
+	lastDisplayedSecond = nil
+
+	local created = HudBuilder.create(playerGui)
+	hud = created
+	deckUnitIds = getPlaceableUnitIds()
+
+	created.setCaptions(
+		`{Localization.getTextAsync(LocalizationKeys.UI.HUD.Next, player)}:`,
+		Localization.getTextAsync(LocalizationKeys.UI.HUD.EnergyMax, player)
+	)
+
+	created.onCardPressed(function(index: number, input: InputObject)
+		if UIController.selectDeckIndex(index) == nil then
+			return
+		end
+
+		for _, listener in table.clone(cardPressedListeners) do
+			listener(index, input)
+		end
+	end)
+	created.onCameraResetActivated(CameraController.resetToDefault)
+	created.onMatchResultConfirm(function()
+		-- Lobby 이동은 이후 구현. 현재는 확인 버튼만 표시합니다.
+	end)
+
+	local selectedIndex = table.find(deckUnitIds, UIController.SelectedUnitId)
+	created.setSelectedIndex(selectedIndex)
+
+	refreshStage(player)
+	refreshCards(player)
+	refreshTimer()
+
+	player:GetAttributeChangedSignal("CurrentEnergy"):Connect(function()
+		refreshCards(player)
+	end)
+
+	task.spawn(function()
+		local matchState = ReplicatedStorage:WaitForChild(MATCH_STATE_NAME, 15)
+		if matchState == nil or not matchState:IsA("Folder") then
+			return
+		end
+
+		refreshStage(player)
+		refreshTimer()
+
+		matchState:GetAttributeChangedSignal("IsMatchActive"):Connect(function()
+			lastDisplayedSecond = nil
+			refreshStage(player)
+			refreshTimer()
+			if isMatchActive() then
+				isMatchResultPlaying = false
+				CameraController.setInputLocked(false)
+			elseif hasShownMatchHud then
+				beginMatchResultSequence(player)
+			end
+		end)
+		matchState:GetAttributeChangedSignal("MatchResultPhase"):Connect(function()
+			local phase = matchState:GetAttribute("MatchResultPhase")
+			if phase == "Camera" or phase == "Result" then
+				beginMatchResultSequence(player)
+			end
+		end)
+		matchState:GetAttributeChangedSignal("StageId"):Connect(function()
+			refreshStage(player)
+		end)
+		matchState:GetAttributeChangedSignal("MatchEndUnix"):Connect(function()
+			lastDisplayedSecond = nil
+			refreshTimer()
+		end)
+	end)
+
+	RunService.Heartbeat:Connect(refreshTimer)
 end
 
 function UIController.setSelectedUnit(unitId: number)
@@ -33,25 +365,31 @@ function UIController.setSelectedUnit(unitId: number)
 	end
 
 	UIController.SelectedUnitId = unitId
+
+	local currentHud = hud
+	if currentHud ~= nil then
+		currentHud.setSelectedIndex(table.find(deckUnitIds, unitId))
+	end
 end
 
-function UIController.updateGold(amount: number)
-	local player = Players.LocalPlayer
-	local label = Localization.getTextAsync(LocalizationKeys.UI.HUD.Gold, player)
-	-- TODO: HUD 골드 텍스트를 `{label}: {amount}` 형태로 갱신
+function UIController.clearSelectedUnit()
+	local currentHud = hud
+	if currentHud ~= nil then
+		currentHud.setSelectedIndex(nil)
+	end
 end
 
-function UIController.updateWave(waveNumber: number)
+function UIController.updateGold(_amount: number)
+	-- 전투 HUD 에는 골드를 표시하지 않습니다. 상점/로비 HUD 연동 시 사용합니다.
+end
+
+function UIController.updateWave(_waveNumber: number)
 	local player = Players.LocalPlayer
-	local label = Localization.getTextAsync(LocalizationKeys.UI.HUD.Wave, player)
-	-- TODO: HUD 웨이브 텍스트를 `{label}: {waveNumber}` 형태로 갱신
+	refreshStage(player)
 end
 
 function UIController.bindUnitButtons(player: Player)
-	for _, unitId in UnitData.getAllUnitIds() do
-		local _displayName = UnitData.getLocalizedName(unitId, player)
-		-- TODO: ScreenGui 버튼 라벨 설정 및 setSelectedUnit 연결
-	end
+	refreshCards(player)
 end
 
 return UIController

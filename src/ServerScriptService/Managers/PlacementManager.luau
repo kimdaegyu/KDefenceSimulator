@@ -1,66 +1,101 @@
 --!strict
 --[[
 	PlacementManager
-	역할: 배치 시스템 전담. 게임 시작 시 초기 유닛 배치, 클라이언트 배치 요청 검증,
-	      배치 가능 구역 확인, 에너지 비용 차감 등 '배치 행위' 자체만 검증합니다.
-	      검증이 완료되면 인스턴스 생성은 UnitManager.SpawnUnit()에 위임합니다.
+	역할: 플레이어 소환 요청만 검증·집행합니다.
+	      스테이지 초기 타워/유닛 배치는 InGameService 가 담당합니다.
 ]]
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
-local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
+local Util = Shared:WaitForChild("Util")
 local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
-local StageSummonData = require(Data:WaitForChild("StageSummonData"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local UnitData = require(Data:WaitForChild("UnitData"))
+local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
 local CostManager = require(Managers:WaitForChild("CostManager"))
 local MovementService = require(Services:WaitForChild("MovementService"))
+local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 local UnitManager = require(Managers:WaitForChild("UnitManager"))
+local InGameService = require(Services:WaitForChild("InGameService"))
 
 export type PlacementRequestResult = {
 	SpawnedUnit: UnitManager.SpawnedUnit,
+	SpawnedUnits: { UnitManager.SpawnedUnit },
 	RemainingEnergy: number,
 }
 
 local PlacementManager = {}
 
-PlacementManager.CurrentStageId = 0
 PlacementManager.PlacementCount = 0
 
-function PlacementManager.init(stageId: number?)
-	PlacementManager.CurrentStageId = stageId or 1
-	PlacementManager.PlacementCount = 0
+local REMOTE_FOLDER_NAME = "PlacementRemotes"
+local REQUEST_REMOTE_NAME = "RequestPlacement"
+local REQUEST_COOLDOWN_SECONDS = 0.1
+local SUMMON_HEIGHT = 10
 
-	-- 초기 타워 배치는 InGameService.init()이 StageSummonData 기반으로 수행합니다.
+local lastRequestAt: { [Player]: number } = {}
+local isInitialized = false
+
+local function ensureRequestRemote(): RemoteEvent
+	local folder = ReplicatedStorage:FindFirstChild(REMOTE_FOLDER_NAME)
+	if folder == nil then
+		folder = Instance.new("Folder")
+		folder.Name = REMOTE_FOLDER_NAME
+		folder.Parent = ReplicatedStorage
+	end
+	assert(folder:IsA("Folder"), `{REMOTE_FOLDER_NAME} must be a Folder`)
+
+	local existing = folder:FindFirstChild(REQUEST_REMOTE_NAME)
+	if existing ~= nil then
+		assert(existing:IsA("RemoteEvent"), `{REQUEST_REMOTE_NAME} must be a RemoteEvent`)
+		return existing
+	end
+
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = REQUEST_REMOTE_NAME
+	remote.Parent = folder
+	return remote
 end
 
-function PlacementManager.isPlacementZoneValid(position: Vector3): boolean
-	local placementZones = Workspace:FindFirstChild("PlacementZones")
-	if placementZones == nil then
-		return true
+function PlacementManager.init()
+	PlacementManager.PlacementCount = 0
+	table.clear(lastRequestAt)
+
+	if isInitialized then
+		return
 	end
+	isInitialized = true
 
-	for _, zone in placementZones:GetChildren() do
-		if zone:IsA("BasePart") then
-			local localPosition = zone.CFrame:PointToObjectSpace(position)
-			local halfSize = zone.Size * 0.5
-
-			if math.abs(localPosition.X) <= halfSize.X
-				and math.abs(localPosition.Y) <= halfSize.Y
-				and math.abs(localPosition.Z) <= halfSize.Z
-			then
-				return true
-			end
+	local requestRemote = ensureRequestRemote()
+	requestRemote.OnServerEvent:Connect(function(player: Player, unitIdValue: unknown, positionValue: unknown)
+		if typeof(unitIdValue) ~= "number" or typeof(positionValue) ~= "Vector3" then
+			return
 		end
-	end
+		if unitIdValue ~= math.floor(unitIdValue) then
+			return
+		end
 
-	return false
+		local now = os.clock()
+		local previous = lastRequestAt[player]
+		if previous ~= nil and now - previous < REQUEST_COOLDOWN_SECONDS then
+			return
+		end
+		lastRequestAt[player] = now
+
+		PlacementManager.requestPlacement(player, unitIdValue, positionValue)
+	end)
+
+	Players.PlayerRemoving:Connect(function(player: Player)
+		lastRequestAt[player] = nil
+	end)
 end
 
 function PlacementManager.canPlace(player: Player, unitId: number, position: Vector3): boolean
@@ -68,12 +103,21 @@ function PlacementManager.canPlace(player: Player, unitId: number, position: Vec
 	if stats == nil then
 		return false
 	end
-
-	if not CostManager.canAfford(player, stats.Cost) then
+	if stats.ReqEnergy <= 0 then
+		return false
+	end
+	if not InGameService.isMatchActive() or player:GetAttribute("TeamType") ~= Enums.TeamType.Blue then
+		return false
+	end
+	if not PlacementGeometryUtil.isFinitePosition(position) then
 		return false
 	end
 
-	if not PlacementManager.isPlacementZoneValid(position) then
+	if not CostManager.canAfford(player, stats.ReqEnergy) then
+		return false
+	end
+
+	if not PlacementGeometryUtil.isPlacementValid(unitId, position, InGameService.getRedNoSpawnZoneMode()) then
 		return false
 	end
 
@@ -86,7 +130,12 @@ function PlacementManager.requestPlacement(
 	position: Vector3,
 	teamType: Enums.TeamType?
 ): PlacementRequestResult?
-	if not PlacementManager.canPlace(player, unitId, position) then
+	if not PlacementGeometryUtil.isFinitePosition(position) then
+		return nil
+	end
+
+	local placementPosition = Vector3.new(position.X, SUMMON_HEIGHT, position.Z)
+	if not PlacementManager.canPlace(player, unitId, placementPosition) then
 		return nil
 	end
 
@@ -95,76 +144,64 @@ function PlacementManager.requestPlacement(
 		return nil
 	end
 
-	if not CostManager.trySpend(player, stats.Cost) then
+	if not CostManager.trySpend(player, stats.ReqEnergy) then
 		return nil
 	end
 
-	PlacementManager.PlacementCount += 1
-	local instanceId = UnitManager.allocateInstanceId()
+	local summonCount = math.max(1, math.floor(stats.SummonUnitCount))
+	local spawnedUnits: { UnitManager.SpawnedUnit } = {}
+	local spawnPositions = PlacementGeometryUtil.getSummonPositions(unitId, placementPosition)
+	local resolvedTeamType: Enums.TeamType = teamType or Enums.TeamType.Blue
+	local yaw = if resolvedTeamType == Enums.TeamType.Red
+		then IngameConstants.TeamYawDegrees.Red
+		else IngameConstants.TeamYawDegrees.Blue
 
-	local spawnPosition = MovementService.resolveSpawnPosition(instanceId, stats.MoveType, position)
-	if spawnPosition == nil then
-		CostManager.addEnergy(player, stats.Cost)
-		return nil
+	for spawnIndex = 1, summonCount do
+		PlacementManager.PlacementCount += 1
+		local instanceId = UnitManager.allocateInstanceId()
+		local requestedPosition = spawnPositions[spawnIndex]
+		local spawnPosition = MovementService.resolveSpawnPosition(instanceId, stats.MoveType, requestedPosition)
+		if spawnPosition == nil then
+			break
+		end
+
+		local model = UnitModelService.createUnitModel(unitId, instanceId)
+		if model == nil then
+			break
+		end
+		UnitModelService.publishUnitModel(model)
+		UnitModelService.placeUnitOnGround(model, spawnPosition.X, spawnPosition.Z, yaw)
+
+		local spawnedUnit = UnitManager.SpawnUnit({
+			InstanceId = instanceId,
+			UnitType = unitId,
+			Position = model:GetPivot().Position,
+			MoveType = stats.MoveType,
+			TeamType = resolvedTeamType,
+			Level = Constants.Unit.TemporaryLevel,
+			Model = model,
+		})
+
+		if spawnedUnit == nil then
+			model:Destroy()
+			break
+		end
+		table.insert(spawnedUnits, spawnedUnit)
 	end
 
-	local spawnedUnit = UnitManager.SpawnUnit({
-		InstanceId = instanceId,
-		UnitType = unitId,
-		Position = spawnPosition,
-		MoveType = stats.MoveType,
-		TeamType = teamType or Enums.TeamType.Blue,
-		Level = Constants.Unit.TemporaryLevel,
-	})
-
-	if spawnedUnit == nil then
-		CostManager.addEnergy(player, stats.Cost)
+	if #spawnedUnits ~= summonCount then
+		for _, spawnedUnit in spawnedUnits do
+			UnitManager.RemoveUnit(spawnedUnit.Id)
+		end
+		CostManager.addEnergy(player, stats.ReqEnergy)
 		return nil
 	end
 
 	return {
-		SpawnedUnit = spawnedUnit,
+		SpawnedUnit = spawnedUnits[1],
+		SpawnedUnits = spawnedUnits,
 		RemainingEnergy = CostManager.getCurrentEnergy(player),
 	}
-end
-
-function PlacementManager.placeInitialUnits(stageId: number)
-	local summons = StageSummonData.getStageSummons(stageId)
-	if summons == nil then
-		warn(`[PlacementManager] Stage '{stageId}' has no summon data.`)
-		return
-	end
-
-	for index, summonEntry in summons do
-		local spawnInitialUnit = function()
-			PlacementManager.PlacementCount += 1
-			local instanceId = UnitManager.allocateInstanceId()
-
-			local spawnPosition =
-				MovementService.assignBaseTowerPoint(instanceId, summonEntry.BaseTowerType)
-			if spawnPosition == nil then
-				warn(
-					`[PlacementManager] Failed to assign base tower point for summon #{index} in '{stageId}'.`
-				)
-				return
-			end
-
-			UnitManager.SpawnUnit({
-				InstanceId = instanceId,
-				UnitType = summonEntry.UnitId,
-				Position = spawnPosition,
-				MaxHealth = 1,
-				MoveType = Enums.MoveType.Base,
-				TeamType = summonEntry.TeamType,
-			})
-		end
-
-		if summonEntry.SummonSec <= 0 then
-			spawnInitialUnit()
-		else
-			task.delay(summonEntry.SummonSec, spawnInitialUnit)
-		end
-	end
 end
 
 return PlacementManager

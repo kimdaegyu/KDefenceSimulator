@@ -58,18 +58,23 @@ local function removePlayerFromAllTeams(player: Player)
 	setPlayerTeamAttribute(player, nil)
 end
 
+local isInitialized = false
+
 function TeamService.init()
 	table.clear(TeamService.BlueTeam.Members)
 	table.clear(TeamService.RedTeam.Members)
 	TeamService.RedTeamMode = Team.getDefaultRedTeamMode()
 
-	Players.PlayerAdded:Connect(function(player)
-		TeamService.tryAssignPlayerToBlue(player)
-	end)
+	if not isInitialized then
+		isInitialized = true
+		Players.PlayerAdded:Connect(function(player)
+			TeamService.tryAssignPlayerToBlue(player)
+		end)
 
-	Players.PlayerRemoving:Connect(function(player)
-		TeamService.removePlayer(player)
-	end)
+		Players.PlayerRemoving:Connect(function(player)
+			TeamService.removePlayer(player)
+		end)
+	end
 
 	for _, player in Players:GetPlayers() do
 		TeamService.tryAssignPlayerToBlue(player)

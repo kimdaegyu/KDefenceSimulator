@@ -1,6 +1,6 @@
-# Edit UnitDataSheet.csv, then run: scripts/sync-data.ps1,,,,,,,,,,,,,,
-Id,NameKey,Cost,Range,AggroRadius,Damage,Hp,FireRate,AttackType,MoveType,Speed,RangeType,DamageRate,ProjectileSpeed,DamageType,ProjectileDamageRange
-1,Unit.MainTower.Name,0,20,20,10,3000,1,All,Base,0,Ranged,0.4,60,Single,0
-2,Unit.SubTower.Name,0,15,15,5,2000,1,All,Base,0,Ranged,0.4,60,Single,0
-101,Tower.Basic.Name,100,3,15,10,120,1,Ground,Walk,8,Melee,0.5,0,Single,0
-102,Tower.Sniper.Name,250,10,15,5,80,3,All,Walk,5,Ranged,0.4,10,Single,0
+# Edit UnitDataSheet.csv, then run: scripts/sync-data.ps1,,,,,,,,,,,,,,,,
+Id,NameKey,Cost,ReqEnergy,SummonUnitCount,Range,AggroRadius,Damage,Hp,FireRate,AttackType,MoveType,Speed,RangeType,DamageRate,ProjectileSpeed,DamageType,ProjectileDamageRange
+1,Unit.MainTower.Name,0,0,1,20,20,10,3000,1,All,Base,0,Ranged,0.4,60,Single,0
+2,Unit.SubTower.Name,0,0,1,15,15,5,2000,1,All,Base,0,Ranged,0.4,60,Single,0
+101,Tower.Basic.Name,100,3,1,3,15,10,120,1,Ground,Walk,8,Melee,0.5,0,Single,0
+102,Tower.Sniper.Name,250,5,1,10,15,5,80,3,All,Walk,5,Ranged,0.4,10,Single,0

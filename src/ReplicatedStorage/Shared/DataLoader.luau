@@ -62,6 +62,15 @@ local function parseId(value: string, fieldName: string, rowId: string): number
 	return id
 end
 
+local function parsePositiveInteger(value: string, fieldName: string, rowId: string): number
+	local numberValue = parseId(value, fieldName, rowId)
+	if numberValue < 1 then
+		error(`[DataLoader] Invalid {fieldName} in row '{rowId}': {value} (expected >= 1)`)
+	end
+
+	return numberValue
+end
+
 local function parseNonNegative(value: string, fieldName: string, rowId: string): number
 	local numberValue = parseNumber(value, fieldName, rowId)
 	if numberValue < 0 then
@@ -212,6 +221,8 @@ end
 function DataLoader.loadUnitRows(): { [number]: {
 	NameKey: string,
 	Cost: number,
+	ReqEnergy: number,
+	SummonUnitCount: number,
 	Range: number,
 	AggroRadius: number,
 	Damage: number,
@@ -238,6 +249,8 @@ function DataLoader.loadUnitRows(): { [number]: {
 		units[id] = {
 			NameKey = requireField(row, "NameKey", rowId),
 			Cost = parseNumber(requireField(row, "Cost", rowId), "Cost", rowId),
+			ReqEnergy = parseNumber(requireField(row, "ReqEnergy", rowId), "ReqEnergy", rowId),
+			SummonUnitCount = parsePositiveInteger(requireField(row, "SummonUnitCount", rowId), "SummonUnitCount", rowId),
 			Range = parseNumber(requireField(row, "Range", rowId), "Range", rowId),
 			AggroRadius = parseNumber(requireField(row, "AggroRadius", rowId), "AggroRadius", rowId),
 			Damage = parseNumber(requireField(row, "Damage", rowId), "Damage", rowId),

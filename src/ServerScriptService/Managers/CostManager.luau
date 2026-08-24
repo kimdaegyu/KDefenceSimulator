@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 
 local CostManager = {}
 
@@ -52,7 +53,7 @@ function CostManager.addEnergy(player: Player, amount: number)
 end
 
 function CostManager.initPlayer(player: Player)
-	setPlayerEnergy(player, Constants.Energy.Starting)
+	setPlayerEnergy(player, IngameConstants.Energy.Starting)
 end
 
 function CostManager.cleanupPlayer(player: Player)
@@ -116,6 +117,8 @@ local function startEnergyRegen()
 	end)
 end
 
+local connectionsBound = false
+
 function CostManager.init()
 	table.clear(playerEnergy)
 	isRunning = false
@@ -127,13 +130,16 @@ function CostManager.init()
 		regenThread = nil
 	end
 
-	Players.PlayerAdded:Connect(function(player)
-		CostManager.initPlayer(player)
-	end)
+	if not connectionsBound then
+		connectionsBound = true
+		Players.PlayerAdded:Connect(function(player)
+			CostManager.initPlayer(player)
+		end)
 
-	Players.PlayerRemoving:Connect(function(player)
-		CostManager.cleanupPlayer(player)
-	end)
+		Players.PlayerRemoving:Connect(function(player)
+			CostManager.cleanupPlayer(player)
+		end)
+	end
 
 	for _, player in Players:GetPlayers() do
 		CostManager.initPlayer(player)

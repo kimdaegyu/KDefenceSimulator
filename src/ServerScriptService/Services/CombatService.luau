@@ -57,6 +57,7 @@ local projectiles: { Projectile } = {}
 local nextProjectileId = 0
 local modelSyncAccumulator = 0
 local projectileVisualRemote: RemoteEvent? = nil
+local isRemovalCallbackRegistered = false
 
 local function ensureRemotes(): RemoteEvent
 	local cached = projectileVisualRemote
@@ -132,17 +133,27 @@ function CombatService.init()
 	modelSyncAccumulator = 0
 	TargetingService.init()
 
+	if isRemovalCallbackRegistered then
+		return
+	end
+	isRemovalCallbackRegistered = true
+
 	UnitManager.onUnitRemoved(function(unit)
 		TargetingService.onUnitRemoved(unit.Id)
 		MovementService.clearUnitPath(unit.Id)
 		MovementService.releaseTargetAttackSlots(unit.Id)
 
-		-- 이 유닛을 공격 중이던 유닛은 즉시 공격 중단 → 재탐색/진영 이동
+		-- 이 유닛을 공격 중이던 유닛은 즉시 공격 중단 후 가장 가까운 Node로 복귀
 		for _, attacker in UnitManager.AliveUnits do
 			if attacker.TargetId == unit.Id then
 				attacker.TargetId = nil
 				attacker.AttackElapsed = 0
 				attacker.DamageAppliedThisSwing = false
+				MovementService.releaseAttackSlot(attacker.Id)
+				TargetingService.releaseLockForRescan(attacker.Id)
+				if attacker.TeamType ~= nil then
+					MovementService.retargetNearestNode(attacker.Id, attacker.TeamType, attacker.Position)
+				end
 				if attacker.State == Enums.UnitState.Attacking then
 					UnitManager.setState(attacker, Enums.UnitState.Moving)
 				end
@@ -397,6 +408,9 @@ local function abortAttack(attacker: UnitManager.SpawnedUnit)
 	attacker.DamageAppliedThisSwing = false
 	MovementService.releaseAttackSlot(attacker.Id)
 	TargetingService.releaseLockForRescan(attacker.Id)
+	if attacker.TeamType ~= nil then
+		MovementService.retargetNearestNode(attacker.Id, attacker.TeamType, attacker.Position)
+	end
 	if attacker.State == Enums.UnitState.Attacking then
 		UnitManager.setState(attacker, Enums.UnitState.Moving)
 	end
@@ -452,6 +466,9 @@ local function stepUnit(
 	if unit.Health <= 0 or unit.State == Enums.UnitState.Dead then
 		return
 	end
+	if not UnitManager.updateLanding(unit) then
+		return
+	end
 
 	if unit.State == Enums.UnitState.Stunned then
 		TargetingService.clearTargetIfStunned(unit.Id, unit.State)
@@ -476,6 +493,13 @@ local function stepUnit(
 			abortAttack(unit)
 			target = nil
 		end
+	end
+	if target ~= nil
+		and MovementService.isFollowingBridgeRoute(unit.Id)
+		and not MovementService.canWalkDirectly(unit.Position, target.Position)
+	then
+		-- 다리 위에서도 탐색 잠금은 유지하되, River를 가로지르는 직선 추적 대신 다리 경로를 먼저 진행합니다.
+		target = nil
 	end
 
 	-- 레인 끝(Node_B1 등)에 도착했는데 타겟이 없으면 즉시 MainTower 등 포착
@@ -614,7 +638,8 @@ local function stepUnit(
 		elseif MovementService.hasReachedLaneEnd(unit.Id) then
 			UnitManager.setState(unit, Enums.UnitState.Idle)
 		else
-			UnitManager.setState(unit, Enums.UnitState.Moving)
+			-- River/점유 충돌로 실제 좌표가 변하지 않으면 제자리 Walk 애니메이션을 재생하지 않습니다.
+			UnitManager.setState(unit, Enums.UnitState.Idle)
 		end
 	elseif moveType == Enums.MoveType.Fly then
 		local goal = targetPosition
@@ -657,6 +682,9 @@ local function buildMobileOccupants(): { MovementService.Occupant }
 	local occupants: { MovementService.Occupant } = {}
 	for _, unit in UnitManager.AliveUnits do
 		if unit.Health <= 0 or unit.State == Enums.UnitState.Dead then
+			continue
+		end
+		if not unit.IsLanded then
 			continue
 		end
 
@@ -718,6 +746,9 @@ local function onHeartbeat(deltaTime: number)
 	if modelSyncAccumulator >= MODEL_SYNC_INTERVAL then
 		modelSyncAccumulator = 0
 		for _, unit in UnitManager.AliveUnits do
+			if not unit.IsLanded then
+				continue
+			end
 			local moveType = unit.MoveType
 			if moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fly or moveType == Enums.MoveType.Fire then
 				UnitManager.syncModelPosition(unit)

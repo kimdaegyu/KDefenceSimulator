@@ -10,14 +10,6 @@ Id,SummonSec,TeamType,BaseTowerType,UnitId,SummonPositionType
 1,5.4,Red,Unit,101,Left
 1,6,Red,Unit,101,Left
 1,7,Red,Unit,101,Left
-1,10,Red,Unit,102,Left
-1,11,Red,Unit,102,Left
-1,5.2,Red,Unit,101,Right
-1,5.4,Red,Unit,101,Right
-1,6,Red,Unit,101,Right
-1,7,Red,Unit,101,Right
-1,10,Red,Unit,102,Right
-1,11,Red,Unit,102,Right
 1,11.2,Red,Unit,101,Right
 1,11.4,Red,Unit,101,Right
 1,12,Red,Unit,101,Right

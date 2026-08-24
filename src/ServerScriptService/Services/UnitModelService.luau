@@ -20,6 +20,13 @@ local UnitModelService = {}
 
 local unitsFolder: Folder? = nil
 local pendingAccessoryDescriptions: { [Model]: HumanoidDescription? } = {}
+local GROUND_RAY_ORIGIN_Y = 200
+local GROUND_RAY_DISTANCE = 400
+local GROUND_FALLBACK_Y = 5
+local SUMMON_POSITION_FOLDER_NAME = "SummonPosition"
+local GROUND_FOLDER_NAME = "Ground"
+local NO_SPAWN_ZONE_FOLDER_NAME = "NoSpawnZone"
+local PLACEMENT_QUERY_FOLDER_NAME = "PlacementQuery"
 
 local function getUnitsFolder(): Folder
 	if unitsFolder == nil then
@@ -367,6 +374,115 @@ local function applyModelMetadata(model: Model, unitId: number, modelStats: Unit
 	model:SetAttribute("UnitState", Enums.UnitState.Idle)
 	model:SetAttribute("AttackSwing", 0)
 	model:SetAttribute("RigReady", true)
+end
+
+local function buildPlacementCFrame(position: Vector3, yawDegrees: number): CFrame
+	return CFrame.new(position) * CFrame.fromEulerAnglesYXZ(0, math.rad(yawDegrees), 0)
+end
+
+local function getUnitFeetBottomY(model: Model): number?
+	local lowestY: number? = nil
+	for _, footName in { "LeftFoot", "RightFoot" } do
+		local foot = model:FindFirstChild(footName)
+		if foot ~= nil and foot:IsA("BasePart") then
+			local halfHeight = math.abs(foot.CFrame.RightVector.Y) * foot.Size.X * 0.5
+				+ math.abs(foot.CFrame.UpVector.Y) * foot.Size.Y * 0.5
+				+ math.abs(foot.CFrame.LookVector.Y) * foot.Size.Z * 0.5
+			local footBottomY = foot.Position.Y - halfHeight
+			if lowestY == nil or footBottomY < lowestY then
+				lowestY = footBottomY
+			end
+		end
+	end
+	return lowestY
+end
+
+local function getMapGroundSurfaceY(standX: number, standZ: number): number
+	local map = Workspace:FindFirstChild("Map")
+	local groundFolder = if map ~= nil then map:FindFirstChild(GROUND_FOLDER_NAME) else nil
+
+	local params = RaycastParams.new()
+	if groundFolder ~= nil then
+		-- NoSpawnZone Union / PlacementQuery 프로브에 먼저 맞으면 RedGround 위 허공에 붙습니다.
+		params.FilterType = Enum.RaycastFilterType.Include
+		params.FilterDescendantsInstances = { groundFolder }
+	else
+		local excluded: { Instance } = {}
+		if map ~= nil then
+			local summonFolder = map:FindFirstChild(SUMMON_POSITION_FOLDER_NAME)
+			if summonFolder ~= nil then
+				table.insert(excluded, summonFolder)
+			end
+			local noSpawnFolder = map:FindFirstChild(NO_SPAWN_ZONE_FOLDER_NAME)
+			if noSpawnFolder ~= nil then
+				table.insert(excluded, noSpawnFolder)
+			end
+		end
+		local currentUnitsFolder = Workspace:FindFirstChild("Units")
+		if currentUnitsFolder ~= nil then
+			table.insert(excluded, currentUnitsFolder)
+		end
+		local placementQuery = Workspace:FindFirstChild(PLACEMENT_QUERY_FOLDER_NAME)
+		if placementQuery ~= nil then
+			table.insert(excluded, placementQuery)
+		end
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = excluded
+	end
+
+	local hit = Workspace:Raycast(
+		Vector3.new(standX, GROUND_RAY_ORIGIN_Y, standZ),
+		Vector3.new(0, -GROUND_RAY_DISTANCE, 0),
+		params
+	)
+	if hit ~= nil then
+		return hit.Position.Y
+	end
+	return GROUND_FALLBACK_Y
+end
+
+function UnitModelService.placeUnitOnGround(
+	model: Model,
+	standX: number,
+	standZ: number,
+	yawDegrees: number
+)
+	local surfaceY = getMapGroundSurfaceY(standX, standZ)
+	local rootPart = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+
+	if rootPart ~= nil then
+		rootPart.Anchored = true
+	end
+	if humanoid ~= nil then
+		humanoid.PlatformStand = true
+	end
+
+	-- publish 후 Scale·액세서리가 반영된 모델의 실제 발바닥을 지면에 맞춥니다.
+	if model:IsDescendantOf(Workspace) then
+		task.wait()
+	end
+	model:PivotTo(buildPlacementCFrame(Vector3.new(standX, surfaceY + 50, standZ), yawDegrees))
+
+	local feetBottomY = getUnitFeetBottomY(model)
+	if feetBottomY == nil and humanoid ~= nil and humanoid.HipHeight > 0 then
+		model:PivotTo(buildPlacementCFrame(
+			Vector3.new(standX, surfaceY + humanoid.HipHeight, standZ),
+			yawDegrees
+		))
+		return
+	end
+
+	local bottomY: number
+	if feetBottomY == nil then
+		local boundingCFrame, boundingSize = model:GetBoundingBox()
+		bottomY = boundingCFrame.Position.Y - boundingSize.Y * 0.5
+	else
+		bottomY = feetBottomY
+	end
+
+	local rootY = model:GetPivot().Position.Y + (surfaceY - bottomY)
+	model:PivotTo(buildPlacementCFrame(Vector3.new(standX, rootY, standZ), yawDegrees))
 end
 
 function UnitModelService.createUnitModel(unitId: number, instanceId: number): Model?

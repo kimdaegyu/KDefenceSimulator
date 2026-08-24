@@ -97,11 +97,20 @@ local LocalizationKeys = {
 		},
 		UI = {
 			HUD = {
+				EnergyMax = "UI.HUD.EnergyMax",
 				Gold = "UI.HUD.Gold",
+				Next = "UI.HUD.Next",
+				RemainingTime = "UI.HUD.RemainingTime",
+				Stage = "UI.HUD.Stage",
 				Wave = "UI.HUD.Wave",
 			},
 			Placement = {
 				Cancel = "UI.Placement.Cancel",
+			},
+			Result = {
+				Confirm = "UI.Result.Confirm",
+				Defeated = "UI.Result.Defeated",
+				StageClear = "UI.Result.StageClear",
 			},
 		},
 		Unit = {

@@ -22,14 +22,18 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
+local Util = Shared:WaitForChild("Util")
 local Constants = require(Shared:WaitForChild("Constants"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local TimeUtil = require(Util:WaitForChild("TimeUtil"))
+local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
 type TeamType = Enums.TeamType
 type BaseTowerType = Enums.BaseTowerType
 type SummonPositionType = Enums.SummonPositionType
 local StageSummonData = require(Data:WaitForChild("StageSummonData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
-local StatUtil = require(Shared:WaitForChild("Util"):WaitForChild("StatUtil"))
+local StatUtil = require(Util:WaitForChild("StatUtil"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
@@ -57,21 +61,43 @@ local InGameService = {}
 local DEFAULT_TOWER_HP = 1000
 local STATUS_LOG_INTERVAL_SECONDS = 10
 local MAP_LOAD_TIMEOUT = 30
+local CAMERA_RESET_SECONDS = 0.5
 -- 타워 유닛이 서는 바닥 Y (월드 좌표). HRP Y = TOWER_STAND_SURFACE_Y + pivotToBottomOffset
 local TOWER_STAND_SURFACE_Y = 5
 
 local MAP_LOAD_FACTION_FOLDERS = { "RedFaction", "BlueFaction" }
 local SUMMON_POSITION_FOLDER_NAME = "SummonPosition"
+local MATCH_STATE_NAME = "MatchState"
+
+local function ensureMatchState(): Folder
+	local existing = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
+	if existing ~= nil and existing:IsA("Folder") then
+		return existing
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = MATCH_STATE_NAME
+	folder:SetAttribute("StageId", 0)
+	folder:SetAttribute("IsMatchActive", false)
+	folder:SetAttribute("MatchEndUnix", 0)
+	folder:SetAttribute("RedNoSpawnZoneMode", "AllTower")
+	folder:SetAttribute("Winner", "")
+	folder:SetAttribute("MatchResultPhase", "")
+	folder.Parent = ReplicatedStorage
+
+	return folder
+end
+
+local function publishMatchState(stageId: number, isActive: boolean, remainingSeconds: number)
+	local folder = ensureMatchState()
+	folder:SetAttribute("StageId", stageId)
+	folder:SetAttribute("IsMatchActive", isActive)
+	folder:SetAttribute("MatchEndUnix", TimeUtil.getCurrentUnixTime() + math.max(0, remainingSeconds))
+end
 
 local FACTION_FOLDER_NAMES: { [TeamType]: string } = {
 	Blue = "BlueFaction",
 	Red = "RedFaction",
-}
-
--- 팀별 소환 시 바라볼 방향 (Orientation.Y)
-local TEAM_YAW_DEGREES: { [TeamType]: number } = {
-	Blue = 0, -- Red 팀 방향
-	Red = 180, -- Blue 팀 방향
 }
 
 InGameService.IsMatchActive = false
@@ -84,6 +110,32 @@ local matchTimerThread: thread? = nil
 local statusLogThread: thread? = nil
 local scheduledThreads: { thread } = {}
 local isCallbackRegistered = false
+
+local function publishRedNoSpawnZoneMode()
+	local isLeftAlive = false
+	local isRightAlive = false
+
+	for _, record in towerRecords do
+		if record.TeamType == Enums.TeamType.Red then
+			if record.BaseTowerType == Enums.BaseTowerType.LeftTower then
+				isLeftAlive = true
+			elseif record.BaseTowerType == Enums.BaseTowerType.RightTower then
+				isRightAlive = true
+			end
+		end
+	end
+
+	local mode = if isLeftAlive and isRightAlive
+		then "AllTower"
+		elseif isRightAlive
+		then "NoLeftTower"
+		elseif isLeftAlive
+		then "NoRightTower"
+		else "NoTower"
+
+	ensureMatchState():SetAttribute("RedNoSpawnZoneMode", mode)
+	PlacementGeometryUtil.invalidateCaches()
+end
 
 local function safeCancelThread(thread: thread?)
 	if thread == nil then
@@ -203,6 +255,7 @@ local function waitForInitialMap(): boolean
 	-- Walk 유닛용 River/Bridge footprint 캐시 (맵 로드 후 1회)
 	MovementService.bindWalkEnvironment(false)
 	MovementService.bindPathNodes(false)
+	PlacementGeometryUtil.prepareNoSpawnZoneCollision()
 
 	return true
 end
@@ -286,37 +339,6 @@ local function getUnitFeetBottomY(model: Model): number?
 	return lowestY
 end
 
-local function getMapGroundSurfaceY(standX: number, standZ: number): number
-	-- SummonPosition 마커 Part 가 아닌 실제 지면을 Raycast 로 찾습니다.
-	local rayOrigin = Vector3.new(standX, 200, standZ)
-	local rayDirection = Vector3.new(0, -400, 0)
-
-	local excludeInstances: { Instance } = {}
-	local map = Workspace:FindFirstChild("Map")
-	if map ~= nil then
-		local summonFolder = map:FindFirstChild(SUMMON_POSITION_FOLDER_NAME)
-		if summonFolder ~= nil then
-			table.insert(excludeInstances, summonFolder)
-		end
-	end
-
-	local unitsFolder = Workspace:FindFirstChild("Units")
-	if unitsFolder ~= nil then
-		table.insert(excludeInstances, unitsFolder)
-	end
-
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = excludeInstances
-
-	local hit = Workspace:Raycast(rayOrigin, rayDirection, params)
-	if hit ~= nil then
-		return hit.Position.Y
-	end
-
-	return TOWER_STAND_SURFACE_Y
-end
-
 local function alignUnitFeetToSurface(
 	model: Model,
 	standX: number,
@@ -378,8 +400,7 @@ local function placeUnitOnGround(model: Model?, standX: number, standZ: number, 
 		return
 	end
 
-	local surfaceY = getMapGroundSurfaceY(standX, standZ)
-	alignUnitFeetToSurface(model, standX, standZ, surfaceY, yawDegrees)
+	UnitModelService.placeUnitOnGround(model, standX, standZ, yawDegrees)
 end
 
 local function getTowerUnitHp(unitId: number): number
@@ -438,7 +459,6 @@ end
 local function getCurrentWinningTeam(): TeamType?
 	local blueTowerCount = countAliveTowers(Enums.TeamType.Blue)
 	local redTowerCount = countAliveTowers(Enums.TeamType.Red)
-	print(`[InGameService] getCurrentWinningTeam: blueTowerCount: {blueTowerCount}, redTowerCount: {redTowerCount}`)
 
 	if blueTowerCount > redTowerCount then
 		return "Blue"
@@ -508,6 +528,10 @@ local function endMatch(winner: TeamType?, reason: string)
 	table.clear(scheduledThreads)
 
 	CostManager.stopMatch()
+	local matchState = ensureMatchState()
+	matchState:SetAttribute("Winner", winner or "")
+	matchState:SetAttribute("MatchResultPhase", "Camera")
+	publishMatchState(InGameService.CurrentStageId, false, 0)
 	-- Heartbeat 를 먼저 끊어 mid-tick 이 Idle 을 Moving 으로 덮어쓰지 않게 함
 	CombatService.stop()
 	CombatService.freezeAllUnitsIdle()
@@ -518,7 +542,21 @@ local function endMatch(winner: TeamType?, reason: string)
 		print(`[InGameService] Match ended in a draw. ({reason})`)
 	end
 
-	-- TODO: 승패 보상 지급, 결과 UI 알림(RemoteEvent), 로비 복귀 처리
+	local resultThread = task.delay(CAMERA_RESET_SECONDS, function()
+		if InGameService.MatchResult == nil then
+			return
+		end
+
+		if winner ~= nil then
+			local losingTeam: TeamType = if winner == Enums.TeamType.Blue
+				then Enums.TeamType.Red
+				else Enums.TeamType.Blue
+			UnitManager.removeUnitsByTeam(losingTeam)
+		end
+
+		ensureMatchState():SetAttribute("MatchResultPhase", "Result")
+	end)
+	table.insert(scheduledThreads, resultThread)
 end
 
 local function evaluateTimeUp()
@@ -545,6 +583,13 @@ local function handleUnitRemoved(unit: UnitManager.SpawnedUnit)
 	end
 
 	towerRecords[unit.Id] = nil
+
+	if record.TeamType == Enums.TeamType.Red
+		and (record.BaseTowerType == Enums.BaseTowerType.LeftTower
+			or record.BaseTowerType == Enums.BaseTowerType.RightTower)
+	then
+		publishRedNoSpawnZoneMode()
+	end
 
 	-- 유닛이 제거되면 해당 타워 오브젝트도 제거
 	if record.TowerObject.Parent ~= nil then
@@ -589,7 +634,13 @@ local function spawnTowerUnit(
 
 	-- Scale/악세서리가 확정된 뒤에 Y 를 맞춰야 Scale=2 에서도 파묻히지 않습니다.
 	UnitModelService.publishUnitModel(model)
-	placeUnitOnTower(model, towerObject, TEAM_YAW_DEGREES[entry.TeamType])
+	placeUnitOnTower(
+		model,
+		towerObject,
+		if entry.TeamType == Enums.TeamType.Red
+			then IngameConstants.TeamYawDegrees.Red
+			else IngameConstants.TeamYawDegrees.Blue
+	)
 
 	local spawnPosition = getTowerStandPosition(towerObject)
 
@@ -616,6 +667,22 @@ local function spawnTowerUnit(
 		BaseTowerType = entry.BaseTowerType,
 		TowerObject = towerObject,
 	}
+
+	if entry.TeamType == Enums.TeamType.Red
+		and (entry.BaseTowerType == Enums.BaseTowerType.LeftTower
+			or entry.BaseTowerType == Enums.BaseTowerType.RightTower)
+	then
+		publishRedNoSpawnZoneMode()
+	end
+end
+
+local function getSummonCount(unitId: number): number
+	local stats = UnitData.getUnit(unitId)
+	if stats == nil then
+		return 1
+	end
+
+	return math.max(1, math.floor(stats.SummonUnitCount))
 end
 
 local function spawnStageUnit(
@@ -635,32 +702,46 @@ local function spawnStageUnit(
 		return
 	end
 
-	local instanceId = UnitManager.allocateInstanceId()
-	local model = UnitModelService.createUnitModel(entry.UnitId, instanceId)
-	if model == nil then
-		warn(`[InGameService] Failed to create stage unit model '{instanceId}'.`)
-		return
-	end
-
-	UnitModelService.publishUnitModel(model)
-
+	local summonCount = getSummonCount(entry.UnitId)
 	local standX = summonPart.Position.X
 	local standZ = summonPart.Position.Z
-	placeUnitOnGround(model, standX, standZ, TEAM_YAW_DEGREES[entry.TeamType])
+	local center = Vector3.new(standX, summonPart.Position.Y, standZ)
+	local summonPositions = PlacementGeometryUtil.getSummonPositions(entry.UnitId, center)
 
-	local spawnedUnit = UnitManager.SpawnUnit({
-		InstanceId = instanceId,
-		UnitType = entry.UnitId,
-		Position = model:GetPivot().Position,
-		MaxHealth = getTowerUnitHp(entry.UnitId),
-		MoveType = getUnitMoveType(entry.UnitId),
-		TeamType = entry.TeamType,
-		Model = model,
-	})
+	for spawnIndex = 1, summonCount do
+		local instanceId = UnitManager.allocateInstanceId()
+		local model = UnitModelService.createUnitModel(entry.UnitId, instanceId)
+		if model == nil then
+			warn(`[InGameService] Failed to create stage unit model '{instanceId}'.`)
+			continue
+		end
 
-	if spawnedUnit == nil then
-		warn(`[InGameService] Failed to spawn stage unit '{instanceId}'.`)
-		model:Destroy()
+		UnitModelService.publishUnitModel(model)
+
+		local summonPosition = summonPositions[spawnIndex] or center
+		placeUnitOnGround(
+			model,
+			summonPosition.X,
+			summonPosition.Z,
+			if entry.TeamType == Enums.TeamType.Red
+				then IngameConstants.TeamYawDegrees.Red
+				else IngameConstants.TeamYawDegrees.Blue
+		)
+
+		local spawnedUnit = UnitManager.SpawnUnit({
+			InstanceId = instanceId,
+			UnitType = entry.UnitId,
+			Position = model:GetPivot().Position,
+			MaxHealth = getTowerUnitHp(entry.UnitId),
+			MoveType = getUnitMoveType(entry.UnitId),
+			TeamType = entry.TeamType,
+			Model = model,
+		})
+
+		if spawnedUnit == nil then
+			warn(`[InGameService] Failed to spawn stage unit '{instanceId}'.`)
+			model:Destroy()
+		end
 	end
 end
 
@@ -685,6 +766,10 @@ function InGameService.init(stageId: number)
 	InGameService.CurrentStageId = stageId
 	InGameService.MatchResult = nil
 	table.clear(towerRecords)
+	ensureMatchState():SetAttribute("RedNoSpawnZoneMode", "AllTower")
+	ensureMatchState():SetAttribute("Winner", "")
+	ensureMatchState():SetAttribute("MatchResultPhase", "")
+	PlacementGeometryUtil.invalidateCaches()
 
 	local summons = StageSummonData.getStageSummons(stageId)
 	if summons == nil then
@@ -734,6 +819,7 @@ function InGameService.init(stageId: number)
 	end
 
 	matchTimerThread = task.delay(Constants.Match.DurationSeconds, evaluateTimeUp)
+	publishMatchState(stageId, true, Constants.Match.DurationSeconds)
 	startStatusLogging()
 
 	print(`[InGameService] Match started. Stage: {stageId} ({Constants.Match.DurationSeconds}s)`)
@@ -747,8 +833,20 @@ function InGameService.getRemainingSeconds(): number
 	return math.max(0, Constants.Match.DurationSeconds - (os.clock() - matchStartClock))
 end
 
+function InGameService.isMatchActive(): boolean
+	return InGameService.IsMatchActive
+end
+
+function InGameService.getRedNoSpawnZoneMode(): PlacementGeometryUtil.NoSpawnZoneMode?
+	return PlacementGeometryUtil.parseNoSpawnZoneMode(
+		ensureMatchState():GetAttribute("RedNoSpawnZoneMode")
+	)
+end
+
 function InGameService.getMatchResult(): MatchResult?
 	return InGameService.MatchResult
 end
+
+ensureMatchState()
 
 return InGameService

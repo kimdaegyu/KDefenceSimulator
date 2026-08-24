@@ -6,7 +6,6 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
-local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
@@ -33,6 +32,8 @@ export type SpawnUnitParams = {
 	CollisionRadius: number?,
 	-- 미지정 시 Constants.Unit.TemporaryLevel 사용
 	Level: number?,
+	-- true 면 물리적으로 땅에 닿기 전까지 전투/경로 이동을 시작하지 않습니다.
+	WaitForLanding: boolean?,
 }
 
 export type SpawnedUnit = {
@@ -54,6 +55,7 @@ export type SpawnedUnit = {
 	AttackElapsed: number,
 	DamageAppliedThisSwing: boolean,
 	IsAirborne: boolean?,
+	IsLanded: boolean,
 	MoveSpeed: number,
 	-- 모델이 바라보는 XZ 단위 방향
 	FacingDirection: Vector3,
@@ -65,12 +67,14 @@ local UnitManager = {}
 
 UnitManager.AliveUnits = {} :: { SpawnedUnit }
 
+local unitsById: { [number]: SpawnedUnit } = {}
 local unitRemovedCallbacks: { (SpawnedUnit) -> () } = {}
 local stateUpdatesFrozen = false
 local nextInstanceId = 0
 
 function UnitManager.init()
 	table.clear(UnitManager.AliveUnits)
+	table.clear(unitsById)
 	stateUpdatesFrozen = false
 	nextInstanceId = 0
 end
@@ -95,13 +99,7 @@ local function notifyUnitRemoved(unit: SpawnedUnit)
 end
 
 function UnitManager.getUnit(instanceId: number): SpawnedUnit?
-	for _, unit in UnitManager.AliveUnits do
-		if unit.Id == instanceId then
-			return unit
-		end
-	end
-
-	return nil
+	return unitsById[instanceId]
 end
 
 function UnitManager.setState(unit: SpawnedUnit, state: Enums.UnitState)
@@ -290,15 +288,11 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		AttackElapsed = 0,
 		DamageAppliedThisSwing = false,
 		IsAirborne = false,
+		IsLanded = params.WaitForLanding ~= true,
 		MoveSpeed = moveSpeed,
 		FacingDirection = facingDirection,
 		CollisionRadius = params.CollisionRadius or 0,
 	}
-
-	if unitStats == nil then
-		local prefabs = ServerStorage:FindFirstChild("Prefabs")
-		local _unitsFolder = prefabs and prefabs:FindFirstChild("Units")
-	end
 
 	if model ~= nil then
 		model:SetAttribute("UnitState", Enums.UnitState.Idle)
@@ -306,17 +300,51 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		model:SetAttribute("Health", maxHealth)
 		model:SetAttribute("MaxHealth", maxHealth)
 		model:SetAttribute("MoveSpeed", moveSpeed)
+		model:SetAttribute("IsLanded", spawnedUnit.IsLanded)
 		if moveType ~= nil then
 			model:SetAttribute("MoveType", moveType)
 		end
 	end
 
-	if moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fire then
-		MovementService.registerUnitPathOrigin(spawnedUnit.Id, spawnedUnit.Position)
+	if spawnedUnit.IsLanded and (moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fire) then
+		MovementService.registerUnitPathOrigin(
+			spawnedUnit.Id,
+			spawnedUnit.Position,
+			spawnedUnit.UnitType,
+			spawnedUnit.TeamType
+		)
 	end
 
+	unitsById[spawnedUnit.Id] = spawnedUnit
 	table.insert(UnitManager.AliveUnits, spawnedUnit)
 	return spawnedUnit
+end
+
+function UnitManager.updateLanding(unit: SpawnedUnit): boolean
+	if unit.IsLanded then
+		return true
+	end
+
+	local model = unit.Model
+	if model == nil then
+		unit.IsLanded = true
+		return true
+	end
+
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if humanoid == nil or humanoid.FloorMaterial == Enum.Material.Air then
+		return false
+	end
+
+	unit.Position = model:GetPivot().Position
+	unit.IsLanded = true
+	model:SetAttribute("IsLanded", true)
+
+	local moveType = unit.MoveType
+	if moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fire then
+		MovementService.registerUnitPathOrigin(unit.Id, unit.Position, unit.UnitType, unit.TeamType)
+	end
+	return true
 end
 
 function UnitManager.RemoveUnit(instanceId: number): boolean
@@ -328,6 +356,7 @@ function UnitManager.RemoveUnit(instanceId: number): boolean
 
 			MovementService.clearUnitPath(unit.Id)
 			UnitModelService.destroyUnitModel(unit.Model)
+			unitsById[instanceId] = nil
 			table.remove(UnitManager.AliveUnits, index)
 			notifyUnitRemoved(unit)
 			return true
@@ -339,6 +368,19 @@ end
 
 function UnitManager.onUnitDefeated(unitId: number)
 	UnitManager.RemoveUnit(unitId)
+end
+
+function UnitManager.removeUnitsByTeam(teamType: Enums.TeamType)
+	local ids = {}
+	for _, unit in UnitManager.AliveUnits do
+		if unit.TeamType == teamType then
+			table.insert(ids, unit.Id)
+		end
+	end
+
+	for _, id in ids do
+		UnitManager.RemoveUnit(id)
+	end
 end
 
 return UnitManager
