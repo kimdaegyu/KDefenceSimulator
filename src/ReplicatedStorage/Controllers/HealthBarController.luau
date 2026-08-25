@@ -109,9 +109,37 @@ local function waitForAdornee(model: Model): BasePart?
 	return findAdornee(model)
 end
 
+local function waitForUnitReady(model: Model): boolean
+	local deadline = os.clock() + UNIT_READY_TIMEOUT
+	while model.Parent ~= nil and os.clock() < deadline do
+		if typeof(model:GetAttribute("MaxHealth")) == "number" then
+			local adornee = findAdornee(model)
+			if adornee ~= nil and adornee.Parent ~= nil then
+				return true
+			end
+		end
+
+		task.wait(0.05)
+	end
+
+	if model.Parent == nil or typeof(model:GetAttribute("MaxHealth")) ~= "number" then
+		return false
+	end
+
+	local adornee = findAdornee(model)
+	return adornee ~= nil and adornee.Parent ~= nil
+end
+
 local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidgets?
+	if model.Parent == nil then
+		return nil
+	end
+
 	local adornee = waitForAdornee(model)
-	if adornee == nil then
+	if adornee == nil or adornee.Parent == nil or not adornee:IsDescendantOf(model) then
+		adornee = findAdornee(model)
+	end
+	if adornee == nil or adornee.Parent == nil then
 		return nil
 	end
 
@@ -287,8 +315,20 @@ local function trackUnitModel(unitModel: Model)
 			return
 		end
 
+		if not waitForUnitReady(unitModel) then
+			trackedModels[unitModel] = nil
+			return
+		end
+
 		local moveType = resolveMoveType(unitModel)
-		local widgets = createHealthBar(unitModel, moveType)
+		local ok, widgetsOrErr = pcall(createHealthBar, unitModel, moveType :: Enums.MoveType?)
+		if not ok then
+			warn(`[HealthBarController] Failed to create health bar for '{unitModel.Name}': {widgetsOrErr}`)
+			trackedModels[unitModel] = nil
+			return
+		end
+
+		local widgets = widgetsOrErr :: BarWidgets?
 		if widgets == nil then
 			trackedModels[unitModel] = nil
 			return
