@@ -134,6 +134,17 @@ local function parseDamageType(value: string, rowId: string): Enums.DamageType
 	return damageType
 end
 
+local function parseGrade(value: string, rowId: string): Enums.Grade
+	local grade = Enums.parseGrade(value)
+	if grade == nil then
+		error(
+			`[DataLoader] Invalid Grade in row '{rowId}': {value} (expected Common | Rare | Epic | Legendary | Champion)`
+		)
+	end
+
+	return grade
+end
+
 local function parseProjectileDamageRange(
 	value: string,
 	rowId: string,
@@ -220,6 +231,7 @@ end
 
 function DataLoader.loadUnitRows(): { [number]: {
 	NameKey: string,
+	Grade: Enums.Grade,
 	Cost: number,
 	ReqEnergy: number,
 	SummonUnitCount: number,
@@ -248,6 +260,7 @@ function DataLoader.loadUnitRows(): { [number]: {
 
 		units[id] = {
 			NameKey = requireField(row, "NameKey", rowId),
+			Grade = parseGrade(requireField(row, "Grade", rowId), rowId),
 			Cost = parseNumber(requireField(row, "Cost", rowId), "Cost", rowId),
 			ReqEnergy = parseNumber(requireField(row, "ReqEnergy", rowId), "ReqEnergy", rowId),
 			SummonUnitCount = parsePositiveInteger(requireField(row, "SummonUnitCount", rowId), "SummonUnitCount", rowId),

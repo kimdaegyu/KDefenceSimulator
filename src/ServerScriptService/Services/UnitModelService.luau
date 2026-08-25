@@ -5,6 +5,7 @@
 ]]
 
 local InsertService = game:GetService("InsertService")
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -50,6 +51,154 @@ end
 
 local function toAssetUrl(assetId: number): string
 	return `rbxassetid://{assetId}`
+end
+
+-- Shirt.ShirtTemplate / Pants.PantsTemplate 은 카탈로그 의상 ID(AssetType 11/12)가
+-- 아니라 텍스처 템플릿 URL 이 필요합니다. HumanoidDescription.Shirt/Pants 는 카탈로그 ID.
+local clothingTemplateCache: { [number]: string } = {}
+
+local function resolveClothingTemplateUrl(assetId: number, clothingClass: string): string
+	local cached = clothingTemplateCache[assetId]
+	if cached ~= nil then
+		return cached
+	end
+
+	local success, loadedAsset = pcall(function()
+		return InsertService:LoadAsset(assetId)
+	end)
+
+	if success and typeof(loadedAsset) == "Instance" then
+		local clothing = loadedAsset:FindFirstChildWhichIsA(clothingClass, true)
+		if clothing ~= nil then
+			local template = if clothing:IsA("Shirt")
+				then clothing.ShirtTemplate
+				elseif clothing:IsA("Pants") then clothing.PantsTemplate
+				else ""
+			loadedAsset:Destroy()
+			if template ~= "" then
+				clothingTemplateCache[assetId] = template
+				return template
+			end
+		else
+			loadedAsset:Destroy()
+		end
+	end
+
+	-- 이미 템플릿 이미지 ID 인 경우(타워 1·2) rbxassetid 로 사용합니다.
+	local fallback = toAssetUrl(assetId)
+	clothingTemplateCache[assetId] = fallback
+	return fallback
+end
+
+-- 카탈로그 Mood(78) / Walk(55) / Emote(61) ID 는 LoadAnimation 에 바로 넣을 수 없습니다.
+-- InsertService 로 내부 AnimationClip ID 를 꺼냅니다.
+-- Idle 기본값(507766388) 같은 AssetType 24 클립은 LoadAsset 하면 R15Anim 경고가 납니다.
+local PACKAGED_ANIMATION_ASSET_TYPES: { [number]: boolean } = {
+	[48] = true, -- ClimbAnimation
+	[50] = true, -- FallAnimation
+	[51] = true, -- IdleAnimation
+	[52] = true, -- JumpAnimation
+	[53] = true, -- RunAnimation
+	[54] = true, -- SwimAnimation
+	[55] = true, -- WalkAnimation
+	[61] = true, -- EmoteAnimation
+	[78] = true, -- MoodAnimation
+}
+
+local animationClipCache: { [number]: number } = {}
+
+local function getAssetTypeId(assetId: number): number?
+	local success, info = pcall(function()
+		return MarketplaceService:GetProductInfo(assetId)
+	end)
+	if not success or typeof(info) ~= "table" then
+		return nil
+	end
+
+	local assetTypeId = (info :: any).AssetTypeId
+	if typeof(assetTypeId) ~= "number" then
+		return nil
+	end
+
+	return assetTypeId
+end
+
+local function parseContentAssetId(content: string): number?
+	local digits = string.match(content, "(%d+)")
+	if digits == nil then
+		return nil
+	end
+
+	return tonumber(digits)
+end
+
+local function findBestAnimationClipId(root: Instance): number?
+	local bestId: number? = nil
+	local bestWeight = -1
+
+	local function consider(animation: Animation)
+		local clipId = parseContentAssetId(animation.AnimationId)
+		if clipId == nil or clipId <= 0 then
+			return
+		end
+
+		local weightChild = animation:FindFirstChild("Weight")
+		local weight = 1
+		if weightChild ~= nil and weightChild:IsA("NumberValue") then
+			weight = weightChild.Value
+		end
+
+		if weight > bestWeight then
+			bestWeight = weight
+			bestId = clipId
+		end
+	end
+
+	if root:IsA("Animation") then
+		consider(root)
+	end
+
+	for _, descendant in root:GetDescendants() do
+		if descendant:IsA("Animation") then
+			consider(descendant)
+		end
+	end
+
+	return bestId
+end
+
+local function resolvePlayableAnimationId(assetId: number): number
+	if assetId <= 0 then
+		return assetId
+	end
+
+	local cached = animationClipCache[assetId]
+	if cached ~= nil then
+		return cached
+	end
+
+	local assetTypeId = getAssetTypeId(assetId)
+	if assetTypeId == nil or PACKAGED_ANIMATION_ASSET_TYPES[assetTypeId] ~= true then
+		animationClipCache[assetId] = assetId
+		return assetId
+	end
+
+	local success, loadedAsset = pcall(function()
+		return InsertService:LoadAsset(assetId)
+	end)
+
+	if success and typeof(loadedAsset) == "Instance" then
+		local clipId = findBestAnimationClipId(loadedAsset)
+		loadedAsset:Destroy()
+		if clipId ~= nil then
+			animationClipCache[assetId] = clipId
+			return clipId
+		end
+	end
+
+	-- 이미 AnimationClip(AssetType 24) 인 경우 카탈로그 ID 그대로 재생합니다.
+	animationClipCache[assetId] = assetId
+	return assetId
 end
 
 --local WHITE_COLOR = Color3.fromRGB(255, 255, 255)
@@ -313,6 +462,20 @@ local function applyShirt(model: Model, shirtId: number)
 	end
 
 	local existingShirt = model:FindFirstChildOfClass("Shirt")
+	local template = resolveClothingTemplateUrl(shirtId, "Shirt")
+	local catalogUrl = toAssetUrl(shirtId)
+
+	-- 카탈로그 ID 를 ShirtTemplate 에 넣으면 의상이 안 보입니다.
+	-- HumanoidDescription 이 이미 해석한 템플릿이 있으면 유지합니다.
+	if
+		template == catalogUrl
+		and existingShirt ~= nil
+		and existingShirt.ShirtTemplate ~= ""
+		and existingShirt.ShirtTemplate ~= catalogUrl
+	then
+		return
+	end
+
 	local shirt: Shirt
 	if existingShirt then
 		shirt = existingShirt
@@ -321,7 +484,7 @@ local function applyShirt(model: Model, shirtId: number)
 		shirt.Parent = model
 	end
 
-	shirt.ShirtTemplate = toAssetUrl(shirtId)
+	shirt.ShirtTemplate = template
 end
 
 local function applyPants(model: Model, pantsId: number)
@@ -330,6 +493,18 @@ local function applyPants(model: Model, pantsId: number)
 	end
 
 	local existingPants = model:FindFirstChildOfClass("Pants")
+	local template = resolveClothingTemplateUrl(pantsId, "Pants")
+	local catalogUrl = toAssetUrl(pantsId)
+
+	if
+		template == catalogUrl
+		and existingPants ~= nil
+		and existingPants.PantsTemplate ~= ""
+		and existingPants.PantsTemplate ~= catalogUrl
+	then
+		return
+	end
+
 	local pants: Pants
 	if existingPants then
 		pants = existingPants
@@ -338,7 +513,7 @@ local function applyPants(model: Model, pantsId: number)
 		pants.Parent = model
 	end
 
-	pants.PantsTemplate = toAssetUrl(pantsId)
+	pants.PantsTemplate = template
 end
 
 local function applyClothingFromStats(model: Model, modelStats: UnitModelData.UnitModelStats)
@@ -363,13 +538,43 @@ local function applyAccessoryDescription(humanoid: Humanoid, description: Humano
 	end
 end
 
+local function clipFromAnimateSlot(model: Model, slotName: string): number?
+	local animate = model:FindFirstChild("Animate")
+	if animate == nil then
+		return nil
+	end
+
+	local slot = animate:FindFirstChild(slotName)
+	if slot == nil then
+		return nil
+	end
+
+	return findBestAnimationClipId(slot)
+end
+
+local function pickPlayableClip(model: Model, catalogId: number, animateSlot: string?): number
+	local fromAsset = resolvePlayableAnimationId(catalogId)
+	if fromAsset ~= catalogId then
+		return fromAsset
+	end
+
+	if animateSlot ~= nil then
+		local fromAnimate = clipFromAnimateSlot(model, animateSlot)
+		if fromAnimate ~= nil and fromAnimate ~= catalogId then
+			return fromAnimate
+		end
+	end
+
+	return fromAsset
+end
+
 local function applyModelMetadata(model: Model, unitId: number, modelStats: UnitModelData.UnitModelStats)
 	model:SetAttribute("UnitType", unitId)
-	model:SetAttribute("FaceID", modelStats.FaceID)
-	model:SetAttribute("Anim_Idle", modelStats.Anim_Idle)
-	model:SetAttribute("Anim_Walk", modelStats.Anim_Walk)
-	model:SetAttribute("Anim_Attack", modelStats.Anim_Attack)
-	model:SetAttribute("Anim_Death", modelStats.Anim_Death)
+	model:SetAttribute("FaceID", pickPlayableClip(model, modelStats.FaceID, "mood"))
+	model:SetAttribute("Anim_Idle", pickPlayableClip(model, modelStats.Anim_Idle, "idle"))
+	model:SetAttribute("Anim_Walk", pickPlayableClip(model, modelStats.Anim_Walk, "walk"))
+	model:SetAttribute("Anim_Attack", pickPlayableClip(model, modelStats.Anim_Attack, nil))
+	model:SetAttribute("Anim_Death", pickPlayableClip(model, modelStats.Anim_Death, nil))
 
 	if modelStats.ProjectileID ~= nil then
 		model:SetAttribute("ProjectileID", modelStats.ProjectileID)

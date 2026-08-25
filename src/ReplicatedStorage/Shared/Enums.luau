@@ -13,6 +13,7 @@ export type BaseTowerType = "MainTower" | "LeftTower" | "RightTower" | "Unit" | 
 export type SummonPositionType = "Left" | "Right"
 export type RangeType = "Melee" | "Ranged"
 export type DamageType = "Single" | "Multi"
+export type Grade = "Common" | "Rare" | "Epic" | "Legendary" | "Champion"
 
 local Enums = {}
 
@@ -74,6 +75,15 @@ Enums.DamageType = {
 	Multi = "Multi" :: DamageType, -- 광역 데미지
 }
 
+-- 유닛 등급: GradeDataSheet.Id
+Enums.Grade = {
+	Common = "Common" :: Grade,
+	Rare = "Rare" :: Grade,
+	Epic = "Epic" :: Grade,
+	Legendary = "Legendary" :: Grade,
+	Champion = "Champion" :: Grade,
+}
+
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
 	All = "All",
 	Ground = "Ground",
@@ -124,6 +134,14 @@ local VALID_DAMAGE_TYPES: { [string]: DamageType } = {
 	Multi = "Multi",
 }
 
+local VALID_GRADES: { [string]: Grade } = {
+	Common = "Common",
+	Rare = "Rare",
+	Epic = "Epic",
+	Legendary = "Legendary",
+	Champion = "Champion",
+}
+
 function Enums.parseAttackType(value: string): AttackType?
 	return VALID_ATTACK_TYPES[value]
 end
@@ -154,6 +172,10 @@ end
 
 function Enums.parseDamageType(value: string): DamageType?
 	return VALID_DAMAGE_TYPES[value]
+end
+
+function Enums.parseGrade(value: string): Grade?
+	return VALID_GRADES[value]
 end
 
 function Enums.getOpposingTeamType(teamType: TeamType): TeamType

@@ -88,11 +88,35 @@ local LocalizationKeys = {
 			},
 		},
 		Tower = {
+			Archer = {
+				Name = "Tower.Archer.Name",
+			},
+			Balloon = {
+				Name = "Tower.Balloon.Name",
+			},
 			Basic = {
 				Name = "Tower.Basic.Name",
 			},
+			Cannon = {
+				Name = "Tower.Cannon.Name",
+			},
+			Giant = {
+				Name = "Tower.Giant.Name",
+			},
+			Knight = {
+				Name = "Tower.Knight.Name",
+			},
+			Rocket = {
+				Name = "Tower.Rocket.Name",
+			},
+			Scout = {
+				Name = "Tower.Scout.Name",
+			},
 			Sniper = {
 				Name = "Tower.Sniper.Name",
+			},
+			Wizard = {
+				Name = "Tower.Wizard.Name",
 			},
 		},
 		UI = {

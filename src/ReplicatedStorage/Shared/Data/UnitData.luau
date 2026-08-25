@@ -11,6 +11,7 @@ local Enums = require(Shared:WaitForChild("Enums"))
 
 export type UnitStats = {
 	NameKey: string,
+	Grade: Enums.Grade,
 	Cost: number,
 	-- 인게임 소환에 필요한 에너지
 	ReqEnergy: number,

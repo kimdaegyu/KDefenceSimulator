@@ -86,7 +86,6 @@ function UnitFaceUtil.applySmileExpression(unitModel: Model)
 	track:Play()
 
 	activeFaceTracks[unitModel] = track
-	print(`[UnitFaceUtil] Playing face animation ({animationId}) on '{unitModel.Name}'.`)
 end
 
 return UnitFaceUtil
