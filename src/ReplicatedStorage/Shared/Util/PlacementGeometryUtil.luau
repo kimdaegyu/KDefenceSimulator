@@ -36,13 +36,12 @@ local TOWER_NAMES = { "MainTower", "LeftTower", "RightTower" }
 local SIDE_FOLDER_NAME = "Side"
 local WALL_PART_NAME = "Wall"
 local MESH_PROBE_VERTICAL_SIZE = 24
+local MESH_RAY_SAMPLES = 16
 local GROUND_RAY_ORIGIN_Y = 200
 local GROUND_RAY_DISTANCE = 400
 
 local PlacementGeometryUtil = {}
 
-local meshProbe: Part? = nil
-local concaveCollisionEnsured: { [BasePart]: boolean } = {}
 local cachedAllowedZones: { BasePart }? = nil
 local cachedForbiddenKey: string? = nil
 local cachedForbiddenZones: { ZoneBox }? = nil
@@ -52,37 +51,6 @@ local lastCorrectionX = 0
 local lastCorrectionZ = 0
 local lastCorrectionResult: Vector3? = nil
 local lastCorrectionHasResult = false
-
-local function getMeshProbe(): Part
-	local probe = meshProbe
-	if probe == nil then
-		local created = Instance.new("Part")
-		created.Name = "PlacementMeshProbe"
-		created.Shape = Enum.PartType.Cylinder
-		created.Anchored = true
-		created.CanCollide = false
-		created.CanTouch = false
-		created.CanQuery = false
-		created.CastShadow = false
-		created.Transparency = 1
-		created.Massless = true
-		meshProbe = created
-		probe = created
-	end
-
-	if probe.Parent == nil then
-		local folder = Workspace:FindFirstChild("PlacementQuery")
-		if folder == nil or not folder:IsA("Folder") then
-			local createdFolder = Instance.new("Folder")
-			createdFolder.Name = "PlacementQuery"
-			createdFolder.Parent = Workspace
-			folder = createdFolder
-		end
-		probe.Parent = folder
-	end
-
-	return probe
-end
 
 local function usesMeshCollision(part: BasePart): boolean
 	local className = part.ClassName
@@ -94,8 +62,9 @@ local function usesMeshCollision(part: BasePart): boolean
 		or part:IsA("TriangleMeshPart")
 end
 
--- Box/Hull 충돌은 L자 Union 의 오목한 구멍까지 막아서 RedGround 하단으로 밀립니다.
-local function ensureConcaveMeshCollision(part: BasePart)
+-- PreciseConvexDecomposition 은 L자 Union 의 확장 소환 구멍(NoRightTower 등)을
+-- convex hull 로 메워 NoLeftTower 와 비대칭 오탐을 만듭니다. Default CSG 를 사용합니다.
+local function ensureAccurateUnionCollision(part: BasePart)
 	if not usesMeshCollision(part) then
 		return
 	end
@@ -103,20 +72,13 @@ local function ensureConcaveMeshCollision(part: BasePart)
 	local readOk, currentFidelity = pcall(function()
 		return (part :: TriangleMeshPart).CollisionFidelity
 	end)
-	if readOk and currentFidelity == Enum.CollisionFidelity.PreciseConvexDecomposition then
-		concaveCollisionEnsured[part] = true
-		return
-	end
-	if concaveCollisionEnsured[part] then
+	if readOk and currentFidelity == Enum.CollisionFidelity.Default then
 		return
 	end
 
-	local setOk = pcall(function()
-		(part :: TriangleMeshPart).CollisionFidelity = Enum.CollisionFidelity.PreciseConvexDecomposition
+	pcall(function()
+		(part :: TriangleMeshPart).CollisionFidelity = Enum.CollisionFidelity.Default
 	end)
-	if setOk then
-		concaveCollisionEnsured[part] = true
-	end
 end
 
 local function toZoneBox(part: BasePart): ZoneBox
@@ -129,27 +91,39 @@ local function toZoneBox(part: BasePart): ZoneBox
 end
 
 local function circleIntersectsMeshPart(part: BasePart, center: Vector3, radius: number): boolean
-	-- Union 의 Size 는 외접 AABB 라서 구멍(확장된 RedGround)까지 박스로 막힙니다.
-	-- 실제 CSG 충돌 형상과 XZ 원 프로브를 겹침 검사합니다.
-	local probe = getMeshProbe()
-	local probeDiameter = math.max(0.4, radius * 2)
-	-- Cylinder: Size.Y = 높이, Size.X/Z = 지름. 이전엔 지름이 200 stud 로 과대 설정되어
-	-- NoSpawnZone 밖에서도 Union 과 겹친 것으로 오탐했습니다.
-	probe.Size = Vector3.new(probeDiameter, MESH_PROBE_VERTICAL_SIZE, probeDiameter)
-	probe.CFrame = CFrame.new(center.X, center.Y, center.Z)
+	-- Union AABB 는 L자 구멍까지 덮지만, 실제 CSG 와 XZ 원이 겹칠 때만 금지합니다.
+	ensureAccurateUnionCollision(part)
 
 	local previousCanQuery = part.CanQuery
 	part.CanQuery = true
 
-	local params = OverlapParams.new()
+	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { part }
-	params.MaxParts = 1
 
-	local hits = Workspace:GetPartsInPart(probe, params)
+	local rayTop = center.Y + MESH_PROBE_VERTICAL_SIZE * 0.5
+	local rayDirection = Vector3.new(0, -MESH_PROBE_VERTICAL_SIZE, 0)
+
+	local function columnHitsMesh(x: number, z: number): boolean
+		return Workspace:Raycast(Vector3.new(x, rayTop, z), rayDirection, params) ~= nil
+	end
+
+	local intersects = columnHitsMesh(center.X, center.Z)
+	if not intersects and radius > BOUNDARY_EPSILON then
+		for sampleIndex = 0, MESH_RAY_SAMPLES - 1 do
+			local angle = (sampleIndex / MESH_RAY_SAMPLES) * math.pi * 2
+			if columnHitsMesh(
+				center.X + math.cos(angle) * radius,
+				center.Z + math.sin(angle) * radius
+			) then
+				intersects = true
+				break
+			end
+		end
+	end
+
 	part.CanQuery = previousCanQuery
-
-	return #hits > 0
+	return intersects
 end
 
 local function getMap(): Instance?
@@ -252,20 +226,42 @@ local function getAllowedZones(): { BasePart }
 	return result
 end
 
+local function getHorizontalAxes(cframe: CFrame): (string, string)
+	local absRightY = math.abs(cframe.RightVector.Y)
+	local absUpY = math.abs(cframe.UpVector.Y)
+	local absLookY = math.abs(cframe.LookVector.Y)
+	if absRightY >= absUpY and absRightY >= absLookY then
+		return "Y", "Z"
+	elseif absUpY >= absLookY then
+		return "X", "Z"
+	end
+	return "X", "Y"
+end
+
+local function sizeOnAxis(size: Vector3, axis: string): number
+	if axis == "X" then
+		return size.X
+	elseif axis == "Y" then
+		return size.Y
+	end
+	return size.Z
+end
+
+local function toCircularTowerZone(cframe: CFrame, size: Vector3): ZoneBox
+	-- 타워 Part 가 세로로 길어도 XZ 발자국만 금지합니다. Size.Y(높이) 를 반지름으로 쓰면
+	-- Blue 타워 하나가 맵 대부분을 막는 오탐이 납니다.
+	local axisA, axisB = getHorizontalAxes(cframe)
+	local footprintRadius = math.max(sizeOnAxis(size, axisA), sizeOnAxis(size, axisB)) * 0.5
+	return {
+		CFrame = cframe,
+		Size = size,
+		Radius = footprintRadius,
+	}
+end
+
 local function getTowerZone(instance: Instance?): ZoneBox?
 	if instance == nil then
 		return nil
-	end
-	-- 타워 금지 영역은 XZ 발자국만 사용합니다. Size.Y(높이)를 반지름으로 쓰면
-	-- 남은 Left/RightTower 가 RedGround 전체를 원형으로 덮어 버립니다.
-	-- BasePart 실린더/모델 AABB 박스는 실제 타워 footprint 보다 커서 오탐을 유발합니다.
-	local function toCircularTowerZone(cframe: CFrame, size: Vector3): ZoneBox
-		local footprintRadius = math.max(size.Y, size.Z) * 0.5
-		return {
-			CFrame = cframe,
-			Size = size,
-			Radius = footprintRadius,
-		}
 	end
 
 	if instance:IsA("BasePart") then
@@ -317,12 +313,12 @@ local function getForbiddenZones(mode: string?, moveType: Enums.MoveType): { Zon
 		local named = if noSpawnFolder ~= nil then noSpawnFolder:FindFirstChild(mode) else nil
 		if named ~= nil then
 			if named:IsA("BasePart") then
-				ensureConcaveMeshCollision(named)
+				ensureAccurateUnionCollision(named)
 				table.insert(result, toZoneBox(named))
 			else
 				for _, descendant in named:GetDescendants() do
 					if descendant:IsA("BasePart") then
-						ensureConcaveMeshCollision(descendant)
+						ensureAccurateUnionCollision(descendant)
 						table.insert(result, toZoneBox(descendant))
 					end
 				end
@@ -350,18 +346,6 @@ local function getForbiddenZones(mode: string?, moveType: Enums.MoveType): { Zon
 	return result
 end
 
-local function getHorizontalAxes(cframe: CFrame): (string, string)
-	local absRightY = math.abs(cframe.RightVector.Y)
-	local absUpY = math.abs(cframe.UpVector.Y)
-	local absLookY = math.abs(cframe.LookVector.Y)
-	if absRightY >= absUpY and absRightY >= absLookY then
-		return "Y", "Z"
-	elseif absUpY >= absLookY then
-		return "X", "Z"
-	end
-	return "X", "Y"
-end
-
 local function componentOnAxis(position: Vector3, axis: string): number
 	if axis == "X" then
 		return position.X
@@ -369,15 +353,6 @@ local function componentOnAxis(position: Vector3, axis: string): number
 		return position.Y
 	end
 	return position.Z
-end
-
-local function sizeOnAxis(size: Vector3, axis: string): number
-	if axis == "X" then
-		return size.X
-	elseif axis == "Y" then
-		return size.Y
-	end
-	return size.Z
 end
 
 local function withAxisComponents(
@@ -810,7 +785,8 @@ end
 
 -- Union Size AABB 가 아니라 실제 메시 표면에서 가장 가까운 바깥 지점을 후보로 둡니다.
 local function addMeshOutsideCandidates(candidates: { Vector3 }, position: Vector3, radius: number, part: BasePart)
-	local surface = part:GetClosestPointOnSurface(Vector3.new(position.X, part.Position.Y, position.Z))
+	ensureAccurateUnionCollision(part)
+	local surface = part:GetClosestPointOnSurface(Vector3.new(position.X, position.Y, position.Z))
 	local dx = position.X - surface.X
 	local dz = position.Z - surface.Z
 	local magnitude = math.sqrt(dx * dx + dz * dz)
@@ -1012,11 +988,11 @@ function PlacementGeometryUtil.prepareNoSpawnZoneCollision()
 		local named = folder:FindFirstChild(name)
 		if named ~= nil then
 			if named:IsA("BasePart") then
-				ensureConcaveMeshCollision(named)
+				ensureAccurateUnionCollision(named)
 			else
 				for _, descendant in named:GetDescendants() do
 					if descendant:IsA("BasePart") then
-						ensureConcaveMeshCollision(descendant)
+						ensureAccurateUnionCollision(descendant)
 					end
 				end
 			end
