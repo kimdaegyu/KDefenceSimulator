@@ -81,8 +81,14 @@ local function setNoSpawnZoneVisible(isVisible: boolean)
 		PlacementGeometryUtil.prepareNoSpawnZoneCollision()
 	end
 	local activeMode = getNoSpawnZoneMode()
+	local activeParts: { [BasePart]: boolean } = {}
+	if activeMode ~= nil then
+		for _, part in PlacementGeometryUtil.getNoSpawnZoneModeParts(activeMode) do
+			activeParts[part] = true
+		end
+	end
 	for _, part in PlacementGeometryUtil.getNoSpawnZoneParts() do
-		part.LocalTransparencyModifier = if isVisible and part.Name == activeMode then 0 else 1
+		part.LocalTransparencyModifier = if isVisible and activeParts[part] then 0 else 1
 	end
 end
 

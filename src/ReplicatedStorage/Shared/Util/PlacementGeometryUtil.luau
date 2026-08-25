@@ -31,6 +31,8 @@ local CORRECT_SEARCH_MAX = 36
 local CORRECT_SEARCH_RAYS = 16
 local CORRECT_CACHE_EPSILON_SQ = 0.25
 local NO_SPAWN_ZONE_NAMES = { "AllTower", "NoLeftTower", "NoRightTower", "NoTower" }
+-- Studio 권장: mode 이름 Folder 아래 Part 여러 개(Union L자 구멍 대신).
+-- 예) NoRightTower/ForbiddenMain, NoRightTower/ForbiddenLeft → 두 박스 사이가 확장 소환 구역.
 local GROUND_NAMES = { "BlueGround", "RedGround" }
 local TOWER_NAMES = { "MainTower", "LeftTower", "RightTower" }
 local SIDE_FOLDER_NAME = "Side"
@@ -298,6 +300,46 @@ local function addTowerZones(result: { ZoneBox }, map: Instance)
 	end
 end
 
+local function collectNoSpawnZoneModeParts(mode: string?): { BasePart }
+	local result: { BasePart } = {}
+	if mode == nil then
+		return result
+	end
+
+	local map = getMap()
+	local folder = if map ~= nil then map:FindFirstChild("NoSpawnZone") else nil
+	if folder == nil then
+		return result
+	end
+
+	local named = folder:FindFirstChild(mode)
+	if named == nil then
+		return result
+	end
+
+	if named:IsA("BasePart") then
+		table.insert(result, named)
+		return result
+	end
+
+	for _, descendant in named:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			table.insert(result, descendant)
+		end
+	end
+
+	return result
+end
+
+local function appendNoSpawnZoneMode(result: { ZoneBox }, mode: string?)
+	for _, part in collectNoSpawnZoneModeParts(mode) do
+		if usesMeshCollision(part) then
+			ensureAccurateUnionCollision(part)
+		end
+		table.insert(result, toZoneBox(part))
+	end
+end
+
 local function getForbiddenZones(mode: string?, moveType: Enums.MoveType): { ZoneBox }
 	local cacheKey = `{mode or ""}:{moveType}`
 	local cached = cachedForbiddenZones
@@ -308,22 +350,8 @@ local function getForbiddenZones(mode: string?, moveType: Enums.MoveType): { Zon
 	local result: { ZoneBox } = {}
 	local map = getMap()
 
-	if mode ~= nil and map ~= nil then
-		local noSpawnFolder = map:FindFirstChild("NoSpawnZone")
-		local named = if noSpawnFolder ~= nil then noSpawnFolder:FindFirstChild(mode) else nil
-		if named ~= nil then
-			if named:IsA("BasePart") then
-				ensureAccurateUnionCollision(named)
-				table.insert(result, toZoneBox(named))
-			else
-				for _, descendant in named:GetDescendants() do
-					if descendant:IsA("BasePart") then
-						ensureAccurateUnionCollision(descendant)
-						table.insert(result, toZoneBox(descendant))
-					end
-				end
-			end
-		end
+	if mode ~= nil then
+		appendNoSpawnZoneMode(result, mode)
 	end
 
 	if (moveType == Enums.MoveType.Fix or moveType == Enums.MoveType.Walk) and map ~= nil then
@@ -947,20 +975,18 @@ function PlacementGeometryUtil.findClosestValidPosition(
 end
 
 function PlacementGeometryUtil.getNoSpawnZonePart(mode: string?): BasePart?
-	if mode == nil then
-		return nil
-	end
+	local parts = collectNoSpawnZoneModeParts(mode)
+	return if #parts > 0 then parts[1] else nil
+end
 
-	local map = getMap()
-	local folder = if map ~= nil then map:FindFirstChild("NoSpawnZone") else nil
-	return getBasePart(folder, mode)
+function PlacementGeometryUtil.getNoSpawnZoneModeParts(mode: string?): { BasePart }
+	return collectNoSpawnZoneModeParts(mode)
 end
 
 function PlacementGeometryUtil.getNoSpawnZoneParts(): { BasePart }
-	local result = {}
+	local result: { BasePart } = {}
 	for _, name in NO_SPAWN_ZONE_NAMES do
-		local part = PlacementGeometryUtil.getNoSpawnZonePart(name :: NoSpawnZoneMode)
-		if part ~= nil then
+		for _, part in collectNoSpawnZoneModeParts(name) do
 			table.insert(result, part)
 		end
 	end
@@ -985,16 +1011,9 @@ function PlacementGeometryUtil.prepareNoSpawnZoneCollision()
 	end
 
 	for _, name in NO_SPAWN_ZONE_NAMES do
-		local named = folder:FindFirstChild(name)
-		if named ~= nil then
-			if named:IsA("BasePart") then
-				ensureAccurateUnionCollision(named)
-			else
-				for _, descendant in named:GetDescendants() do
-					if descendant:IsA("BasePart") then
-						ensureAccurateUnionCollision(descendant)
-					end
-				end
+		for _, part in collectNoSpawnZoneModeParts(name) do
+			if usesMeshCollision(part) then
+				ensureAccurateUnionCollision(part)
 			end
 		end
 	end
