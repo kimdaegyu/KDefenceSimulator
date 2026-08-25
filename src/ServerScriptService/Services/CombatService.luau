@@ -624,6 +624,7 @@ local function stepUnit(
 
 	-- 타겟이 있으면 배정된 공격 슬롯, 없으면 Node 경로를 목표로 이동합니다.
 	local targetPosition = attackPosition
+	local ignoreTargetId = if target ~= nil then target.Id else nil
 	if target ~= nil and not MovementService.hasAttackSlot(unit.Id) then
 		-- 순간적으로 모든 공격 슬롯이 차 있으면 제자리 Walk 대신 빈 슬롯이 생길 때까지 Idle 대기
 		UnitManager.setState(unit, Enums.UnitState.Idle)
@@ -644,8 +645,16 @@ local function stepUnit(
 		local newPosition: Vector3
 		if targetPosition ~= nil and MovementService.hasAttackSlot(unit.Id) then
 			-- 공격 슬롯은 이미 타겟/점유/사거리 검증이 끝난 목표이므로 일반 목표 보정을 중복 적용하지 않습니다.
-			newPosition =
-				MovementService.stepToward(unit.Position, targetPosition, unit.MoveSpeed, deltaTime, Enums.MoveType.Walk)
+			newPosition = MovementService.stepToward(
+				unit.Position,
+				targetPosition,
+				unit.MoveSpeed,
+				deltaTime,
+				Enums.MoveType.Walk,
+				occupants,
+				unit.Id,
+				ignoreTargetId
+			)
 		elseif targetPosition ~= nil then
 			newPosition = unit.Position
 		else
@@ -705,8 +714,16 @@ local function stepUnit(
 		if goal ~= nil then
 			local previousPosition = unit.Position
 			local flyGoal = Vector3.new(goal.X, goal.Y + 15, goal.Z)
-			local newPosition =
-				MovementService.stepToward(unit.Position, flyGoal, unit.MoveSpeed, deltaTime, Enums.MoveType.Fly)
+			local newPosition = MovementService.stepToward(
+				unit.Position,
+				flyGoal,
+				unit.MoveSpeed,
+				deltaTime,
+				Enums.MoveType.Fly,
+				occupants,
+				unit.Id,
+				ignoreTargetId
+			)
 			if target ~= nil then
 				newPosition = clampOutsideCollision(newPosition, target)
 			end

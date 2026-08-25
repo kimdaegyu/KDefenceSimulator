@@ -304,6 +304,9 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		if moveType ~= nil then
 			model:SetAttribute("MoveType", moveType)
 		end
+		if params.TeamType ~= nil then
+			model:SetAttribute("TeamType", params.TeamType)
+		end
 	end
 
 	if spawnedUnit.IsLanded and (moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fire) then

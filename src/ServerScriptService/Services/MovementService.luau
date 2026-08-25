@@ -22,6 +22,7 @@
 	유닛 겹침 방지 (물리 미사용):
 	  - 이동 목표/슬롯을 XZ 수학으로 예약·보정
 	  - 목표에 다른 유닛·예약 슬롯이 있으면 주변 후보로 재배치
+	  - 직선 경로를 다른 유닛이 가로막으면 좌/우로 우회하여 목표로 진행
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -103,6 +104,9 @@ local DEFAULT_MOVE_SPEED = 10
 -- 유닛 간 최소 XZ 간격 (스터드). 물리 충돌 대신 목표/위치 보정에 사용합니다.
 local UNIT_SPACING = 2.2
 local UNIT_SPACING_SQ = UNIT_SPACING * UNIT_SPACING
+-- 경로가 막혔을 때 시도하는 우회 각도(라디안). 짝/홀 Id 로 좌우 선호를 갈라 정면 충돌을 줄입니다.
+local STEER_OFFSETS_EVEN = { 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.85, -1.85, 2.4, -2.4 }
+local STEER_OFFSETS_ODD = { -0.45, 0.45, -0.9, 0.9, -1.35, 1.35, -1.85, 1.85, -2.4, 2.4 }
 -- 목표 보정 시 유지할 예약 반경 (desired 와의 거리)
 local SLOT_KEEP_DISTANCE = UNIT_SPACING * 1.75
 local SLOT_RING_STEP = UNIT_SPACING
@@ -1141,16 +1145,90 @@ function MovementService.separatePosition(
 	return separated
 end
 
+local function nearestOccupantSeparationSq(
+	unitId: number,
+	x: number,
+	z: number,
+	occupants: { Occupant },
+	ignoreUnitId: number?
+): number
+	local nearest = math.huge
+	for _, occupant in occupants do
+		if occupant.Id == unitId or occupant.Id == ignoreUnitId then
+			continue
+		end
+
+		local distSq = distanceSquaredXZ(x, z, occupant.X, occupant.Z)
+		if distSq < nearest then
+			nearest = distSq
+		end
+	end
+	return nearest
+end
+
+-- 직선 한 스텝이 다른 유닛과 겹치면 좌/우 각도를 시도합니다. 지형(강/벽)은 우회하지 않습니다.
+local function pickAvoidanceStep(
+	unitId: number,
+	current: Vector3,
+	desiredDir: Vector3,
+	stepDistance: number,
+	requireWalkable: boolean,
+	occupants: { Occupant },
+	ignoreUnitId: number?
+): Vector3?
+	local currentSepSq = nearestOccupantSeparationSq(unitId, current.X, current.Z, occupants, ignoreUnitId)
+	local offsets = if unitId % 2 == 0 then STEER_OFFSETS_EVEN else STEER_OFFSETS_ODD
+	local desiredAngle = math.atan2(desiredDir.Z, desiredDir.X)
+	local best: Vector3? = nil
+	local bestSepSq = currentSepSq
+	local bestAlignment = -math.huge
+
+	for _, offset in offsets do
+		local angle = desiredAngle + offset
+		local candidate = Vector3.new(
+			current.X + math.cos(angle) * stepDistance,
+			current.Y,
+			current.Z + math.sin(angle) * stepDistance
+		)
+		if requireWalkable and not MovementService.isWalkablePosition(candidate) then
+			continue
+		end
+
+		local sepSq = nearestOccupantSeparationSq(unitId, candidate.X, candidate.Z, occupants, ignoreUnitId)
+		if sepSq >= UNIT_SPACING_SQ then
+			return candidate
+		end
+
+		-- 이미 겹쳐 있으면 간격이 늘어나는 우회만 후보로 유지합니다.
+		local alignment = math.cos(offset)
+		if sepSq > bestSepSq + 1e-4 then
+			best = candidate
+			bestSepSq = sepSq
+			bestAlignment = alignment
+		elseif math.abs(sepSq - bestSepSq) <= 1e-4 and alignment > bestAlignment then
+			best = candidate
+			bestAlignment = alignment
+		end
+	end
+
+	return best
+end
+
 -- goal 방향으로 speed*dt 만큼 이동. Walk 이면 강/다리 검사.
+-- occupants 가 있으면 다른 유닛을 가로지르지 않고 우회합니다.
 function MovementService.stepToward(
 	position: Vector3,
 	goal: Vector3,
 	speed: number,
 	deltaTime: number,
-	moveType: Enums.MoveType
+	moveType: Enums.MoveType,
+	occupants: { Occupant }?,
+	unitId: number?,
+	ignoreUnitId: number?
 ): Vector3
 	local current = position
-	if moveType == Enums.MoveType.Walk and not MovementService.isWalkablePosition(current) then
+	local requireWalkable = moveType == Enums.MoveType.Walk
+	if requireWalkable and not MovementService.isWalkablePosition(current) then
 		current = clampToWalkablePosition(current)
 	end
 
@@ -1161,18 +1239,59 @@ function MovementService.stepToward(
 
 	if distance <= math.max(stepDistance, ARRIVE_EPSILON) then
 		local arrived = Vector3.new(flatGoal.X, current.Y, flatGoal.Z)
-		if moveType == Enums.MoveType.Walk and not MovementService.isWalkablePosition(arrived) then
+		if requireWalkable and not MovementService.isWalkablePosition(arrived) then
 			return current
 		end
 		return arrived
 	end
 
-	local nextPosition = current + toGoal.Unit * stepDistance
-	if moveType == Enums.MoveType.Walk and not MovementService.isWalkablePosition(nextPosition) then
+	local desiredDir = toGoal.Unit
+	local nextPosition = current + desiredDir * stepDistance
+	-- 강/벽 등 지형으로 막힌 직선은 제자리 유지. 유닛 우회는 walkable 한 직선에만 적용합니다.
+	if requireWalkable and not MovementService.isWalkablePosition(nextPosition) then
 		return current
 	end
 
+	if occupants ~= nil and unitId ~= nil then
+		local directSepSq =
+			nearestOccupantSeparationSq(unitId, nextPosition.X, nextPosition.Z, occupants, ignoreUnitId)
+		if directSepSq < UNIT_SPACING_SQ then
+			local avoided = pickAvoidanceStep(
+				unitId,
+				current,
+				desiredDir,
+				stepDistance,
+				requireWalkable,
+				occupants,
+				ignoreUnitId
+			)
+			if avoided ~= nil then
+				return avoided
+			end
+			return current
+		end
+	end
+
 	return nextPosition
+end
+
+local function stepWalkToward(
+	unitId: number,
+	position: Vector3,
+	goal: Vector3,
+	speed: number,
+	deltaTime: number,
+	occupants: { Occupant }
+): Vector3
+	return MovementService.stepToward(
+		position,
+		goal,
+		speed,
+		deltaTime,
+		Enums.MoveType.Walk,
+		occupants,
+		unitId
+	)
 end
 
 -- 전투 AI용 Walk 이동: 타겟이 있으면 타겟으로, 없으면 Node 진영 이동.
@@ -1207,7 +1326,7 @@ function MovementService.stepCombatWalk(
 		unitLaneEnded[unitId] = nil
 		local separatedGoal =
 			MovementService.resolveSeparationGoal(unitId, targetPosition, separationOccupants, true)
-		return MovementService.stepToward(position, separatedGoal, speed, deltaTime, Enums.MoveType.Walk)
+		return stepWalkToward(unitId, position, separatedGoal, speed, deltaTime, separationOccupants)
 	end
 
 	MovementService.registerUnitPathOrigin(unitId, position, nil, teamType)
@@ -1219,6 +1338,13 @@ function MovementService.stepCombatWalk(
 	end
 
 	local nodeGoal: PathNode? = unitNodeGoals[unitId]
+	if nodeGoal ~= nil and not isNodeForward(teamType, nodeGoal.Z, position.Z) then
+		-- 타겟 추적 후 복귀 시 뒤에 남은 Node로 되돌아가지 않고 현재 위치에서 다시 고릅니다.
+		if not hasArrivedAtNode(teamType, position, nodeGoal, nil) then
+			unitNodeGoals[unitId] = nil
+			nodeGoal = nil
+		end
+	end
 	if nodeGoal == nil then
 		nodeGoal = selectNextPathNodeInfo(teamType, position.X, position.Z, nil)
 		if nodeGoal ~= nil then
@@ -1248,12 +1374,13 @@ function MovementService.stepCombatWalk(
 			local nextBridgeNode = table.remove(bridgeRoute, 1) :: PathNode
 			unitNodeGoals[unitId] = nextBridgeNode
 			unitLaneX[unitId] = nextBridgeNode.X
-			return MovementService.stepToward(
+			return stepWalkToward(
+				unitId,
 				position,
 				Vector3.new(nextBridgeNode.X, position.Y, nextBridgeNode.Z),
 				speed,
 				deltaTime,
-				Enums.MoveType.Walk
+				separationOccupants
 			)
 		elseif bridgeRoute ~= nil then
 			unitPendingBridgeRoutes[unitId] = nil
@@ -1267,13 +1394,7 @@ function MovementService.stepCombatWalk(
 			nodeGoalPosition = Vector3.new(nodeGoal.X, position.Y, nodeGoal.Z)
 			separatedNodeGoal =
 				MovementService.resolveSeparationGoal(unitId, nodeGoalPosition, separationOccupants, true)
-			return MovementService.stepToward(
-				position,
-				separatedNodeGoal,
-				speed,
-				deltaTime,
-				Enums.MoveType.Walk
-			)
+			return stepWalkToward(unitId, position, separatedNodeGoal, speed, deltaTime, separationOccupants)
 		end
 
 		-- 모든 레인의 전진 Node 중 현재 위치에서 가장 가까운 것을 다음 목표로 사용
@@ -1294,7 +1415,7 @@ function MovementService.stepCombatWalk(
 			MovementService.resolveSeparationGoal(unitId, nodeGoalPosition, separationOccupants, true)
 	end
 
-	return MovementService.stepToward(position, separatedNodeGoal, speed, deltaTime, Enums.MoveType.Walk)
+	return stepWalkToward(unitId, position, separatedNodeGoal, speed, deltaTime, separationOccupants)
 end
 
 function MovementService.init()

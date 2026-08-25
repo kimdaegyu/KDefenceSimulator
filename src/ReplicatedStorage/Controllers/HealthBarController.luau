@@ -19,7 +19,8 @@ local HealthBarController = {}
 local BILLBOARD_NAME = "UnitHealthBillboard"
 local UNIT_READY_TIMEOUT = 10
 local HEAD_OFFSET = Vector3.new(0, 3, 0)
-local HP_FILL_COLOR = Color3.fromRGB(220, 55, 55)
+local HP_FILL_COLOR_RED = Color3.fromRGB(220, 55, 55)
+local HP_FILL_COLOR_BLUE = Color3.fromRGB(55, 55, 220)
 
 type BarWidgets = {
 	Billboard: BillboardGui,
@@ -42,6 +43,15 @@ local function resolveMoveType(model: Model): Enums.MoveType?
 	end
 
 	return Enums.parseMoveType(moveTypeValue)
+end
+
+local function getHealthFillColor(model: Model): Color3
+	local teamTypeValue = model:GetAttribute("TeamType")
+	if typeof(teamTypeValue) == "string" and Enums.parseTeamType(teamTypeValue) == Enums.TeamType.Blue then
+		return HP_FILL_COLOR_BLUE
+	end
+
+	return HP_FILL_COLOR_RED
 end
 
 local function shouldAlwaysShowGauge(moveType: Enums.MoveType?): boolean
@@ -170,7 +180,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 
 	local fillFrame = Instance.new("Frame")
 	fillFrame.Name = "Fill"
-	fillFrame.BackgroundColor3 = HP_FILL_COLOR
+	fillFrame.BackgroundColor3 = getHealthFillColor(model)
 	fillFrame.BorderSizePixel = 0
 	fillFrame.Size = UDim2.fromScale(1, 1)
 	fillFrame.Parent = barBackground
@@ -232,7 +242,7 @@ local function refreshHealthBar(model: Model)
 
 	local ratio = getHealthRatio(healthValue, maxHealthValue)
 	widgets.FillFrame.Size = UDim2.fromScale(ratio, 1)
-	widgets.FillFrame.BackgroundColor3 = HP_FILL_COLOR
+	widgets.FillFrame.BackgroundColor3 = getHealthFillColor(model)
 
 	if typeof(levelValue) == "number" then
 		widgets.LevelLabel.Text = tostring(levelValue)
@@ -300,6 +310,10 @@ local function trackUnitModel(unitModel: Model)
 		end)
 
 		unitModel:GetAttributeChangedSignal("UnitLevel"):Connect(function()
+			refreshHealthBar(unitModel)
+		end)
+
+		unitModel:GetAttributeChangedSignal("TeamType"):Connect(function()
 			refreshHealthBar(unitModel)
 		end)
 

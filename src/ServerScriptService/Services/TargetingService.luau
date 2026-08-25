@@ -4,7 +4,8 @@
 	역할: 시야(AggroRadius) 기반 타겟 탐색·고정(Lock)을 담당합니다.
 
 	규칙:
-	  - 0.1초 주기로 시야 내 적 중 가장 가까운 대상을 첫 타겟으로 지정
+	  - 잠금이 없으면 0.1초 주기로 시야 내 최단 적을 탐색
+	  - 소환/착지 직후와 타겟 소실 시에만 주기를 기다리지 않고 즉시 1회 탐색
 	  - 타겟은 사망 / 시야 이탈 / Stunned 전까지 유지 (Flipping 방지)
 	  - Stunned 시 타겟 리셋
 
@@ -43,6 +44,7 @@ export type TargetingUnit = {
 	Health: number,
 	-- 타워 Cylinder 등. 어그로는 중심거리가 아닌 표면 거리 기준.
 	CollisionRadius: number?,
+	IsLanded: boolean?,
 }
 
 local TargetingService = {}
@@ -336,6 +338,10 @@ function TargetingService.tick(units: { TargetingUnit }, deltaTime: number)
 			continue
 		end
 
+		if unit.IsLanded == false then
+			continue
+		end
+
 		if unit.State == Enums.UnitState.Stunned then
 			TargetingService.clearTarget(unit.Id)
 			unit.TargetId = nil
@@ -400,7 +406,13 @@ function TargetingService.tick(units: { TargetingUnit }, deltaTime: number)
 			continue
 		end
 
-		local accumulator = (sightAccumulators[unit.Id] or 0) + deltaTime
+		-- 소환/착지 후 첫 탐색은 즉시, 이후 이동 중에는 0.1초 주기로 탐색합니다.
+		local accumulator = sightAccumulators[unit.Id]
+		if accumulator == nil then
+			accumulator = SIGHT_INTERVAL
+		else
+			accumulator += deltaTime
+		end
 		if accumulator < SIGHT_INTERVAL then
 			sightAccumulators[unit.Id] = accumulator
 			unit.TargetId = nil
