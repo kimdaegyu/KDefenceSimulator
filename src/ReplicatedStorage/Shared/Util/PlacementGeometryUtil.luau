@@ -35,7 +35,7 @@ local GROUND_NAMES = { "BlueGround", "RedGround" }
 local TOWER_NAMES = { "MainTower", "LeftTower", "RightTower" }
 local SIDE_FOLDER_NAME = "Side"
 local WALL_PART_NAME = "Wall"
-local MESH_PROBE_HEIGHT = 200
+local MESH_PROBE_VERTICAL_SIZE = 24
 local GROUND_RAY_ORIGIN_Y = 200
 local GROUND_RAY_DISTANCE = 400
 
@@ -132,9 +132,11 @@ local function circleIntersectsMeshPart(part: BasePart, center: Vector3, radius:
 	-- Union 의 Size 는 외접 AABB 라서 구멍(확장된 RedGround)까지 박스로 막힙니다.
 	-- 실제 CSG 충돌 형상과 XZ 원 프로브를 겹침 검사합니다.
 	local probe = getMeshProbe()
-	local probeRadius = math.max(0.2, radius * 2)
-	probe.Size = Vector3.new(MESH_PROBE_HEIGHT, probeRadius, probeRadius)
-	probe.CFrame = CFrame.new(center.X, center.Y, center.Z) * CFrame.Angles(0, 0, math.rad(90))
+	local probeDiameter = math.max(0.4, radius * 2)
+	-- Cylinder: Size.Y = 높이, Size.X/Z = 지름. 이전엔 지름이 200 stud 로 과대 설정되어
+	-- NoSpawnZone 밖에서도 Union 과 겹친 것으로 오탐했습니다.
+	probe.Size = Vector3.new(probeDiameter, MESH_PROBE_VERTICAL_SIZE, probeDiameter)
+	probe.CFrame = CFrame.new(center.X, center.Y, center.Z)
 
 	local previousCanQuery = part.CanQuery
 	part.CanQuery = true
