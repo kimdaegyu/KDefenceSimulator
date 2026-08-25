@@ -16,6 +16,10 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local R15RigUtil = require(Util:WaitForChild("R15RigUtil"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 
+local ServerScriptService = game:GetService("ServerScriptService")
+local Services = ServerScriptService:WaitForChild("Services")
+local CollisionService = require(Services:WaitForChild("CollisionService"))
+
 local UnitModelService = {}
 
 local unitsFolder: Folder? = nil
@@ -515,6 +519,7 @@ function UnitModelService.createUnitModel(unitId: number, instanceId: number): M
 end
 
 function UnitModelService.publishUnitModel(model: Model)
+	CollisionService.assignUnitCollision(model)
 	model.Parent = getUnitsFolder()
 
 	local description = pendingAccessoryDescriptions[model]
