@@ -132,8 +132,9 @@ local function circleIntersectsMeshPart(part: BasePart, center: Vector3, radius:
 	-- Union 의 Size 는 외접 AABB 라서 구멍(확장된 RedGround)까지 박스로 막힙니다.
 	-- 실제 CSG 충돌 형상과 XZ 원 프로브를 겹침 검사합니다.
 	local probe = getMeshProbe()
-	probe.Size = Vector3.new(MESH_PROBE_HEIGHT, math.max(0.2, radius * 2), math.max(0.2, radius * 2))
-	probe.CFrame = CFrame.new(center.X, 0, center.Z) * CFrame.Angles(0, 0, math.rad(90))
+	local probeRadius = math.max(0.2, radius * 2)
+	probe.Size = Vector3.new(MESH_PROBE_HEIGHT, probeRadius, probeRadius)
+	probe.CFrame = CFrame.new(center.X, center.Y, center.Z) * CFrame.Angles(0, 0, math.rad(90))
 
 	local previousCanQuery = part.CanQuery
 	part.CanQuery = true
@@ -255,29 +256,37 @@ local function getTowerZone(instance: Instance?): ZoneBox?
 	end
 	-- 타워 금지 영역은 XZ 발자국만 사용합니다. Size.Y(높이)를 반지름으로 쓰면
 	-- 남은 Left/RightTower 가 RedGround 전체를 원형으로 덮어 버립니다.
-	if instance:IsA("BasePart") then
+	-- BasePart 실린더/모델 AABB 박스는 실제 타워 footprint 보다 커서 오탐을 유발합니다.
+	local function toCircularTowerZone(cframe: CFrame, size: Vector3): ZoneBox
+		local footprintRadius = math.max(size.Y, size.Z) * 0.5
 		return {
-			CFrame = instance.CFrame,
-			Size = instance.Size,
-			Radius = nil,
+			CFrame = cframe,
+			Size = size,
+			Radius = footprintRadius,
 		}
 	end
+
+	if instance:IsA("BasePart") then
+		return toCircularTowerZone(instance.CFrame, instance.Size)
+	end
 	if instance:IsA("Model") then
+		local root = instance.PrimaryPart
+			or instance:FindFirstChild("HumanoidRootPart")
+			or instance:FindFirstChildWhichIsA("BasePart")
+		if root ~= nil and root:IsA("BasePart") then
+			return toCircularTowerZone(root.CFrame, root.Size)
+		end
+
 		local ok, boundingCFrame, boundingSize = pcall(instance.GetBoundingBox, instance)
 		if ok then
-			return {
-				CFrame = boundingCFrame,
-				Size = boundingSize,
-				Radius = nil,
-			}
+			return toCircularTowerZone(boundingCFrame, boundingSize)
 		end
 	end
 	return nil
 end
 
-local function addBlueTowerZones(result: { ZoneBox }, map: Instance)
-	-- Red 쪽 맵 잠금은 NoSpawnZone 만 사용합니다.
-	-- 남은 Red Left/RightTower Part 를 추가로 막으면 NoLeftTower/NoRightTower 확장 구역이 다시 막힙니다.
+local function addTowerZones(result: { ZoneBox }, map: Instance)
+	-- Blue 타워: 직접 금지. Red 타워: 활성 NoSpawnZone 이 RedGround 를 막습니다.
 	local faction = map:FindFirstChild("BlueFaction")
 	if faction == nil then
 		return
@@ -328,7 +337,7 @@ local function getForbiddenZones(mode: string?, moveType: Enums.MoveType): { Zon
 	end
 
 	if map ~= nil then
-		addBlueTowerZones(result, map)
+		addTowerZones(result, map)
 		addWallZones(result, map)
 	else
 		return result
@@ -471,6 +480,26 @@ function PlacementGeometryUtil.raycastGround(origin: Vector3, direction: Vector3
 	params.FilterDescendantsInstances = { groundFolder }
 
 	return Workspace:Raycast(origin, direction, params)
+end
+
+function PlacementGeometryUtil.getGroundPositionFromScreen(
+	screenX: number,
+	screenY: number,
+	maxDistance: number?
+): Vector3?
+	local camera = Workspace.CurrentCamera
+	if camera == nil then
+		return nil
+	end
+
+	-- GetMouseLocation / Touch Position 과 동일한 화면 좌표계를 ViewportPointToRay 에 그대로 사용합니다.
+	local ray = camera:ViewportPointToRay(screenX, screenY)
+	local hit = PlacementGeometryUtil.raycastGround(ray.Origin, ray.Direction * (maxDistance or GROUND_RAY_DISTANCE))
+	if hit == nil then
+		return nil
+	end
+
+	return snapResultToGroundSurface(hit.Position)
 end
 
 function PlacementGeometryUtil.getPlacementRadius(unitId: number): number?

@@ -6,7 +6,6 @@
 ]]
 
 local Players = game:GetService("Players")
-local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -87,28 +86,26 @@ local function setNoSpawnZoneVisible(isVisible: boolean)
 	end
 end
 
-local DECK_CARD_NAME_PATTERN = "^Card_%d+$"
-
-local function isDeckCardButton(instance: Instance): boolean
-	if not instance:IsA("GuiButton") then
-		return false
+local function isUnderDeckTray(instance: Instance): boolean
+	local current: Instance? = instance
+	while current ~= nil do
+		if current.Name == "DeckTray" then
+			return true
+		end
+		current = current.Parent
 	end
-
-	local button = instance :: GuiButton
-	return button.Active and string.match(instance.Name, DECK_CARD_NAME_PATTERN) ~= nil
+	return false
 end
 
 local function isPlacementGuiObject(guiObject: GuiObject): boolean
+	-- 소환 중 하단 덱(카드·에너지·게이지·투명 프레임 포함)은 월드 표기를 막지 않습니다.
+	if isUnderDeckTray(guiObject) then
+		return false
+	end
+
 	local current: Instance? = guiObject
 	while current ~= nil do
-		if current.Name == "DeckTray" then
-			-- 하단 덱 트레이의 투명 영역(에너지·게이지 등)은 소환 위치에 관여하지 않습니다.
-			return false
-		end
 		if current.Name == "TimerChip" or current.Name == "CameraReset" then
-			return true
-		end
-		if isDeckCardButton(current) then
 			return true
 		end
 		if current:IsA("GuiButton") then
@@ -126,20 +123,8 @@ local function getScreenMouseLocation(): Vector2
 	return UserInputService:GetMouseLocation()
 end
 
-local function toViewportPosition(screenPosition: Vector2): Vector2
-	local inset = GuiService:GetGuiInset()
-	return Vector2.new(screenPosition.X, screenPosition.Y - inset.Y)
-end
-
-local function raycastGround(screenPosition: Vector2): RaycastResult?
-	local camera = Workspace.CurrentCamera
-	if camera == nil then
-		return nil
-	end
-
-	local viewportPosition = toViewportPosition(screenPosition)
-	local ray = camera:ViewportPointToRay(viewportPosition.X, viewportPosition.Y)
-	return PlacementGeometryUtil.raycastGround(ray.Origin, ray.Direction * RAY_DISTANCE)
+local function getGroundPositionFromScreen(screenPosition: Vector2): Vector3?
+	return PlacementGeometryUtil.getGroundPositionFromScreen(screenPosition.X, screenPosition.Y, RAY_DISTANCE)
 end
 
 local function isPointerOverGui(position: Vector2): boolean
@@ -200,13 +185,12 @@ local function updatePreviewAt(position: Vector2): Vector3?
 		return nil
 	end
 
-	local hit = raycastGround(position)
-	if hit == nil then
+	local desired = getGroundPositionFromScreen(position)
+	if desired == nil then
 		hidePreview()
 		return nil
 	end
 
-	local desired = hit.Position
 	local mode = getNoSpawnZoneMode()
 	local adjusted = PlacementGeometryUtil.findClosestValidPosition(unitId, desired, mode)
 	local preview = ensurePreviewPart(unitId)
