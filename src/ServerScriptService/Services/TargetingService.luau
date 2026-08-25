@@ -6,6 +6,7 @@
 	규칙:
 	  - 잠금이 없으면 0.1초 주기로 시야 내 최단 적을 탐색
 	  - 소환/착지 직후와 타겟 소실 시에만 주기를 기다리지 않고 즉시 1회 탐색
+	  - 이동 경로를 가로막는 적 유닛은 시야 주기와 무관하게 즉시 잠금
 	  - 타겟은 사망 / 시야 이탈 / Stunned 전까지 유지 (Flipping 방지)
 	  - Stunned 시 타겟 리셋
 
@@ -169,6 +170,25 @@ function TargetingService.acquireNearestNow(unit: TargetingUnit, aggroRadius: nu
 	objectiveTargets[unit.Id] = nil
 	unit.TargetId = nil
 	return nil
+end
+
+-- 경로를 가로막는 유닛을 즉시 잠금. 아군이거나 AttackType 불가면 false.
+function TargetingService.tryAcquireTarget(unit: TargetingUnit, targetId: number): boolean
+	local stats = UnitData.getUnit(unit.UnitType)
+	if stats == nil then
+		return false
+	end
+
+	local candidate = unitIndex[targetId]
+	if candidate == nil or not isAliveEnemy(unit, candidate, stats.AttackType) then
+		return false
+	end
+
+	lockedTargets[unit.Id] = targetId
+	objectiveTargets[unit.Id] = nil
+	unit.TargetId = targetId
+	sightAccumulators[unit.Id] = 0
+	return true
 end
 
 -- 레인 마지막 Node에서 더 이동할 Node가 없을 때 가장 가까운 적 타워를 목표로 지정합니다.

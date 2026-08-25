@@ -23,6 +23,7 @@
 	  - 이동 목표/슬롯을 XZ 수학으로 예약·보정
 	  - 목표에 다른 유닛·예약 슬롯이 있으면 주변 후보로 재배치
 	  - 직선 경로를 다른 유닛이 가로막으면 좌/우로 우회하여 목표로 진행
+	  - 가로막는 유닛이 적팀이면 우회 대신 전투 쪽에서 해당 유닛을 타겟으로 지정
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -107,6 +108,8 @@ local UNIT_SPACING_SQ = UNIT_SPACING * UNIT_SPACING
 -- 경로가 막혔을 때 시도하는 우회 각도(라디안). 짝/홀 Id 로 좌우 선호를 갈라 정면 충돌을 줄입니다.
 local STEER_OFFSETS_EVEN = { 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.85, -1.85, 2.4, -2.4 }
 local STEER_OFFSETS_ODD = { -0.45, 0.45, -0.9, 0.9, -1.35, 1.35, -1.85, 1.85, -2.4, 2.4 }
+-- 경로 전방 이 거리 안의 유닛을 '가로막음'으로 봅니다. 우회/적 타겟 판정에 사용합니다.
+local BLOCKER_LOOKAHEAD = UNIT_SPACING * 2
 -- 목표 보정 시 유지할 예약 반경 (desired 와의 거리)
 local SLOT_KEEP_DISTANCE = UNIT_SPACING * 1.75
 local SLOT_RING_STEP = UNIT_SPACING
@@ -765,6 +768,24 @@ function MovementService.hasReachedLaneEnd(unitId: number): boolean
 	return unitLaneEnded[unitId] == true
 end
 
+-- 현재 Node 목표. 레인 끝이면 진영 전방 한 칸을 반환합니다.
+function MovementService.getPathGoalPosition(
+	unitId: number,
+	teamType: Enums.TeamType,
+	position: Vector3
+): Vector3
+	local node = unitNodeGoals[unitId]
+	if node == nil and unitLaneEnded[unitId] ~= true then
+		node = selectNextPathNodeInfo(teamType, position.X, position.Z, nil)
+	end
+	if node ~= nil then
+		return Vector3.new(node.X, position.Y, node.Z)
+	end
+
+	local forwardZ = if teamType == Enums.TeamType.Blue then -1 else 1
+	return Vector3.new(position.X, position.Y, position.Z + forwardZ)
+end
+
 function MovementService.getDefaultMoveSpeed(): number
 	return DEFAULT_MOVE_SPEED
 end
@@ -894,8 +915,31 @@ local function isAttackCandidateFree(
 	return true
 end
 
+local function assignAttackCandidate(
+	unitId: number,
+	targetId: number,
+	position: Vector3,
+	candidate: AttackSlotCandidate
+): Vector3
+	local attackSlot: AttackSlot = {
+		TargetId = targetId,
+		Key = candidate.Key,
+		Radius = candidate.Radius,
+		Angle = candidate.Angle,
+		LastX = position.X,
+		LastZ = position.Z,
+		BestDistanceSq = candidate.DistanceSq,
+		StuckElapsed = 0,
+	}
+	attackSlots[unitId] = attackSlot
+	attackSlotOwners[candidate.Key] = unitId
+	reserveSlot(unitId, candidate.X, candidate.Z)
+	return Vector3.new(candidate.X, position.Y, candidate.Z)
+end
+
 -- 타겟 둘레의 동심원 슬롯 중 현재 위치에서 가까운 빈 슬롯을 배정합니다.
 -- 모든 슬롯은 공격 사거리 안에 생성되며, 여러 유닛이 같은 접근점을 두고 경쟁하지 않습니다.
+-- 사거리가 길면(원거리) 사거리 근처 링만 쓰고, 타겟 반대편 슬롯으로 돌아가지 않습니다.
 function MovementService.getAttackPosition(
 	unitId: number,
 	targetId: number,
@@ -960,6 +1004,11 @@ function MovementService.getAttackPosition(
 		maximumRadius,
 		targetCollisionRadius + UNIT_SPACING
 	)
+	-- 원거리: 근접 링으로 파고들지 않고 사거리 근처에서만 자리를 잡습니다.
+	local isLongRange = attackRange > UNIT_SPACING * 2
+	if isLongRange then
+		minimumRadius = math.max(minimumRadius, maximumRadius * 0.7)
+	end
 	local ringCount = math.max(1, math.ceil((maximumRadius - minimumRadius) / ATTACK_RING_SPACING) + 1)
 	local candidates: { AttackSlotCandidate } = {}
 
@@ -988,28 +1037,37 @@ function MovementService.getAttackPosition(
 		return a.DistanceSq < b.DistanceSq
 	end)
 
-	for _, candidate in candidates do
-		if candidate.Key == excludedKey then
-			continue
-		end
-		if not isAttackCandidateFree(candidate, unitId, targetId, occupants, requireWalkable) then
-			continue
-		end
+	local fromTargetX = position.X - targetPosition.X
+	local fromTargetZ = position.Z - targetPosition.Z
 
-		local attackSlot: AttackSlot = {
-			TargetId = targetId,
-			Key = candidate.Key,
-			Radius = candidate.Radius,
-			Angle = candidate.Angle,
-			LastX = position.X,
-			LastZ = position.Z,
-			BestDistanceSq = candidate.DistanceSq,
-			StuckElapsed = 0,
-		}
-		attackSlots[unitId] = attackSlot
-		attackSlotOwners[candidate.Key] = unitId
-		reserveSlot(unitId, candidate.X, candidate.Z)
-		return Vector3.new(candidate.X, position.Y, candidate.Z)
+	local function tryPick(requireApproachSide: boolean): Vector3?
+		for _, candidate in candidates do
+			if candidate.Key == excludedKey then
+				continue
+			end
+			if requireApproachSide then
+				local sideX = candidate.X - targetPosition.X
+				local sideZ = candidate.Z - targetPosition.Z
+				if sideX * fromTargetX + sideZ * fromTargetZ < 0 then
+					continue
+				end
+			end
+			if not isAttackCandidateFree(candidate, unitId, targetId, occupants, requireWalkable) then
+				continue
+			end
+
+			return assignAttackCandidate(unitId, targetId, position, candidate)
+		end
+		return nil
+	end
+
+	local approachSide = tryPick(true)
+	if approachSide ~= nil then
+		return approachSide
+	end
+	local anySide = tryPick(false)
+	if anySide ~= nil then
+		return anySide
 	end
 
 	-- 모든 후보가 순간적으로 막혔으면 현재 위치에서 Walk를 반복하지 않고 대기합니다.
@@ -1212,6 +1270,61 @@ local function pickAvoidanceStep(
 	end
 
 	return best
+end
+
+-- 목표로 가는 전방 경로를 가로막는 점유 유닛 Id. 가까운 순.
+function MovementService.findBlockingOccupantIds(
+	unitId: number,
+	position: Vector3,
+	goal: Vector3,
+	occupants: { Occupant },
+	ignoreUnitId: number?
+): { number }
+	local dxGoal = goal.X - position.X
+	local dzGoal = goal.Z - position.Z
+	local goalDist = math.sqrt(dxGoal * dxGoal + dzGoal * dzGoal)
+	if goalDist < 1e-4 then
+		return {}
+	end
+
+	local dirX = dxGoal / goalDist
+	local dirZ = dzGoal / goalDist
+	local lookAhead = math.min(BLOCKER_LOOKAHEAD, goalDist)
+	local ranked: { { Id: number, DistSq: number } } = {}
+
+	for _, occupant in occupants do
+		if occupant.Id == unitId or occupant.Id == ignoreUnitId then
+			continue
+		end
+
+		local ox = occupant.X - position.X
+		local oz = occupant.Z - position.Z
+		local forward = ox * dirX + oz * dirZ
+		if forward <= 0 or forward > lookAhead then
+			continue
+		end
+
+		local distSq = ox * ox + oz * oz
+		local lateralSq = distSq - forward * forward
+		if lateralSq >= UNIT_SPACING_SQ then
+			continue
+		end
+
+		table.insert(ranked, { Id = occupant.Id, DistSq = distSq })
+	end
+
+	table.sort(ranked, function(a, b)
+		if a.DistSq == b.DistSq then
+			return a.Id < b.Id
+		end
+		return a.DistSq < b.DistSq
+	end)
+
+	local ids: { number } = {}
+	for _, entry in ranked do
+		table.insert(ids, entry.Id)
+	end
+	return ids
 end
 
 -- goal 방향으로 speed*dt 만큼 이동. Walk 이면 강/다리 검사.

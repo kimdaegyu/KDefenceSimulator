@@ -571,6 +571,21 @@ local function stepUnit(
 		end
 	end
 
+	-- 경로를 가로막는 적 유닛은 시야 주기를 기다리지 않고 즉시 타겟으로 잡습니다.
+	if target == nil and moveType ~= Enums.MoveType.Base and moveType ~= Enums.MoveType.Fix then
+		local pathGoal = MovementService.getPathGoalPosition(unit.Id, unit.TeamType, unit.Position)
+		local blockerIds = MovementService.findBlockingOccupantIds(unit.Id, unit.Position, pathGoal, occupants)
+		for _, blockerId in blockerIds do
+			if TargetingService.tryAcquireTarget(unit :: any, blockerId) then
+				local acquired = UnitManager.getUnit(blockerId)
+				if acquired ~= nil and acquired.Health > 0 then
+					target = acquired
+					break
+				end
+			end
+		end
+	end
+
 	local inAttackRange = false
 	if target ~= nil then
 		inAttackRange = isInAttackRange(unit.Position, target, stats.Range)
@@ -590,24 +605,31 @@ local function stepUnit(
 	end
 
 	-- 모바일 유닛은 타겟 중심의 전용 공격 슬롯을 배정받습니다.
-	-- 사거리 안이어도 슬롯에 도착할 때까지 자연스럽게 재배치하여 한 점에 몰리지 않습니다.
+	-- 근접은 슬롯에 도착할 때까지 재배치하고, 원거리는 사거리 안이면 현재 위치에서 공격합니다.
 	local attackPosition: Vector3? = nil
 	local atAttackPosition = false
 	if target ~= nil then
-		local assignedAttackPosition = MovementService.getAttackPosition(
-			unit.Id,
-			target.Id,
-			unit.Position,
-			target.Position,
-			target.CollisionRadius,
-			stats.Range,
-			occupants,
-			moveType ~= Enums.MoveType.Fly,
-			deltaTime
-		)
-		attackPosition = assignedAttackPosition
-		atAttackPosition = MovementService.hasAttackSlot(unit.Id)
-			and MovementService.isAtAttackPosition(unit.Position, assignedAttackPosition)
+		if stats.RangeType == Enums.RangeType.Ranged and inAttackRange then
+			MovementService.releaseAttackSlot(unit.Id)
+			MovementService.reserveCurrentSlot(unit.Id, unit.Position)
+			attackPosition = unit.Position
+			atAttackPosition = true
+		else
+			local assignedAttackPosition = MovementService.getAttackPosition(
+				unit.Id,
+				target.Id,
+				unit.Position,
+				target.Position,
+				target.CollisionRadius,
+				stats.Range,
+				occupants,
+				moveType ~= Enums.MoveType.Fly,
+				deltaTime
+			)
+			attackPosition = assignedAttackPosition
+			atAttackPosition = MovementService.hasAttackSlot(unit.Id)
+				and MovementService.isAtAttackPosition(unit.Position, assignedAttackPosition)
+		end
 	else
 		MovementService.releaseAttackSlot(unit.Id)
 	end
