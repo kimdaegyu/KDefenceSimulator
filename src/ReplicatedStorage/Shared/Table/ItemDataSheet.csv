@@ -1,9 +1,18 @@
-﻿# Edit ItemDataSheet.csv, then run: scripts/sync-data.ps1,,,,
-Id,NameKey,DescKey,MinCount,MaxCount
-1,Item.Gold.Name,Item.Gold.Desc,0,999999999
-2,Item.Ruby.Name,Item.Ruby.Desc,0,999999999
-11,Item.ShardTicket.Common.Name,Item.ShardTicket.Common.Desc,0,9999
-12,Item.ShardTicket.Rare.Name,Item.ShardTicket.Rare.Desc,0,9999
-13,Item.ShardTicket.Epic.Name,Item.ShardTicket.Epic.Desc,0,9999
-14,Item.ShardTicket.Legendary.Name,Item.ShardTicket.Legendary.Desc,0,9999
-15,Item.ShardTicket.Champion.Name,Item.ShardTicket.Champion.Desc,0,9999
+﻿# Edit ItemDataSheet.csv (UTF-8), then run: scripts/sync-data.ps1,,,,
+Id,NameKey,DescKey,IconDesc,MinCount,MaxCount
+1,Item.Gold.Name,Item.Gold.Desc,Gold,0,999999999
+2,Item.Ruby.Name,Item.Ruby.Desc,Ruby,0,999999999
+11,Item.ShardTicket.Common.Name,Item.ShardTicket.Common.Desc,Common 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,9999
+12,Item.ShardTicket.Rare.Name,Item.ShardTicket.Rare.Desc,Rare 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,9999
+13,Item.ShardTicket.Epic.Name,Item.ShardTicket.Epic.Desc,Epic 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,9999
+14,Item.ShardTicket.Legendary.Name,Item.ShardTicket.Legendary.Desc,Legendary 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,9999
+15,Item.ShardTicket.Champion.Name,Item.ShardTicket.Champion.Desc,Champion 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,9999
+10001,,,단순한 Tower Icon,0,0
+10002,,,단순한 빠르게 뛰는 모션 Icon,0,0
+10003,,,보상 상장 Icon 1단계 ,0,0
+10004,,,보상 상장 Icon 2단계 ,0,0
+10005,,,보상 상장 Icon 3단계 ,0,0
+10006,,,보상 상장 Icon 4단계 ,0,0
+10007,,,보상 상장 Icon 5단계 ,0,0
+10008,,,카드덱 Icon,0,0
+10009,,,Energy Icon,0,0

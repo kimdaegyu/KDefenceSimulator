@@ -11,6 +11,7 @@ local Localization = require(Shared:WaitForChild("Localization"))
 export type ItemStats = {
 	NameKey: string,
 	DescKey: string,
+	IconDesc: string,
 	MinCount: number,
 	MaxCount: number,
 }

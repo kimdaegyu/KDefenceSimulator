@@ -47,6 +47,22 @@ export type AtlasLayout = {
 
 type ImageGui = ImageLabel | ImageButton
 
+local function setImageGui(
+	image: ImageGui,
+	imageUrl: string,
+	rectOffset: Vector2,
+	rectSize: Vector2,
+	imageColor3: Color3?
+)
+	local gui = image :: ImageLabel
+	gui.Image = imageUrl
+	gui.ImageRectOffset = rectOffset
+	gui.ImageRectSize = rectSize
+	if imageColor3 ~= nil then
+		gui.ImageColor3 = imageColor3
+	end
+end
+
 local UnitPortraitUtil = {}
 
 UnitPortraitUtil.CellSize = CELL_SIZE
@@ -149,9 +165,7 @@ function UnitPortraitUtil.get(unitModelId: number): PortraitInfo?
 end
 
 function UnitPortraitUtil.clear(image: ImageGui)
-	image.Image = ""
-	image.ImageRectOffset = Vector2.zero
-	image.ImageRectSize = Vector2.zero
+	setImageGui(image, "", Vector2.zero, Vector2.zero, nil)
 end
 
 function UnitPortraitUtil.apply(image: ImageGui, unitModelId: number?): boolean
@@ -166,10 +180,7 @@ function UnitPortraitUtil.apply(image: ImageGui, unitModelId: number?): boolean
 		return false
 	end
 
-	image.Image = info.Image
-	image.ImageRectOffset = info.ImageRectOffset
-	image.ImageRectSize = info.ImageRectSize
-	image.ImageColor3 = Color3.new(1, 1, 1)
+	setImageGui(image, info.Image, info.ImageRectOffset, info.ImageRectSize, Color3.new(1, 1, 1))
 	return true
 end
 

@@ -457,6 +457,7 @@ end
 function DataLoader.loadItemRows(): { [number]: {
 	NameKey: string,
 	DescKey: string,
+	IconDesc: string,
 	MinCount: number,
 	MaxCount: number,
 } }
@@ -474,8 +475,9 @@ function DataLoader.loadItemRows(): { [number]: {
 		end
 
 		items[id] = {
-			NameKey = requireField(row, "NameKey", rowId),
-			DescKey = requireField(row, "DescKey", rowId),
+			NameKey = parseOptionalString(row.NameKey or "") or "",
+			DescKey = parseOptionalString(row.DescKey or "") or "",
+			IconDesc = parseOptionalString(row.IconDesc or "") or "",
 			MinCount = minCount,
 			MaxCount = maxCount,
 		}
