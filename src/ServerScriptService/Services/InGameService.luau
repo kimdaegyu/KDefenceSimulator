@@ -357,12 +357,9 @@ local function alignUnitFeetToSurface(
 		humanoid.PlatformStand = true
 	end
 
-	-- publish 이후 호출을 전제로, Scale/조인트가 Workspace 에서 반영될 시간을 줍니다.
-	if model:IsDescendantOf(Workspace) then
-		task.wait()
-	end
-
-	model:PivotTo(buildUnitPlacementCFrame(Vector3.new(standX, surfaceY + 50, standZ), yawDegrees))
+	-- publish 전에 이미 최종 배치되므로 현재 높이에서 발바닥 오차만 보정합니다.
+	local currentY = model:GetPivot().Position.Y
+	model:PivotTo(buildUnitPlacementCFrame(Vector3.new(standX, currentY, standZ), yawDegrees))
 
 	local feetBottomY = getUnitFeetBottomY(model)
 	if feetBottomY == nil and humanoid ~= nil and humanoid.HipHeight > 0 then
@@ -653,6 +650,11 @@ local function spawnTowerUnit(
 
 	local instanceId = UnitManager.allocateInstanceId()
 	local towerHp = getTowerUnitHp(entry.UnitId)
+	local yaw = if entry.TeamType == Enums.TeamType.Red
+		then IngameConstants.TeamYawDegrees.Red
+		else IngameConstants.TeamYawDegrees.Blue
+	local towerStandPosition = getTowerStandPosition(towerObject)
+	local surfaceY = getTowerSurfaceY(towerObject, towerStandPosition.X, towerStandPosition.Z)
 
 	local model = UnitModelService.createUnitModel(entry.UnitId, instanceId)
 	if model == nil then
@@ -661,16 +663,10 @@ local function spawnTowerUnit(
 	end
 
 	-- Scale/악세서리가 확정된 뒤에 Y 를 맞춰야 Scale=2 에서도 파묻히지 않습니다.
-	UnitModelService.publishUnitModel(model)
-	placeUnitOnTower(
-		model,
-		towerObject,
-		if entry.TeamType == Enums.TeamType.Red
-			then IngameConstants.TeamYawDegrees.Red
-			else IngameConstants.TeamYawDegrees.Blue
-	)
+	UnitModelService.publishUnitModel(model, towerStandPosition.X, towerStandPosition.Z, yaw, surfaceY)
+	placeUnitOnTower(model, towerObject, yaw)
 
-	local spawnPosition = getTowerStandPosition(towerObject)
+	local spawnPosition = towerStandPosition
 
 	local spawnedUnit = UnitManager.SpawnUnit({
 		InstanceId = instanceId,
@@ -744,16 +740,17 @@ local function spawnStageUnit(
 			continue
 		end
 
-		UnitModelService.publishUnitModel(model)
-
 		local summonPosition = summonPositions[spawnIndex] or center
+		local yaw = if entry.TeamType == Enums.TeamType.Red
+			then IngameConstants.TeamYawDegrees.Red
+			else IngameConstants.TeamYawDegrees.Blue
+		UnitModelService.publishUnitModel(model, summonPosition.X, summonPosition.Z, yaw)
+
 		placeUnitOnGround(
 			model,
 			summonPosition.X,
 			summonPosition.Z,
-			if entry.TeamType == Enums.TeamType.Red
-				then IngameConstants.TeamYawDegrees.Red
-				else IngameConstants.TeamYawDegrees.Blue
+			yaw
 		)
 
 		local spawnedUnit = UnitManager.SpawnUnit({

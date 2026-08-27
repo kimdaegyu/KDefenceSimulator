@@ -173,6 +173,7 @@ local function configureUnitHumanoid(humanoid: Humanoid)
 	humanoid.AutoRotate = false
 	humanoid.EvaluateStateMachine = false
 	humanoid.BreakJointsOnDeath = false
+	humanoid.PlatformStand = true
 
 	if humanoid:FindFirstChildOfClass("Animator") == nil then
 		local animator = Instance.new("Animator")

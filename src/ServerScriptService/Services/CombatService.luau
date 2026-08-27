@@ -28,6 +28,7 @@ local Services = ServerScriptService:WaitForChild("Services")
 local UnitManager = require(Managers:WaitForChild("UnitManager"))
 local MovementService = require(Services:WaitForChild("MovementService"))
 local TargetingService = require(Services:WaitForChild("TargetingService"))
+local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 
 type Projectile = {
 	Id: string,
@@ -364,8 +365,15 @@ local function fireProjectile(attacker: UnitManager.SpawnedUnit, stats: UnitData
 	nextProjectileId += 1
 	local projectileId = `proj_{nextProjectileId}`
 
-	local origin = attacker.Position + Vector3.new(0, 2, 0)
 	local goal = target.Position + Vector3.new(0, 2, 0)
+	local origin = UnitModelService.getProjectileOrigin(
+		attacker.Model,
+		attacker.Position + Vector3.new(0, 2, 0),
+		goal
+	)
+	if attacker.Model ~= nil then
+		UnitModelService.kickHandToolRecoil(attacker.Model)
+	end
 
 	local projectile: Projectile = {
 		Id = projectileId,
@@ -388,6 +396,7 @@ local function fireProjectile(attacker: UnitManager.SpawnedUnit, stats: UnitData
 	ensureRemotes():FireAllClients({
 		Action = "Spawn",
 		Id = projectileId,
+		OwnerId = attacker.Id,
 		ProjectileID = projectileIdName,
 		Origin = origin,
 		Goal = goal,
@@ -467,16 +476,22 @@ local function abortAttack(attacker: UnitManager.SpawnedUnit)
 	if attacker.State == Enums.UnitState.Attacking then
 		UnitManager.setState(attacker, Enums.UnitState.Moving)
 	end
+	if attacker.Model ~= nil then
+		UnitModelService.restoreHandToolGrip(attacker.Model)
+	end
 end
 
 local function stepAttack(attacker: UnitManager.SpawnedUnit, stats: UnitData.UnitStats, target: UnitManager.SpawnedUnit, deltaTime: number)
-	-- 공격 중에는 항상 현재 타겟을 바라봅니다.
+	-- 공격 중에는 항상 현재 타겟을 바라봅니다. 총구 IK 는 공격 애니를 멈추므로 쓰지 않습니다.
 	UnitManager.setFacingPosition(attacker, target.Position)
 	UnitManager.setState(attacker, Enums.UnitState.Attacking)
 	attacker.AttackElapsed += deltaTime
 
+	local modelStats = UnitModelData.getModel(attacker.UnitType)
+	local hitTime = if modelStats ~= nil then modelStats.HitTime else 0.5
+
 	local fireRate = attacker.FireRate
-	local damageAt = fireRate * stats.DamageRate
+	local damageAt = fireRate * hitTime
 
 	if not attacker.DamageAppliedThisSwing and attacker.AttackElapsed >= damageAt then
 		attacker.DamageAppliedThisSwing = true

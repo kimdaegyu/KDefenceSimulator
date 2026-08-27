@@ -25,11 +25,13 @@ type VisualProjectile = {
 	Speed: number,
 	Elapsed: number,
 	Duration: number,
+	OrientToGoal: boolean,
 }
 
 local visualProjectiles: { [string]: VisualProjectile } = {}
 local folder: Folder? = nil
 local heartbeatConnection: RBXScriptConnection? = nil
+local PISTOL_MUZZLE_FORWARD_OFFSET = 2.4
 
 local function getVfxFolder(): Folder
 	if folder ~= nil and folder.Parent ~= nil then
@@ -59,6 +61,71 @@ local function destroyVisual(id: string)
 	visualProjectiles[id] = nil
 end
 
+local function lookAtOrIdentity(origin: Vector3, goal: Vector3): CFrame
+	if (goal - origin).Magnitude < 1e-4 then
+		return CFrame.new(origin)
+	end
+
+	return CFrame.lookAt(origin, goal)
+end
+
+local function createProjectilePart(projectileId: string, origin: Vector3, goal: Vector3): BasePart
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Massless = true
+
+	if projectileId == "Bullet" then
+		part.Name = "Bullet"
+		part.Shape = Enum.PartType.Block
+		part.Size = Vector3.new(0.12, 0.12, 0.55)
+		part.Color = Color3.fromRGB(218, 186, 88)
+		part.Material = Enum.Material.Metal
+		part.CFrame = lookAtOrIdentity(origin, goal)
+	else
+		part.Shape = Enum.PartType.Ball
+		part.Size = Vector3.new(0.6, 0.6, 0.6)
+		part.Color = Color3.fromRGB(255, 220, 80)
+		part.Material = Enum.Material.Neon
+		part.CFrame = CFrame.new(origin)
+	end
+
+	return part
+end
+
+local function resolveVisualOrigin(payload: { [string]: any }, fallback: Vector3, goal: Vector3): Vector3
+	if payload.ProjectileID ~= "Bullet" or typeof(payload.OwnerId) ~= "number" then
+		return fallback
+	end
+
+	local unitsFolder = Workspace:FindFirstChild("Units")
+	if unitsFolder == nil then
+		return fallback
+	end
+
+	local ownerModel = unitsFolder:FindFirstChild(tostring(payload.OwnerId))
+	if ownerModel == nil or not ownerModel:IsA("Model") then
+		return fallback
+	end
+
+	-- 서버에는 클라이언트 AnimationTrack의 손 위치가 반영되지 않습니다.
+	-- 이 클라이언트에서 렌더링된 오른손을 기준으로 총구 위치를 계산합니다.
+	local rightHand = ownerModel:FindFirstChild("RightHand")
+	if rightHand == nil or not rightHand:IsA("BasePart") then
+		return fallback
+	end
+
+	local direction = goal - rightHand.Position
+	if direction.Magnitude <= 1e-4 then
+		return fallback
+	end
+
+	return rightHand.Position + direction.Unit * PISTOL_MUZZLE_FORWARD_OFFSET
+end
+
 local function spawnVisual(payload: { [string]: any })
 	local id = payload.Id
 	local origin = payload.Origin
@@ -70,28 +137,20 @@ local function spawnVisual(payload: { [string]: any })
 	if typeof(speed) ~= "number" or speed <= 0 then
 		speed = 60
 	end
+	origin = resolveVisualOrigin(payload, origin, goal)
 
 	destroyVisual(id)
 
 	local distance = (goal - origin).Magnitude
 	local duration = if distance > 0 then distance / speed else 0.05
+	local projectileId = payload.ProjectileID
+	if typeof(projectileId) ~= "string" then
+		projectileId = "Arrow"
+	end
 
-	local part = Instance.new("Part")
+	local part = createProjectilePart(projectileId, origin, goal)
 	part.Name = id
-	part.Shape = Enum.PartType.Ball
-	part.Size = Vector3.new(0.6, 0.6, 0.6)
-	part.Color = Color3.fromRGB(255, 220, 80)
-	part.Material = Enum.Material.Neon
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = false
-	part.CFrame = CFrame.new(origin)
 	part.Parent = getVfxFolder()
-
-	-- ProjectileID 는 프리팹 연동 시 사용. 현재는 단순 구체 연출.
-	local _projectileId = payload.ProjectileID
 
 	visualProjectiles[id] = {
 		Part = part,
@@ -100,6 +159,7 @@ local function spawnVisual(payload: { [string]: any })
 		Speed = speed,
 		Elapsed = 0,
 		Duration = math.max(duration, 0.05),
+		OrientToGoal = projectileId == "Bullet",
 	}
 end
 
@@ -107,7 +167,12 @@ local function onHeartbeat(deltaTime: number)
 	for id, visual in visualProjectiles do
 		visual.Elapsed += deltaTime
 		local alpha = math.clamp(visual.Elapsed / visual.Duration, 0, 1)
-		visual.Part.CFrame = CFrame.new(visual.Origin:Lerp(visual.Goal, alpha))
+		local position = visual.Origin:Lerp(visual.Goal, alpha)
+		if visual.OrientToGoal then
+			visual.Part.CFrame = lookAtOrIdentity(position, visual.Goal)
+		else
+			visual.Part.CFrame = CFrame.new(position)
+		end
 
 		if alpha >= 1 then
 			destroyVisual(id)

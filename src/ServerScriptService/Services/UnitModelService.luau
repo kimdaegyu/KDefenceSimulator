@@ -123,6 +123,13 @@ local function getAssetTypeId(assetId: number): number?
 	return assetTypeId
 end
 
+-- Gear(AssetType 19) 는 Accessory 가 아니라 Tool 입니다. HatAccessory 에 넣으면 버려집니다.
+local ASSET_TYPE_GEAR = 19
+
+local function isHandToolAsset(assetId: number): boolean
+	return getAssetTypeId(assetId) == ASSET_TYPE_GEAR
+end
+
 local function parseContentAssetId(content: string): number?
 	local digits = string.match(content, "(%d+)")
 	if digits == nil then
@@ -242,8 +249,11 @@ local function inspectAccessoryAsset(assetId: number): AccessoryPlan?
 
 	local accessory = loadedAsset:FindFirstChildWhichIsA("Accessory", true)
 	if accessory == nil then
+		local hasTool = loadedAsset:FindFirstChildWhichIsA("Tool", true) ~= nil
 		loadedAsset:Destroy()
-		warn(`[UnitModelService] Asset {assetId} is not an Accessory.`)
+		if not hasTool then
+			warn(`[UnitModelService] Asset {assetId} is not an Accessory.`)
+		end
 		return nil
 	end
 
@@ -281,6 +291,11 @@ local function appendAccessoryPlans(description: HumanoidDescription, accessoryI
 	local layeredOrder = 1
 
 	for _, assetId in accessoryIds do
+		-- 권총 등 Gear 는 publish 후 RightHand 에 용접합니다.
+		if isHandToolAsset(assetId) then
+			continue
+		end
+
 		local plan = inspectAccessoryAsset(assetId)
 		if plan == nil then
 			continue
@@ -528,6 +543,263 @@ local function applyAppearanceFromStats(model: Model, modelStats: UnitModelData.
 	applyClothingFromStats(model, modelStats)
 end
 
+local function stripToolScripts(tool: Tool)
+	tool.CanBeDropped = false
+	pcall(function()
+		(tool :: any).ManualActivationOnly = true
+	end)
+
+	for _, descendant in tool:GetDescendants() do
+		if descendant:IsA("BaseScript") then
+			descendant:Destroy()
+		end
+	end
+end
+
+local function prepareToolParts(tool: Tool)
+	for _, descendant in tool:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			descendant.Anchored = false
+			descendant.Massless = true
+			descendant.CanCollide = false
+			descendant.CanTouch = false
+			descendant.CanQuery = false
+		end
+	end
+end
+
+local function createFallbackPistol(): Tool
+	local tool = Instance.new("Tool")
+	tool.Name = "Pistol"
+	tool.RequiresHandle = true
+	tool.CanBeDropped = false
+	tool.Grip = CFrame.new(0, -0.15, 0.02) * CFrame.Angles(math.rad(90), 0, 0)
+
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(0.22, 0.72, 0.28)
+	handle.Color = Color3.fromRGB(36, 36, 36)
+	handle.Material = Enum.Material.Metal
+	handle.Massless = true
+	handle.CanCollide = false
+	handle.Parent = tool
+
+	local body = Instance.new("Part")
+	body.Name = "Body"
+	body.Size = Vector3.new(0.22, 0.24, 0.72)
+	body.Color = Color3.fromRGB(28, 28, 28)
+	body.Material = Enum.Material.Metal
+	body.Massless = true
+	body.CanCollide = false
+	body.Parent = tool
+
+	local bodyWeld = Instance.new("Weld")
+	bodyWeld.Part0 = handle
+	bodyWeld.Part1 = body
+	bodyWeld.C0 = CFrame.new(0, 0.28, -0.28)
+	bodyWeld.Parent = handle
+
+	local barrel = Instance.new("Part")
+	barrel.Name = "Barrel"
+	barrel.Size = Vector3.new(0.14, 0.14, 0.62)
+	barrel.Color = Color3.fromRGB(20, 20, 20)
+	barrel.Material = Enum.Material.Metal
+	barrel.Massless = true
+	barrel.CanCollide = false
+	barrel.Parent = tool
+
+	local barrelWeld = Instance.new("Weld")
+	barrelWeld.Part0 = handle
+	barrelWeld.Part1 = barrel
+	barrelWeld.C0 = CFrame.new(0, 0.34, -0.78)
+	barrelWeld.Parent = handle
+
+	return tool
+end
+
+local function extractTool(root: Instance): Tool?
+	if root:IsA("Tool") then
+		return root
+	end
+
+	local tool = root:FindFirstChildWhichIsA("Tool", true)
+	if tool == nil then
+		return nil
+	end
+
+	tool.Parent = nil
+	return tool
+end
+
+local REST_GRIP_VALUE_NAME = "RestGripC0"
+local MUZZLE_NAMES: { [string]: boolean } = {
+	Muzzle = true,
+	MuzzleAttachment = true,
+	FirePoint = true,
+	BarrelAttachment = true,
+}
+local RECOIL_DURATION = 0.12
+local RECOIL_PITCH = math.rad(-16)
+local PISTOL_MUZZLE_FORWARD_OFFSET = 2.4
+local recoilUntilClock: { [Model]: number } = {}
+
+local function saveRestGripC0(motor: Motor6D)
+	local restValue = motor:FindFirstChild(REST_GRIP_VALUE_NAME)
+	if restValue == nil or not restValue:IsA("CFrameValue") then
+		if restValue ~= nil then
+			restValue:Destroy()
+		end
+		restValue = Instance.new("CFrameValue")
+		restValue.Name = REST_GRIP_VALUE_NAME
+		restValue.Parent = motor
+	end
+	(restValue :: CFrameValue).Value = motor.C0
+end
+
+local function getRestGripC0(motor: Motor6D): CFrame
+	local restValue = motor:FindFirstChild(REST_GRIP_VALUE_NAME)
+	if restValue ~= nil and restValue:IsA("CFrameValue") then
+		return restValue.Value
+	end
+	return motor.C0
+end
+
+local function getHandGrip(model: Model): (Motor6D?, BasePart?, BasePart?)
+	local rightHand = model:FindFirstChild("RightHand")
+	if rightHand == nil or not rightHand:IsA("BasePart") then
+		return nil, nil, nil
+	end
+
+	local motor = rightHand:FindFirstChild("RightGrip")
+	if motor == nil or not motor:IsA("Motor6D") then
+		return nil, nil, nil
+	end
+
+	local handle = motor.Part1
+	if handle == nil or not handle:IsA("BasePart") then
+		return nil, nil, nil
+	end
+
+	return motor, rightHand, handle
+end
+
+local function weldLoosePartsToHandle(tool: Tool, handle: BasePart)
+	for _, descendant in tool:GetDescendants() do
+		if not descendant:IsA("BasePart") or descendant == handle then
+			continue
+		end
+
+		local alreadyWelded = false
+		for _, inst in tool:GetDescendants() do
+			if inst:IsA("JointInstance") and (inst.Part0 == descendant or inst.Part1 == descendant) then
+				alreadyWelded = true
+				break
+			end
+		end
+		if alreadyWelded then
+			continue
+		end
+
+		local weld = Instance.new("Weld")
+		weld.Part0 = handle
+		weld.Part1 = descendant
+		weld.C0 = handle.CFrame:Inverse() * descendant.CFrame
+		weld.Parent = handle
+	end
+end
+
+local function getMuzzleAttachment(model: Model): Attachment?
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("Attachment") and MUZZLE_NAMES[descendant.Name] then
+			return descendant
+		end
+	end
+
+	return nil
+end
+
+local function loadHandTool(assetId: number): Tool?
+	local success, loadedAsset = pcall(function()
+		return InsertService:LoadAsset(assetId)
+	end)
+	if not success or typeof(loadedAsset) ~= "Instance" then
+		warn(`[UnitModelService] Failed to load hand tool {assetId}.`)
+		return nil
+	end
+
+	local tool = extractTool(loadedAsset)
+	loadedAsset:Destroy()
+	if tool == nil then
+		warn(`[UnitModelService] Asset {assetId} is not a Tool.`)
+		return nil
+	end
+
+	return tool
+end
+
+local function weldToolToRightHand(model: Model, tool: Tool)
+	local rightHand = model:FindFirstChild("RightHand")
+	if rightHand == nil or not rightHand:IsA("BasePart") then
+		warn(`[UnitModelService] RightHand missing; cannot attach '{tool.Name}'.`)
+		tool:Destroy()
+		return
+	end
+
+	local handle = tool:FindFirstChild("Handle")
+	if handle == nil or not handle:IsA("BasePart") then
+		warn(`[UnitModelService] Tool '{tool.Name}' has no Handle.`)
+		tool:Destroy()
+		return
+	end
+
+	stripToolScripts(tool)
+	prepareToolParts(tool)
+	weldLoosePartsToHandle(tool, handle)
+
+	local existingGrip = rightHand:FindFirstChild("RightGrip")
+	if existingGrip ~= nil then
+		existingGrip:Destroy()
+	end
+
+	tool.Parent = model
+
+	local motor = Instance.new("Motor6D")
+	motor.Name = "RightGrip"
+	motor.Part0 = rightHand
+	motor.Part1 = handle
+	motor.C0 = CFrame.new()
+	motor.C1 = tool.Grip
+	motor.Parent = rightHand
+
+	handle.CFrame = rightHand.CFrame * motor.C0 * motor.C1:Inverse()
+	saveRestGripC0(motor)
+end
+
+local function attachHandTools(model: Model, accessoryIds: { number })
+	for _, assetId in accessoryIds do
+		local assetTypeId = getAssetTypeId(assetId)
+		if assetTypeId ~= nil and assetTypeId ~= ASSET_TYPE_GEAR then
+			continue
+		end
+
+		local tool = loadHandTool(assetId)
+		if tool == nil then
+			if assetTypeId ~= ASSET_TYPE_GEAR then
+				continue
+			end
+			warn(`[UnitModelService] Using fallback pistol for asset {assetId}.`)
+			tool = createFallbackPistol()
+		end
+
+		weldToolToRightHand(model, tool)
+		model.Destroying:Connect(function()
+			recoilUntilClock[model] = nil
+		end)
+		-- 오른손에는 한 자루만 붙입니다.
+		return
+	end
+end
+
 local function applyAccessoryDescription(humanoid: Humanoid, description: HumanoidDescription, instanceId: string)
 	local success, err = pcall(function()
 		humanoid:ApplyDescriptionAsync(description)
@@ -650,28 +922,27 @@ local function getMapGroundSurfaceY(standX: number, standZ: number): number
 	return GROUND_FALLBACK_Y
 end
 
-function UnitModelService.placeUnitOnGround(
-	model: Model,
-	standX: number,
-	standZ: number,
-	yawDegrees: number
-)
-	local surfaceY = getMapGroundSurfaceY(standX, standZ)
-	local rootPart = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local humanoid = model:FindFirstChildOfClass("Humanoid")
-
-	if rootPart ~= nil then
+local function freezeUnitPhysics(model: Model)
+	local rootPart = model:FindFirstChild("HumanoidRootPart")
+	if rootPart ~= nil and rootPart:IsA("BasePart") then
 		rootPart.Anchored = true
 	end
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if humanoid ~= nil then
 		humanoid.PlatformStand = true
 	end
+end
 
-	-- publish 후 Scale·액세서리가 반영된 모델의 실제 발바닥을 지면에 맞춥니다.
-	if model:IsDescendantOf(Workspace) then
-		task.wait()
-	end
-	model:PivotTo(buildPlacementCFrame(Vector3.new(standX, surfaceY + 50, standZ), yawDegrees))
+local function alignFeetToSurface(
+	model: Model,
+	standX: number,
+	standZ: number,
+	yawDegrees: number,
+	surfaceY: number
+)
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	local currentY = model:GetPivot().Position.Y
+	model:PivotTo(buildPlacementCFrame(Vector3.new(standX, currentY, standZ), yawDegrees))
 
 	local feetBottomY = getUnitFeetBottomY(model)
 	if feetBottomY == nil and humanoid ~= nil and humanoid.HipHeight > 0 then
@@ -694,6 +965,16 @@ function UnitModelService.placeUnitOnGround(
 	model:PivotTo(buildPlacementCFrame(Vector3.new(standX, rootY, standZ), yawDegrees))
 end
 
+function UnitModelService.placeUnitOnGround(
+	model: Model,
+	standX: number,
+	standZ: number,
+	yawDegrees: number
+)
+	freezeUnitPhysics(model)
+	alignFeetToSurface(model, standX, standZ, yawDegrees, getMapGroundSurfaceY(standX, standZ))
+end
+
 function UnitModelService.createUnitModel(unitId: number, instanceId: number): Model?
 	local modelStats = UnitModelData.getModel(unitId)
 	if modelStats == nil then
@@ -710,6 +991,7 @@ function UnitModelService.createUnitModel(unitId: number, instanceId: number): M
 
 	-- Mesh Avatar 조인트 C0/C1 은 생성 결과를 유지하고 Humanoid 설정만 보정합니다.
 	R15RigUtil.ensureR15Rig(model)
+	freezeUnitPhysics(model)
 	applyAppearanceFromStats(model, modelStats)
 	applyModelMetadata(model, unitId, modelStats)
 
@@ -723,31 +1005,114 @@ function UnitModelService.createUnitModel(unitId: number, instanceId: number): M
 	return model
 end
 
-function UnitModelService.publishUnitModel(model: Model)
+function UnitModelService.publishUnitModel(
+	model: Model,
+	standX: number?,
+	standZ: number?,
+	yawDegrees: number?,
+	surfaceY: number?
+)
+	freezeUnitPhysics(model)
+
+	local description = pendingAccessoryDescriptions[model]
+	local unitType = model:GetAttribute("UnitType")
+	local modelStats = if typeof(unitType) == "number" then UnitModelData.getModel(unitType) else nil
+
+	local resolvedSurfaceY = surfaceY
+	if standX ~= nil and standZ ~= nil then
+		if resolvedSurfaceY == nil then
+			resolvedSurfaceY = getMapGroundSurfaceY(standX, standZ)
+		end
+		alignFeetToSurface(model, standX, standZ, yawDegrees or 0, resolvedSurfaceY)
+	end
+
+	-- ApplyDescriptionAsync 는 Humanoid가 DataModel(Workspace)에 연결된 뒤에만 동작합니다.
+	-- 이미 최종 위치에 정렬된 모델을 먼저 publish하여 원점/공중 깜빡임을 막습니다.
 	CollisionService.assignUnitCollision(model)
 	model.Parent = getUnitsFolder()
 
-	local description = pendingAccessoryDescriptions[model]
-	if description == nil then
-		return
-	end
+	if description ~= nil then
+		pendingAccessoryDescriptions[model] = nil
 
-	pendingAccessoryDescriptions[model] = nil
-
-	local humanoid = model:FindFirstChildOfClass("Humanoid")
-	if humanoid == nil then
-		return
-	end
-
-	applyAccessoryDescription(humanoid, description, model.Name)
-
-	local unitType = model:GetAttribute("UnitType")
-	if typeof(unitType) == "number" then
-		local modelStats = UnitModelData.getModel(unitType)
-		if modelStats ~= nil then
-			applyClothingFromStats(model, modelStats)
+		local humanoid = model:FindFirstChildOfClass("Humanoid")
+		if humanoid ~= nil then
+			applyAccessoryDescription(humanoid, description, model.Name)
+			freezeUnitPhysics(model)
+			if modelStats ~= nil then
+				applyClothingFromStats(model, modelStats)
+			end
 		end
 	end
+
+	-- ApplyDescription 이 Tool 을 지울 수 있어 액세서리 적용 뒤에 권총을 붙입니다.
+	if modelStats ~= nil then
+		attachHandTools(model, modelStats.AccessoryIDs)
+	end
+
+	-- Description 적용으로 Scale/발 위치가 바뀔 수 있어 같은 좌표에서 Y만 다시 보정합니다.
+	if standX ~= nil and standZ ~= nil and resolvedSurfaceY ~= nil then
+		alignFeetToSurface(model, standX, standZ, yawDegrees or 0, resolvedSurfaceY)
+	end
+end
+
+function UnitModelService.restoreHandToolGrip(model: Model)
+	local motor = getHandGrip(model)
+	if motor == nil then
+		return
+	end
+
+	recoilUntilClock[model] = nil
+	motor.C0 = getRestGripC0(motor)
+end
+
+function UnitModelService.kickHandToolRecoil(model: Model)
+	local motor = getHandGrip(model)
+	if motor == nil then
+		return
+	end
+
+	motor.C0 = getRestGripC0(motor) * CFrame.Angles(RECOIL_PITCH, 0, 0)
+	recoilUntilClock[model] = os.clock() + RECOIL_DURATION
+	task.delay(RECOIL_DURATION, function()
+		if motor.Parent == nil then
+			return
+		end
+		if recoilUntilClock[model] == nil then
+			return
+		end
+		motor.C0 = getRestGripC0(motor)
+	end)
+end
+
+function UnitModelService.getProjectileOrigin(
+	model: Model?,
+	fallback: Vector3,
+	targetPosition: Vector3?
+): Vector3
+	if model == nil then
+		return fallback
+	end
+
+	local _, rightHand = getHandGrip(model)
+	if model:GetAttribute("ProjectileID") == "Bullet" and rightHand ~= nil then
+		-- Luger Gear의 내부 Muzzle/FirePoint는 총구 위치를 보장하지 않습니다.
+		-- 오른손 높이에서 실제 발사 방향으로 권총 길이만큼 이동한 전용 총구를 사용합니다.
+		local direction = model:GetPivot().LookVector
+		if targetPosition ~= nil then
+			local toTarget = targetPosition - rightHand.Position
+			if toTarget.Magnitude > 1e-4 then
+				direction = toTarget.Unit
+			end
+		end
+		return rightHand.Position + direction * PISTOL_MUZZLE_FORWARD_OFFSET
+	end
+
+	local muzzle = getMuzzleAttachment(model)
+	if muzzle ~= nil then
+		return muzzle.WorldCFrame.Position
+	end
+
+	return fallback
 end
 
 function UnitModelService.spawnUnitModel(unitId: number, position: Vector3, instanceId: number): Model?
@@ -763,7 +1128,7 @@ function UnitModelService.spawnUnitModel(unitId: number, position: Vector3, inst
 		model:MoveTo(position)
 	end
 
-	UnitModelService.publishUnitModel(model)
+	UnitModelService.publishUnitModel(model, position.X, position.Z)
 
 	return model
 end

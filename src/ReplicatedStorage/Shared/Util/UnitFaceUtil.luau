@@ -82,7 +82,8 @@ function UnitFaceUtil.applySmileExpression(unitModel: Model)
 
 	local track = loadedTrack :: AnimationTrack
 	track.Looped = true
-	track.Priority = Enum.AnimationPriority.Action
+	-- Mood 클립에 얼굴 외 키프레임이 포함되어도 전신 공격을 덮지 않게 낮은 우선순위로 재생합니다.
+	track.Priority = Enum.AnimationPriority.Core
 	track:Play()
 
 	activeFaceTracks[unitModel] = track

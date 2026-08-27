@@ -1,4 +1,4 @@
-# Edit RewardDataSheet.csv, then run: scripts/sync-data.ps1,,,,
+﻿# Edit RewardDataSheet.csv, then run: scripts/sync-data.ps1,,,,
 Id,FixUnitId,FixUnitPartCount,FixItemId,FixItemCount,BoxGrade
 1,,,,,1
 2,,,,,2

@@ -29,7 +29,7 @@ local DECK_SLOT_COUNT = HudBuilder.CardSlotCount
 
 local UIController = {}
 
--- Basic (UnitDataSheet.Id = 101)
+-- Fighter (UnitDataSheet.Id = 101)
 UIController.SelectedUnitId = 101
 
 local hud: BattleHud? = nil

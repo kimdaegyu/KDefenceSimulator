@@ -6,33 +6,67 @@
 
 local CsvParser = {}
 
+local UTF8_BOM = string.char(0xEF, 0xBB, 0xBF)
+
 local function trim(value: string): string
 	return (string.gsub(value, "^[%s]+", ""):gsub("[%s]+$", ""))
 end
 
+local function unescapeCsvField(field: string): string
+	if #field >= 2 and string.sub(field, 1, 1) == '"' and string.sub(field, -1) == '"' then
+		local inner = string.sub(field, 2, -2)
+		return string.gsub(inner, '""', '"')
+	end
+
+	return field
+end
+
 local function splitCsvLine(line: string): { string }
 	local columns: { string } = {}
-	local fieldStart = 1
+	local fieldChars: { string } = {}
+	local inQuotes = false
+	local index = 1
 
-	while fieldStart <= #line do
-		local commaIndex = string.find(line, ",", fieldStart, true)
-		if commaIndex == nil then
-			table.insert(columns, trim(string.sub(line, fieldStart)))
-			break
+	local function flushField()
+		local field = table.concat(fieldChars)
+		table.insert(columns, unescapeCsvField(trim(field)))
+		table.clear(fieldChars)
+	end
+
+	while index <= #line do
+		local char = string.sub(line, index, index)
+		if char == '"' then
+			if inQuotes and string.sub(line, index + 1, index + 1) == '"' then
+				table.insert(fieldChars, '"')
+				index += 2
+				continue
+			end
+
+			inQuotes = not inQuotes
+		elseif char == "," and not inQuotes then
+			flushField()
+		else
+			table.insert(fieldChars, char)
 		end
 
-		table.insert(columns, trim(string.sub(line, fieldStart, commaIndex - 1)))
-		fieldStart = commaIndex + 1
+		index += 1
 	end
 
-	if #line > 0 and string.sub(line, -1) == "," then
-		table.insert(columns, "")
-	end
-
+	flushField()
 	return columns
 end
 
+local function stripUtf8Bom(content: string): string
+	if string.sub(content, 1, #UTF8_BOM) == UTF8_BOM then
+		return string.sub(content, #UTF8_BOM + 1)
+	end
+
+	return content
+end
+
 function CsvParser.parse(csvContent: string): { { [string]: string } }
+	csvContent = stripUtf8Bom(csvContent)
+
 	local rows: { { [string]: string } } = {}
 	local headers: { string }? = nil
 
@@ -54,8 +88,8 @@ function CsvParser.parse(csvContent: string): { { [string]: string } }
 		end
 
 		local row: { [string]: string } = {}
-		for index, header in headers do
-			row[header] = columns[index] or ""
+		for columnIndex, header in headers do
+			row[header] = columns[columnIndex] or ""
 		end
 
 		table.insert(rows, row)

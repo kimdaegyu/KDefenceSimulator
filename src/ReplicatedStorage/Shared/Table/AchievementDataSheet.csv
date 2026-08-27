@@ -1,2 +1,2 @@
-# Edit AchievementDataSheet.csv, then run: scripts/sync-data.ps1,,,,,,,
+﻿# Edit AchievementDataSheet.csv, then run: scripts/sync-data.ps1,,,,,,,
 Id,NameKey,DescKey,TitleKey,StageId,StageStep,ClearRemainSec,RewardId

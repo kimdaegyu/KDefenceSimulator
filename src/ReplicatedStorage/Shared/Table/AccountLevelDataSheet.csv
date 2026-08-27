@@ -1,4 +1,4 @@
-# Edit AccountLevelDataSheet.csv, then run: scripts/sync-data.ps1,
+﻿# Edit AccountLevelDataSheet.csv, then run: scripts/sync-data.ps1,
 Id,MinExp,MaxExp
 1,0,99
 2,100,299

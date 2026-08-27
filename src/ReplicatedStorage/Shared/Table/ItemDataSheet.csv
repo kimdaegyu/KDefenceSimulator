@@ -1,4 +1,4 @@
-# Edit ItemDataSheet.csv, then run: scripts/sync-data.ps1,,,,
+﻿# Edit ItemDataSheet.csv, then run: scripts/sync-data.ps1,,,,
 Id,NameKey,DescKey,MinCount,MaxCount
 1,Item.Gold.Name,Item.Gold.Desc,0,999999999
 2,Item.Ruby.Name,Item.Ruby.Desc,0,999999999

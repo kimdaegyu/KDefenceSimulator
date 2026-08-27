@@ -32,6 +32,7 @@ Tower.Archer.Name,Archer,Tower display name,,궁수
 Tower.Balloon.Name,Balloon,Tower display name,,열기구
 Tower.Basic.Name,Basic Tower,Tower display name,,기본 타워
 Tower.Cannon.Name,Cannon,Tower display name,,대포
+Tower.Fighter.Name,Fighter,Tower display name,,파이터
 Tower.Giant.Name,Giant,Tower display name,,거인
 Tower.Knight.Name,Knight,Tower display name,,기사
 Tower.Rocket.Name,Rocket,Tower display name,,로켓

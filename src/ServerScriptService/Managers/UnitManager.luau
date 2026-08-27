@@ -116,11 +116,14 @@ function UnitManager.setState(unit: SpawnedUnit, state: Enums.UnitState)
 		return
 	end
 
+	local previousState = unit.State
 	unit.State = state
 	local model = unit.Model
 	if model ~= nil then
 		if state == Enums.UnitState.Attacking then
 			model:SetAttribute("AttackDuration", unit.FireRate)
+		elseif previousState == Enums.UnitState.Attacking then
+			UnitModelService.restoreHandToolGrip(model)
 		end
 		model:SetAttribute("UnitState", state)
 	end
@@ -128,11 +131,14 @@ end
 
 -- 매치 종료 등: 서버 상태와 모델 Attribute 를 무조건 동기화
 function UnitManager.forceState(unit: SpawnedUnit, state: Enums.UnitState)
+	local previousState = unit.State
 	unit.State = state
 	local model = unit.Model
 	if model ~= nil then
 		if state == Enums.UnitState.Attacking then
 			model:SetAttribute("AttackDuration", unit.FireRate)
+		elseif previousState == Enums.UnitState.Attacking then
+			UnitModelService.restoreHandToolGrip(model)
 		end
 		model:SetAttribute("UnitState", state)
 	end

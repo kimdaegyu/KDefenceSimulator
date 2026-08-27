@@ -100,6 +100,9 @@ local LocalizationKeys = {
 			Cannon = {
 				Name = "Tower.Cannon.Name",
 			},
+			Fighter = {
+				Name = "Tower.Fighter.Name",
+			},
 			Giant = {
 				Name = "Tower.Giant.Name",
 			},

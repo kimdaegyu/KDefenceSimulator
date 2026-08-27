@@ -11,8 +11,8 @@ local Enums = require(Shared:WaitForChild("Enums"))
 
 export type UnitStats = {
 	NameKey: string,
+	Concept: string,
 	Grade: Enums.Grade,
-	Cost: number,
 	-- 인게임 소환에 필요한 에너지
 	ReqEnergy: number,
 	-- 소환 시 생성되는 유닛 수
@@ -26,8 +26,6 @@ export type UnitStats = {
 	MoveType: Enums.MoveType,
 	Speed: number,
 	RangeType: Enums.RangeType,
-	-- 공격 애니메이션 진행률(0~1). Melee 데미지 적용 / Ranged 발사 시점
-	DamageRate: number,
 	ProjectileSpeed: number,
 	DamageType: Enums.DamageType,
 	-- 발사체 광역 데미지 범위. DamageType=Single 이면 0

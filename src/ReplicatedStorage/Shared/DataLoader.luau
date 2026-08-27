@@ -116,13 +116,13 @@ local function parseRangeType(value: string, rowId: string): Enums.RangeType
 	return rangeType
 end
 
-local function parseDamageRate(value: string, rowId: string): number
-	local damageRate = parseNumber(value, "DamageRate", rowId)
-	if damageRate < 0 or damageRate > 1 then
-		error(`[DataLoader] Invalid DamageRate in row '{rowId}': {value} (expected 0 ~ 1)`)
+local function parseHitTime(value: string, rowId: string): number
+	local hitTime = parseNumber(value, "HitTime", rowId)
+	if hitTime < 0 or hitTime > 1 then
+		error(`[DataLoader] Invalid HitTime in row '{rowId}': {value} (expected 0 ~ 1)`)
 	end
 
-	return damageRate
+	return hitTime
 end
 
 local function parseDamageType(value: string, rowId: string): Enums.DamageType
@@ -231,8 +231,8 @@ end
 
 function DataLoader.loadUnitRows(): { [number]: {
 	NameKey: string,
+	Concept: string,
 	Grade: Enums.Grade,
-	Cost: number,
 	ReqEnergy: number,
 	SummonUnitCount: number,
 	Range: number,
@@ -244,7 +244,6 @@ function DataLoader.loadUnitRows(): { [number]: {
 	MoveType: Enums.MoveType,
 	Speed: number,
 	RangeType: Enums.RangeType,
-	DamageRate: number,
 	ProjectileSpeed: number,
 	DamageType: Enums.DamageType,
 	ProjectileDamageRange: number,
@@ -260,8 +259,8 @@ function DataLoader.loadUnitRows(): { [number]: {
 
 		units[id] = {
 			NameKey = requireField(row, "NameKey", rowId),
+			Concept = requireField(row, "Concept", rowId),
 			Grade = parseGrade(requireField(row, "Grade", rowId), rowId),
-			Cost = parseNumber(requireField(row, "Cost", rowId), "Cost", rowId),
 			ReqEnergy = parseNumber(requireField(row, "ReqEnergy", rowId), "ReqEnergy", rowId),
 			SummonUnitCount = parsePositiveInteger(requireField(row, "SummonUnitCount", rowId), "SummonUnitCount", rowId),
 			Range = parseNumber(requireField(row, "Range", rowId), "Range", rowId),
@@ -273,7 +272,6 @@ function DataLoader.loadUnitRows(): { [number]: {
 			MoveType = parseMoveType(requireField(row, "MoveType", rowId), rowId),
 			Speed = parseNumber(requireField(row, "Speed", rowId), "Speed", rowId),
 			RangeType = parseRangeType(requireField(row, "RangeType", rowId), rowId),
-			DamageRate = parseDamageRate(requireField(row, "DamageRate", rowId), rowId),
 			ProjectileSpeed = parseNumber(requireField(row, "ProjectileSpeed", rowId), "ProjectileSpeed", rowId),
 			DamageType = damageType,
 			ProjectileDamageRange = parseProjectileDamageRange(
@@ -297,6 +295,7 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 	Anim_Walk: number,
 	Anim_Attack: number,
 	Anim_Death: number,
+	HitTime: number,
 	ProjectileID: string?,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.UnitModel)
@@ -317,6 +316,7 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 			Anim_Walk = parseNumber(requireField(row, "Anim_Walk", rowId), "Anim_Walk", rowId),
 			Anim_Attack = parseNumber(requireField(row, "Anim_Attack", rowId), "Anim_Attack", rowId),
 			Anim_Death = parseNumber(requireField(row, "Anim_Death", rowId), "Anim_Death", rowId),
+			HitTime = parseHitTime(requireField(row, "HitTime", rowId), rowId),
 			ProjectileID = parseOptionalString(row.ProjectileID or ""),
 		}
 	end
