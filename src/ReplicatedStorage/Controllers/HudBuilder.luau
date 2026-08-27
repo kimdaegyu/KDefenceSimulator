@@ -7,7 +7,11 @@
 	      덱 트레이는 하단 중앙에 배경/테두리 없이 올려 전장 시야를 가리지 않습니다.
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local UnitPortraitUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitPortraitUtil"))
 
 local CARD_SLOT_COUNT = 4
 local CARD_ASPECT_RATIO = 1
@@ -58,8 +62,6 @@ local COLOR = {
 	CardEmpty = Color3.fromRGB(22, 32, 58),
 	CardSelected = Color3.fromRGB(255, 214, 96),
 	CardIdleStroke = Color3.fromRGB(230, 236, 255),
-	PortraitA = Color3.fromRGB(72, 118, 196),
-	PortraitB = Color3.fromRGB(176, 132, 64),
 	Cost = Color3.fromRGB(168, 72, 230),
 	CostLocked = Color3.fromRGB(86, 86, 110),
 	EnergyFill = Color3.fromRGB(186, 78, 232),
@@ -80,7 +82,7 @@ export type CardView = {
 
 export type CardWidgets = {
 	Button: ImageButton,
-	Portrait: Frame,
+	Portrait: ImageLabel,
 	CostBadge: Frame,
 	CostLabel: TextLabel,
 	EmptyLabel: TextLabel,
@@ -188,18 +190,6 @@ local function createTopChip(name: string, parent: Instance, anchor: Vector2, po
 	return chip
 end
 
-local function portraitColor(unitId: number?): Color3
-	if unitId == nil then
-		return COLOR.CardEmpty
-	end
-
-	if unitId % 2 == 0 then
-		return COLOR.PortraitB
-	end
-
-	return COLOR.PortraitA
-end
-
 local function createCard(name: string, parent: Instance, isPreview: boolean): CardWidgets
 	local button = Instance.new("ImageButton")
 	button.Name = name
@@ -228,11 +218,17 @@ local function createCard(name: string, parent: Instance, isPreview: boolean): C
 	applyCorner(button, 0.1)
 	local selectionStroke = applyStroke(button, COLOR.CardIdleStroke, 2, CARD_IDLE_STROKE_TRANSPARENCY)
 
-	local portrait = Instance.new("Frame")
+	local portrait = Instance.new("ImageLabel")
 	portrait.Name = "Portrait"
 	portrait.BackgroundColor3 = COLOR.CardEmpty
+	portrait.BackgroundTransparency = 0
 	portrait.BorderSizePixel = 0
+	portrait.Image = ""
+	portrait.ScaleType = Enum.ScaleType.Fit
+	portrait.Active = false
+	portrait.ClipsDescendants = true
 	portrait.Size = UDim2.fromScale(1, 1)
+	portrait.ZIndex = 1
 	portrait.Parent = button
 	applyCorner(portrait, 0.08)
 
@@ -287,17 +283,22 @@ local function applyCardView(widgets: CardWidgets, card: CardView?, emptyText: s
 	widgets.CostBadge.Visible = hasUnit
 
 	if not hasUnit or card == nil then
+		UnitPortraitUtil.clear(widgets.Portrait)
 		widgets.Portrait.BackgroundColor3 = COLOR.CardEmpty
+		widgets.Portrait.BackgroundTransparency = 0
+		widgets.Portrait.ImageTransparency = 1
 		widgets.Button.BackgroundColor3 = COLOR.CardEmpty
 		widgets.CostLabel.Text = ""
 		return
 	end
 
-	widgets.Portrait.BackgroundColor3 = portraitColor(card.UnitId)
+	local applied = UnitPortraitUtil.apply(widgets.Portrait, card.UnitId)
+	widgets.Portrait.BackgroundColor3 = COLOR.CardEmpty
+	widgets.Portrait.BackgroundTransparency = if applied then 1 else 0
+	widgets.Portrait.ImageTransparency = if card.Affordable then 0 else 0.28
 	widgets.Button.BackgroundColor3 = COLOR.Card
 	widgets.CostLabel.Text = tostring(card.Cost)
 	widgets.CostBadge.BackgroundColor3 = if card.Affordable then COLOR.Cost else COLOR.CostLocked
-	widgets.Portrait.BackgroundTransparency = if card.Affordable then 0 else 0.28
 end
 
 local function createEnergyCurrentColumn(parent: Instance): (Frame, TextLabel)
