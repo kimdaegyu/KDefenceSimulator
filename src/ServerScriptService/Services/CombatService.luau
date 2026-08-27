@@ -1,7 +1,15 @@
 --!strict
 --[[
 	CombatService
-	역할: 전투 시뮬레이션 루프 (타겟팅·이동·공격·투사체).
+	역할: 전투 시뮬레이션 루프 (타겟팅 · 이동 · 밀침 · 공격 · 투사체).
+
+	Heartbeat 한 틱:
+	  1. TargetingService.tick — 시야 잠금 유지 / 0.1초 주기 탐색
+	  2. 유닛별 stepUnit
+	       - 사거리 안이면 제자리 공격 (밀려도 Attacking 유지)
+	       - 사거리 밖이면 타겟/슬롯/Node 로 이동
+	       - 접촉 밀침: 같은 팀 항상, 다른 팀은 Scale 큰 쪽만. 좌·우 우선
+	  3. 모델 위치 동기화
 
 	최적화:
 	  - 서버 투사체는 물리 인스턴스 없이 순수 수학으로 갱신
@@ -49,7 +57,6 @@ type Projectile = {
 local CombatService = {}
 
 local HIT_EPSILON = 1.0
-local MODEL_SYNC_INTERVAL = 1 / 20
 -- 타워 Cylinder 바깥에서 멈추는 여유 (스터드)
 local COLLISION_STANDOFF = 0.5
 
@@ -57,7 +64,6 @@ local isEnabled = false
 local heartbeatConnection: RBXScriptConnection? = nil
 local projectiles: { Projectile } = {}
 local nextProjectileId = 0
-local modelSyncAccumulator = 0
 local projectileVisualRemote: RemoteEvent? = nil
 local worldVfxRemote: RemoteEvent? = nil
 local isRemovalCallbackRegistered = false
@@ -171,11 +177,27 @@ local function clampOutsideCollision(position: Vector3, target: UnitManager.Spaw
 	return Vector3.new(target.Position.X + dx * scale, position.Y, target.Position.Z + dz * scale)
 end
 
+local function clampInsideAttackRange(
+	position: Vector3,
+	target: UnitManager.SpawnedUnit,
+	range: number
+): Vector3
+	local maxCenter = target.CollisionRadius + range
+	local dx = position.X - target.Position.X
+	local dz = position.Z - target.Position.Z
+	local dist = math.sqrt(dx * dx + dz * dz)
+	if dist <= maxCenter or dist < 1e-4 then
+		return position
+	end
+
+	local scale = maxCenter / dist
+	return Vector3.new(target.Position.X + dx * scale, position.Y, target.Position.Z + dz * scale)
+end
+
 function CombatService.init()
 	ensureRemotes()
 	table.clear(projectiles)
 	nextProjectileId = 0
-	modelSyncAccumulator = 0
 	TargetingService.init()
 
 	if isRemovalCallbackRegistered then
@@ -526,6 +548,43 @@ local function syncOccupantPosition(occupants: { MovementService.Occupant }, uni
 	end
 end
 
+local function applyContactPushes(
+	contactPushes: { [number]: Vector3 },
+	occupants: { MovementService.Occupant },
+	moverTarget: UnitManager.SpawnedUnit?
+)
+	for unitId, pushedPosition in contactPushes do
+		local pushee = UnitManager.getUnit(unitId)
+		if pushee == nil or pushee.Health <= 0 or pushee.State == Enums.UnitState.Dead then
+			continue
+		end
+
+		local applied = Vector3.new(pushedPosition.X, pushee.Position.Y, pushedPosition.Z)
+		if moverTarget ~= nil then
+			applied = clampOutsideCollision(applied, moverTarget)
+		end
+		if pushee.TargetId ~= nil then
+			local pusheeTarget = UnitManager.getUnit(pushee.TargetId)
+			if pusheeTarget ~= nil then
+				applied = clampOutsideCollision(applied, pusheeTarget)
+				if pushee.State == Enums.UnitState.Attacking then
+					local pusheeStats = UnitData.getUnit(pushee.UnitType)
+					if pusheeStats ~= nil then
+						applied = clampInsideAttackRange(applied, pusheeTarget, pusheeStats.Range)
+						applied = clampOutsideCollision(applied, pusheeTarget)
+					end
+				end
+			end
+		end
+
+		if applied ~= pushee.Position then
+			pushee.Position = applied
+			syncOccupantPosition(occupants, pushee.Id, pushee.Position)
+			MovementService.reserveCurrentSlot(pushee.Id, pushee.Position)
+		end
+	end
+end
+
 local function stepUnit(
 	unit: UnitManager.SpawnedUnit,
 	deltaTime: number,
@@ -619,37 +678,24 @@ local function stepUnit(
 		return
 	end
 
-	-- 모바일 유닛은 타겟 중심의 전용 공격 슬롯을 배정받습니다.
-	-- 근접은 슬롯에 도착할 때까지 재배치하고, 원거리는 사거리 안이면 현재 위치에서 공격합니다.
+	-- 모바일 유닛
+	-- 1) 사거리 안: 제자리 공격
+	-- 2) 사거리 밖: 타겟으로 이동. 막히면 밀침/우회
+	-- 3) 타겟 없음: Node 경로 이동
 	local attackPosition: Vector3? = nil
 	local atAttackPosition = false
+	local attackInPlace = false
+	local requireWalkable = moveType ~= Enums.MoveType.Fly
 	if target ~= nil then
-		if stats.RangeType == Enums.RangeType.Ranged and inAttackRange then
+		if inAttackRange then
 			MovementService.releaseAttackSlot(unit.Id)
-			MovementService.reserveCurrentSlot(unit.Id, unit.Position)
-			attackPosition = unit.Position
-			atAttackPosition = true
-		else
-			local assignedAttackPosition = MovementService.getAttackPosition(
-				unit.Id,
-				target.Id,
-				unit.Position,
-				target.Position,
-				target.CollisionRadius,
-				stats.Range,
-				occupants,
-				moveType ~= Enums.MoveType.Fly,
-				deltaTime
-			)
-			attackPosition = assignedAttackPosition
-			atAttackPosition = MovementService.hasAttackSlot(unit.Id)
-				and MovementService.isAtAttackPosition(unit.Position, assignedAttackPosition)
+			attackInPlace = true
 		end
 	else
 		MovementService.releaseAttackSlot(unit.Id)
 	end
 
-	if target ~= nil and inAttackRange and atAttackPosition then
+	if target ~= nil and inAttackRange and (attackInPlace or atAttackPosition) then
 		MovementService.reserveCurrentSlot(unit.Id, unit.Position)
 		stepAttack(unit, stats, target, deltaTime)
 		return
@@ -662,11 +708,6 @@ local function stepUnit(
 	-- 타겟이 있으면 배정된 공격 슬롯, 없으면 Node 경로를 목표로 이동합니다.
 	local targetPosition = attackPosition
 	local ignoreTargetId = if target ~= nil then target.Id else nil
-	if target ~= nil and not MovementService.hasAttackSlot(unit.Id) then
-		-- 순간적으로 모든 공격 슬롯이 차 있으면 제자리 Walk 대신 빈 슬롯이 생길 때까지 Idle 대기
-		UnitManager.setState(unit, Enums.UnitState.Idle)
-		return
-	end
 
 	if moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fire then
 		local atLaneEnd = MovementService.hasReachedLaneEnd(unit.Id)
@@ -680,20 +721,25 @@ local function stepUnit(
 
 		local previousPosition = unit.Position
 		local newPosition: Vector3
-		if targetPosition ~= nil and MovementService.hasAttackSlot(unit.Id) then
-			-- 공격 슬롯은 이미 타겟/점유/사거리 검증이 끝난 목표이므로 일반 목표 보정을 중복 적용하지 않습니다.
+		local contactPushes: { [number]: Vector3 } = {}
+		local moveGoal = targetPosition
+		if moveGoal == nil and target ~= nil then
+			moveGoal = target.Position
+		end
+		if moveGoal ~= nil then
 			newPosition = MovementService.stepToward(
 				unit.Position,
-				targetPosition,
+				moveGoal,
 				unit.MoveSpeed,
 				deltaTime,
 				Enums.MoveType.Walk,
 				occupants,
 				unit.Id,
-				ignoreTargetId
+				ignoreTargetId,
+				contactPushes,
+				if target ~= nil then target.Position else nil,
+				if target ~= nil then target.CollisionRadius + COLLISION_STANDOFF else nil
 			)
-		elseif targetPosition ~= nil then
-			newPosition = unit.Position
 		else
 			newPosition = MovementService.stepCombatWalk(
 				unit.Id,
@@ -703,25 +749,33 @@ local function stepUnit(
 				deltaTime,
 				nil,
 				false,
-				occupants
+				occupants,
+				contactPushes
 			)
 		end
+		applyContactPushes(contactPushes, occupants, target)
 		if target ~= nil then
 			newPosition = clampOutsideCollision(newPosition, target)
 		end
 
-		-- 레인 끝에서 타겟 접근 중이 아니면 separation push 생략
-		if not (atLaneEnd and target == nil) then
-			newPosition = MovementService.separatePosition(unit.Id, newPosition, occupants, true)
+		local stepDelta = Vector3.new(
+			newPosition.X - previousPosition.X,
+			0,
+			newPosition.Z - previousPosition.Z
+		)
+		-- 실제 한 걸음이 있을 때만 겹침 보정. 제자리일 때 밀면 좌우로 흔들립니다.
+		if not (atLaneEnd and target == nil) and stepDelta.Magnitude > 0.01 then
+			newPosition = MovementService.separatePosition(unit.Id, newPosition, occupants, true, stepDelta)
 		end
 		if target ~= nil then
 			-- separation이 타겟 안쪽으로 밀어 넣는 경우를 최종 차단합니다.
 			newPosition = clampOutsideCollision(newPosition, target)
 		end
 
-		local moved = (newPosition - previousPosition).Magnitude > 0.01
-		if moved then
-			-- 위치를 갱신하기 전에 현재 위치에서 이동 목표를 바라보게 합니다.
+		local moveAmount = (newPosition - previousPosition).Magnitude
+		local moved = moveAmount > 0.01
+		if moveAmount > 0.05 then
+			-- 미세 겹침 보정은 바라보는 방향을 흔들지 않습니다.
 			UnitManager.setFacingPosition(unit, newPosition)
 		end
 		if newPosition ~= unit.Position then
@@ -742,6 +796,9 @@ local function stepUnit(
 		end
 	elseif moveType == Enums.MoveType.Fly then
 		local goal = targetPosition
+		if goal == nil and target ~= nil then
+			goal = target.Position
+		end
 		if goal == nil then
 			local node = MovementService.selectNextPathNode(unit.TeamType, unit.Position)
 			if node ~= nil then
@@ -751,6 +808,7 @@ local function stepUnit(
 		if goal ~= nil then
 			local previousPosition = unit.Position
 			local flyGoal = Vector3.new(goal.X, goal.Y + 15, goal.Z)
+			local contactPushes: { [number]: Vector3 } = {}
 			local newPosition = MovementService.stepToward(
 				unit.Position,
 				flyGoal,
@@ -759,17 +817,25 @@ local function stepUnit(
 				Enums.MoveType.Fly,
 				occupants,
 				unit.Id,
-				ignoreTargetId
+				ignoreTargetId,
+				contactPushes,
+				if target ~= nil then target.Position else nil,
+				if target ~= nil then target.CollisionRadius + COLLISION_STANDOFF else nil
 			)
+			applyContactPushes(contactPushes, occupants, target)
 			if target ~= nil then
 				newPosition = clampOutsideCollision(newPosition, target)
 			end
-			newPosition = MovementService.separatePosition(unit.Id, newPosition, occupants, false)
+			local flyStep = Vector3.new(newPosition.X - previousPosition.X, 0, newPosition.Z - previousPosition.Z)
+			if flyStep.Magnitude > 0.01 then
+				newPosition = MovementService.separatePosition(unit.Id, newPosition, occupants, false, flyStep)
+			end
 			if target ~= nil then
 				newPosition = clampOutsideCollision(newPosition, target)
 			end
-			local moved = (newPosition - previousPosition).Magnitude > 0.01
-			if moved then
+			local moveAmount = (newPosition - previousPosition).Magnitude
+			local moved = moveAmount > 0.01
+			if moveAmount > 0.05 then
 				UnitManager.setFacingPosition(unit, newPosition)
 			end
 			unit.Position = newPosition
@@ -804,6 +870,9 @@ local function buildMobileOccupants(): { MovementService.Occupant }
 			Id = unit.Id,
 			X = unit.Position.X,
 			Z = unit.Position.Z,
+			TeamType = unit.TeamType,
+			Scale = getUnitModelScale(unit.UnitType),
+			State = unit.State,
 		})
 	end
 
@@ -849,20 +918,16 @@ local function onHeartbeat(deltaTime: number)
 		return
 	end
 
-	modelSyncAccumulator += deltaTime
-	if modelSyncAccumulator >= MODEL_SYNC_INTERVAL then
-		modelSyncAccumulator = 0
-		for _, unit in UnitManager.AliveUnits do
-			if not unit.IsLanded then
-				continue
-			end
-			local moveType = unit.MoveType
-			if moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fly or moveType == Enums.MoveType.Fire then
-				UnitManager.syncModelPosition(unit)
-			else
-				-- 고정 유닛은 배치 위치를 유지하고 공격 방향만 동기화합니다.
-				UnitManager.syncModelFacing(unit)
-			end
+	for _, unit in UnitManager.AliveUnits do
+		if not unit.IsLanded then
+			continue
+		end
+		local moveType = unit.MoveType
+		if moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fly or moveType == Enums.MoveType.Fire then
+			UnitManager.syncModelPosition(unit)
+		else
+			-- 고정 유닛은 배치 위치를 유지하고 공격 방향만 동기화합니다.
+			UnitManager.syncModelFacing(unit)
 		end
 	end
 end

@@ -71,6 +71,8 @@ local COLOR = {
 	ResultWin = Color3.fromRGB(60, 100, 200),
 	ResultLose = Color3.fromRGB(220, 60, 60),
 	ResultButton = Color3.fromRGB(36, 58, 110),
+	KickoffReady = Color3.fromRGB(168, 72, 230),
+	KickoffGo = Color3.fromRGB(168, 72, 230),
 }
 
 export type CardView = {
@@ -103,6 +105,9 @@ export type BattleHud = {
 	onCameraResetActivated: (() -> ()) -> (),
 	showMatchResult: (isVictory: boolean, title: string, confirmText: string) -> (),
 	onMatchResultConfirm: (() -> ()) -> (),
+	showKickoffOverlay: () -> (),
+	playKickoffCue: (kind: "Ready" | "Go", text: string) -> (),
+	hideKickoff: () -> (),
 	destroy: () -> (),
 }
 
@@ -629,6 +634,213 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local energyMaxCaption = ""
 	local cameraResetButton = createCameraResetButton(root)
 
+	local kickoffOverlay = Instance.new("Frame")
+	kickoffOverlay.Name = "KickoffOverlay"
+	kickoffOverlay.BackgroundColor3 = Color3.fromRGB(4, 8, 22)
+	kickoffOverlay.BackgroundTransparency = 1
+	kickoffOverlay.BorderSizePixel = 0
+	kickoffOverlay.Size = UDim2.fromScale(1, 1)
+	kickoffOverlay.Visible = false
+	kickoffOverlay.ZIndex = 40
+	kickoffOverlay.Active = true
+	kickoffOverlay.Parent = screenGui
+
+	local kickoffLabel = Instance.new("TextLabel")
+	kickoffLabel.Name = "Cue"
+	kickoffLabel.BackgroundTransparency = 1
+	kickoffLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	kickoffLabel.Position = UDim2.fromScale(0.5, 0.46)
+	kickoffLabel.Size = UDim2.fromScale(0.92, 0.28)
+	kickoffLabel.Font = Enum.Font.GothamBlack
+	kickoffLabel.Text = ""
+	kickoffLabel.TextColor3 = COLOR.KickoffReady
+	kickoffLabel.TextTransparency = 1
+	kickoffLabel.TextStrokeColor3 = Color3.fromRGB(12, 8, 0)
+	kickoffLabel.TextStrokeTransparency = 1
+	kickoffLabel.TextScaled = true
+	kickoffLabel.Rotation = 0
+	kickoffLabel.ZIndex = 41
+	kickoffLabel.Visible = false
+	kickoffLabel.Parent = kickoffOverlay
+
+	local kickoffTextSize = Instance.new("UITextSizeConstraint")
+	kickoffTextSize.MinTextSize = 42
+	kickoffTextSize.MaxTextSize = 128
+	kickoffTextSize.Parent = kickoffLabel
+
+	local kickoffStroke = Instance.new("UIStroke")
+	kickoffStroke.Name = "PunchStroke"
+	kickoffStroke.Color = Color3.fromRGB(255, 255, 255)
+	kickoffStroke.Thickness = 0
+	kickoffStroke.Transparency = 1
+	kickoffStroke.Parent = kickoffLabel
+
+	local kickoffScale = Instance.new("UIScale")
+	kickoffScale.Scale = 0.2
+	kickoffScale.Parent = kickoffLabel
+
+	local kickoffToken = 0
+	local KICKOFF_OVERLAY_TRANSPARENCY = 0.42
+
+	local function tween(instance: Instance, info: TweenInfo, properties: { [string]: any }): Tween
+		local created = TweenService:Create(instance, info, properties)
+		created:Play()
+		return created
+	end
+
+	local function waitIfCurrent(token: number, seconds: number): boolean
+		local deadline = os.clock() + seconds
+		while os.clock() < deadline do
+			if kickoffToken ~= token then
+				return false
+			end
+			task.wait()
+		end
+		return kickoffToken == token
+	end
+
+	local function pulseKickoff(token: number, peakScale: number, period: number)
+		task.spawn(function()
+			while kickoffToken == token and kickoffLabel.Visible do
+				tween(
+					kickoffScale,
+					TweenInfo.new(period, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+					{ Scale = peakScale }
+				)
+				if not waitIfCurrent(token, period) then
+					return
+				end
+				tween(
+					kickoffScale,
+					TweenInfo.new(period, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+					{ Scale = 1 }
+				)
+				if not waitIfCurrent(token, period) then
+					return
+				end
+			end
+		end)
+	end
+
+	local function showKickoffOverlay()
+		kickoffOverlay.Visible = true
+		kickoffOverlay.Active = true
+		tween(
+			kickoffOverlay,
+			TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ BackgroundTransparency = KICKOFF_OVERLAY_TRANSPARENCY }
+		)
+	end
+
+	local function playKickoffCue(kind: "Ready" | "Go", text: string)
+		kickoffToken += 1
+		local token = kickoffToken
+		showKickoffOverlay()
+
+		local isGo = kind == "Go"
+		kickoffLabel.Text = text
+		kickoffLabel.Font = if isGo then Enum.Font.FredokaOne else Enum.Font.GothamBlack
+		kickoffLabel.TextColor3 = if isGo then COLOR.KickoffGo else COLOR.KickoffReady
+		kickoffLabel.TextStrokeColor3 = if isGo then Color3.fromRGB(0, 36, 12) else Color3.fromRGB(48, 24, 0)
+		kickoffStroke.Color = if isGo then Color3.fromRGB(210, 255, 220) else Color3.fromRGB(255, 250, 180)
+		kickoffLabel.Visible = true
+		kickoffLabel.TextTransparency = 1
+		kickoffLabel.TextStrokeTransparency = 1
+		kickoffStroke.Transparency = 1
+		kickoffStroke.Thickness = if isGo then 10 else 6
+		kickoffScale.Scale = if isGo then 4.6 else 3.2
+		kickoffLabel.Rotation = if isGo then 18 else -16
+		kickoffLabel.Position = UDim2.fromScale(0.5, if isGo then 0.5 else 0.46)
+
+		task.spawn(function()
+			tween(
+				kickoffLabel,
+				TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ TextTransparency = 0, TextStrokeTransparency = 0.28, Rotation = if isGo then -8 else 8 }
+			)
+			tween(
+				kickoffStroke,
+				TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Transparency = 0.15 }
+			)
+			tween(
+				kickoffScale,
+				TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ Scale = if isGo then 0.82 else 0.9 }
+			)
+			if not waitIfCurrent(token, 0.22) then
+				return
+			end
+
+			tween(
+				kickoffScale,
+				TweenInfo.new(0.16, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out),
+				{ Scale = if isGo then 1.18 else 1.08 }
+			)
+			tween(
+				kickoffLabel,
+				TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Rotation = if isGo then 4 else -3 }
+			)
+			if not waitIfCurrent(token, 0.16) then
+				return
+			end
+
+			tween(
+				kickoffScale,
+				TweenInfo.new(0.18, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out),
+				{ Scale = 1 }
+			)
+			tween(
+				kickoffLabel,
+				TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Rotation = 0 }
+			)
+			if not waitIfCurrent(token, 0.18) then
+				return
+			end
+
+			pulseKickoff(token, if isGo then 1.12 else 1.06, if isGo then 0.18 else 0.32)
+		end)
+	end
+
+	local function hideKickoff()
+		kickoffToken += 1
+		local token = kickoffToken
+		task.spawn(function()
+			tween(
+				kickoffLabel,
+				TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.In),
+				{ TextTransparency = 1, TextStrokeTransparency = 1, Rotation = 8 }
+			)
+			tween(
+				kickoffScale,
+				TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Scale = 1.7 }
+			)
+			tween(
+				kickoffStroke,
+				TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Transparency = 1 }
+			)
+			tween(
+				kickoffOverlay,
+				TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ BackgroundTransparency = 1 }
+			)
+			if not waitIfCurrent(token, 0.32) then
+				return
+			end
+			if kickoffToken ~= token then
+				return
+			end
+			kickoffLabel.Visible = false
+			kickoffLabel.Text = ""
+			kickoffOverlay.Visible = false
+			kickoffOverlay.Active = false
+		end)
+	end
+
 	local resultOverlay = Instance.new("Frame")
 	resultOverlay.Name = "MatchResultOverlay"
 	resultOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
@@ -882,7 +1094,11 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		onMatchResultConfirm = function(callback: () -> ())
 			matchResultConfirm = callback
 		end,
+		showKickoffOverlay = showKickoffOverlay,
+		playKickoffCue = playKickoffCue,
+		hideKickoff = hideKickoff,
 		destroy = function()
+			kickoffToken += 1
 			screenGui:Destroy()
 		end,
 	}

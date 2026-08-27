@@ -14,6 +14,7 @@ export type SummonPositionType = "Left" | "Right"
 export type RangeType = "Melee" | "Ranged"
 export type DamageType = "Single" | "Multi"
 export type Grade = "Common" | "Rare" | "Epic" | "Legendary" | "Champion"
+export type MatchPhase = "Preparation" | "Playing" | "Ended"
 
 local Enums = {}
 
@@ -73,6 +74,13 @@ Enums.RangeType = {
 Enums.DamageType = {
 	Single = "Single" :: DamageType, -- 단일 데미지
 	Multi = "Multi" :: DamageType, -- 광역 데미지
+}
+
+-- 매치 진행 단계: 준비(3분 타이머 시작 전) → 진행 → 종료
+Enums.MatchPhase = {
+	Preparation = "Preparation" :: MatchPhase,
+	Playing = "Playing" :: MatchPhase,
+	Ended = "Ended" :: MatchPhase,
 }
 
 -- 유닛 등급: GradeDataSheet.Id

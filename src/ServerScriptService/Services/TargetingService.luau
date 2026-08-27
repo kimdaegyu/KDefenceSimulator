@@ -52,6 +52,8 @@ local TargetingService = {}
 
 -- 기본 시야 스캔 주기 (고정)
 local SIGHT_INTERVAL = 0.1
+-- 잠금 유지는 시야보다 약간 넓게. 밀침으로 잠깐 벗어나도 타겟을 잃지 않습니다.
+local LOCK_KEEP_RADIUS_SCALE = 1.2
 local SPATIAL_CELL_SIZE = 20
 
 local lockedTargets: { [number]: number } = {}
@@ -344,7 +346,8 @@ local function isTargetStillValid(attacker: TargetingUnit, targetId: number, agg
 		return false
 	end
 
-	return surfaceDistanceXZ(attacker.Position, target.Position, target.CollisionRadius) <= aggroRadius
+	return surfaceDistanceXZ(attacker.Position, target.Position, target.CollisionRadius)
+		<= aggroRadius * LOCK_KEEP_RADIUS_SCALE
 end
 
 -- 유닛별 타겟 잠금 갱신. TargetId 필드를 동기화해 반환용으로 units 테이블을 직접 수정합니다.

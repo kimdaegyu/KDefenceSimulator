@@ -40,8 +40,10 @@ Tower.Scout.Name,Scout,Tower display name,,정찰병
 Tower.Sniper.Name,Sniper Tower,Tower display name,,저격 타워
 Tower.Wizard.Name,Wizard,Tower display name,,마법사
 UI.HUD.EnergyMax,Max,HUD energy max label,,최대
+UI.HUD.Go,GO!,Match kickoff cue,,GO!
 UI.HUD.Gold,Gold,HUD currency label,,골드
 UI.HUD.Next,Next,HUD next-card label,,다음
+UI.HUD.Ready,Ready,Match kickoff cue,,Ready
 UI.HUD.RemainingTime,Remaining Time,HUD match timer label,,남은 시간
 UI.HUD.Stage,Stage,HUD stage name label,,스테이지
 UI.HUD.Wave,Wave,HUD wave label,,웨이브

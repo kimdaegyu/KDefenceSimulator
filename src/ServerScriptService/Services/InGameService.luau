@@ -31,6 +31,7 @@ local Enums = require(Shared:WaitForChild("Enums"))
 type TeamType = Enums.TeamType
 type BaseTowerType = Enums.BaseTowerType
 type SummonPositionType = Enums.SummonPositionType
+type MatchPhase = Enums.MatchPhase
 local StageSummonData = require(Data:WaitForChild("StageSummonData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
@@ -61,7 +62,7 @@ local InGameService = {}
 -- UnitDataSheet에 타워 유닛 정보가 없을 때 사용할 기본 HP
 local DEFAULT_TOWER_HP = 1000
 local STATUS_LOG_INTERVAL_SECONDS = 10
-local MAP_LOAD_TIMEOUT = 30
+local MAP_READY_POLL_INTERVAL = 0.1
 local CAMERA_RESET_SECONDS = 0.5
 -- 타워 유닛이 서는 바닥 Y (월드 좌표). HRP Y = TOWER_STAND_SURFACE_Y + pivotToBottomOffset
 local TOWER_STAND_SURFACE_Y = 5
@@ -81,9 +82,12 @@ local function ensureMatchState(): Folder
 	folder:SetAttribute("StageId", 0)
 	folder:SetAttribute("IsMatchActive", false)
 	folder:SetAttribute("MatchEndUnix", 0)
+	folder:SetAttribute("MatchStartUnix", 0)
+	folder:SetAttribute("MatchPrepStartUnix", 0)
 	folder:SetAttribute("RedNoSpawnZoneMode", "AllTower")
 	folder:SetAttribute("Winner", "")
 	folder:SetAttribute("MatchResultPhase", "")
+	folder:SetAttribute("MatchPhase", "")
 	folder.Parent = ReplicatedStorage
 
 	return folder
@@ -91,9 +95,16 @@ end
 
 local function publishMatchState(stageId: number, isActive: boolean, remainingSeconds: number)
 	local folder = ensureMatchState()
+	local nowUnix = TimeUtil.getCurrentUnixTime()
 	folder:SetAttribute("StageId", stageId)
 	folder:SetAttribute("IsMatchActive", isActive)
-	folder:SetAttribute("MatchEndUnix", TimeUtil.getCurrentUnixTime() + math.max(0, remainingSeconds))
+	if isActive then
+		folder:SetAttribute("MatchStartUnix", nowUnix)
+		folder:SetAttribute("MatchEndUnix", nowUnix + math.max(0, remainingSeconds))
+	else
+		folder:SetAttribute("MatchStartUnix", 0)
+		folder:SetAttribute("MatchEndUnix", 0)
+	end
 end
 
 local FACTION_FOLDER_NAMES: { [TeamType]: string } = {
@@ -108,6 +119,7 @@ InGameService.MatchResult = nil :: MatchResult?
 local towerRecords: { [number]: TowerRecord } = {}
 local matchStartClock = 0
 local matchTimerThread: thread? = nil
+local prepCountdownThread: thread? = nil
 local statusLogThread: thread? = nil
 local scheduledThreads: { thread } = {}
 local isCallbackRegistered = false
@@ -158,7 +170,7 @@ local function getTowerObject(teamType: TeamType, baseTowerType: BaseTowerType, 
 	local map = Workspace:FindFirstChild("Map")
 	if map == nil then
 		if shouldWait then
-			map = Workspace:WaitForChild("Map", MAP_LOAD_TIMEOUT)
+			map = Workspace:WaitForChild("Map", getMapLoadTimeout())
 		end
 		if map == nil then
 			warn("[InGameService] Workspace.Map not found.")
@@ -169,7 +181,7 @@ local function getTowerObject(teamType: TeamType, baseTowerType: BaseTowerType, 
 	local factionName = FACTION_FOLDER_NAMES[teamType]
 	local factionFolder = map:FindFirstChild(factionName)
 	if factionFolder == nil and shouldWait then
-		factionFolder = map:WaitForChild(factionName, MAP_LOAD_TIMEOUT)
+		factionFolder = map:WaitForChild(factionName, getMapLoadTimeout())
 	end
 	if factionFolder == nil then
 		warn(`[InGameService] Workspace.Map.{factionName} not found.`)
@@ -178,7 +190,7 @@ local function getTowerObject(teamType: TeamType, baseTowerType: BaseTowerType, 
 
 	local towerObject = factionFolder:FindFirstChild(baseTowerType)
 	if towerObject == nil and shouldWait then
-		towerObject = factionFolder:WaitForChild(baseTowerType, MAP_LOAD_TIMEOUT)
+		towerObject = factionFolder:WaitForChild(baseTowerType, getMapLoadTimeout())
 	end
 	if not isTowerObject(towerObject) then
 		warn(`[InGameService] Tower object '{baseTowerType}' not found under {factionFolder:GetFullName()}.`)
@@ -195,7 +207,7 @@ local function getSummonPositionPart(
 	local map = Workspace:FindFirstChild("Map")
 	if map == nil then
 		if shouldWait then
-			map = Workspace:WaitForChild("Map", MAP_LOAD_TIMEOUT)
+			map = Workspace:WaitForChild("Map", getMapLoadTimeout())
 		end
 		if map == nil then
 			warn("[InGameService] Workspace.Map not found.")
@@ -205,7 +217,7 @@ local function getSummonPositionPart(
 
 	local summonFolder = map:FindFirstChild(SUMMON_POSITION_FOLDER_NAME)
 	if summonFolder == nil and shouldWait then
-		summonFolder = map:WaitForChild(SUMMON_POSITION_FOLDER_NAME, MAP_LOAD_TIMEOUT)
+		summonFolder = map:WaitForChild(SUMMON_POSITION_FOLDER_NAME, getMapLoadTimeout())
 	end
 	if summonFolder == nil then
 		warn(`[InGameService] Workspace.Map.{SUMMON_POSITION_FOLDER_NAME} not found.`)
@@ -214,7 +226,7 @@ local function getSummonPositionPart(
 
 	local summonPart = summonFolder:FindFirstChild(summonPositionType)
 	if summonPart == nil and shouldWait then
-		summonPart = summonFolder:WaitForChild(summonPositionType, MAP_LOAD_TIMEOUT)
+		summonPart = summonFolder:WaitForChild(summonPositionType, getMapLoadTimeout())
 	end
 	if summonPart == nil or not summonPart:IsA("BasePart") then
 		warn(
@@ -226,17 +238,14 @@ local function getSummonPositionPart(
 	return summonPart
 end
 
-local function waitForInitialMap(): boolean
-	local map = Workspace:WaitForChild("Map", MAP_LOAD_TIMEOUT)
-	if map == nil then
-		warn("[InGameService] Workspace.Map not loaded in time.")
-		return false
-	end
+local function getMapLoadTimeout(): number
+	return Constants.Match.MapLoadTimeoutSeconds
+end
 
+local function isInitialMapReady(map: Instance): boolean
 	for _, factionName in MAP_LOAD_FACTION_FOLDERS do
-		local factionFolder = map:WaitForChild(factionName, MAP_LOAD_TIMEOUT)
+		local factionFolder = map:FindFirstChild(factionName)
 		if factionFolder == nil then
-			warn(`[InGameService] Workspace.Map.{factionName} not loaded in time.`)
 			return false
 		end
 
@@ -245,12 +254,46 @@ local function waitForInitialMap(): boolean
 			Enums.BaseTowerType.LeftTower,
 			Enums.BaseTowerType.RightTower,
 		} do
-			local towerObject = factionFolder:WaitForChild(baseTowerType, MAP_LOAD_TIMEOUT)
-			if not isTowerObject(towerObject) then
-				warn(`[InGameService] Tower object '{baseTowerType}' not loaded in time under {factionFolder:GetFullName()}.`)
+			if not isTowerObject(factionFolder:FindFirstChild(baseTowerType)) then
 				return false
 			end
 		end
+	end
+
+	local summonFolder = map:FindFirstChild(SUMMON_POSITION_FOLDER_NAME)
+	if summonFolder == nil then
+		return false
+	end
+
+	for _, summonName in { Enums.SummonPositionType.Left, Enums.SummonPositionType.Right } do
+		local summonPart = summonFolder:FindFirstChild(summonName)
+		if summonPart == nil or not summonPart:IsA("BasePart") then
+			return false
+		end
+	end
+
+	return true
+end
+
+local function waitForInitialMap(): boolean
+	local timeout = getMapLoadTimeout()
+	local deadline = os.clock() + timeout
+	local map: Instance? = nil
+
+	while os.clock() < deadline do
+		map = Workspace:FindFirstChild("Map")
+		if map ~= nil and isInitialMapReady(map) then
+			break
+		end
+		task.wait(MAP_READY_POLL_INTERVAL)
+	end
+
+	if map == nil or not isInitialMapReady(map) then
+		warn(
+			`[InGameService] Workspace.Map not ready within {timeout}s. `
+				.. "Place 파일에 Map/RedFaction/BlueFaction/MainTower 등이 있는지 확인하세요."
+		)
+		return false
 	end
 
 	-- Walk 유닛용 River/Bridge footprint 캐시 (맵 로드 후 1회)
@@ -517,6 +560,9 @@ local function endMatch(winner: TeamType?, reason: string)
 	safeCancelThread(matchTimerThread)
 	matchTimerThread = nil
 
+	safeCancelThread(prepCountdownThread)
+	prepCountdownThread = nil
+
 	safeCancelThread(statusLogThread)
 	statusLogThread = nil
 
@@ -527,6 +573,7 @@ local function endMatch(winner: TeamType?, reason: string)
 
 	CostManager.stopMatch()
 	local matchState = ensureMatchState()
+	matchState:SetAttribute("MatchPhase", Enums.MatchPhase.Ended)
 	matchState:SetAttribute("Winner", winner or "")
 	matchState:SetAttribute("MatchResultPhase", "Camera")
 	publishMatchState(InGameService.CurrentStageId, false, 0)
@@ -681,7 +728,7 @@ local function spawnTowerUnit(
 
 	if spawnedUnit == nil then
 		warn(`[InGameService] Failed to spawn tower unit '{instanceId}'.`)
-		model:Destroy()
+		UnitModelService.destroyUnitModel(model)
 		return
 	end
 
@@ -765,7 +812,7 @@ local function spawnStageUnit(
 
 		if spawnedUnit == nil then
 			warn(`[InGameService] Failed to spawn stage unit '{instanceId}'.`)
-			model:Destroy()
+			UnitModelService.destroyUnitModel(model)
 		end
 	end
 end
@@ -787,47 +834,21 @@ local function dispatchStageSummon(
 	end
 end
 
-function InGameService.init(stageId: number)
-	InGameService.CurrentStageId = stageId
-	InGameService.MatchResult = nil
-	table.clear(towerRecords)
-	ensureMatchState():SetAttribute("RedNoSpawnZoneMode", "AllTower")
-	ensureMatchState():SetAttribute("Winner", "")
-	ensureMatchState():SetAttribute("MatchResultPhase", "")
-	PlacementGeometryUtil.invalidateCaches()
-
-	local summons = StageSummonData.getStageSummons(stageId)
-	if summons == nil then
-		warn(`[InGameService] Stage '{stageId}' has no summon data.`)
+local function startPlaying(
+	stageId: number,
+	delayedSummons: { { Entry: StageSummonData.StageSummonEntry, Index: number } }
+)
+	if InGameService.IsMatchActive then
 		return
 	end
 
-	if not isCallbackRegistered then
-		UnitManager.onUnitRemoved(handleUnitRemoved)
-		isCallbackRegistered = true
-	end
+	safeCancelThread(prepCountdownThread)
+	prepCountdownThread = nil
 
 	InGameService.IsMatchActive = true
+	ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Playing)
 	CombatService.setEnabled(true)
 	CombatService.start()
-
-	local immediateSummons: { { Entry: StageSummonData.StageSummonEntry, Index: number } } = {}
-	local delayedSummons: { { Entry: StageSummonData.StageSummonEntry, Index: number } } = {}
-
-	for index, entry in summons do
-		if entry.SummonSec <= 0 then
-			table.insert(immediateSummons, { Entry = entry, Index = index })
-		else
-			table.insert(delayedSummons, { Entry = entry, Index = index })
-		end
-	end
-
-	local mapReady = waitForInitialMap()
-	if mapReady and #immediateSummons > 0 then
-		for _, summon in immediateSummons do
-			dispatchStageSummon(stageId, summon.Entry, summon.Index, false)
-		end
-	end
 
 	matchStartClock = os.clock()
 	CostManager.startMatch()
@@ -847,7 +868,68 @@ function InGameService.init(stageId: number)
 	publishMatchState(stageId, true, Constants.Match.DurationSeconds)
 	startStatusLogging()
 
-	print(`[InGameService] Match started. Stage: {stageId} ({Constants.Match.DurationSeconds}s)`)
+	print(`[InGameService] Match playing. Stage: {stageId} ({Constants.Match.DurationSeconds}s)`)
+end
+
+function InGameService.init(stageId: number)
+	InGameService.CurrentStageId = stageId
+	InGameService.MatchResult = nil
+	InGameService.IsMatchActive = false
+	table.clear(towerRecords)
+	ensureMatchState():SetAttribute("RedNoSpawnZoneMode", "AllTower")
+	ensureMatchState():SetAttribute("Winner", "")
+	ensureMatchState():SetAttribute("MatchResultPhase", "")
+	ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Preparation)
+	ensureMatchState():SetAttribute("MatchPrepStartUnix", TimeUtil.getCurrentUnixTime())
+	publishMatchState(stageId, false, 0)
+	PlacementGeometryUtil.invalidateCaches()
+
+	local summons = StageSummonData.getStageSummons(stageId)
+	if summons == nil then
+		warn(`[InGameService] Stage '{stageId}' has no summon data.`)
+		ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Ended)
+		return
+	end
+
+	if not isCallbackRegistered then
+		UnitManager.onUnitRemoved(handleUnitRemoved)
+		isCallbackRegistered = true
+	end
+
+	CombatService.setEnabled(false)
+
+	local immediateSummons: { { Entry: StageSummonData.StageSummonEntry, Index: number } } = {}
+	local delayedSummons: { { Entry: StageSummonData.StageSummonEntry, Index: number } } = {}
+
+	for index, entry in summons do
+		if entry.SummonSec <= 0 then
+			table.insert(immediateSummons, { Entry = entry, Index = index })
+		else
+			table.insert(delayedSummons, { Entry = entry, Index = index })
+		end
+	end
+
+	task.spawn(function()
+		UnitModelService.warmPool()
+	end)
+
+	task.spawn(function()
+		local mapReady = waitForInitialMap()
+		if not mapReady or #immediateSummons == 0 then
+			return
+		end
+
+		for _, summon in immediateSummons do
+			dispatchStageSummon(stageId, summon.Entry, summon.Index, false)
+		end
+	end)
+
+	local prepDuration = Constants.getMatchPreparationDurationSeconds()
+	safeCancelThread(prepCountdownThread)
+	prepCountdownThread = task.delay(prepDuration, function()
+		prepCountdownThread = nil
+		startPlaying(stageId, delayedSummons)
+	end)
 end
 
 function InGameService.getRemainingSeconds(): number
@@ -860,6 +942,24 @@ end
 
 function InGameService.isMatchActive(): boolean
 	return InGameService.IsMatchActive
+end
+
+function InGameService.getMatchPhase(): MatchPhase
+	local phase = ensureMatchState():GetAttribute("MatchPhase")
+	if typeof(phase) == "string" and phase ~= "" then
+		return phase :: MatchPhase
+	end
+
+	return Enums.MatchPhase.Ended
+end
+
+function InGameService.isPreparation(): boolean
+	return InGameService.getMatchPhase() == Enums.MatchPhase.Preparation
+end
+
+function InGameService.isPlacementAllowed(): boolean
+	local phase = InGameService.getMatchPhase()
+	return phase == Enums.MatchPhase.Preparation or phase == Enums.MatchPhase.Playing
 end
 
 function InGameService.getRedNoSpawnZoneMode(): PlacementGeometryUtil.NoSpawnZoneMode?

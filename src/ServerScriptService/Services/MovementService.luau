@@ -22,8 +22,10 @@
 	유닛 겹침 방지 (물리 미사용):
 	  - 이동 목표/슬롯을 XZ 수학으로 예약·보정
 	  - 목표에 다른 유닛·예약 슬롯이 있으면 주변 후보로 재배치
-	  - 직선 경로를 다른 유닛이 가로막으면 좌/우로 우회하여 목표로 진행
-	  - 가로막는 유닛이 적팀이면 우회 대신 전투 쪽에서 해당 유닛을 타겟으로 지정
+	  - 직선이 밀 수 없는 유닛에 막히면 군집 옆을 돌아가는 우회 지점을 잡고 목표로 진행
+	  - 접촉한 뒤 유닛이 앞으로 가려 할 때만, 약간 앞+옆으로 각도를 바꿔 가며 밀 수 있는 곳으로 산개합니다.
+	  - 밀침: Scale 이 큰 유닛이 작은 유닛을 밉니다. Scale 이 같은 아군은 나중에 생성된 유닛만 먼저 생성된 유닛을 밉니다.
+	  - 가로막는 유닛이 적팀이고 밀 수 없으면 전투 쪽에서 해당 유닛을 타겟으로 지정
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -56,6 +58,9 @@ export type Occupant = {
 	Id: number,
 	X: number,
 	Z: number,
+	TeamType: Enums.TeamType?,
+	Scale: number?,
+	State: Enums.UnitState?,
 }
 
 type WalkZone = {
@@ -105,9 +110,15 @@ local DEFAULT_MOVE_SPEED = 10
 -- 유닛 간 최소 XZ 간격 (스터드). 물리 충돌 대신 목표/위치 보정에 사용합니다.
 local UNIT_SPACING = 2.2
 local UNIT_SPACING_SQ = UNIT_SPACING * UNIT_SPACING
--- 경로가 막혔을 때 시도하는 우회 각도(라디안). 짝/홀 Id 로 좌우 선호를 갈라 정면 충돌을 줄입니다.
-local STEER_OFFSETS_EVEN = { 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.85, -1.85, 2.4, -2.4 }
-local STEER_OFFSETS_ODD = { -0.45, 0.45, -0.9, 0.9, -1.35, 1.35, -1.85, 1.85, -2.4, 2.4 }
+-- 경로가 막혔을 때 시도하는 우회 각도(라디안). 직전 우회 방향을 우선해 좌우 깜빡임을 줄입니다.
+local STEER_OFFSETS_POS = { 0.45, -0.45, 0.9, -0.9, 1.15, -1.15 }
+local STEER_OFFSETS_NEG = { -0.45, 0.45, -0.9, 0.9, -1.15, 1.15 }
+-- 우회 해제 히스테리시스. 진입(UNIT_SPACING)보다 넓어야 매 프레임 직진/우회가 뒤집히지 않습니다.
+local AVOID_EXIT_SPACING = UNIT_SPACING * 1.35
+local AVOID_EXIT_SPACING_SQ = AVOID_EXIT_SPACING * AVOID_EXIT_SPACING
+-- 겹침 밀림은 한 프레임에 걸음보다 크게 밀지 않습니다. 전진 성분 대부분은 옆으로만 남깁니다.
+local SEPARATION_MAX_PUSH = 0.16
+local SEPARATION_PARALLEL_KEEP = 0.2
 -- 경로 전방 이 거리 안의 유닛을 '가로막음'으로 봅니다. 우회/적 타겟 판정에 사용합니다.
 local BLOCKER_LOOKAHEAD = UNIT_SPACING * 2
 -- 목표 보정 시 유지할 예약 반경 (desired 와의 거리)
@@ -119,7 +130,9 @@ local SLOT_ANGLES_PER_RING = 8
 local ATTACK_RING_SPACING = UNIT_SPACING * 0.9
 local ATTACK_SLOT_ARRIVE_EPSILON = 0.6
 local ATTACK_SLOT_STUCK_DISTANCE = 0.03
-local ATTACK_SLOT_REASSIGN_SECONDS = 0.35
+local ATTACK_SLOT_REASSIGN_SECONDS = 1.2
+local DETOUR_ARRIVE = 1.4
+local DETOUR_SIDE_MARGIN = UNIT_SPACING * 1.75
 local PATH_WALKABILITY_SAMPLE_STEP = 1
 local UNIT_RADIUS_PER_SCALE = 2
 local BRIDGE_APPROACH_MARGIN = 0.5
@@ -168,6 +181,18 @@ local reservedSlots: { [number]: ReservedSlot } = {}
 -- 유닛별 공격 슬롯과 슬롯 소유자.
 local attackSlots: { [number]: AttackSlot } = {}
 local attackSlotOwners: { [string]: number } = {}
+-- 우회 중이면 직진이 약간 열려도 우회를 유지합니다.
+local unitAvoiding: { [number]: boolean } = {}
+local unitSteerSign: { [number]: number } = {}
+-- 밀침 좌/우 부호. 프레임마다 뒤집히지 않게 피밀린 유닛 기준으로 유지합니다.
+local unitPushSide: { [number]: number } = {}
+type DetourWaypoint = {
+	X: number,
+	Z: number,
+	GoalX: number,
+	GoalZ: number,
+}
+local unitDetours: { [number]: DetourWaypoint } = {}
 
 local BASE_TOWER_INDICES: { [Enums.BaseTowerType]: number } = {
 	MainTower = 1,
@@ -714,6 +739,10 @@ function MovementService.clearUnitPath(unitId: number)
 	unitLaneX[unitId] = nil
 	unitLaneEnded[unitId] = nil
 	reservedSlots[unitId] = nil
+	unitAvoiding[unitId] = nil
+	unitSteerSign[unitId] = nil
+	unitPushSide[unitId] = nil
+	unitDetours[unitId] = nil
 	local attackSlot = attackSlots[unitId]
 	if attackSlot ~= nil then
 		if attackSlotOwners[attackSlot.Key] == unitId then
@@ -788,6 +817,43 @@ end
 
 function MovementService.getDefaultMoveSpeed(): number
 	return DEFAULT_MOVE_SPEED
+end
+
+local function occupantScale(occupant: Occupant): number
+	if occupant.Scale == nil then
+		return 1
+	end
+	return occupant.Scale
+end
+
+local function getOccupantById(occupants: { Occupant }, unitId: number): Occupant?
+	for _, occupant in occupants do
+		if occupant.Id == unitId then
+			return occupant
+		end
+	end
+	return nil
+end
+
+function MovementService.canPushOccupant(
+	pusherId: number,
+	pusherTeam: Enums.TeamType?,
+	pusherScale: number,
+	occupant: Occupant
+): boolean
+	local theirScale = occupantScale(occupant)
+	if pusherScale > theirScale + 1e-5 then
+		return true
+	end
+	if pusherScale < theirScale - 1e-5 then
+		return false
+	end
+
+	-- Scale 이 같으면 아군만 생성 순서로 결정합니다. 적끼리는 서로 밀 수 없습니다.
+	if occupant.TeamType ~= nil and pusherTeam ~= nil and occupant.TeamType == pusherTeam then
+		return pusherId > occupant.Id
+	end
+	return false
 end
 
 local function isSlotFree(x: number, z: number, unitId: number, occupants: { Occupant }): boolean
@@ -937,6 +1003,90 @@ local function assignAttackCandidate(
 	return Vector3.new(candidate.X, position.Y, candidate.Z)
 end
 
+local function collectBlockingOccupantIds(
+	unitId: number,
+	position: Vector3,
+	goal: Vector3,
+	occupants: { Occupant },
+	ignoreUnitId: number?,
+	lookAheadLimit: number
+): { number }
+	local dxGoal = goal.X - position.X
+	local dzGoal = goal.Z - position.Z
+	local goalDist = math.sqrt(dxGoal * dxGoal + dzGoal * dzGoal)
+	if goalDist < 1e-4 then
+		return {}
+	end
+
+	local dirX = dxGoal / goalDist
+	local dirZ = dzGoal / goalDist
+	local lookAhead = math.min(lookAheadLimit, goalDist)
+	local ranked: { { Id: number, DistSq: number } } = {}
+	local pusher = getOccupantById(occupants, unitId)
+
+	for _, occupant in occupants do
+		if occupant.Id == unitId or occupant.Id == ignoreUnitId then
+			continue
+		end
+		if pusher ~= nil and MovementService.canPushOccupant(pusher.Id, pusher.TeamType, occupantScale(pusher), occupant) then
+			continue
+		end
+
+		local ox = occupant.X - position.X
+		local oz = occupant.Z - position.Z
+		local forward = ox * dirX + oz * dirZ
+		if forward <= 0 or forward > lookAhead then
+			continue
+		end
+
+		local distSq = ox * ox + oz * oz
+		local lateralSq = distSq - forward * forward
+		if lateralSq >= UNIT_SPACING_SQ then
+			continue
+		end
+
+		table.insert(ranked, { Id = occupant.Id, DistSq = distSq })
+	end
+
+	table.sort(ranked, function(a, b)
+		if a.DistSq == b.DistSq then
+			return a.Id < b.Id
+		end
+		return a.DistSq < b.DistSq
+	end)
+
+	local ids: { number } = {}
+	for _, entry in ranked do
+		table.insert(ids, entry.Id)
+	end
+	return ids
+end
+
+function MovementService.findBlockingOccupantIds(
+	unitId: number,
+	position: Vector3,
+	goal: Vector3,
+	occupants: { Occupant },
+	ignoreUnitId: number?
+): { number }
+	return collectBlockingOccupantIds(unitId, position, goal, occupants, ignoreUnitId, BLOCKER_LOOKAHEAD)
+end
+
+local function isApproachClear(
+	unitId: number,
+	position: Vector3,
+	goal: Vector3,
+	occupants: { Occupant },
+	ignoreUnitId: number?,
+	requireWalkable: boolean
+): boolean
+	if requireWalkable and not MovementService.canWalkDirectly(position, goal) then
+		return false
+	end
+
+	return #collectBlockingOccupantIds(unitId, position, goal, occupants, ignoreUnitId, math.huge) == 0
+end
+
 -- 타겟 둘레의 동심원 슬롯 중 현재 위치에서 가까운 빈 슬롯을 배정합니다.
 -- 모든 슬롯은 공격 사거리 안에 생성되며, 여러 유닛이 같은 접근점을 두고 경쟁하지 않습니다.
 -- 사거리가 길면(원거리) 사거리 근처 링만 쓰고, 타겟 반대편 슬롯으로 돌아가지 않습니다.
@@ -989,6 +1139,10 @@ function MovementService.getAttackPosition(
 		existing.LastX = position.X
 		existing.LastZ = position.Z
 
+		-- 우회 중에는 슬롯까지 직선 거리가 늘어도 자리를 바꾸지 않습니다.
+		if unitDetours[unitId] ~= nil then
+			existing.StuckElapsed = 0
+		end
 		if existing.StuckElapsed < ATTACK_SLOT_REASSIGN_SECONDS then
 			reserveSlot(unitId, goal.X, goal.Z)
 			return goal
@@ -1004,11 +1158,6 @@ function MovementService.getAttackPosition(
 		maximumRadius,
 		targetCollisionRadius + UNIT_SPACING
 	)
-	-- 원거리: 근접 링으로 파고들지 않고 사거리 근처에서만 자리를 잡습니다.
-	local isLongRange = attackRange > UNIT_SPACING * 2
-	if isLongRange then
-		minimumRadius = math.max(minimumRadius, maximumRadius * 0.7)
-	end
 	local ringCount = math.max(1, math.ceil((maximumRadius - minimumRadius) / ATTACK_RING_SPACING) + 1)
 	local candidates: { AttackSlotCandidate } = {}
 
@@ -1030,7 +1179,11 @@ function MovementService.getAttackPosition(
 		end
 	end
 
+	-- 가까운 옆자리보다 타겟에 더 붙는 안쪽 링을 먼저 고릅니다.
 	table.sort(candidates, function(a, b)
+		if math.abs(a.Radius - b.Radius) > 0.01 then
+			return a.Radius < b.Radius
+		end
 		if a.DistanceSq == b.DistanceSq then
 			return a.Key < b.Key
 		end
@@ -1040,7 +1193,7 @@ function MovementService.getAttackPosition(
 	local fromTargetX = position.X - targetPosition.X
 	local fromTargetZ = position.Z - targetPosition.Z
 
-	local function tryPick(requireApproachSide: boolean): Vector3?
+	local function tryPick(requireApproachSide: boolean, requireClearPath: boolean): Vector3?
 		for _, candidate in candidates do
 			if candidate.Key == excludedKey then
 				continue
@@ -1055,24 +1208,43 @@ function MovementService.getAttackPosition(
 			if not isAttackCandidateFree(candidate, unitId, targetId, occupants, requireWalkable) then
 				continue
 			end
+			if requireClearPath then
+				local candidateGoal = Vector3.new(candidate.X, position.Y, candidate.Z)
+				if not isApproachClear(unitId, position, candidateGoal, occupants, targetId, requireWalkable) then
+					continue
+				end
+			end
 
 			return assignAttackCandidate(unitId, targetId, position, candidate)
 		end
 		return nil
 	end
 
-	local approachSide = tryPick(true)
-	if approachSide ~= nil then
-		return approachSide
-	end
-	local anySide = tryPick(false)
-	if anySide ~= nil then
-		return anySide
+	local picked = tryPick(true, true)
+		or tryPick(true, false)
+		or tryPick(false, true)
+		or tryPick(false, false)
+	if picked ~= nil then
+		return picked
 	end
 
-	-- 모든 후보가 순간적으로 막혔으면 현재 위치에서 Walk를 반복하지 않고 대기합니다.
-	MovementService.reserveCurrentSlot(unitId, position)
-	return position
+	-- 빈 슬롯이 없으면 접근 방향의 안쪽 링으로 이동해 우회/재시도를 합니다.
+	local awayX = position.X - targetPosition.X
+	local awayZ = position.Z - targetPosition.Z
+	local awayDist = math.sqrt(awayX * awayX + awayZ * awayZ)
+	if awayDist < 1e-4 then
+		MovementService.reserveCurrentSlot(unitId, position)
+		return position
+	end
+	local fallback = Vector3.new(
+		targetPosition.X + (awayX / awayDist) * minimumRadius,
+		position.Y,
+		targetPosition.Z + (awayZ / awayDist) * minimumRadius
+	)
+	if requireWalkable and not MovementService.isWalkablePosition(fallback) then
+		fallback = Vector3.new(targetPosition.X, position.Y, targetPosition.Z)
+	end
+	return fallback
 end
 
 function MovementService.isAtAttackPosition(position: Vector3, attackPosition: Vector3): boolean
@@ -1082,6 +1254,129 @@ end
 
 function MovementService.hasAttackSlot(unitId: number): boolean
 	return attackSlots[unitId] ~= nil
+end
+
+-- 근접: 접근 방향의 안쪽 링 빈 자리를 배정합니다.
+-- 직선이 아군에 막혀도 슬롯은 유지하고, 실제 우회는 stepToward 가 처리합니다.
+-- 이미 붙어 있거나 빈 자리가 없으면 nil → 사거리 안이면 제자리 공격, 밖이면 타겟으로 직진(우회).
+function MovementService.getMeleeSurroundGoal(
+	unitId: number,
+	targetId: number,
+	position: Vector3,
+	targetPosition: Vector3,
+	targetCollisionRadius: number,
+	attackRange: number,
+	occupants: { Occupant },
+	requireWalkable: boolean,
+	deltaTime: number
+): Vector3?
+	local maxRadius = targetCollisionRadius + math.max(attackRange - 0.15, 0.5)
+	local closeRadius = math.min(maxRadius, targetCollisionRadius + UNIT_SPACING)
+	local currentDistSq = distanceSquaredXZ(position.X, position.Z, targetPosition.X, targetPosition.Z)
+	local closeArrive = closeRadius + ATTACK_SLOT_ARRIVE_EPSILON
+	if currentDistSq <= closeArrive * closeArrive then
+		MovementService.releaseAttackSlot(unitId)
+		return nil
+	end
+
+	local existing = attackSlots[unitId]
+	if existing ~= nil and existing.TargetId ~= targetId then
+		MovementService.releaseAttackSlot(unitId)
+		existing = nil
+	end
+	if existing ~= nil and math.abs(existing.Radius - closeRadius) > ATTACK_RING_SPACING then
+		MovementService.releaseAttackSlot(unitId)
+		existing = nil
+	end
+
+	if existing ~= nil then
+		local goal = getAttackSlotPosition(targetPosition, existing, position.Y)
+		if requireWalkable and not MovementService.isWalkablePosition(goal) then
+			MovementService.releaseAttackSlot(unitId)
+			existing = nil
+		else
+			local movedSq = distanceSquaredXZ(position.X, position.Z, existing.LastX, existing.LastZ)
+			local goalDistSq = distanceSquaredXZ(position.X, position.Z, goal.X, goal.Z)
+			local madeProgress = goalDistSq + 0.01 < existing.BestDistanceSq
+			if
+				goalDistSq > ATTACK_SLOT_ARRIVE_EPSILON * ATTACK_SLOT_ARRIVE_EPSILON
+				and (
+					movedSq <= ATTACK_SLOT_STUCK_DISTANCE * ATTACK_SLOT_STUCK_DISTANCE
+					or not madeProgress
+				)
+			then
+				existing.StuckElapsed += deltaTime
+			else
+				existing.StuckElapsed = 0
+			end
+			if madeProgress then
+				existing.BestDistanceSq = goalDistSq
+			end
+			existing.LastX = position.X
+			existing.LastZ = position.Z
+			if unitDetours[unitId] ~= nil then
+				existing.StuckElapsed = 0
+			end
+
+			if existing.StuckElapsed >= ATTACK_SLOT_REASSIGN_SECONDS then
+				MovementService.releaseAttackSlot(unitId)
+				existing = nil
+			else
+				reserveSlot(unitId, goal.X, goal.Z)
+				return goal
+			end
+		end
+	end
+
+	local fromTargetX = position.X - targetPosition.X
+	local fromTargetZ = position.Z - targetPosition.Z
+	local slotCount = math.max(6, math.floor((math.pi * 2 * closeRadius) / UNIT_SPACING))
+	local candidates: { AttackSlotCandidate } = {}
+	for slotIndex = 0, slotCount - 1 do
+		local angle = (slotIndex / slotCount) * math.pi * 2
+		local candidateX = targetPosition.X + math.cos(angle) * closeRadius
+		local candidateZ = targetPosition.Z + math.sin(angle) * closeRadius
+		local sideX = candidateX - targetPosition.X
+		local sideZ = candidateZ - targetPosition.Z
+		if sideX * fromTargetX + sideZ * fromTargetZ < 0 then
+			continue
+		end
+
+		table.insert(candidates, {
+			Key = `{targetId}:melee:{slotIndex}`,
+			Radius = closeRadius,
+			Angle = angle,
+			X = candidateX,
+			Z = candidateZ,
+			DistanceSq = distanceSquaredXZ(position.X, position.Z, candidateX, candidateZ),
+		})
+	end
+
+	table.sort(candidates, function(a, b)
+		if a.DistanceSq == b.DistanceSq then
+			return a.Key < b.Key
+		end
+		return a.DistanceSq < b.DistanceSq
+	end)
+
+	local function tryPickMelee(requireClearPath: boolean): Vector3?
+		for _, candidate in candidates do
+			if not isAttackCandidateFree(candidate, unitId, targetId, occupants, requireWalkable) then
+				continue
+			end
+			if requireClearPath then
+				local goal = Vector3.new(candidate.X, position.Y, candidate.Z)
+				if not isApproachClear(unitId, position, goal, occupants, targetId, requireWalkable) then
+					continue
+				end
+			end
+
+			return assignAttackCandidate(unitId, targetId, position, candidate)
+		end
+		return nil
+	end
+
+	return tryPickMelee(true) or tryPickMelee(false)
 end
 
 --[[
@@ -1104,7 +1399,7 @@ function MovementService.resolveSeparationGoal(
 		local keepDx = existing.X - desiredX
 		local keepDz = existing.Z - desiredZ
 		local keepDistSq = keepDx * keepDx + keepDz * keepDz
-		if keepDistSq <= SLOT_KEEP_DISTANCE * SLOT_KEEP_DISTANCE and isSlotFree(existing.X, existing.Z, unitId, occupants) then
+		if keepDistSq <= SLOT_KEEP_DISTANCE * SLOT_KEEP_DISTANCE then
 			local keepPos = Vector3.new(existing.X, goalY, existing.Z)
 			if not mustWalkable or MovementService.isWalkablePosition(keepPos) then
 				return keepPos
@@ -1152,20 +1447,26 @@ function MovementService.resolveSeparationGoal(
 end
 
 -- 이동 결과가 다른 유닛과 너무 가까우면 XZ 로 밀어냅니다 (물리 없음).
+-- moveDir 가 있으면 전진 방향 밀림은 약하게, 옆으로는 천천히 밀어 떨림을 줄입니다.
 function MovementService.separatePosition(
 	unitId: number,
 	position: Vector3,
 	occupants: { Occupant },
-	requireWalkable: boolean?
+	requireWalkable: boolean?,
+	moveDir: Vector3?
 ): Vector3
 	local x = position.X
 	local z = position.Z
 	local pushX = 0
 	local pushZ = 0
 	local pushCount = 0
+	local pusher = getOccupantById(occupants, unitId)
 
 	for _, occupant in occupants do
 		if occupant.Id == unitId then
+			continue
+		end
+		if pusher ~= nil and MovementService.canPushOccupant(pusher.Id, pusher.TeamType, occupantScale(pusher), occupant) then
 			continue
 		end
 
@@ -1194,6 +1495,25 @@ function MovementService.separatePosition(
 		return position
 	end
 
+	local dir = moveDir
+	if dir ~= nil then
+		local dirLen = math.sqrt(dir.X * dir.X + dir.Z * dir.Z)
+		if dirLen > 1e-4 then
+			local dirX = dir.X / dirLen
+			local dirZ = dir.Z / dirLen
+			local parallel = pushX * dirX + pushZ * dirZ
+			pushX -= dirX * parallel * (1 - SEPARATION_PARALLEL_KEEP)
+			pushZ -= dirZ * parallel * (1 - SEPARATION_PARALLEL_KEEP)
+		end
+	end
+
+	local pushMag = math.sqrt(pushX * pushX + pushZ * pushZ)
+	if pushMag > SEPARATION_MAX_PUSH then
+		local scale = SEPARATION_MAX_PUSH / pushMag
+		pushX *= scale
+		pushZ *= scale
+	end
+
 	local separated = Vector3.new(x + pushX, position.Y, z + pushZ)
 	if requireWalkable == true and not MovementService.isWalkablePosition(separated) then
 		return position
@@ -1203,16 +1523,396 @@ function MovementService.separatePosition(
 	return separated
 end
 
+local PUSH_CHAIN_LIMIT = 16
+local PUSH_HEADON_LATERAL = 0.05
+-- 순수 옆(0)에서 전진 쪽(π/2)으로 기울이는 각도. 유닛마다 다른 각을 먼저 시도해 산개합니다.
+local PUSH_SCATTER_MIN = 0.28
+local PUSH_SCATTER_MAX = 1.05
+local PUSH_SCATTER_COUNT = 7
+
+local function hashUnitId(unitId: number): number
+	local hashed = (unitId * 1103515245 + 12345) % 2147483647
+	if hashed < 0 then
+		hashed += 2147483647
+	end
+	return hashed
+end
+
+local function scatterAnglesFor(unitId: number): { number }
+	local hashed = hashUnitId(unitId)
+	local startT = (hashed % 1000) / 1000
+	local span = PUSH_SCATTER_MAX - PUSH_SCATTER_MIN
+	local angles: { number } = {}
+	for index = 0, PUSH_SCATTER_COUNT - 1 do
+		local t = (startT + index / PUSH_SCATTER_COUNT) % 1
+		table.insert(angles, PUSH_SCATTER_MIN + t * span)
+	end
+	return angles
+end
+
+local function pushOffset(
+	dirX: number,
+	dirZ: number,
+	perpX: number,
+	perpZ: number,
+	sign: number,
+	angleFromLateral: number,
+	stepLen: number
+): (number, number)
+	local sinA = math.sin(angleFromLateral)
+	local cosA = math.cos(angleFromLateral)
+	local ox = dirX * sinA + perpX * sign * cosA
+	local oz = dirZ * sinA + perpZ * sign * cosA
+	local olen = math.sqrt(ox * ox + oz * oz)
+	if olen < 1e-5 then
+		return perpX * sign * stepLen, perpZ * sign * stepLen
+	end
+	return ox / olen * stepLen, oz / olen * stepLen
+end
+
+local function tryApplyContactPushes(
+	moverId: number,
+	moverNextX: number,
+	moverNextZ: number,
+	stepX: number,
+	stepZ: number,
+	occupants: { Occupant },
+	ignoreUnitId: number?,
+	requireWalkable: boolean,
+	positionY: number,
+	contactPushes: { [number]: Vector3 },
+	impassableCenter: Vector3?,
+	impassableRadius: number?
+): boolean
+	local pusher = getOccupantById(occupants, moverId)
+	if pusher == nil then
+		return true
+	end
+	local stepLen = math.sqrt(stepX * stepX + stepZ * stepZ)
+	if stepLen < 1e-5 then
+		return true
+	end
+
+	local dirX = stepX / stepLen
+	local dirZ = stepZ / stepLen
+	local perpX = -dirZ
+	local perpZ = dirX
+
+	local backupX: { [number]: number } = {}
+	local backupZ: { [number]: number } = {}
+	for _, occupant in occupants do
+		backupX[occupant.Id] = occupant.X
+		backupZ[occupant.Id] = occupant.Z
+	end
+
+	local function restoreAll()
+		for _, occupant in occupants do
+			occupant.X = backupX[occupant.Id]
+			occupant.Z = backupZ[occupant.Id]
+		end
+	end
+
+	local function isPlaceFree(x: number, z: number): boolean
+		if requireWalkable and not MovementService.isWalkablePosition(Vector3.new(x, positionY, z)) then
+			return false
+		end
+		if impassableCenter ~= nil and impassableRadius ~= nil and impassableRadius > 0 then
+			local boundX = x - impassableCenter.X
+			local boundZ = z - impassableCenter.Z
+			if boundX * boundX + boundZ * boundZ < impassableRadius * impassableRadius then
+				return false
+			end
+		end
+		return true
+	end
+
+	local function offsetFor(sign: number, angleFromLateral: number): (number, number)
+		return pushOffset(dirX, dirZ, perpX, perpZ, sign, angleFromLateral, stepLen)
+	end
+
+	local function sideSignFor(occupant: Occupant): number
+		local relX = occupant.X - pusher.X
+		local relZ = occupant.Z - pusher.Z
+		local lat = relX * perpX + relZ * perpZ
+		local remembered = unitPushSide[occupant.Id]
+		if remembered == 1 or remembered == -1 then
+			if lat * remembered > -0.4 then
+				return remembered
+			end
+		end
+
+		local sign: number
+		if lat > PUSH_HEADON_LATERAL then
+			sign = 1
+		elseif lat < -PUSH_HEADON_LATERAL then
+			sign = -1
+		else
+			local leftOk = isPlaceFree(occupant.X + perpX * stepLen, occupant.Z + perpZ * stepLen)
+			local rightOk = isPlaceFree(occupant.X - perpX * stepLen, occupant.Z - perpZ * stepLen)
+			if leftOk ~= rightOk then
+				sign = if leftOk then 1 else -1
+			else
+				sign = if (occupant.Id + moverId) % 2 == 0 then 1 else -1
+			end
+		end
+		unitPushSide[occupant.Id] = sign
+		return sign
+	end
+
+	local function pushOccupantWithDelta(
+		occupant: Occupant,
+		dx: number,
+		dz: number,
+		depth: number,
+		displaced: { [number]: boolean }
+	): boolean
+		if displaced[occupant.Id] then
+			return true
+		end
+		if depth > PUSH_CHAIN_LIMIT then
+			return false
+		end
+		if occupant.Id == ignoreUnitId then
+			return false
+		end
+
+		local newX = occupant.X + dx
+		local newZ = occupant.Z + dz
+		if not isPlaceFree(newX, newZ) then
+			return false
+		end
+
+		displaced[occupant.Id] = true
+
+		for _, other in occupants do
+			if other.Id == occupant.Id or other.Id == moverId or other.Id == ignoreUnitId then
+				continue
+			end
+			if displaced[other.Id] then
+				continue
+			end
+
+			local ox = other.X - newX
+			local oz = other.Z - newZ
+			if ox * ox + oz * oz >= UNIT_SPACING_SQ then
+				continue
+			end
+
+			local canChain = MovementService.canPushOccupant(
+					occupant.Id,
+					occupant.TeamType,
+					occupantScale(occupant),
+					other
+				)
+				or MovementService.canPushOccupant(pusher.Id, pusher.TeamType, occupantScale(pusher), other)
+			if not canChain then
+				return false
+			end
+			if not pushOccupantWithDelta(other, dx, dz, depth + 1, displaced) then
+				return false
+			end
+		end
+
+		occupant.X = newX
+		occupant.Z = newZ
+		return true
+	end
+
+	local committed: { [number]: boolean } = {
+		[moverId] = true,
+	}
+
+	for _, occupant in occupants do
+		if occupant.Id == moverId or occupant.Id == ignoreUnitId or committed[occupant.Id] then
+			continue
+		end
+
+		local dx = occupant.X - moverNextX
+		local dz = occupant.Z - moverNextZ
+		if dx * dx + dz * dz >= UNIT_SPACING_SQ then
+			continue
+		end
+
+		local fromMoverX = occupant.X - pusher.X
+		local fromMoverZ = occupant.Z - pusher.Z
+		if fromMoverX * stepX + fromMoverZ * stepZ <= 0 then
+			continue
+		end
+
+		if not MovementService.canPushOccupant(pusher.Id, pusher.TeamType, occupantScale(pusher), occupant) then
+			restoreAll()
+			return false
+		end
+
+		local snapX: { [number]: number } = {}
+		local snapZ: { [number]: number } = {}
+		for _, other in occupants do
+			snapX[other.Id] = other.X
+			snapZ[other.Id] = other.Z
+		end
+
+		local sign = sideSignFor(occupant)
+		local candidates: { { number } } = {}
+		for _, angle in scatterAnglesFor(occupant.Id) do
+			local dx, dz = offsetFor(sign, angle)
+			table.insert(candidates, { dx, dz })
+		end
+		for _, angle in scatterAnglesFor(occupant.Id) do
+			local dx, dz = offsetFor(-sign, angle)
+			table.insert(candidates, { dx, dz })
+		end
+
+		local pushed = false
+		for _, candidate in candidates do
+			for _, other in occupants do
+				other.X = snapX[other.Id]
+				other.Z = snapZ[other.Id]
+			end
+
+			local displaced: { [number]: boolean } = {}
+			for id, flag in committed do
+				displaced[id] = flag
+			end
+			if pushOccupantWithDelta(occupant, candidate[1], candidate[2], 1, displaced) then
+				for id, flag in displaced do
+					committed[id] = flag
+				end
+				pushed = true
+				break
+			end
+		end
+
+		if not pushed then
+			restoreAll()
+			return false
+		end
+	end
+
+	for _, occupant in occupants do
+		if occupant.X ~= backupX[occupant.Id] or occupant.Z ~= backupZ[occupant.Id] then
+			contactPushes[occupant.Id] = Vector3.new(occupant.X, positionY, occupant.Z)
+		end
+	end
+	return true
+end
+
+-- 먼저 생성된 유닛이 나중 생성된 아군에 막히면, 자신이 좌·우로 양보합니다.
+local function tryYieldAroundNewerAllies(
+	moverId: number,
+	current: Vector3,
+	stepX: number,
+	stepZ: number,
+	occupants: { Occupant },
+	ignoreUnitId: number?,
+	requireWalkable: boolean,
+	impassableCenter: Vector3?,
+	impassableRadius: number?
+): Vector3?
+	local pusher = getOccupantById(occupants, moverId)
+	if pusher == nil then
+		return nil
+	end
+	local stepLen = math.sqrt(stepX * stepX + stepZ * stepZ)
+	if stepLen < 1e-5 then
+		return nil
+	end
+
+	local nextX = current.X + stepX
+	local nextZ = current.Z + stepZ
+	local blockedByNewer = false
+	for _, occupant in occupants do
+		if occupant.Id == moverId or occupant.Id == ignoreUnitId then
+			continue
+		end
+		if occupant.TeamType == nil or pusher.TeamType == nil or occupant.TeamType ~= pusher.TeamType then
+			continue
+		end
+		if occupant.Id <= moverId then
+			continue
+		end
+		local dx = occupant.X - nextX
+		local dz = occupant.Z - nextZ
+		if dx * dx + dz * dz < UNIT_SPACING_SQ then
+			blockedByNewer = true
+			break
+		end
+	end
+	if not blockedByNewer then
+		return nil
+	end
+
+	local dirX = stepX / stepLen
+	local dirZ = stepZ / stepLen
+	local perpX = -dirZ
+	local perpZ = dirX
+
+	local remembered = unitPushSide[moverId]
+	local sign = if remembered == 1 or remembered == -1 then remembered else if moverId % 2 == 0 then 1 else -1
+
+	local function isFree(x: number, z: number): boolean
+		if requireWalkable and not MovementService.isWalkablePosition(Vector3.new(x, current.Y, z)) then
+			return false
+		end
+		if impassableCenter ~= nil and impassableRadius ~= nil and impassableRadius > 0 then
+			local boundX = x - impassableCenter.X
+			local boundZ = z - impassableCenter.Z
+			if boundX * boundX + boundZ * boundZ < impassableRadius * impassableRadius then
+				return false
+			end
+		end
+		for _, occupant in occupants do
+			if occupant.Id == moverId or occupant.Id == ignoreUnitId then
+				continue
+			end
+			local ox = occupant.X - x
+			local oz = occupant.Z - z
+			if ox * ox + oz * oz >= UNIT_SPACING_SQ then
+				continue
+			end
+			if
+				not MovementService.canPushOccupant(
+					moverId,
+					pusher.TeamType,
+					occupantScale(pusher),
+					occupant
+				)
+			then
+				return false
+			end
+		end
+		return true
+	end
+
+	local signs = { sign, -sign }
+	for _, trySign in signs do
+		for _, angle in scatterAnglesFor(moverId) do
+			local dx, dz = pushOffset(dirX, dirZ, perpX, perpZ, trySign, angle, stepLen)
+			local x = current.X + dx
+			local z = current.Z + dz
+			if isFree(x, z) then
+				unitPushSide[moverId] = trySign
+				return Vector3.new(x, current.Y, z)
+			end
+		end
+	end
+	return nil
+end
+
 local function nearestOccupantSeparationSq(
 	unitId: number,
 	x: number,
 	z: number,
 	occupants: { Occupant },
-	ignoreUnitId: number?
+	ignoreUnitId: number?,
+	skipPushable: boolean?
 ): number
+	local pusher = if skipPushable == true then getOccupantById(occupants, unitId) else nil
 	local nearest = math.huge
 	for _, occupant in occupants do
 		if occupant.Id == unitId or occupant.Id == ignoreUnitId then
+			continue
+		end
+		if pusher ~= nil and MovementService.canPushOccupant(pusher.Id, pusher.TeamType, occupantScale(pusher), occupant) then
 			continue
 		end
 
@@ -1232,10 +1932,12 @@ local function pickAvoidanceStep(
 	stepDistance: number,
 	requireWalkable: boolean,
 	occupants: { Occupant },
-	ignoreUnitId: number?
+	ignoreUnitId: number?,
+	skipPushable: boolean?
 ): Vector3?
-	local currentSepSq = nearestOccupantSeparationSq(unitId, current.X, current.Z, occupants, ignoreUnitId)
-	local offsets = if unitId % 2 == 0 then STEER_OFFSETS_EVEN else STEER_OFFSETS_ODD
+	local currentSepSq =
+		nearestOccupantSeparationSq(unitId, current.X, current.Z, occupants, ignoreUnitId, skipPushable)
+	local offsets = if unitSteerSign[unitId] == -1 then STEER_OFFSETS_NEG else STEER_OFFSETS_POS
 	local desiredAngle = math.atan2(desiredDir.Z, desiredDir.X)
 	local best: Vector3? = nil
 	local bestSepSq = currentSepSq
@@ -1252,8 +1954,10 @@ local function pickAvoidanceStep(
 			continue
 		end
 
-		local sepSq = nearestOccupantSeparationSq(unitId, candidate.X, candidate.Z, occupants, ignoreUnitId)
+		local sepSq =
+			nearestOccupantSeparationSq(unitId, candidate.X, candidate.Z, occupants, ignoreUnitId, skipPushable)
 		if sepSq >= UNIT_SPACING_SQ then
+			unitSteerSign[unitId] = if offset >= 0 then 1 else -1
 			return candidate
 		end
 
@@ -1263,68 +1967,204 @@ local function pickAvoidanceStep(
 			best = candidate
 			bestSepSq = sepSq
 			bestAlignment = alignment
+			unitSteerSign[unitId] = if offset >= 0 then 1 else -1
 		elseif math.abs(sepSq - bestSepSq) <= 1e-4 and alignment > bestAlignment then
 			best = candidate
 			bestAlignment = alignment
+			unitSteerSign[unitId] = if offset >= 0 then 1 else -1
 		end
 	end
 
+	-- 전진 성분이 거의 없는 겹침 보정은 좌우 와리가리만 만듭니다.
+	if best ~= nil then
+		local forward = (best.X - current.X) * desiredDir.X + (best.Z - current.Z) * desiredDir.Z
+		if forward < stepDistance * 0.25 then
+			return nil
+		end
+	end
 	return best
 end
 
--- 목표로 가는 전방 경로를 가로막는 점유 유닛 Id. 가까운 순.
-function MovementService.findBlockingOccupantIds(
+local CLUSTER_LINK_DIST_SQ = (UNIT_SPACING * 2.15) * (UNIT_SPACING * 2.15)
+local GOAL_SHIFT_RECOMPUTE = 2
+
+local function collectDetourCluster(
 	unitId: number,
 	position: Vector3,
 	goal: Vector3,
 	occupants: { Occupant },
 	ignoreUnitId: number?
-): { number }
-	local dxGoal = goal.X - position.X
-	local dzGoal = goal.Z - position.Z
-	local goalDist = math.sqrt(dxGoal * dxGoal + dzGoal * dzGoal)
-	if goalDist < 1e-4 then
+): { Occupant }
+	local blockingIds = collectBlockingOccupantIds(unitId, position, goal, occupants, ignoreUnitId, math.huge)
+	if #blockingIds == 0 then
 		return {}
 	end
 
-	local dirX = dxGoal / goalDist
-	local dirZ = dzGoal / goalDist
-	local lookAhead = math.min(BLOCKER_LOOKAHEAD, goalDist)
-	local ranked: { { Id: number, DistSq: number } } = {}
+	local inCluster: { [number]: boolean } = {}
+	for _, id in blockingIds do
+		inCluster[id] = true
+	end
 
-	for _, occupant in occupants do
-		if occupant.Id == unitId or occupant.Id == ignoreUnitId then
-			continue
+	local changed = true
+	while changed do
+		changed = false
+		for _, occupant in occupants do
+			if occupant.Id == unitId or occupant.Id == ignoreUnitId or inCluster[occupant.Id] then
+				continue
+			end
+			for _, other in occupants do
+				if not inCluster[other.Id] then
+					continue
+				end
+				if distanceSquaredXZ(occupant.X, occupant.Z, other.X, other.Z) <= CLUSTER_LINK_DIST_SQ then
+					inCluster[occupant.Id] = true
+					changed = true
+					break
+				end
+			end
 		end
+	end
 
+	local cluster: { Occupant } = {}
+	for _, occupant in occupants do
+		if inCluster[occupant.Id] then
+			table.insert(cluster, occupant)
+		end
+	end
+	return cluster
+end
+
+local function computeDetourWaypoint(
+	unitId: number,
+	position: Vector3,
+	goal: Vector3,
+	occupants: { Occupant },
+	ignoreUnitId: number?,
+	requireWalkable: boolean
+): Vector3?
+	local cluster = collectDetourCluster(unitId, position, goal, occupants, ignoreUnitId)
+	if #cluster == 0 then
+		return nil
+	end
+
+	local dx = goal.X - position.X
+	local dz = goal.Z - position.Z
+	local dist = math.sqrt(dx * dx + dz * dz)
+	if dist < DETOUR_ARRIVE then
+		return nil
+	end
+
+	local dirX = dx / dist
+	local dirZ = dz / dist
+	local perpX = -dirZ
+	local perpZ = dirX
+
+	local minLat = math.huge
+	local maxLat = -math.huge
+	local maxFwd = 0
+	for _, occupant in cluster do
 		local ox = occupant.X - position.X
 		local oz = occupant.Z - position.Z
-		local forward = ox * dirX + oz * dirZ
-		if forward <= 0 or forward > lookAhead then
-			continue
+		local fwd = ox * dirX + oz * dirZ
+		local lat = ox * perpX + oz * perpZ
+		if lat < minLat then
+			minLat = lat
 		end
-
-		local distSq = ox * ox + oz * oz
-		local lateralSq = distSq - forward * forward
-		if lateralSq >= UNIT_SPACING_SQ then
-			continue
+		if lat > maxLat then
+			maxLat = lat
 		end
-
-		table.insert(ranked, { Id = occupant.Id, DistSq = distSq })
+		if fwd > maxFwd then
+			maxFwd = fwd
+		end
 	end
 
-	table.sort(ranked, function(a, b)
-		if a.DistSq == b.DistSq then
-			return a.Id < b.Id
-		end
-		return a.DistSq < b.DistSq
-	end)
-
-	local ids: { number } = {}
-	for _, entry in ranked do
-		table.insert(ids, entry.Id)
+	local sign = unitSteerSign[unitId]
+	if sign ~= 1 and sign ~= -1 then
+		sign = if math.abs(minLat) <= math.abs(maxLat) then -1 else 1
+		unitSteerSign[unitId] = sign
 	end
-	return ids
+
+	local along = math.min(dist, math.max(UNIT_SPACING, maxFwd + UNIT_SPACING * 0.35))
+
+	local function tryWaypoint(trySign: number, tryAlong: number): Vector3?
+		local lat = if trySign < 0 then minLat - DETOUR_SIDE_MARGIN else maxLat + DETOUR_SIDE_MARGIN
+		local waypoint = Vector3.new(
+			position.X + dirX * tryAlong + perpX * lat,
+			position.Y,
+			position.Z + dirZ * tryAlong + perpZ * lat
+		)
+		if requireWalkable and not MovementService.isWalkablePosition(waypoint) then
+			return nil
+		end
+		if requireWalkable and not MovementService.canWalkDirectly(position, waypoint) then
+			return nil
+		end
+		if nearestOccupantSeparationSq(unitId, waypoint.X, waypoint.Z, occupants, ignoreUnitId) < UNIT_SPACING_SQ then
+			return nil
+		end
+		return waypoint
+	end
+
+	local waypoint = tryWaypoint(sign, along)
+	if waypoint == nil then
+		local flipped = -sign
+		waypoint = tryWaypoint(flipped, along)
+		if waypoint ~= nil then
+			unitSteerSign[unitId] = flipped
+		end
+	end
+	if waypoint == nil then
+		waypoint = tryWaypoint(sign, UNIT_SPACING * 0.5)
+	end
+	if waypoint == nil then
+		waypoint = tryWaypoint(-sign, UNIT_SPACING * 0.5)
+	end
+	return waypoint
+end
+
+local function resolveSteerGoal(
+	unitId: number,
+	position: Vector3,
+	goal: Vector3,
+	occupants: { Occupant },
+	ignoreUnitId: number?,
+	requireWalkable: boolean
+): Vector3
+	local blocking = collectBlockingOccupantIds(unitId, position, goal, occupants, ignoreUnitId, math.huge)
+	if #blocking == 0 then
+		unitDetours[unitId] = nil
+		return goal
+	end
+
+	local existing = unitDetours[unitId]
+	if existing ~= nil then
+		local goalShiftSq = distanceSquaredXZ(goal.X, goal.Z, existing.GoalX, existing.GoalZ)
+		local atWaypoint = distanceSquaredXZ(position.X, position.Z, existing.X, existing.Z)
+			<= DETOUR_ARRIVE * DETOUR_ARRIVE
+		if not atWaypoint and goalShiftSq <= GOAL_SHIFT_RECOMPUTE * GOAL_SHIFT_RECOMPUTE then
+			return Vector3.new(existing.X, position.Y, existing.Z)
+		end
+		unitDetours[unitId] = nil
+	end
+
+	local waypoint = computeDetourWaypoint(unitId, position, goal, occupants, ignoreUnitId, requireWalkable)
+	if waypoint == nil then
+		if existing ~= nil and not (
+			distanceSquaredXZ(position.X, position.Z, existing.X, existing.Z) <= DETOUR_ARRIVE * DETOUR_ARRIVE
+		) then
+			unitDetours[unitId] = existing
+			return Vector3.new(existing.X, position.Y, existing.Z)
+		end
+		return goal
+	end
+
+	unitDetours[unitId] = {
+		X = waypoint.X,
+		Z = waypoint.Z,
+		GoalX = goal.X,
+		GoalZ = goal.Z,
+	}
+	return waypoint
 end
 
 -- goal 방향으로 speed*dt 만큼 이동. Walk 이면 강/다리 검사.
@@ -1337,7 +2177,10 @@ function MovementService.stepToward(
 	moveType: Enums.MoveType,
 	occupants: { Occupant }?,
 	unitId: number?,
-	ignoreUnitId: number?
+	ignoreUnitId: number?,
+	contactPushes: { [number]: Vector3 }?,
+	impassableCenter: Vector3?,
+	impassableRadius: number?
 ): Vector3
 	local current = position
 	local requireWalkable = moveType == Enums.MoveType.Walk
@@ -1346,6 +2189,9 @@ function MovementService.stepToward(
 	end
 
 	local flatGoal = Vector3.new(goal.X, current.Y, goal.Z)
+	if occupants ~= nil and unitId ~= nil then
+		flatGoal = resolveSteerGoal(unitId, current, flatGoal, occupants, ignoreUnitId, requireWalkable)
+	end
 	local toGoal = flatGoal - current
 	local distance = toGoal.Magnitude
 	local stepDistance = speed * deltaTime
@@ -1366,9 +2212,17 @@ function MovementService.stepToward(
 	end
 
 	if occupants ~= nil and unitId ~= nil then
-		local directSepSq =
-			nearestOccupantSeparationSq(unitId, nextPosition.X, nextPosition.Z, occupants, ignoreUnitId)
-		if directSepSq < UNIT_SPACING_SQ then
+		local avoidThresholdSq = if unitAvoiding[unitId] then AVOID_EXIT_SPACING_SQ else UNIT_SPACING_SQ
+		local unpushableSepSq = nearestOccupantSeparationSq(
+			unitId,
+			nextPosition.X,
+			nextPosition.Z,
+			occupants,
+			ignoreUnitId,
+			true
+		)
+		if unpushableSepSq < avoidThresholdSq then
+			unitAvoiding[unitId] = true
 			local avoided = pickAvoidanceStep(
 				unitId,
 				current,
@@ -1376,12 +2230,104 @@ function MovementService.stepToward(
 				stepDistance,
 				requireWalkable,
 				occupants,
-				ignoreUnitId
+				ignoreUnitId,
+				true
 			)
-			if avoided ~= nil then
-				return avoided
+			if avoided == nil then
+				return current
 			end
-			return current
+			nextPosition = avoided
+		else
+			unitAvoiding[unitId] = nil
+			if unitDetours[unitId] == nil then
+				unitSteerSign[unitId] = nil
+			end
+		end
+
+		local pushes = contactPushes or {}
+		local stepX = nextPosition.X - current.X
+		local stepZ = nextPosition.Z - current.Z
+		if
+			not tryApplyContactPushes(
+				unitId,
+				nextPosition.X,
+				nextPosition.Z,
+				stepX,
+				stepZ,
+				occupants,
+				ignoreUnitId,
+				requireWalkable,
+				current.Y,
+				pushes,
+				impassableCenter,
+				impassableRadius
+			)
+		then
+			local yielded = tryYieldAroundNewerAllies(
+				unitId,
+				current,
+				stepX,
+				stepZ,
+				occupants,
+				ignoreUnitId,
+				requireWalkable,
+				impassableCenter,
+				impassableRadius
+			)
+			if yielded ~= nil then
+				local yieldStepX = yielded.X - current.X
+				local yieldStepZ = yielded.Z - current.Z
+				tryApplyContactPushes(
+					unitId,
+					yielded.X,
+					yielded.Z,
+					yieldStepX,
+					yieldStepZ,
+					occupants,
+					ignoreUnitId,
+					requireWalkable,
+					current.Y,
+					pushes,
+					impassableCenter,
+					impassableRadius
+				)
+				return yielded
+			end
+			unitAvoiding[unitId] = true
+			local packedAvoid = pickAvoidanceStep(
+				unitId,
+				current,
+				desiredDir,
+				stepDistance,
+				requireWalkable,
+				occupants,
+				ignoreUnitId,
+				false
+			)
+			if packedAvoid == nil then
+				return current
+			end
+			local avoidStepX = packedAvoid.X - current.X
+			local avoidStepZ = packedAvoid.Z - current.Z
+			if
+				not tryApplyContactPushes(
+					unitId,
+					packedAvoid.X,
+					packedAvoid.Z,
+					avoidStepX,
+					avoidStepZ,
+					occupants,
+					ignoreUnitId,
+					requireWalkable,
+					current.Y,
+					pushes,
+					impassableCenter,
+					impassableRadius
+				)
+			then
+				return current
+			end
+			return packedAvoid
 		end
 	end
 
@@ -1394,7 +2340,8 @@ local function stepWalkToward(
 	goal: Vector3,
 	speed: number,
 	deltaTime: number,
-	occupants: { Occupant }
+	occupants: { Occupant },
+	contactPushes: { [number]: Vector3 }?
 ): Vector3
 	return MovementService.stepToward(
 		position,
@@ -1403,7 +2350,9 @@ local function stepWalkToward(
 		deltaTime,
 		Enums.MoveType.Walk,
 		occupants,
-		unitId
+		unitId,
+		nil,
+		contactPushes
 	)
 end
 
@@ -1418,7 +2367,8 @@ function MovementService.stepCombatWalk(
 	deltaTime: number,
 	targetPosition: Vector3?,
 	inAttackRange: boolean,
-	occupants: { Occupant }?
+	occupants: { Occupant }?,
+	contactPushes: { [number]: Vector3 }?
 ): Vector3
 	if not MovementService.isWalkablePosition(position) then
 		position = clampToWalkablePosition(position)
@@ -1439,7 +2389,7 @@ function MovementService.stepCombatWalk(
 		unitLaneEnded[unitId] = nil
 		local separatedGoal =
 			MovementService.resolveSeparationGoal(unitId, targetPosition, separationOccupants, true)
-		return stepWalkToward(unitId, position, separatedGoal, speed, deltaTime, separationOccupants)
+		return stepWalkToward(unitId, position, separatedGoal, speed, deltaTime, separationOccupants, contactPushes)
 	end
 
 	MovementService.registerUnitPathOrigin(unitId, position, nil, teamType)
@@ -1493,7 +2443,8 @@ function MovementService.stepCombatWalk(
 				Vector3.new(nextBridgeNode.X, position.Y, nextBridgeNode.Z),
 				speed,
 				deltaTime,
-				separationOccupants
+				separationOccupants,
+				contactPushes
 			)
 		elseif bridgeRoute ~= nil then
 			unitPendingBridgeRoutes[unitId] = nil
@@ -1507,7 +2458,15 @@ function MovementService.stepCombatWalk(
 			nodeGoalPosition = Vector3.new(nodeGoal.X, position.Y, nodeGoal.Z)
 			separatedNodeGoal =
 				MovementService.resolveSeparationGoal(unitId, nodeGoalPosition, separationOccupants, true)
-			return stepWalkToward(unitId, position, separatedNodeGoal, speed, deltaTime, separationOccupants)
+			return stepWalkToward(
+				unitId,
+				position,
+				separatedNodeGoal,
+				speed,
+				deltaTime,
+				separationOccupants,
+				contactPushes
+			)
 		end
 
 		-- 모든 레인의 전진 Node 중 현재 위치에서 가장 가까운 것을 다음 목표로 사용
@@ -1528,7 +2487,15 @@ function MovementService.stepCombatWalk(
 			MovementService.resolveSeparationGoal(unitId, nodeGoalPosition, separationOccupants, true)
 	end
 
-	return stepWalkToward(unitId, position, separatedNodeGoal, speed, deltaTime, separationOccupants)
+	return stepWalkToward(
+		unitId,
+		position,
+		separatedNodeGoal,
+		speed,
+		deltaTime,
+		separationOccupants,
+		contactPushes
+	)
 end
 
 function MovementService.init()
@@ -1546,6 +2513,10 @@ function MovementService.init()
 	table.clear(reservedSlots)
 	table.clear(attackSlots)
 	table.clear(attackSlotOwners)
+	table.clear(unitAvoiding)
+	table.clear(unitSteerSign)
+	table.clear(unitPushSide)
+	table.clear(unitDetours)
 	riverZone = nil
 	walkZonesBound = false
 	walkZonesBindWarned = false

@@ -19,8 +19,6 @@ local isRunning = false
 local isMatchActive = false
 local matchStartClock = 0
 
-local FEVER_REGEN_MULTIPLIER = 2
-
 local function clampEnergy(amount: number): number
 	return math.clamp(amount, Constants.Energy.Min, Constants.Energy.Max)
 end
@@ -61,18 +59,11 @@ function CostManager.cleanupPlayer(player: Player)
 end
 
 local function getRegenPerSecond(): number
-	local baseRegen = Constants.Energy.RegenPerSecond
-
 	if not isMatchActive then
-		return baseRegen
+		return 0
 	end
 
-	local elapsedSeconds = os.clock() - matchStartClock
-	if elapsedSeconds >= Constants.Match.FeverStartSeconds then
-		return baseRegen * FEVER_REGEN_MULTIPLIER
-	end
-
-	return baseRegen
+	return Constants.Energy.RegenPerSecond
 end
 
 function CostManager.startMatch()
@@ -103,10 +94,16 @@ local function regenerateEnergy()
 	end
 end
 
-local function startEnergyRegen()
+local function stopEnergyRegen()
+	isRunning = false
 	if regenThread ~= nil then
-		return
+		task.cancel(regenThread)
+		regenThread = nil
 	end
+end
+
+local function startEnergyRegen()
+	stopEnergyRegen()
 
 	isRunning = true
 	regenThread = task.spawn(function()
@@ -121,14 +118,9 @@ local connectionsBound = false
 
 function CostManager.init()
 	table.clear(playerEnergy)
-	isRunning = false
 	isMatchActive = false
 	matchStartClock = 0
-
-	if regenThread ~= nil then
-		task.cancel(regenThread)
-		regenThread = nil
-	end
+	stopEnergyRegen()
 
 	if not connectionsBound then
 		connectionsBound = true

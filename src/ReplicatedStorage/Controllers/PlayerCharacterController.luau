@@ -31,9 +31,14 @@ local function getMatchState(): Folder?
 	return nil
 end
 
-local function readMatchActive(): boolean
+local function readInGame(): boolean
 	local matchState = getMatchState()
-	return matchState ~= nil and matchState:GetAttribute("IsMatchActive") == true
+	if matchState == nil then
+		return false
+	end
+
+	local phase = matchState:GetAttribute("MatchPhase")
+	return phase == "Preparation" or phase == "Playing"
 end
 
 local function markPlasmaInstance(instance: Instance)
@@ -263,11 +268,11 @@ local function bindMatchState()
 		return
 	end
 
-	isMatchActive = readMatchActive()
+	isMatchActive = readInGame()
 	refreshCharacterAppearance()
 
-	matchState:GetAttributeChangedSignal("IsMatchActive"):Connect(function()
-		isMatchActive = readMatchActive()
+	matchState:GetAttributeChangedSignal("MatchPhase"):Connect(function()
+		isMatchActive = readInGame()
 		refreshCharacterAppearance()
 	end)
 end

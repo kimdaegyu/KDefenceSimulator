@@ -13,6 +13,14 @@ export type EnergyConstants = {
 export type MatchConstants = {
 	DurationSeconds: number,
 	FeverStartSeconds: number,
+	-- Workspace.Map 및 필수 자식을 기다리는 최대 시간 (초). 항목마다 따로 기다리지 않습니다.
+	MapLoadTimeoutSeconds: number,
+	-- 인게임 진입 후 Ready 큐 전까지 화면 반투명만 유지하는 시간 (초)
+	PrepOverlaySeconds: number,
+	-- Ready 큐 표시 시간 (초)
+	PrepReadySeconds: number,
+	-- GO! 큐 표시 시간 (초). 종료 직후 3분 타이머가 시작됩니다.
+	PrepGoSeconds: number,
 }
 
 export type UnitConstants = {
@@ -62,7 +70,17 @@ Constants.Energy = {
 Constants.Match = {
 	DurationSeconds = 180,
 	FeverStartSeconds = 120,
+	MapLoadTimeoutSeconds = 10,
+	PrepOverlaySeconds = 3,
+	PrepReadySeconds = 2,
+	PrepGoSeconds = 1,
 } :: MatchConstants
+
+function Constants.getMatchPreparationDurationSeconds(): number
+	return Constants.Match.PrepOverlaySeconds
+		+ Constants.Match.PrepReadySeconds
+		+ Constants.Match.PrepGoSeconds
+end
 
 Constants.Unit = {
 	TemporaryLevel = 11,

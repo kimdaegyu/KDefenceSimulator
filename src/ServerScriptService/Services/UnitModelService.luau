@@ -8,6 +8,7 @@ local InsertService = game:GetService("InsertService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -28,10 +29,30 @@ local pendingAccessoryDescriptions: { [Model]: HumanoidDescription? } = {}
 local GROUND_RAY_ORIGIN_Y = 200
 local GROUND_RAY_DISTANCE = 400
 local GROUND_FALLBACK_Y = 5
+-- 풀 템플릿 예열 시 Workspace 에 잠깐 올릴 때 카메라에 보이지 않는 스테이징 위치
+local POOL_STAGING_SURFACE_Y = -2048
+local POOL_STAGING_GRID_SPACING = 8
 local SUMMON_POSITION_FOLDER_NAME = "SummonPosition"
 local GROUND_FOLDER_NAME = "Ground"
 local NO_SPAWN_ZONE_FOLDER_NAME = "NoSpawnZone"
 local PLACEMENT_QUERY_FOLDER_NAME = "PlacementQuery"
+local TEMPLATE_ROOT_NAME = "UnitModelTemplates"
+local POOL_IDLE_ROOT_NAME = "UnitModelPool"
+local TEMPLATE_MODEL_NAME = "Template"
+local POOL_READY_ATTRIBUTE = "PoolReady"
+local POOL_WARM_CONCURRENCY = 4
+local POOL_MAX_IDLE_PER_UNIT = 12
+
+type PoolEntry = {
+	Template: Model,
+	Idle: { Model },
+}
+
+local unitModelPools: { [number]: PoolEntry } = {}
+local poolWarmCompleted = 0
+local poolWarmTarget = 0
+local templateRoot: Folder? = nil
+local poolIdleRoot: Folder? = nil
 
 local function getUnitsFolder(): Folder
 	if unitsFolder == nil then
@@ -47,6 +68,63 @@ local function getUnitsFolder(): Folder
 	end
 
 	return unitsFolder :: Folder
+end
+
+local function getTemplateRoot(): Folder
+	if templateRoot ~= nil and templateRoot.Parent ~= nil then
+		return templateRoot
+	end
+
+	local existing = ServerStorage:FindFirstChild(TEMPLATE_ROOT_NAME)
+	if existing ~= nil and existing:IsA("Folder") then
+		templateRoot = existing
+		return existing
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = TEMPLATE_ROOT_NAME
+	folder.Parent = ServerStorage
+	templateRoot = folder
+	return folder
+end
+
+local function getPoolIdleRoot(): Folder
+	if poolIdleRoot ~= nil and poolIdleRoot.Parent ~= nil then
+		return poolIdleRoot
+	end
+
+	local existing = ServerStorage:FindFirstChild(POOL_IDLE_ROOT_NAME)
+	if existing ~= nil and existing:IsA("Folder") then
+		poolIdleRoot = existing
+		return existing
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = POOL_IDLE_ROOT_NAME
+	folder.Parent = ServerStorage
+	poolIdleRoot = folder
+	return folder
+end
+
+local function getUnitTypeFolder(parent: Folder, unitId: number): Folder
+	local name = tostring(unitId)
+	local existing = parent:FindFirstChild(name)
+	if existing ~= nil and existing:IsA("Folder") then
+		return existing
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = name
+	folder.Parent = parent
+	return folder
+end
+
+local function getPoolStagingPosition(unitId: number): (number, number, number)
+	local column = unitId % 32
+	local row = math.floor(unitId / 32)
+	local standX = column * POOL_STAGING_GRID_SPACING
+	local standZ = row * POOL_STAGING_GRID_SPACING
+	return standX, standZ, POOL_STAGING_SURFACE_Y
 end
 
 local function toAssetUrl(assetId: number): string
@@ -975,7 +1053,7 @@ function UnitModelService.placeUnitOnGround(
 	alignFeetToSurface(model, standX, standZ, yawDegrees, getMapGroundSurfaceY(standX, standZ))
 end
 
-function UnitModelService.createUnitModel(unitId: number, instanceId: number): Model?
+local function createUnitModelInternal(unitId: number, instanceId: number): Model?
 	local modelStats = UnitModelData.getModel(unitId)
 	if modelStats == nil then
 		warn(`[UnitModelService] No model data for unit '{unitId}'.`)
@@ -1003,6 +1081,179 @@ function UnitModelService.createUnitModel(unitId: number, instanceId: number): M
 	end
 
 	return model
+end
+
+local function resetPooledModelRuntime(model: Model)
+	model:SetAttribute("UnitState", Enums.UnitState.Idle)
+	model:SetAttribute("AttackSwing", 0)
+	model:SetAttribute("TeamType", nil)
+	model:SetAttribute("Health", nil)
+	model:SetAttribute("MaxHealth", nil)
+	model:SetAttribute("MoveSpeed", nil)
+	model:SetAttribute("UnitLevel", nil)
+	model:SetAttribute("MoveType", nil)
+	model:SetAttribute("IsLanded", nil)
+	recoilUntilClock[model] = nil
+	freezeUnitPhysics(model)
+
+	local motor = getHandGrip(model)
+	if motor ~= nil then
+		motor.C0 = getRestGripC0(motor)
+	end
+end
+
+local function acquirePooledModel(unitId: number, instanceId: number): Model?
+	local entry = unitModelPools[unitId]
+	if entry == nil then
+		return nil
+	end
+
+	local model = table.remove(entry.Idle)
+	if model == nil then
+		model = entry.Template:Clone()
+	end
+
+	model.Name = tostring(instanceId)
+	model:SetAttribute("InstanceId", instanceId)
+	resetPooledModelRuntime(model)
+	return model
+end
+
+local function releasePooledModel(model: Model)
+	local unitType = model:GetAttribute("UnitType")
+	if typeof(unitType) ~= "number" then
+		model:Destroy()
+		return
+	end
+
+	local entry = unitModelPools[unitType]
+	if entry == nil then
+		model:Destroy()
+		return
+	end
+
+	if #entry.Idle >= POOL_MAX_IDLE_PER_UNIT then
+		model:Destroy()
+		return
+	end
+
+	resetPooledModelRuntime(model)
+	model.Name = "Pooled"
+	model:SetAttribute("InstanceId", 0)
+	model.Parent = getUnitTypeFolder(getPoolIdleRoot(), unitType)
+	table.insert(entry.Idle, model)
+end
+
+local function warmUnitTemplate(unitId: number): boolean
+	if unitModelPools[unitId] ~= nil then
+		return true
+	end
+
+	if UnitModelData.getModel(unitId) == nil then
+		warn(`[UnitModelService] No model data for pool warm unit '{unitId}'.`)
+		return false
+	end
+
+	local model = createUnitModelInternal(unitId, 0)
+	if model == nil then
+		return false
+	end
+
+	local stagingX, stagingZ, stagingY = getPoolStagingPosition(unitId)
+	UnitModelService.publishUnitModel(model, stagingX, stagingZ, 0, stagingY)
+	model.Name = TEMPLATE_MODEL_NAME
+	model:SetAttribute("InstanceId", 0)
+	model:SetAttribute(POOL_READY_ATTRIBUTE, true)
+	model.Parent = getUnitTypeFolder(getTemplateRoot(), unitId)
+
+	unitModelPools[unitId] = {
+		Template = model,
+		Idle = {},
+	}
+
+	return true
+end
+
+function UnitModelService.createUnitModel(unitId: number, instanceId: number): Model?
+	local pooled = acquirePooledModel(unitId, instanceId)
+	if pooled ~= nil then
+		return pooled
+	end
+
+	return createUnitModelInternal(unitId, instanceId)
+end
+
+function UnitModelService.isPoolReady(unitId: number): boolean
+	return unitModelPools[unitId] ~= nil
+end
+
+function UnitModelService.waitForPoolReady(unitIds: { number }, timeoutSeconds: number?): boolean
+	if #unitIds == 0 then
+		return true
+	end
+
+	local timeout = timeoutSeconds or 120
+	local deadline = os.clock() + timeout
+
+	while os.clock() < deadline do
+		local allReady = true
+		for _, unitId in unitIds do
+			if unitModelPools[unitId] == nil then
+				allReady = false
+				break
+			end
+		end
+		if allReady then
+			return true
+		end
+		task.wait(0.05)
+	end
+
+	warn("[UnitModelService] Pool warm timed out; falling back to direct model creation.")
+	return false
+end
+
+function UnitModelService.warmPool(unitIds: { number }?)
+	local ids = unitIds
+	if ids == nil then
+		ids = UnitModelData.getAllModelIds()
+	end
+
+	if #ids == 0 then
+		return
+	end
+
+	local startedAt = os.clock()
+	local queue = table.clone(ids)
+	poolWarmTarget = #queue
+	poolWarmCompleted = 0
+
+	local function worker()
+		while true do
+			local unitId = table.remove(queue, 1)
+			if unitId == nil then
+				break
+			end
+
+			if unitModelPools[unitId] == nil then
+				warmUnitTemplate(unitId)
+			end
+			poolWarmCompleted += 1
+		end
+	end
+
+	local workerCount = math.min(POOL_WARM_CONCURRENCY, #ids)
+	for _ = 1, workerCount do
+		task.spawn(worker)
+	end
+
+	while poolWarmCompleted < poolWarmTarget do
+		task.wait()
+	end
+
+	print(
+		`[UnitModelService] Pool warmed {poolWarmCompleted}/{poolWarmTarget} templates in {string.format("%.2f", os.clock() - startedAt)}s`
+	)
 end
 
 function UnitModelService.publishUnitModel(
@@ -1045,7 +1296,7 @@ function UnitModelService.publishUnitModel(
 	end
 
 	-- ApplyDescription 이 Tool 을 지울 수 있어 액세서리 적용 뒤에 권총을 붙입니다.
-	if modelStats ~= nil then
+	if modelStats ~= nil and getHandGrip(model) == nil then
 		attachHandTools(model, modelStats.AccessoryIDs)
 	end
 
@@ -1134,7 +1385,17 @@ function UnitModelService.spawnUnitModel(unitId: number, position: Vector3, inst
 end
 
 function UnitModelService.destroyUnitModel(model: Model?)
-	if model and model.Parent then
+	if model == nil then
+		return
+	end
+
+	local unitType = model:GetAttribute("UnitType")
+	if typeof(unitType) == "number" and unitModelPools[unitType] ~= nil then
+		releasePooledModel(model)
+		return
+	end
+
+	if model.Parent ~= nil then
 		model:Destroy()
 	end
 end

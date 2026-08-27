@@ -37,6 +37,7 @@ local deckUnitIds: { number } = {}
 local lastDisplayedSecond: number? = nil
 local hasShownMatchHud = false
 local isMatchResultPlaying = false
+local kickoffGeneration = 0
 local cardPressedListeners: { (index: number, input: InputObject) -> () } = {}
 
 local function getPlaceableUnitIds(): { number }
@@ -131,6 +132,112 @@ local function getWinner(): Enums.TeamType?
 	end
 
 	return Enums.parseTeamType(value)
+end
+
+local function getMatchPhase(): string?
+	local matchState = getMatchState()
+	if matchState == nil then
+		return nil
+	end
+
+	local phase = matchState:GetAttribute("MatchPhase")
+	if typeof(phase) ~= "string" or phase == "" then
+		return nil
+	end
+
+	return phase
+end
+
+local function getPrepStartUnix(): number?
+	local matchState = getMatchState()
+	if matchState == nil then
+		return nil
+	end
+
+	local startUnix = matchState:GetAttribute("MatchPrepStartUnix")
+	if typeof(startUnix) ~= "number" or startUnix <= 0 then
+		return nil
+	end
+
+	return startUnix
+end
+
+local function waitUntilUnix(generation: number, unixTime: number): boolean
+	while TimeUtil.getCurrentUnixTime() < unixTime do
+		if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
+			return false
+		end
+		task.wait()
+	end
+
+	return generation == kickoffGeneration and getMatchPhase() == Enums.MatchPhase.Preparation
+end
+
+local function hideKickoffUi()
+	local currentHud = hud
+	if currentHud ~= nil then
+		currentHud.hideKickoff()
+	end
+	if not isMatchResultPlaying then
+		CameraController.setInputLocked(false)
+	end
+end
+
+local function beginKickoffSequence(player: Player)
+	if getMatchPhase() ~= Enums.MatchPhase.Preparation then
+		return
+	end
+
+	local currentHud = hud
+	if currentHud == nil then
+		return
+	end
+
+	kickoffGeneration += 1
+	local generation = kickoffGeneration
+	currentHud.showKickoffOverlay()
+	CameraController.setInputLocked(true)
+
+	task.spawn(function()
+		local startUnix = getPrepStartUnix() or TimeUtil.getCurrentUnixTime()
+		local readyAt = startUnix + Constants.Match.PrepOverlaySeconds
+		local goAt = readyAt + Constants.Match.PrepReadySeconds
+		local endAt = goAt + Constants.Match.PrepGoSeconds
+		local now = TimeUtil.getCurrentUnixTime()
+
+		if now < goAt then
+			if now < readyAt and not waitUntilUnix(generation, readyAt) then
+				return
+			end
+			if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
+				return
+			end
+			currentHud.playKickoffCue(
+				"Ready",
+				Localization.getTextAsync(LocalizationKeys.UI.HUD.Ready, player)
+			)
+			if not waitUntilUnix(generation, goAt) then
+				return
+			end
+		end
+
+		if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
+			return
+		end
+
+		currentHud.playKickoffCue(
+			"Go",
+			Localization.getTextAsync(LocalizationKeys.UI.HUD.Go, player)
+		)
+
+		if not waitUntilUnix(generation, endAt) then
+			return
+		end
+
+		if generation == kickoffGeneration then
+			hideKickoffUi()
+		end
+	end)
 end
 
 local function showMatchResultUi(player: Player)
@@ -285,6 +392,7 @@ function UIController.init()
 
 	hasShownMatchHud = false
 	lastDisplayedSecond = nil
+	kickoffGeneration += 1
 
 	local created = HudBuilder.create(playerGui)
 	hud = created
@@ -328,6 +436,9 @@ function UIController.init()
 
 		refreshStage(player)
 		refreshTimer()
+		if getMatchPhase() == Enums.MatchPhase.Preparation then
+			beginKickoffSequence(player)
+		end
 
 		matchState:GetAttributeChangedSignal("IsMatchActive"):Connect(function()
 			lastDisplayedSecond = nil
@@ -335,9 +446,20 @@ function UIController.init()
 			refreshTimer()
 			if isMatchActive() then
 				isMatchResultPlaying = false
+				kickoffGeneration += 1
+				hideKickoffUi()
 				CameraController.setInputLocked(false)
 			elseif hasShownMatchHud then
 				beginMatchResultSequence(player)
+			end
+		end)
+		matchState:GetAttributeChangedSignal("MatchPhase"):Connect(function()
+			local phase = getMatchPhase()
+			if phase == Enums.MatchPhase.Preparation then
+				beginKickoffSequence(player)
+			elseif phase == Enums.MatchPhase.Playing or phase == Enums.MatchPhase.Ended then
+				kickoffGeneration += 1
+				hideKickoffUi()
 			end
 		end)
 		matchState:GetAttributeChangedSignal("MatchResultPhase"):Connect(function()

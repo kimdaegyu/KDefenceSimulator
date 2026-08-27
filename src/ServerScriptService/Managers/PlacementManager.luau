@@ -106,7 +106,7 @@ function PlacementManager.canPlace(player: Player, unitId: number, position: Vec
 	if stats.ReqEnergy <= 0 then
 		return false
 	end
-	if not InGameService.isMatchActive() or player:GetAttribute("TeamType") ~= Enums.TeamType.Blue then
+	if not InGameService.isPlacementAllowed() or player:GetAttribute("TeamType") ~= Enums.TeamType.Blue then
 		return false
 	end
 	if not PlacementGeometryUtil.isFinitePosition(position) then
@@ -183,7 +183,7 @@ function PlacementManager.requestPlacement(
 		})
 
 		if spawnedUnit == nil then
-			model:Destroy()
+			UnitModelService.destroyUnitModel(model)
 			break
 		end
 		table.insert(spawnedUnits, spawnedUnit)

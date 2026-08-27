@@ -61,9 +61,14 @@ local function getMatchState(): Folder?
 	return nil
 end
 
-local function isMatchActive(): boolean
+local function isPlacementAllowed(): boolean
 	local matchState = getMatchState()
-	return matchState ~= nil and matchState:GetAttribute("IsMatchActive") == true
+	if matchState == nil then
+		return false
+	end
+
+	local phase = matchState:GetAttribute("MatchPhase")
+	return phase == "Preparation" or phase == "Playing"
 end
 
 local function getNoSpawnZoneMode(): PlacementGeometryUtil.NoSpawnZoneMode?
@@ -238,7 +243,7 @@ function PlacementController.cancelPlacement()
 end
 
 function PlacementController.startPlacement(unitId: number, deckIndex: number?)
-	if UnitData.getUnit(unitId) == nil or not isMatchActive() then
+	if UnitData.getUnit(unitId) == nil or not isPlacementAllowed() then
 		return
 	end
 
@@ -269,7 +274,7 @@ end
 
 local function beginCardInteraction(index: number, input: InputObject)
 	local unitId = UIController.getDeckUnitId(index)
-	if unitId == nil or not isMatchActive() then
+	if unitId == nil or not isPlacementAllowed() then
 		return
 	end
 
@@ -388,7 +393,7 @@ local function bindInput()
 		if not PlacementController.IsPlacing then
 			return
 		end
-		if not isMatchActive() then
+		if not isPlacementAllowed() then
 			PlacementController.cancelPlacement()
 			return
 		end
