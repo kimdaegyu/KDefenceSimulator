@@ -1,0 +1,3 @@
+*Sheet.csv text eol=crlf
+*Sheet.txt text eol=crlf
+src/localization/*.csv text eol=crlf

@@ -1,0 +1,15 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = crlf
+insert_final_newline = true
+
+[*Sheet.csv]
+charset = utf-8
+
+[*Sheet.txt]
+charset = utf-8
+
+[src/localization/*.csv]
+charset = utf-8
