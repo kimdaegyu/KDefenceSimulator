@@ -73,6 +73,19 @@ export type SettingsData = {
 	ShowDamageText: boolean,
 }
 
+export type DeckData = {
+	MainTower: number,
+	SubTower: number,
+	UnitSlot1: number,
+	UnitSlot2: number,
+	UnitSlot3: number,
+	UnitSlot4: number,
+	UnitSlot5: number,
+	UnitSlot6: number,
+	UnitSlot7: number,
+	UnitSlot8: number,
+}
+
 export type PlayerData = {
 	Version: number,
 	Account: AccountData,
@@ -81,6 +94,7 @@ export type PlayerData = {
 	Units: UnitsData,
 	Pass: PassProgress,
 	Settings: SettingsData,
+	Deck: DeckData,
 }
 
 local UNIT_KEY_PREFIX = "Unit_"
@@ -93,6 +107,54 @@ local PlayerDataSchema = {}
 	변환 함수를 함께 추가하세요.
 ]]
 PlayerDataSchema.VERSION = 1
+
+local STARTER_UNIT_IDS = { 101, 102, 103, 104, 105, 106, 107, 108 }
+
+local DEFAULT_UNIT_RECORD: UnitRecord = {
+	Level = 1,
+	TotalFragments = 0,
+	RemainingFragments = 0,
+}
+
+local DEFAULT_STARTER_DECK: DeckData = {
+	MainTower = 1,
+	SubTower = 2,
+	UnitSlot1 = 101,
+	UnitSlot2 = 102,
+	UnitSlot3 = 103,
+	UnitSlot4 = 104,
+	UnitSlot5 = 105,
+	UnitSlot6 = 106,
+	UnitSlot7 = 107,
+	UnitSlot8 = 108,
+}
+
+function PlayerDataSchema.hasAnyUnits(data: PlayerData): boolean
+	return next(data.Units) ~= nil
+end
+
+function PlayerDataSchema.grantStarterContent(data: PlayerData)
+	for _, unitId in STARTER_UNIT_IDS do
+		data.Units[PlayerDataSchema.unitKey(unitId)] = {
+			Level = DEFAULT_UNIT_RECORD.Level,
+			TotalFragments = DEFAULT_UNIT_RECORD.TotalFragments,
+			RemainingFragments = DEFAULT_UNIT_RECORD.RemainingFragments,
+		}
+	end
+
+	data.Deck = {
+		MainTower = DEFAULT_STARTER_DECK.MainTower,
+		SubTower = DEFAULT_STARTER_DECK.SubTower,
+		UnitSlot1 = DEFAULT_STARTER_DECK.UnitSlot1,
+		UnitSlot2 = DEFAULT_STARTER_DECK.UnitSlot2,
+		UnitSlot3 = DEFAULT_STARTER_DECK.UnitSlot3,
+		UnitSlot4 = DEFAULT_STARTER_DECK.UnitSlot4,
+		UnitSlot5 = DEFAULT_STARTER_DECK.UnitSlot5,
+		UnitSlot6 = DEFAULT_STARTER_DECK.UnitSlot6,
+		UnitSlot7 = DEFAULT_STARTER_DECK.UnitSlot7,
+		UnitSlot8 = DEFAULT_STARTER_DECK.UnitSlot8,
+	}
+end
 
 function PlayerDataSchema.unitKey(unitId: number): string
 	return UNIT_KEY_PREFIX .. tostring(unitId)
@@ -137,6 +199,18 @@ function PlayerDataSchema.createDefault(): PlayerData
 			BGMVolume = 1.0,
 			SFXVolume = 1.0,
 			ShowDamageText = true,
+		},
+		Deck = {
+			MainTower = 0,
+			SubTower = 0,
+			UnitSlot1 = 0,
+			UnitSlot2 = 0,
+			UnitSlot3 = 0,
+			UnitSlot4 = 0,
+			UnitSlot5 = 0,
+			UnitSlot6 = 0,
+			UnitSlot7 = 0,
+			UnitSlot8 = 0,
 		},
 	}
 end
@@ -234,6 +308,23 @@ local function toUnitsData(value: any): UnitsData
 	return result
 end
 
+local function toDeckData(value: any, defaults: DeckData): DeckData
+	local source = toTable(value)
+
+	return {
+		MainTower = math.max(toInteger(source.MainTower, defaults.MainTower), 0),
+		SubTower = math.max(toInteger(source.SubTower, defaults.SubTower), 0),
+		UnitSlot1 = math.max(toInteger(source.UnitSlot1, defaults.UnitSlot1), 0),
+		UnitSlot2 = math.max(toInteger(source.UnitSlot2, defaults.UnitSlot2), 0),
+		UnitSlot3 = math.max(toInteger(source.UnitSlot3, defaults.UnitSlot3), 0),
+		UnitSlot4 = math.max(toInteger(source.UnitSlot4, defaults.UnitSlot4), 0),
+		UnitSlot5 = math.max(toInteger(source.UnitSlot5, defaults.UnitSlot5), 0),
+		UnitSlot6 = math.max(toInteger(source.UnitSlot6, defaults.UnitSlot6), 0),
+		UnitSlot7 = math.max(toInteger(source.UnitSlot7, defaults.UnitSlot7), 0),
+		UnitSlot8 = math.max(toInteger(source.UnitSlot8, defaults.UnitSlot8), 0),
+	}
+end
+
 --[[
 	저장되어 있던 값을 현재 스키마에 맞는 완전한 PlayerData 로 보정합니다.
 
@@ -298,6 +389,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 			SFXVolume = math.clamp(toNumber(settings.SFXVolume, defaults.Settings.SFXVolume), 0, 1),
 			ShowDamageText = toBoolean(settings.ShowDamageText, defaults.Settings.ShowDamageText),
 		},
+		Deck = toDeckData(source.Deck, defaults.Deck),
 	}
 end
 

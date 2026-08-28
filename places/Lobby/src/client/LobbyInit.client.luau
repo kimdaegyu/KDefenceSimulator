@@ -12,6 +12,8 @@ local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 require(Controllers:WaitForChild("PlayerDataController")).init()
+require(Controllers:WaitForChild("MainDeckUIController")).init()
+require(Controllers:WaitForChild("LeftMenuUIController")).init()
 
 local currentTime = TimeUtil.getCurrentTimeKst()
 print(`[Lobby]^_^ Client loaded at {currentTime.iso} (unix: {currentTime.unix})`)

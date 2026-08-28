@@ -272,6 +272,17 @@ end
 --[[
 	접속 시각을 기록하고, 날짜가 바뀌었으면 일일 수령 기록을 초기화합니다.
 ]]
+local function applyStarterContent(player: Player)
+	local data = PlayerDataService.get(player)
+	if data == nil or PlayerDataSchema.hasAnyUnits(data) then
+		return
+	end
+
+	PlayerDataService.update(player, function(draft)
+		PlayerDataSchema.grantStarterContent(draft)
+	end)
+end
+
 local function applyLoginStamp(player: Player)
 	local today = TimeUtil.getUtcDateStamp()
 	local now = math.floor(TimeUtil.getCurrentUnixTime())
@@ -339,6 +350,7 @@ local function onPlayerAdded(player: Player)
 	}
 
 	-- update() 가 클라이언트 동기화까지 처리하므로 별도 초기 전송은 필요 없습니다.
+	applyStarterContent(player)
 	applyLoginStamp(player)
 end
 

@@ -16,3 +16,4 @@ Id,NameKey,DescKey,IconDesc,MinCount,MaxCount
 10007,,,보상 상장 Icon 5단계 ,0,0
 10008,,,카드덱 Icon,0,0
 10009,,,Energy Icon,0,0
+10010,,,상점 Icon,0,0

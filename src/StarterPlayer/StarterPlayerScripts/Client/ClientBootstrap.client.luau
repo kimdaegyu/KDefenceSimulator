@@ -12,6 +12,8 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 require(Shared:WaitForChild("Util"):WaitForChild("StatUtil")).init()
 
 require(Controllers:WaitForChild("PlayerDataController")).init()
+require(Controllers:WaitForChild("MainDeckUIController")).init()
+require(Controllers:WaitForChild("LeftMenuUIController")).init()
 require(Controllers:WaitForChild("PlayerCharacterController")).init()
 require(Controllers:WaitForChild("CameraController")).init()
 require(Controllers:WaitForChild("UIController")).init()

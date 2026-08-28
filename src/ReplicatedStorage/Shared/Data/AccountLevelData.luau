@@ -12,6 +12,13 @@ export type AccountLevelRow = {
 	MaxExp: number,
 }
 
+export type ExpProgress = {
+	CurrentExp: number,
+	RequiredExp: number,
+	Ratio: number,
+	IsMaxLevel: boolean,
+}
+
 local AccountLevelData = {}
 
 AccountLevelData.Levels = DataLoader.loadAccountLevelRows() :: { [number]: AccountLevelRow }
@@ -38,6 +45,32 @@ function AccountLevelData.getLevelByExp(exp: number): number?
 	end
 
 	return nil
+end
+
+function AccountLevelData.getExpProgress(level: number, totalExp: number): ExpProgress
+	local row = AccountLevelData.getLevel(level)
+	if row == nil then
+		return {
+			CurrentExp = 0,
+			RequiredExp = 1,
+			Ratio = 0,
+			IsMaxLevel = false,
+		}
+	end
+
+	local levelIds = AccountLevelData.getAllLevelIds()
+	local isMaxLevel = levelIds[#levelIds] == level
+	local clampedExp = math.clamp(totalExp, row.MinExp, row.MaxExp)
+	local currentExp = clampedExp - row.MinExp
+	local requiredExp = math.max(row.MaxExp - row.MinExp + 1, 1)
+	local ratio = if isMaxLevel then 1 else math.clamp(currentExp / requiredExp, 0, 1)
+
+	return {
+		CurrentExp = currentExp,
+		RequiredExp = requiredExp,
+		Ratio = ratio,
+		IsMaxLevel = isMaxLevel,
+	}
 end
 
 return AccountLevelData

@@ -7,8 +7,8 @@ Id,NameKey,Concept,Grade,ReqEnergy,SummonUnitCount,Range,AggroRadius,Damage,Hp,F
 103,Tower.Knight.Name,Knight,Common,4,1,5,15,12,280,1,Ground,Walk,5,Melee,0,Single,0
 104,Tower.Scout.Name,Scout,Common,3,3,5,15,6,45,1,Ground,Walk,10,Melee,0,Single,0
 105,Tower.Archer.Name,Archer,Common,3,1,8,15,7,70,2,Ground,Walk,6,Ranged,12,Single,0
-106,Tower.Giant.Name,Giant,Common,6,1,5,15,18,600,2,Tower,Walk,3,Melee,0,Single,0
-107,Tower.Wizard.Name,Wizard,Common,6,1,8,15,10,90,2,All,Walk,5,Ranged,14,Multi,4
+106,Tower.Giant.Name,Giant,Rare,6,1,5,15,18,600,2,Tower,Walk,3,Melee,0,Single,0
+107,Tower.Wizard.Name,Wizard,Rare,6,1,8,15,10,90,2,All,Walk,5,Ranged,14,Multi,4
 108,Tower.Balloon.Name,Balloon,Common,5,1,4,15,22,150,3,Tower,Fly,4,Ranged,8,Single,0
 109,Tower.Cannon.Name,Cannon,Common,4,1,9,15,14,350,2,Ground,Fix,0,Ranged,16,Single,0
 110,Tower.Rocket.Name,Rocket,Common,8,1,12,15,25,200,4,Tower,Fire,6,Ranged,12,Multi,5

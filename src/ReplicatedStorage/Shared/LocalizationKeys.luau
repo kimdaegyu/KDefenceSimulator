@@ -133,6 +133,11 @@ local LocalizationKeys = {
 				Stage = "UI.HUD.Stage",
 				Wave = "UI.HUD.Wave",
 			},
+			LeftMenu = {
+				Achievement = "UI.LeftMenu.Achievement",
+				Deck = "UI.LeftMenu.Deck",
+				Shop = "UI.LeftMenu.Shop",
+			},
 			Placement = {
 				Cancel = "UI.Placement.Cancel",
 			},

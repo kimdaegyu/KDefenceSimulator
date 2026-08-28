@@ -47,6 +47,9 @@ UI.HUD.Ready,Ready,Match kickoff cue,,Ready
 UI.HUD.RemainingTime,Remaining Time,HUD match timer label,,남은 시간
 UI.HUD.Stage,Stage,HUD stage name label,,스테이지
 UI.HUD.Wave,Wave,HUD wave label,,웨이브
+UI.LeftMenu.Achievement,Achievement,Left menu achievement button,,업적
+UI.LeftMenu.Deck,Deck,Left menu deck button,,덱
+UI.LeftMenu.Shop,Shop,Left menu shop button,,상점
 UI.Placement.Cancel,Press Esc to cancel,Placement hint,,Esc 키로 취소
 UI.Result.Confirm,OK,Match result confirm button,,확인
 UI.Result.Defeated,Defeated,Match defeat title,,Defeated
