@@ -17,6 +17,7 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
+local IngameDeckUtil = require(Shared:WaitForChild("Util"):WaitForChild("IngameDeckUtil"))
 local Data = Shared:WaitForChild("Data")
 local StageData = require(Data:WaitForChild("StageData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
@@ -33,24 +34,47 @@ local UIController = {}
 UIController.SelectedUnitId = 101
 
 local hud: BattleHud? = nil
-local deckUnitIds: { number } = {}
+local deckUnitIds: { number? } = {}
+local nextDeckUnitId: number? = nil
 local lastDisplayedSecond: number? = nil
 local hasShownMatchHud = false
 local isMatchResultPlaying = false
 local kickoffGeneration = 0
 local cardPressedListeners: { (index: number, input: InputObject) -> () } = {}
 
-local function getPlaceableUnitIds(): { number }
-	local unitIds = {}
+local refreshCards: (player: Player) -> ()
 
-	for _, unitId in UnitData.getAllUnitIds() do
-		local stats = UnitData.getUnit(unitId)
-		if stats ~= nil and stats.ReqEnergy > 0 then
-			table.insert(unitIds, unitId)
-		end
+local function readDeckUnitIdAttribute(player: Player, attributeName: string): number?
+	local value = player:GetAttribute(attributeName)
+	if typeof(value) ~= "number" or value <= 0 then
+		return nil
 	end
 
-	return unitIds
+	return math.floor(value)
+end
+
+local function syncDeckFromAttributes(player: Player)
+	for index = 1, DECK_SLOT_COUNT do
+		deckUnitIds[index] = readDeckUnitIdAttribute(player, IngameDeckUtil.getHandAttributeName(index))
+	end
+
+	nextDeckUnitId = readDeckUnitIdAttribute(player, IngameDeckUtil.ATTRIBUTE_NEXT)
+end
+
+local function bindDeckAttributes(player: Player)
+	syncDeckFromAttributes(player)
+
+	for index = 1, DECK_SLOT_COUNT do
+		player:GetAttributeChangedSignal(IngameDeckUtil.getHandAttributeName(index)):Connect(function()
+			syncDeckFromAttributes(player)
+			refreshCards(player)
+		end)
+	end
+
+	player:GetAttributeChangedSignal(IngameDeckUtil.ATTRIBUTE_NEXT):Connect(function()
+		syncDeckFromAttributes(player)
+		refreshCards(player)
+	end)
 end
 
 local function getCurrentEnergy(player: Player): number
@@ -296,7 +320,7 @@ local function makeCardView(player: Player, unitId: number?, energy: number): Hu
 	}
 end
 
-local function refreshCards(player: Player)
+function refreshCards(player: Player)
 	local currentHud = hud
 	if currentHud == nil then
 		return
@@ -307,7 +331,7 @@ local function refreshCards(player: Player)
 		currentHud.setCard(index, makeCardView(player, deckUnitIds[index], energy))
 	end
 
-	currentHud.setNextCard(makeCardView(player, deckUnitIds[1], energy))
+	currentHud.setNextCard(makeCardView(player, nextDeckUnitId, energy))
 	currentHud.setEnergy(energy, Constants.Energy.Max)
 end
 
@@ -376,6 +400,10 @@ function UIController.getDeckUnitId(index: number): number?
 	return deckUnitIds[index]
 end
 
+function UIController.getNextDeckUnitId(): number?
+	return nextDeckUnitId
+end
+
 function UIController.onCardPressed(callback: (index: number, input: InputObject) -> ())
 	table.insert(cardPressedListeners, callback)
 end
@@ -396,7 +424,8 @@ function UIController.init()
 
 	local created = HudBuilder.create(playerGui)
 	hud = created
-	deckUnitIds = getPlaceableUnitIds()
+	syncDeckFromAttributes(player)
+	bindDeckAttributes(player)
 
 	created.setCaptions(
 		`{Localization.getTextAsync(LocalizationKeys.UI.HUD.Next, player)}:`,
@@ -417,7 +446,13 @@ function UIController.init()
 		-- Lobby 이동은 이후 구현. 현재는 확인 버튼만 표시합니다.
 	end)
 
-	local selectedIndex = table.find(deckUnitIds, UIController.SelectedUnitId)
+	local selectedIndex: number? = nil
+	for index = 1, DECK_SLOT_COUNT do
+		if deckUnitIds[index] == UIController.SelectedUnitId then
+			selectedIndex = index
+			break
+		end
+	end
 	created.setSelectedIndex(selectedIndex)
 
 	refreshStage(player)
@@ -490,7 +525,14 @@ function UIController.setSelectedUnit(unitId: number)
 
 	local currentHud = hud
 	if currentHud ~= nil then
-		currentHud.setSelectedIndex(table.find(deckUnitIds, unitId))
+		local selectedIndex: number? = nil
+		for index = 1, DECK_SLOT_COUNT do
+			if deckUnitIds[index] == unitId then
+				selectedIndex = index
+				break
+			end
+		end
+		currentHud.setSelectedIndex(selectedIndex)
 	end
 end
 

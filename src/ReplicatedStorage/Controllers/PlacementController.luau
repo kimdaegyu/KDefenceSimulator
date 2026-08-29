@@ -259,7 +259,8 @@ end
 
 local function completeAt(position: Vector2)
 	local unitId = selectedUnitId
-	if unitId == nil or isPointerOverGui(position) then
+	local deckIndex = selectedDeckIndex
+	if unitId == nil or deckIndex == nil or isPointerOverGui(position) then
 		PlacementController.cancelPlacement()
 		return
 	end
@@ -268,7 +269,7 @@ local function completeAt(position: Vector2)
 	local remote = requestRemote
 	PlacementController.cancelPlacement()
 	if adjusted ~= nil and remote ~= nil then
-		remote:FireServer(unitId, Vector3.new(adjusted.X, SUMMON_HEIGHT, adjusted.Z))
+		remote:FireServer(unitId, Vector3.new(adjusted.X, SUMMON_HEIGHT, adjusted.Z), deckIndex)
 	end
 end
 

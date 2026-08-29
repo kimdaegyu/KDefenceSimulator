@@ -21,6 +21,7 @@ local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil")
 local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
 local CostManager = require(Managers:WaitForChild("CostManager"))
+local DeckManager = require(Managers:WaitForChild("DeckManager"))
 local MovementService = require(Services:WaitForChild("MovementService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 local UnitManager = require(Managers:WaitForChild("UnitManager"))
@@ -75,11 +76,19 @@ function PlacementManager.init()
 	isInitialized = true
 
 	local requestRemote = ensureRequestRemote()
-	requestRemote.OnServerEvent:Connect(function(player: Player, unitIdValue: unknown, positionValue: unknown)
+	requestRemote.OnServerEvent:Connect(function(
+		player: Player,
+		unitIdValue: unknown,
+		positionValue: unknown,
+		deckIndexValue: unknown
+	)
 		if typeof(unitIdValue) ~= "number" or typeof(positionValue) ~= "Vector3" then
 			return
 		end
 		if unitIdValue ~= math.floor(unitIdValue) then
+			return
+		end
+		if typeof(deckIndexValue) ~= "number" or deckIndexValue ~= math.floor(deckIndexValue) then
 			return
 		end
 
@@ -90,7 +99,7 @@ function PlacementManager.init()
 		end
 		lastRequestAt[player] = now
 
-		PlacementManager.requestPlacement(player, unitIdValue, positionValue)
+		PlacementManager.requestPlacement(player, unitIdValue, positionValue, nil, math.floor(deckIndexValue))
 	end)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
@@ -128,9 +137,14 @@ function PlacementManager.requestPlacement(
 	player: Player,
 	unitId: number,
 	position: Vector3,
-	teamType: Enums.TeamType?
+	teamType: Enums.TeamType?,
+	deckIndex: number?
 ): PlacementRequestResult?
 	if not PlacementGeometryUtil.isFinitePosition(position) then
+		return nil
+	end
+
+	if deckIndex == nil or not DeckManager.validateHandUnit(player, deckIndex, unitId) then
 		return nil
 	end
 
@@ -196,6 +210,8 @@ function PlacementManager.requestPlacement(
 		CostManager.addEnergy(player, stats.ReqEnergy)
 		return nil
 	end
+
+	DeckManager.consumeHandSlot(player, deckIndex)
 
 	return {
 		SpawnedUnit = spawnedUnits[1],

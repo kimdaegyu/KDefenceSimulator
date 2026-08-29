@@ -19,6 +19,7 @@ local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
 
 local UnitManager = require(Managers:WaitForChild("UnitManager"))
+local DeckManager = require(Managers:WaitForChild("DeckManager"))
 local PlacementManager = require(Managers:WaitForChild("PlacementManager"))
 local CostManager = require(Managers:WaitForChild("CostManager"))
 local CombatService = require(Services:WaitForChild("CombatService"))
@@ -42,6 +43,7 @@ function GameManager.init()
 	MovementService.init()
 	TargetingService.init()
 	UnitManager.init()
+	DeckManager.init()
 	PlacementManager.init()
 
 	-- 로비 Play 버튼이 넘긴 StageId / Step 을 첫 입장 플레이어 JoinData 에서 읽습니다.

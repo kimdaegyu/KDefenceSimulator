@@ -38,6 +38,7 @@ local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
+local DeckManager = require(Managers:WaitForChild("DeckManager"))
 local Services = ServerScriptService:WaitForChild("Services")
 local CostManager = require(Managers:WaitForChild("CostManager"))
 local UnitManager = require(Managers:WaitForChild("UnitManager"))
@@ -573,6 +574,7 @@ local function endMatch(winner: TeamType?, reason: string)
 	table.clear(scheduledThreads)
 
 	CostManager.stopMatch()
+	DeckManager.clearMatch()
 	local matchState = ensureMatchState()
 	matchState:SetAttribute("MatchPhase", Enums.MatchPhase.Ended)
 	matchState:SetAttribute("Winner", winner or "")
@@ -891,6 +893,7 @@ function InGameService.init(stageId: number, step: number?)
 	ensureMatchState():SetAttribute("Step", resolvedStep)
 	publishMatchState(stageId, false, 0)
 	PlacementGeometryUtil.invalidateCaches()
+	DeckManager.initMatchForAllPlayers()
 
 	local summons = StageSummonData.getStageSummons(stageId)
 	if summons == nil then
