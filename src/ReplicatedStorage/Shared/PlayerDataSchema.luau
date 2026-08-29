@@ -54,6 +54,22 @@ export type UnitRecord = {
 -- 키는 PlayerDataSchema.unitKey(unitId) 형식입니다. 예) Units["Unit_101"]
 export type UnitsData = { [string]: UnitRecord }
 
+-- 별 획득 맵. 예) SubStages["1"]["3"] = true (1단계 3별 획득). 미획득은 키 없음.
+export type StarMap = FlagMap
+
+-- 서브스테이지별 별 획득. 예) SubStages["1"] = { ["1"] = true, ["2"] = true }
+export type SubStagesMap = { [string]: StarMap }
+
+-- 도전/수령 기록이 있는 항목만 존재합니다. 빈 테이블은 저장하지 않습니다.
+export type StageRecord = {
+	-- Rewards["1"] = true (1번 보상 수령 완료). 미수령은 키 없음.
+	Rewards: FlagMap?,
+	SubStages: SubStagesMap?,
+}
+
+-- 키는 PlayerDataSchema.stageKey(stageId) 형식입니다. 예) Stages["Stage_1"]
+export type StagesData = { [string]: StageRecord }
+
 export type PassProgress = {
 	-- 시즌 ID. 년+월 형식. 예) 202608
 	CurrentSeasonId: number,
@@ -92,12 +108,15 @@ export type PlayerData = {
 	Items: ItemsData,
 	Achievements: AchievementsData,
 	Units: UnitsData,
+	-- 도전 기록이 없는 스테이지는 키가 없습니다.
+	Stages: StagesData,
 	Pass: PassProgress,
 	Settings: SettingsData,
 	Deck: DeckData,
 }
 
 local UNIT_KEY_PREFIX = "Unit_"
+local STAGE_KEY_PREFIX = "Stage_"
 
 local PlayerDataSchema = {}
 
@@ -160,6 +179,202 @@ function PlayerDataSchema.unitKey(unitId: number): string
 	return UNIT_KEY_PREFIX .. tostring(unitId)
 end
 
+function PlayerDataSchema.stageKey(stageId: number): string
+	return STAGE_KEY_PREFIX .. tostring(stageId)
+end
+
+local function isFiniteNumber(value: any): boolean
+	-- value ~= value 는 NaN 판정입니다. DataStore 는 NaN/무한대를 저장하지 못합니다.
+	return typeof(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+local function isNonEmptyString(value: any): boolean
+	return typeof(value) == "string" and value ~= ""
+end
+
+local function toIndexKey(index: number): string?
+	if not isFiniteNumber(index) then
+		return nil
+	end
+
+	return tostring(math.floor(index))
+end
+
+local function getStageRecord(playerData: PlayerData?, stageId: string): StageRecord?
+	if playerData == nil or not isNonEmptyString(stageId) then
+		return nil
+	end
+
+	if typeof(playerData.Stages) ~= "table" then
+		return nil
+	end
+
+	local record = playerData.Stages[stageId]
+	if typeof(record) ~= "table" then
+		return nil
+	end
+
+	return record
+end
+
+local function ensureStages(playerData: PlayerData): StagesData
+	if typeof(playerData.Stages) ~= "table" then
+		playerData.Stages = {}
+	end
+
+	return playerData.Stages
+end
+
+local function ensureStageRecord(playerData: PlayerData, stageId: string): StageRecord
+	local stages = ensureStages(playerData)
+	local record = stages[stageId]
+	if typeof(record) ~= "table" then
+		record = {}
+		stages[stageId] = record
+	end
+
+	return record
+end
+
+local function countTrueFlags(map: FlagMap?): number
+	if typeof(map) ~= "table" then
+		return 0
+	end
+
+	local count = 0
+	for _, flag in map do
+		if flag == true then
+			count += 1
+		end
+	end
+
+	return count
+end
+
+-- 특정 보상 수령 여부. 키가 없으면 false.
+function PlayerDataSchema.IsRewardClaimed(playerData: PlayerData?, stageId: string, rewardIndex: number): boolean
+	local record = getStageRecord(playerData, stageId)
+	if record == nil then
+		return false
+	end
+
+	local rewards = record.Rewards
+	if typeof(rewards) ~= "table" then
+		return false
+	end
+
+	local key = toIndexKey(rewardIndex)
+	if key == nil then
+		return false
+	end
+
+	return rewards[key] == true
+end
+
+-- 보상 수령. 필요 시 Stages / StageRecord / Rewards 를 생성합니다.
+function PlayerDataSchema.ClaimReward(playerData: PlayerData?, stageId: string, rewardIndex: number)
+	if playerData == nil or not isNonEmptyString(stageId) then
+		return
+	end
+
+	local key = toIndexKey(rewardIndex)
+	if key == nil then
+		return
+	end
+
+	local record = ensureStageRecord(playerData, stageId)
+	local rewards = record.Rewards
+	if typeof(rewards) ~= "table" then
+		rewards = {}
+		record.Rewards = rewards
+	end
+
+	rewards[key] = true
+end
+
+-- 특정 단계의 별 획득 여부. 키가 없으면 false.
+function PlayerDataSchema.IsStarEarned(
+	playerData: PlayerData?,
+	stageId: string,
+	subStageIndex: number,
+	starIndex: number
+): boolean
+	local record = getStageRecord(playerData, stageId)
+	if record == nil then
+		return false
+	end
+
+	local subStages = record.SubStages
+	if typeof(subStages) ~= "table" then
+		return false
+	end
+
+	local subStageKey = toIndexKey(subStageIndex)
+	local starKey = toIndexKey(starIndex)
+	if subStageKey == nil or starKey == nil then
+		return false
+	end
+
+	local stars = subStages[subStageKey]
+	if typeof(stars) ~= "table" then
+		return false
+	end
+
+	return stars[starKey] == true
+end
+
+-- 별 획득. 필요 시 상위 테이블들을 자동 생성합니다.
+function PlayerDataSchema.EarnStar(
+	playerData: PlayerData?,
+	stageId: string,
+	subStageIndex: number,
+	starIndex: number
+)
+	if playerData == nil or not isNonEmptyString(stageId) then
+		return
+	end
+
+	local subStageKey = toIndexKey(subStageIndex)
+	local starKey = toIndexKey(starIndex)
+	if subStageKey == nil or starKey == nil then
+		return
+	end
+
+	local record = ensureStageRecord(playerData, stageId)
+	local subStages = record.SubStages
+	if typeof(subStages) ~= "table" then
+		subStages = {}
+		record.SubStages = subStages
+	end
+
+	local stars = subStages[subStageKey]
+	if typeof(stars) ~= "table" then
+		stars = {}
+		subStages[subStageKey] = stars
+	end
+
+	stars[starKey] = true
+end
+
+-- 수령한 보상 개수, 획득한 별 개수. 기록이 없으면 0, 0.
+function PlayerDataSchema.GetStageProgress(playerData: PlayerData?, stageId: string): (number, number)
+	local record = getStageRecord(playerData, stageId)
+	if record == nil then
+		return 0, 0
+	end
+
+	local claimedRewardCount = countTrueFlags(record.Rewards)
+	local earnedStarCount = 0
+	local subStages = record.SubStages
+	if typeof(subStages) == "table" then
+		for _, stars in subStages do
+			earnedStarCount += countTrueFlags(stars)
+		end
+	end
+
+	return claimedRewardCount, earnedStarCount
+end
+
 function PlayerDataSchema.createDefault(): PlayerData
 	return {
 		Version = PlayerDataSchema.VERSION,
@@ -187,6 +402,7 @@ function PlayerDataSchema.createDefault(): PlayerData
 			ClearIds = {},
 		},
 		Units = {},
+		Stages = {},
 		Pass = {
 			CurrentSeasonId = 0,
 			PassId = 0,
@@ -213,11 +429,6 @@ function PlayerDataSchema.createDefault(): PlayerData
 			UnitSlot8 = 0,
 		},
 	}
-end
-
-local function isFiniteNumber(value: any): boolean
-	-- value ~= value 는 NaN 판정입니다. DataStore 는 NaN/무한대를 저장하지 못합니다.
-	return typeof(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
 end
 
 local function toNumber(value: any, fallback: number): number
@@ -308,6 +519,72 @@ local function toUnitsData(value: any): UnitsData
 	return result
 end
 
+local function toSubStagesMap(value: any): SubStagesMap?
+	local result: SubStagesMap = {}
+
+	for key, stars in toTable(value) do
+		local keyType = typeof(key)
+		if keyType ~= "string" and keyType ~= "number" then
+			continue
+		end
+
+		local starMap = toFlagMap(stars)
+		if next(starMap) == nil then
+			continue
+		end
+
+		result[tostring(key)] = starMap
+	end
+
+	if next(result) == nil then
+		return nil
+	end
+
+	return result
+end
+
+local function toStageRecord(value: any): StageRecord?
+	if typeof(value) ~= "table" then
+		return nil
+	end
+
+	local rewards = toFlagMap(value.Rewards)
+	local subStages = toSubStagesMap(value.SubStages)
+
+	if next(rewards) == nil and subStages == nil then
+		return nil
+	end
+
+	local record: StageRecord = {}
+	if next(rewards) ~= nil then
+		record.Rewards = rewards
+	end
+	if subStages ~= nil then
+		record.SubStages = subStages
+	end
+
+	return record
+end
+
+local function toStagesData(value: any): StagesData
+	local result: StagesData = {}
+
+	for key, record in toTable(value) do
+		if typeof(key) ~= "string" and typeof(key) ~= "number" then
+			continue
+		end
+
+		local stageRecord = toStageRecord(record)
+		if stageRecord == nil then
+			continue
+		end
+
+		result[tostring(key)] = stageRecord
+	end
+
+	return result
+end
+
 local function toDeckData(value: any, defaults: DeckData): DeckData
 	local source = toTable(value)
 
@@ -376,6 +653,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 			ClearIds = toCountMap(achievements.ClearIds),
 		},
 		Units = toUnitsData(source.Units),
+		Stages = toStagesData(source.Stages),
 		Pass = {
 			CurrentSeasonId = math.max(toInteger(pass.CurrentSeasonId, defaults.Pass.CurrentSeasonId), 0),
 			PassId = math.max(toInteger(pass.PassId, defaults.Pass.PassId), 0),
