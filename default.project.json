@@ -2,7 +2,8 @@
   "name": "Game",
   "servePort": 34872,
   "globIgnorePaths": [
-    "src/ReplicatedStorage/Shared/Table/*Sheet.csv"
+    "src/ReplicatedStorage/Shared/Table/*Sheet.csv",
+    "src/localization/KDefenceSimulator.csv"
   ],
   "tree": {
     "$className": "DataModel",
@@ -10,7 +11,7 @@
     "LocalizationService": {
       "$className": "LocalizationService",
       "KDefenceSimulator": {
-        "$path": "src/localization/KDefenceSimulator.csv"
+        "$path": "src/localization/KDefenceSimulator.rojo.csv"
       }
     },
 

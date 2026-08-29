@@ -11,5 +11,10 @@ charset = utf-8
 [*Sheet.txt]
 charset = utf-8
 
-[src/localization/*.csv]
+# Excel: UTF-8 BOM so Korean Windows does not open the file as CP949.
+[src/localization/KDefenceSimulator.csv]
+charset = utf-8-bom
+
+# Rojo LocalizationTable. UTF-8 without BOM (BOM would break the Key header).
+[src/localization/KDefenceSimulator.rojo.csv]
 charset = utf-8

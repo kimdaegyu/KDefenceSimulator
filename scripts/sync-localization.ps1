@@ -2,16 +2,48 @@
 # - Table 데이터시트의 *Key 컬럼을 수집
 # - KDefenceSimulator.csv에 없는 키는 Source, ko-kr = Key 로 추가 (기존 번역은 유지)
 # - LocalizationKeys.luau 를 CSV 키 기준으로 재생성
+# - KDefenceSimulator.csv 는 UTF-8 BOM (Excel 한글 호환)
+# - KDefenceSimulator.rojo.csv 는 UTF-8 no BOM (Rojo LocalizationTable — BOM 이 Key 헤더를 깨뜨림)
+# - 한글이 깨진 CP949(ANSI) 파일은 읽을 때 UTF-8 로 변환합니다.
 
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $tableDir = Join-Path $repoRoot "src\ReplicatedStorage\Shared\Table"
 $localizationCsvPath = Join-Path $repoRoot "src\localization\KDefenceSimulator.csv"
+$localizationRojoCsvPath = Join-Path $repoRoot "src\localization\KDefenceSimulator.rojo.csv"
 $localizationKeysPath = Join-Path $repoRoot "src\ReplicatedStorage\Shared\LocalizationKeys.luau"
 
+function Read-Utf8TextFile {
+	param([string]$Path)
+
+	$bytes = [System.IO.File]::ReadAllBytes($Path)
+	if ($bytes.Length -eq 0) {
+		return ""
+	}
+
+	$offset = 0
+	if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+		$offset = 3
+	}
+
+	$utf8Strict = New-Object System.Text.UTF8Encoding $false, $true
+	try {
+		return $utf8Strict.GetString($bytes, $offset, $bytes.Length - $offset)
+	}
+	catch {
+		$cp949 = [System.Text.Encoding]::GetEncoding(949)
+		return $cp949.GetString($bytes)
+	}
+}
+
+function Get-TextLines($text) {
+	$normalized = $text -replace "`r`n", "`n" -replace "`r", "`n"
+	return @($normalized -split "`n")
+}
+
 function Get-CsvRows($path) {
-	$lines = @(Get-Content -Path $path -Encoding UTF8 | Where-Object {
+	$lines = @(Get-TextLines (Read-Utf8TextFile $path) | Where-Object {
 		$_ -and ($_ -notmatch '^\s*#')
 	})
 
@@ -19,7 +51,7 @@ function Get-CsvRows($path) {
 		return @()
 	}
 
-	$header = ($lines[0] -split ',') | ForEach-Object { $_.Trim() }
+	$header = ($lines[0] -split ',') | ForEach-Object { $_.Trim().TrimStart([char]0xFEFF) }
 	$rows = @()
 
 	for ($i = 1; $i -lt $lines.Count; $i++) {
@@ -62,7 +94,7 @@ function Get-ExistingLocalizationRows {
 		throw "Localization CSV not found: $localizationCsvPath"
 	}
 
-	$lines = Get-Content -Path $localizationCsvPath -Encoding UTF8
+	$lines = Get-TextLines (Read-Utf8TextFile $localizationCsvPath)
 	$headerLine = $null
 	$dataLines = @()
 
@@ -74,7 +106,7 @@ function Get-ExistingLocalizationRows {
 			continue
 		}
 		if ($null -eq $headerLine) {
-			$headerLine = $line
+			$headerLine = $line.TrimStart([char]0xFEFF)
 			continue
 		}
 		$dataLines += $line
@@ -84,7 +116,7 @@ function Get-ExistingLocalizationRows {
 		throw "Localization CSV header is missing."
 	}
 
-	$header = ($headerLine -split ',') | ForEach-Object { $_.Trim() }
+	$header = ($headerLine -split ',') | ForEach-Object { $_.Trim().TrimStart([char]0xFEFF) }
 	$keyIndex = [array]::IndexOf($header, "Key")
 	if ($keyIndex -lt 0) {
 		throw "Localization CSV must have a Key column."
@@ -128,15 +160,30 @@ function New-PlaceholderRow($header, $key) {
 	return $row
 }
 
-function Write-TextFileWithRetry($path, $content) {
+function Write-TextFileWithRetry {
+	param(
+		[string]$Path,
+		[string]$Content,
+		[switch]$WriteBom
+	)
+
 	$utf8NoBom = New-Object System.Text.UTF8Encoding $false
-	$bytes = $utf8NoBom.GetBytes($content)
+	$contentBytes = $utf8NoBom.GetBytes($Content)
+	if ($WriteBom) {
+		$bom = [byte[]](0xEF, 0xBB, 0xBF)
+		$bytes = New-Object byte[] ($bom.Length + $contentBytes.Length)
+		[Array]::Copy($bom, 0, $bytes, 0, $bom.Length)
+		[Array]::Copy($contentBytes, 0, $bytes, $bom.Length, $contentBytes.Length)
+	}
+	else {
+		$bytes = $contentBytes
+	}
 	$lastError = $null
 
 	for ($attempt = 1; $attempt -le 8; $attempt++) {
 		try {
 			$stream = [System.IO.File]::Open(
-				$path,
+				$Path,
 				[System.IO.FileMode]::Create,
 				[System.IO.FileAccess]::Write,
 				[System.IO.FileShare]::Read
@@ -155,10 +202,10 @@ function Write-TextFileWithRetry($path, $content) {
 		}
 	}
 
-	throw "Failed to write '$path': $lastError"
+	throw "Failed to write '$Path': $lastError"
 }
 
-function Write-LocalizationCsv($header, $rowsByKey) {
+function Get-LocalizationCsvText($header, $rowsByKey) {
 	$sortedKeys = @($rowsByKey.Keys | Sort-Object)
 	$lines = New-Object System.Collections.Generic.List[string]
 	$lines.Add(($header -join ","))
@@ -171,7 +218,13 @@ function Write-LocalizationCsv($header, $rowsByKey) {
 		$lines.Add(($values -join ","))
 	}
 
-	Write-TextFileWithRetry $localizationCsvPath (($lines -join "`r`n") + "`r`n")
+	return (($lines -join "`r`n") + "`r`n")
+}
+
+function Write-LocalizationCsv($header, $rowsByKey) {
+	$csvText = Get-LocalizationCsvText $header $rowsByKey
+	Write-TextFileWithRetry -Path $localizationCsvPath -Content $csvText -WriteBom
+	Write-TextFileWithRetry -Path $localizationRojoCsvPath -Content $csvText
 }
 
 function ConvertTo-LuauNestedTable($keys) {
@@ -202,7 +255,6 @@ function ConvertTo-LuauNestedTable($keys) {
 }
 
 function Format-LuauTable($node, $indentLevel) {
-	$indent = "`t" * $indentLevel
 	$childIndent = "`t" * ($indentLevel + 1)
 	$lines = New-Object System.Collections.Generic.List[string]
 
@@ -272,24 +324,15 @@ try {
 catch {
 	$csvWriteError = $_
 	$fallbackCsvPath = Join-Path $repoRoot "src\localization\KDefenceSimulator.generated.csv"
-	Write-Warning "Could not write '$localizationCsvPath' (file may be locked). Writing fallback: $fallbackCsvPath"
-	$sortedKeys = @($rowsByKey.Keys | Sort-Object)
-	$lines = New-Object System.Collections.Generic.List[string]
-	$lines.Add(($header -join ","))
-	foreach ($key in $sortedKeys) {
-		$row = $rowsByKey[$key]
-		$values = foreach ($column in $header) {
-			if ($row.Contains($column)) { $row[$column] } else { "" }
-		}
-		$lines.Add(($values -join ","))
-	}
-	Write-TextFileWithRetry $fallbackCsvPath (($lines -join "`r`n") + "`r`n")
+	Write-Warning "Could not write localization CSV (file may be locked). Writing fallback: $fallbackCsvPath"
+	Write-TextFileWithRetry -Path $fallbackCsvPath -Content (Get-LocalizationCsvText $header $rowsByKey) -WriteBom
 }
 
 Write-LocalizationKeys @($rowsByKey.Keys)
 
 Write-Host "Localization sync complete."
-Write-Host "  CSV: $localizationCsvPath"
+Write-Host "  CSV (Excel UTF-8 BOM): $localizationCsvPath"
+Write-Host "  CSV (Rojo UTF-8): $localizationRojoCsvPath"
 Write-Host "  Keys module: $localizationKeysPath"
 Write-Host "  Total keys: $($rowsByKey.Count)"
 if ($addedKeys.Count -gt 0) {

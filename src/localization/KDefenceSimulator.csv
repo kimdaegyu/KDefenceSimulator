@@ -1,5 +1,5 @@
-Key,Source,Context,Example,ko-kr
-Grade.Champion.Name,Grade.Champion.Name,,,Grade.Champion.Name
+﻿Key,Source,Context,Example,ko-kr
+Grade.Champion.Name,Grade.Champion.Name,,,챔피언
 Grade.Common.Name,Common,Grade display name,,일반
 Grade.Epic.Name,Epic,Grade display name,,영웅
 Grade.Legendary.Name,Legendary,Grade display name,,전설
