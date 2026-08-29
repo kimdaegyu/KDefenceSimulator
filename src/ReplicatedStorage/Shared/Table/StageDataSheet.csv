@@ -1,12 +1,12 @@
-﻿# Edit StageDataSheet.csv, then run: scripts/sync-data.ps1,
-Id,NameKey,ReqLevel
-1,Stage.Stage1.Name,1
-2,Stage.Stage2.Name,3
-3,Stage.Stage3.Name,5
-4,Stage.Stage4.Name,7
-5,Stage.Stage5.Name,9
-6,Stage.Stage6.Name,11
-7,Stage.Stage7.Name,13
-8,Stage.Stage8.Name,15
-9,Stage.Stage9.Name,17
-10,Stage.Stage10.Name,19
+﻿# Edit StageDataSheet.csv, then run: scripts/sync-data.ps1,,,,,,,,,,,,,,,,,
+Id,NameKey,StageType,MaxStep,Reward1ReqStar,Reward1,Reward1Achievement,Reward2ReqStar,Reward2,Reward2Achievement,Reward3ReqStar,Reward3,Reward3Achievement,Reward4ReqStar,Reward4,Reward4Achievement,Reward5ReqStar,Reward5,Reward5Achievement
+1,Stage.Stage1.Name,Normal,10,1,1,0,2,2,0,3,3,0,4,4,0,5,5,0
+2,Stage.Stage2.Name,Normal,10,1,1,0,2,2,0,3,3,0,4,4,0,5,5,0
+3,Stage.Stage3.Name,Normal,10,1,1,0,2,2,0,3,3,0,4,4,0,5,5,0
+4,Stage.Stage4.Name,Normal,10,1,1,0,2,2,0,3,3,0,4,4,0,5,5,0
+5,Stage.Stage5.Name,Normal,10,1,1,0,2,2,0,3,3,0,4,4,0,5,5,0
+6,Stage.Stage6.Name,Normal,10,1,1,0,2,2,0,3,3,0,4,4,0,5,5,0
+7,Stage.Stage7.Name,Normal,10,1,1,0,2,2,0,3,3,0,4,4,0,5,5,0
+8,Stage.Stage8.Name,Normal,10,1,1,0,2,2,0,3,3,0,4,4,0,5,5,0
+9,Stage.Stage9.Name,Normal,10,1,1,0,2,2,0,3,3,0,4,4,0,5,5,0
+10,Stage.Stage10.Name,Normal,10,1,1,0,2,2,0,3,3,0,4,4,0,5,5,0

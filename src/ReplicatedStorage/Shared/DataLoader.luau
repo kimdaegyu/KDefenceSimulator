@@ -145,6 +145,15 @@ local function parseGrade(value: string, rowId: string): Enums.Grade
 	return grade
 end
 
+local function parseStageType(value: string, rowId: string): Enums.StageType
+	local stageType = Enums.parseStageType(value)
+	if stageType == nil then
+		error(`[DataLoader] Invalid StageType in row '{rowId}': {value} (expected Normal | Event)`)
+	end
+
+	return stageType
+end
+
 local function parseProjectileDamageRange(
 	value: string,
 	rowId: string,
@@ -366,9 +375,17 @@ function DataLoader.loadGradeRows(): { [string]: {
 	return grades
 end
 
+export type StageRewardEntry = {
+	ReqStar: number,
+	RewardId: number,
+	AchievementId: number,
+}
+
 function DataLoader.loadStageRows(): { [number]: {
 	NameKey: string,
-	ReqLevel: number,
+	StageType: Enums.StageType,
+	MaxStep: number,
+	Rewards: { StageRewardEntry },
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Stage)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -377,10 +394,25 @@ function DataLoader.loadStageRows(): { [number]: {
 	for _, row in parsedRows do
 		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
 		local rowId = tostring(id)
+		local rewards: { StageRewardEntry } = {}
+
+		for rewardIndex = 1, 5 do
+			local reqStarField = `Reward{rewardIndex}ReqStar`
+			local rewardField = `Reward{rewardIndex}`
+			local achievementField = `Reward{rewardIndex}Achievement`
+
+			table.insert(rewards, {
+				ReqStar = parseNonNegative(requireField(row, reqStarField, rowId), reqStarField, rowId),
+				RewardId = parseNonNegative(requireField(row, rewardField, rowId), rewardField, rowId),
+				AchievementId = parseNonNegative(requireField(row, achievementField, rowId), achievementField, rowId),
+			})
+		end
 
 		stages[id] = {
 			NameKey = requireField(row, "NameKey", rowId),
-			ReqLevel = parseNumber(requireField(row, "ReqLevel", rowId), "ReqLevel", rowId),
+			StageType = parseStageType(requireField(row, "StageType", rowId), rowId),
+			MaxStep = parsePositiveInteger(requireField(row, "MaxStep", rowId), "MaxStep", rowId),
+			Rewards = rewards,
 		}
 	end
 

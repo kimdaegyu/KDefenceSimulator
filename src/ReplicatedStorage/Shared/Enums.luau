@@ -15,6 +15,7 @@ export type RangeType = "Melee" | "Ranged"
 export type DamageType = "Single" | "Multi"
 export type Grade = "Common" | "Rare" | "Epic" | "Legendary" | "Champion"
 export type MatchPhase = "Preparation" | "Playing" | "Ended"
+export type StageType = "Normal" | "Event"
 
 local Enums = {}
 
@@ -92,6 +93,12 @@ Enums.Grade = {
 	Champion = "Champion" :: Grade,
 }
 
+-- 스테이지 타입: 일반 / 이벤트
+Enums.StageType = {
+	Normal = "Normal" :: StageType,
+	Event = "Event" :: StageType,
+}
+
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
 	All = "All",
 	Ground = "Ground",
@@ -150,6 +157,11 @@ local VALID_GRADES: { [string]: Grade } = {
 	Champion = "Champion",
 }
 
+local VALID_STAGE_TYPES: { [string]: StageType } = {
+	Normal = "Normal",
+	Event = "Event",
+}
+
 function Enums.parseAttackType(value: string): AttackType?
 	return VALID_ATTACK_TYPES[value]
 end
@@ -184,6 +196,10 @@ end
 
 function Enums.parseGrade(value: string): Grade?
 	return VALID_GRADES[value]
+end
+
+function Enums.parseStageType(value: string): StageType?
+	return VALID_STAGE_TYPES[value]
 end
 
 function Enums.getOpposingTeamType(teamType: TeamType): TeamType
