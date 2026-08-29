@@ -13,8 +13,10 @@ local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+local StageTeleportService = require(Services:WaitForChild("StageTeleportService"))
 
 PlayerDataService.init()
+StageTeleportService.init()
 
 local currentTime = TimeUtil.getCurrentTimeKst()
 print(`[Lobby]^_^ Server started at {currentTime.iso} (unix: {currentTime.unix})`)

@@ -18,7 +18,7 @@ Item.ShardTicket.Legendary.Desc,Exchange 1:1 for any Legendary grade unit shard,
 Item.ShardTicket.Legendary.Name,Legendary Shard Ticket,Item display name,,Legendary 등급 유닛 조각 교환권
 Item.ShardTicket.Rare.Desc,Exchange 1:1 for any Rare grade unit shard,Item description,,모든 Rare 등급 유닛 조각으로 1대1 교환합니다.
 Item.ShardTicket.Rare.Name,Rare Shard Ticket,Item display name,,Rare 등급 유닛 조각 교환권
-Stage.Stage1.Name,Stage.Stage1.Name,,,Stage.Stage1.Name
+Stage.Stage1.Name,Soggy noodles!,,,라면 뿐다!
 Stage.Stage10.Name,Stage.Stage10.Name,,,Stage.Stage10.Name
 Stage.Stage2.Name,Stage.Stage2.Name,,,Stage.Stage2.Name
 Stage.Stage3.Name,Stage.Stage3.Name,,,Stage.Stage3.Name

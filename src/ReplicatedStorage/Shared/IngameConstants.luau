@@ -19,6 +19,12 @@ export type VFXConstants = {
 	UnitDestroy: string,
 }
 
+export type StudioTestConstants = {
+	Enabled: boolean,
+	StageId: number,
+	Step: number,
+}
+
 local IngameConstants = {}
 
 IngameConstants.Energy = {
@@ -34,5 +40,12 @@ IngameConstants.VFX = {
 	TowerDestroy = "TowerDestroy",
 	UnitDestroy = "UnitDestroy",
 } :: VFXConstants
+
+-- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
+IngameConstants.StudioTest = {
+	Enabled = true,
+	StageId = 1,
+	Step = 1,
+} :: StudioTestConstants
 
 return IngameConstants

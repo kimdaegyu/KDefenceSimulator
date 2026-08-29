@@ -60,6 +60,7 @@ export type ItemIdConstants = {
 }
 
 export type PlaceIdConstants = {
+	Lobby: number,
 	Game: number,
 }
 
@@ -119,9 +120,10 @@ Constants.ItemId = {
 	ChampionShardTicket = 15,
 } :: ItemIdConstants
 
--- Play 버튼이 이동하는 인게임 Place.
+-- Play 버튼·결과창 OK 가 오가는 Place ID.
 Constants.PlaceId = {
-	Game = 98623438739756,
+	Lobby = 98623438739756,
+	Game = 71376658886423,
 } :: PlaceIdConstants
 
 return Constants

@@ -6,7 +6,6 @@
 ]]
 
 local Players = game:GetService("Players")
-local TeleportService = game:GetService("TeleportService")
 local UserInputService = game:GetService("UserInputService")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,7 +15,6 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 
-local Constants = require(Shared:WaitForChild("Constants"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
@@ -25,11 +23,14 @@ local StageData = require(Data:WaitForChild("StageData"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local StageDisplayTextUtil = require(Util:WaitForChild("StageDisplayTextUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
 local SCREEN_GUI_NAME = "StageEntryGui"
 local MAIN_PANEL_NAME = "MainPanel"
+local TELEPORT_REMOTE_FOLDER_NAME = "StageTeleportRemotes"
+local TELEPORT_REQUEST_REMOTE_NAME = "RequestTeleport"
 local STAR_COUNT = 5
 local CONDITION_COUNT = 5
 local ITEM_ID_STAR_EARNED = 10011
@@ -71,6 +72,7 @@ local currentStageId: number? = nil
 local selectedStep = 1
 local pendingStageId: number? = nil
 local isTeleporting = false
+local teleportRequestRemote: RemoteEvent? = nil
 local cellActivatedConnections: { RBXScriptConnection } = {}
 
 local function disconnectCellConnections()
@@ -292,23 +294,10 @@ local function applyPlayButtonState(refs: StageEntryUIRefs, stageId: number, pla
 end
 
 local function applyTitle(refs: StageEntryUIRefs, stageId: number, player: Player)
-	local stageName = StageData.getLocalizedName(stageId, player)
-	if stageName == nil or stageName == "" then
-		stageName = Localization.getTextAsync(LocalizationKeys.UI.HUD.Stage, player)
-	end
-
-	local selectedCellName = ""
-	for _, cell in refs.Cells do
-		if cell.Step == selectedStep then
-			selectedCellName = cell.StageName.Text
-			break
-		end
-	end
-
-	if selectedCellName == "" then
-		refs.TitleLabel.Text = stageName
+	if selectedStep > 0 then
+		refs.TitleLabel.Text = StageDisplayTextUtil.getEntryTitle(stageId, selectedStep, player)
 	else
-		refs.TitleLabel.Text = `{stageName} [{selectedCellName}]`
+		refs.TitleLabel.Text = StageDisplayTextUtil.getLocalizedStageName(stageId, player)
 	end
 end
 
@@ -374,7 +363,6 @@ local function buildCells(refs: StageEntryUIRefs, stageId: number, player: Playe
 	clearGeneratedCells(refs)
 	refs.CellTemplate.Visible = false
 
-	local stepLabel = Localization.getTextAsync(LocalizationKeys.UI.StageEntry.Step, player)
 	local maxStep = math.max(1, math.floor(stage.MaxStep))
 
 	for step = 1, maxStep do
@@ -402,7 +390,7 @@ local function buildCells(refs: StageEntryUIRefs, stageId: number, player: Playe
 			continue
 		end
 
-		stageName.Text = `{stepLabel} {step}`
+		stageName.Text = StageDisplayTextUtil.getStepDisplayName(step, player)
 
 		local stroke = frame:FindFirstChildOfClass("UIStroke")
 		local cell: StageCellRefs = {
@@ -514,20 +502,14 @@ local function teleportToGame()
 		return
 	end
 
-	isTeleporting = true
-	local teleportOptions = Instance.new("TeleportOptions")
-	teleportOptions:SetTeleportData({
-		StageId = stageId,
-		Step = selectedStep,
-	})
-
-	local ok, err = pcall(function()
-		TeleportService:TeleportAsync(Constants.PlaceId.Game, { player }, teleportOptions)
-	end)
-	if not ok then
-		isTeleporting = false
-		warn(`[StageEntryUIController] 인게임 Place 이동에 실패했습니다: {err}`)
+	local requestRemote = teleportRequestRemote
+	if requestRemote == nil then
+		warn("[StageEntryUIController] 인게임 Place 이동 RemoteEvent 를 찾지 못했습니다.")
+		return
 	end
+
+	isTeleporting = true
+	requestRemote:FireServer(stageId, selectedStep)
 end
 
 function StageEntryUIController.init()
@@ -536,6 +518,26 @@ function StageEntryUIController.init()
 	end
 
 	isInitialized = true
+
+	task.spawn(function()
+		local remotesFolder = ReplicatedStorage:WaitForChild(TELEPORT_REMOTE_FOLDER_NAME, 30)
+		if remotesFolder == nil then
+			warn(`[StageEntryUIController] {TELEPORT_REMOTE_FOLDER_NAME} 을 찾지 못했습니다.`)
+			return
+		end
+
+		local requestRemote = remotesFolder:WaitForChild(TELEPORT_REQUEST_REMOTE_NAME, 30)
+		if requestRemote == nil or not requestRemote:IsA("RemoteEvent") then
+			warn(`[StageEntryUIController] {TELEPORT_REQUEST_REMOTE_NAME} RemoteEvent 를 찾지 못했습니다.`)
+			return
+		end
+
+		teleportRequestRemote = requestRemote
+		requestRemote.OnClientEvent:Connect(function(err: unknown)
+			isTeleporting = false
+			warn(`[StageEntryUIController] 인게임 Place 이동에 실패했습니다: {err}`)
+		end)
+	end)
 
 	task.spawn(function()
 		local player = Players.LocalPlayer

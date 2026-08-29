@@ -29,8 +29,8 @@ local TOP_CHIP_WIDTH_SCALE = 0.22
 local TOP_CHIP_HEIGHT_SCALE = 0.075
 local TOP_CHIP_MAX_WIDTH = 420
 local TOP_CHIP_MIN_WIDTH = 140
--- 스테이지 이름 + 남은 시간을 한 칩에 넣습니다. 현재 대비 20% 축소.
-local TIMER_CHIP_WIDTH_SCALE = TOP_CHIP_WIDTH_SCALE * 0.85 * 0.8
+-- 스테이지 이름 + 남은 시간을 한 칩에 넣습니다.
+local TIMER_CHIP_WIDTH_SCALE = 0.3
 
 -- 하단 덱 트레이: 카드 슬롯 영역은 기존 화면 비율을 유지합니다.
 -- 이전 트레이(0.344 x 0.33, 패딩 좌우 1.8% / 상하 4%, 덱 행 70%, 카드 열 82%, 게이지 행 18%)에서 환산했습니다.
@@ -534,27 +534,31 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	timerLabels.Size = UDim2.fromScale(0.92, 1)
 	timerLabels.Parent = timerChip
 
-	local timerLayout = Instance.new("UIListLayout")
-	timerLayout.FillDirection = Enum.FillDirection.Horizontal
-	timerLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	timerLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	timerLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	timerLayout.Padding = UDim.new(0, 8)
-	timerLayout.Parent = timerLabels
+	local timerText = createShadowText("TimerText", timerLabels)
+	timerText.Size = UDim2.fromScale(1, 1)
+	timerText.Text = ""
+	timerText.TextXAlignment = Enum.TextXAlignment.Center
+	timerText.TextWrapped = false
+	timerText.RichText = false
+	timerText.TextTruncate = Enum.TextTruncate.AtEnd
+	applyHeightLockedTextSize(timerText, 12, 22, 0.45)
 
-	local stageName = createShadowText("StageName", timerLabels)
-	stageName.Size = UDim2.fromScale(0.52, 1)
-	stageName.LayoutOrder = 1
-	stageName.Text = ""
-	stageName.TextXAlignment = Enum.TextXAlignment.Right
-	applyTextSize(stageName, 12, 22)
+	local timerStageTitle = ""
+	local timerRemainingText = ""
 
-	local timerValue = createShadowText("Value", timerLabels)
-	timerValue.Size = UDim2.fromScale(0.42, 1)
-	timerValue.LayoutOrder = 2
-	timerValue.Text = ""
-	timerValue.TextXAlignment = Enum.TextXAlignment.Left
-	applyHeightLockedTextSize(timerValue, 16, 28, 0.5)
+	local function refreshTimerText()
+		if timerRemainingText == "" then
+			timerText.Text = timerStageTitle
+			return
+		end
+
+		if timerStageTitle == "" then
+			timerText.Text = timerRemainingText
+			return
+		end
+
+		timerText.Text = `{timerStageTitle} {timerRemainingText}`
+	end
 
 	local tray = Instance.new("Frame")
 	tray.Name = "DeckTray"
@@ -1040,13 +1044,15 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			timerChip.Visible = isVisible
 		end,
 		setStageName = function(name: string)
-			stageName.Text = name
+			timerStageTitle = string.gsub(name, "[\r\n]+", " ")
+			refreshTimerText()
 		end,
 		setRemainingSeconds = function(seconds: number)
 			local remaining = math.max(0, math.floor(seconds + 0.5))
 			local minutes = math.floor(remaining / 60)
 			local secs = remaining % 60
-			timerValue.Text = string.format("%02d:%02d", minutes, secs)
+			timerRemainingText = string.format("%02d:%02d", minutes, secs)
+			refreshTimerText()
 		end,
 		setEnergy = function(current: number, maxEnergy: number)
 			local clampedMax = math.max(1, math.floor(maxEnergy))

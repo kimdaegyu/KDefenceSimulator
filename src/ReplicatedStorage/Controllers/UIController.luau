@@ -17,9 +17,9 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
+local StageDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("StageDisplayTextUtil"))
 local IngameDeckUtil = require(Shared:WaitForChild("Util"):WaitForChild("IngameDeckUtil"))
 local Data = Shared:WaitForChild("Data")
-local StageData = require(Data:WaitForChild("StageData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local HudBuilder = require(Controllers:WaitForChild("HudBuilder"))
 
@@ -27,6 +27,8 @@ export type BattleHud = HudBuilder.BattleHud
 
 local MATCH_STATE_NAME = "MatchState"
 local DECK_SLOT_COUNT = HudBuilder.CardSlotCount
+local LOBBY_TELEPORT_REMOTE_FOLDER_NAME = "LobbyTeleportRemotes"
+local LOBBY_TELEPORT_REQUEST_REMOTE_NAME = "RequestReturnToLobby"
 
 local UIController = {}
 
@@ -39,6 +41,8 @@ local nextDeckUnitId: number? = nil
 local lastDisplayedSecond: number? = nil
 local hasShownMatchHud = false
 local isMatchResultPlaying = false
+local isReturningToLobby = false
+local lobbyTeleportRemote: RemoteEvent? = nil
 local kickoffGeneration = 0
 local cardPressedListeners: { (index: number, input: InputObject) -> () } = {}
 
@@ -95,16 +99,18 @@ local function getMatchState(): Folder?
 	return nil
 end
 
-local function resolveStageName(player: Player, stageId: number): string
-	local localized = StageData.getLocalizedName(stageId, player)
-	if localized ~= nil and localized ~= "" then
-		local stage = StageData.getStage(stageId)
-		if stage == nil or localized ~= stage.NameKey then
-			return localized
-		end
+local function getStep(): number?
+	local matchState = getMatchState()
+	if matchState == nil then
+		return nil
 	end
 
-	return `Stage {stageId}`
+	local step = matchState:GetAttribute("Step")
+	if typeof(step) == "number" and step > 0 then
+		return math.floor(step)
+	end
+
+	return nil
 end
 
 local function isMatchActive(): boolean
@@ -347,7 +353,8 @@ local function refreshMatchChrome(player: Player)
 
 		local stageId = getStageId()
 		if stageId ~= nil then
-			currentHud.setStageName(resolveStageName(player, stageId))
+			local step = getStep() or 1
+			currentHud.setStageName(StageDisplayTextUtil.getEntryTitle(stageId, step, player))
 		end
 		return
 	end
@@ -414,6 +421,26 @@ function UIController.init()
 
 	Localization.preloadAsync(player)
 
+	task.spawn(function()
+		local remotesFolder = ReplicatedStorage:WaitForChild(LOBBY_TELEPORT_REMOTE_FOLDER_NAME, 30)
+		if remotesFolder == nil then
+			warn(`[UIController] {LOBBY_TELEPORT_REMOTE_FOLDER_NAME} 을 찾지 못했습니다.`)
+			return
+		end
+
+		local requestRemote = remotesFolder:WaitForChild(LOBBY_TELEPORT_REQUEST_REMOTE_NAME, 30)
+		if requestRemote == nil or not requestRemote:IsA("RemoteEvent") then
+			warn(`[UIController] {LOBBY_TELEPORT_REQUEST_REMOTE_NAME} RemoteEvent 를 찾지 못했습니다.`)
+			return
+		end
+
+		lobbyTeleportRemote = requestRemote
+		requestRemote.OnClientEvent:Connect(function(err: unknown)
+			isReturningToLobby = false
+			warn(`[UIController] Lobby Place 이동에 실패했습니다: {err}`)
+		end)
+	end)
+
 	if hud ~= nil then
 		hud.destroy()
 	end
@@ -443,7 +470,18 @@ function UIController.init()
 	end)
 	created.onCameraResetActivated(CameraController.resetToDefault)
 	created.onMatchResultConfirm(function()
-		-- Lobby 이동은 이후 구현. 현재는 확인 버튼만 표시합니다.
+		if isReturningToLobby then
+			return
+		end
+
+		local requestRemote = lobbyTeleportRemote
+		if requestRemote == nil then
+			warn("[UIController] Lobby Place 이동 RemoteEvent 를 찾지 못했습니다.")
+			return
+		end
+
+		isReturningToLobby = true
+		requestRemote:FireServer()
 	end)
 
 	local selectedIndex: number? = nil
