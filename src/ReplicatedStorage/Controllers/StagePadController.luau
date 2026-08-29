@@ -3,8 +3,9 @@
 	StagePadController (Client)
 	역할: Workspace.Stages.Stage_*.Base 위에 2초간 서 있으면
 	      해당 Base.Value(StageDataSheet.Id) 로 StageEntryGui 를 엽니다.
-	      서 있는 동안 캡슐 게이지가 왼쪽에서 오른쪽으로 녹색으로 채워지고,
+	      서 있는 동안 세로 캡슐 게이지가 아래에서 위로 녹색으로 채워지고,
 	      GUI 가 열리거나 발판에서 내려오면 게이지가 사라지며 시간이 리셋됩니다.
+	      StageEntryGui 가 열린 뒤 해당 Base 와 충돌이 끝나면 GUI 를 닫습니다.
 	      Stage_* 폴더는 이후 스테이지가 추가되어도 ChildAdded 로 자동 바인딩합니다.
 ]]
 
@@ -15,6 +16,7 @@ local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
+local GuiController = require(Controllers:WaitForChild("GuiController"))
 local StageEntryUIController = require(Controllers:WaitForChild("StageEntryUIController"))
 
 local STAGES_FOLDER_NAME = "Stages"
@@ -27,8 +29,8 @@ local STAGES_WAIT_SECONDS = 30
 local RAY_EXTRA_LENGTH = 4
 local PAD_XZ_PADDING = 1.5
 local PAD_MAX_STAND_HEIGHT = 8
-local GAUGE_WIDTH = 44
-local GAUGE_HEIGHT = 14
+local GAUGE_WIDTH = 14
+local GAUGE_HEIGHT = 44
 local GAUGE_FILL_COLOR = Color3.fromRGB(46, 204, 64)
 local GAUGE_TRACK_COLOR = Color3.fromRGB(18, 22, 20)
 
@@ -151,7 +153,7 @@ local function createCapsuleFrame(name: string, color: Color3, transparency: num
 	frame.Size = UDim2.fromScale(1, 1)
 
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, math.floor(GAUGE_HEIGHT * 0.5))
+	corner.CornerRadius = UDim.new(0, math.floor(GAUGE_WIDTH * 0.5))
 	corner.Parent = frame
 
 	return frame
@@ -180,7 +182,7 @@ local function applyGaugeProgress(progress: number)
 		return
 	end
 
-	-- 왼쪽에서 오른쪽으로 채웁니다.
+	-- 아래에서 위로 채웁니다. (가로 캡슐을 반시계 90° 회전한 형태)
 	gradient.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0),
 		NumberSequenceKeypoint.new(clamped, 0),
@@ -220,7 +222,7 @@ local function ensureStandGauge(base: BasePart)
 	fill.Parent = container
 
 	local fillGradient = Instance.new("UIGradient")
-	fillGradient.Rotation = 0
+	fillGradient.Rotation = -90
 	fillGradient.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 1),
 		NumberSequenceKeypoint.new(1, 1),
@@ -415,6 +417,16 @@ local function findStandingPad(character: Model): StagePad?
 	return nil
 end
 
+local function closeStageEntryForBase(base: BasePart)
+	if openedForBase ~= base then
+		return
+	end
+
+	if GuiController.getCurrent() == "StageEntry" then
+		StageEntryUIController.close()
+	end
+end
+
 local function resetStandState()
 	standingBase = nil
 	standingSince = nil
@@ -430,7 +442,10 @@ local function startPolling()
 	heartbeatConnection = RunService.Heartbeat:Connect(function()
 		local character = getLocalCharacter()
 		if character == nil then
-			if standingBase ~= nil then
+			if standingBase ~= nil or openedForBase ~= nil then
+				if openedForBase ~= nil then
+					closeStageEntryForBase(openedForBase)
+				end
 				resetStandState()
 			end
 			return
@@ -438,13 +453,20 @@ local function startPolling()
 
 		local pad = findStandingPad(character)
 		if pad == nil then
-			if standingBase ~= nil then
+			if standingBase ~= nil or openedForBase ~= nil then
+				if openedForBase ~= nil then
+					closeStageEntryForBase(openedForBase)
+				end
 				resetStandState()
 			end
 			return
 		end
 
 		if standingBase ~= pad.Base then
+			if openedForBase ~= nil then
+				closeStageEntryForBase(openedForBase)
+			end
+
 			standingBase = pad.Base
 			standingSince = os.clock()
 			openedForBase = nil
