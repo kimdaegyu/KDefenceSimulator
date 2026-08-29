@@ -18,6 +18,7 @@ local GradeData = require(Data:WaitForChild("GradeData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
+local GuiController = require(Controllers:WaitForChild("GuiController"))
 local UnitPortraitUtil = require(Util:WaitForChild("UnitPortraitUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
@@ -277,7 +278,16 @@ function MainDeckUIController.init()
 		end
 
 		uiRefs = refs
+
+		local data = PlayerDataController.waitFor()
+		if data == nil then
+			warn("[MainDeckUIController] PlayerData 로드를 기다리지 못했습니다.")
+			return
+		end
+
+		applyPlayerData(data)
 		PlayerDataController.onChanged(applyPlayerData)
+		GuiController.markMainDeckSectionReady("MainDeckUI")
 	end)
 end
 

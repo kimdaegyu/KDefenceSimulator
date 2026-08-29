@@ -146,6 +146,15 @@ local LocalizationKeys = {
 				Defeated = "UI.Result.Defeated",
 				StageClear = "UI.Result.StageClear",
 			},
+			StageEntry = {
+				Condition1 = "UI.StageEntry.Condition1",
+				Condition2 = "UI.StageEntry.Condition2",
+				Condition3 = "UI.StageEntry.Condition3",
+				Condition4 = "UI.StageEntry.Condition4",
+				Condition5 = "UI.StageEntry.Condition5",
+				ConditionsTitle = "UI.StageEntry.ConditionsTitle",
+				Step = "UI.StageEntry.Step",
+			},
 		},
 		Unit = {
 			MainTower = {

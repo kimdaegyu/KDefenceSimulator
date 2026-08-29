@@ -54,5 +54,12 @@ UI.Placement.Cancel,Press Esc to cancel,Placement hint,,Esc 키로 취소
 UI.Result.Confirm,OK,Match result confirm button,,확인
 UI.Result.Defeated,Defeated,Match defeat title,,Defeated
 UI.Result.StageClear,Stage Clear,Match victory title,,Stage Clear
+UI.StageEntry.Condition1,Clear the stage,Stage entry star condition 1,,스테이지를 클리어하세요
+UI.StageEntry.Condition2,Keep the main tower above 50% HP,Stage entry star condition 2,,메인 타워 HP 50% 이상을 유지하세요
+UI.StageEntry.Condition3,Keep the main tower at 100% HP,Stage entry star condition 3,,메인 타워 HP 100%를 유지하세요
+UI.StageEntry.Condition4,Clear within the time limit,Stage entry star condition 4,,제한 시간 안에 클리어하세요
+UI.StageEntry.Condition5,Clear with 8 units or fewer,Stage entry star condition 5,,유닛 8기 이하로 클리어하세요
+UI.StageEntry.ConditionsTitle,Clear Conditions,Stage entry conditions title,,클리어 조건
+UI.StageEntry.Step,Step,Stage entry step cell label,,단계
 Unit.MainTower.Name,Unit.MainTower.Name,,,Unit.MainTower.Name
 Unit.SubTower.Name,Unit.SubTower.Name,,,Unit.SubTower.Name

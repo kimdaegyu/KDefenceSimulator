@@ -283,8 +283,10 @@ function PlayerDataSchema.ClaimReward(playerData: PlayerData?, stageId: string, 
 	end
 
 	local record = ensureStageRecord(playerData, stageId)
-	local rewards = record.Rewards
-	if typeof(rewards) ~= "table" then
+	local rewards: FlagMap
+	if typeof(record.Rewards) == "table" then
+		rewards = record.Rewards
+	else
 		rewards = {}
 		record.Rewards = rewards
 	end
@@ -323,6 +325,26 @@ function PlayerDataSchema.IsStarEarned(
 	return stars[starKey] == true
 end
 
+-- 해당 단계에 별 기록이 하나라도 있으면 클리어로 봅니다. 키가 없으면 false.
+function PlayerDataSchema.IsSubStageCleared(playerData: PlayerData?, stageId: string, subStageIndex: number): boolean
+	local record = getStageRecord(playerData, stageId)
+	if record == nil then
+		return false
+	end
+
+	local subStages = record.SubStages
+	if typeof(subStages) ~= "table" then
+		return false
+	end
+
+	local subStageKey = toIndexKey(subStageIndex)
+	if subStageKey == nil then
+		return false
+	end
+
+	return countTrueFlags(subStages[subStageKey]) > 0
+end
+
 -- 별 획득. 필요 시 상위 테이블들을 자동 생성합니다.
 function PlayerDataSchema.EarnStar(
 	playerData: PlayerData?,
@@ -341,14 +363,18 @@ function PlayerDataSchema.EarnStar(
 	end
 
 	local record = ensureStageRecord(playerData, stageId)
-	local subStages = record.SubStages
-	if typeof(subStages) ~= "table" then
+	local subStages: SubStagesMap
+	if typeof(record.SubStages) == "table" then
+		subStages = record.SubStages
+	else
 		subStages = {}
 		record.SubStages = subStages
 	end
 
-	local stars = subStages[subStageKey]
-	if typeof(stars) ~= "table" then
+	local stars: StarMap
+	if typeof(subStages[subStageKey]) == "table" then
+		stars = subStages[subStageKey]
+	else
 		stars = {}
 		subStages[subStageKey] = stars
 	end

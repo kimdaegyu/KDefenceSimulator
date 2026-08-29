@@ -16,6 +16,7 @@ local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
+local GuiController = require(Controllers:WaitForChild("GuiController"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
@@ -224,7 +225,16 @@ function LeftMenuUIController.init()
 
 		uiRefs = refs
 		applyStaticSection(refs, player)
+
+		local data = PlayerDataController.waitFor()
+		if data == nil then
+			warn("[LeftMenuUIController] PlayerData 로드를 기다리지 못했습니다.")
+			return
+		end
+
+		applyPlayerData(data)
 		PlayerDataController.onChanged(applyPlayerData)
+		GuiController.markMainDeckSectionReady("LeftMenuUI")
 	end)
 end
 

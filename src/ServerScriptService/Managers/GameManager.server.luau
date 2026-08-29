@@ -4,12 +4,16 @@
 	역할: 매치 흐름을 총괄하고 Managers·Services를 초기화합니다.
 ]]
 
+local Players = game:GetService("Players")
 local ServerScriptService = game:GetService("ServerScriptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local StatUtil = require(Util:WaitForChild("StatUtil"))
+local StageData = require(Data:WaitForChild("StageData"))
+local StageProgress = require(Shared:WaitForChild("StageProgress"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
@@ -40,8 +44,52 @@ function GameManager.init()
 	UnitManager.init()
 	PlacementManager.init()
 
-	-- 인게임 매치 시작 (초기 타워 배치 + 3분 타이머)
-	InGameService.init(1) -- StageDataSheet.Id = 1 (Stage1)
+	-- 로비 Play 버튼이 넘긴 StageId / Step 을 첫 입장 플레이어 JoinData 에서 읽습니다.
+	task.spawn(function()
+		local player = Players:GetPlayers()[1]
+		if player == nil then
+			player = Players.PlayerAdded:Wait()
+		end
+
+		local function readPositiveInt(value: unknown): number?
+			if typeof(value) ~= "number" or value <= 0 then
+				return nil
+			end
+
+			return math.floor(value)
+		end
+
+		local stageId = 1
+		local step = 1
+		local joinData = player:GetJoinData()
+		local teleportData = joinData.TeleportData
+		if typeof(teleportData) == "table" then
+			local incoming = teleportData :: { [string]: unknown }
+			local incomingStageId = readPositiveInt(incoming.StageId)
+			local incomingStep = readPositiveInt(incoming.Step)
+			if incomingStageId ~= nil then
+				stageId = incomingStageId
+			end
+			if incomingStep ~= nil then
+				step = incomingStep
+			end
+		end
+
+		if StageData.getStage(stageId) == nil then
+			warn(`[GameManager] Teleport StageId({stageId}) 가 StageDataSheet 에 없어 기본 입장으로 보정합니다.`)
+		end
+
+		local playerData = PlayerDataService.waitFor(player)
+		local resolvedStageId, resolvedStep = StageProgress.resolveMatchEntry(playerData, stageId, step)
+		if resolvedStageId ~= stageId or resolvedStep ~= step then
+			warn(
+				`[GameManager] 입장 불가 Stage {stageId} Step {step} 을 `
+					.. `Stage {resolvedStageId} Step {resolvedStep} 로 보정했습니다.`
+			)
+		end
+
+		InGameService.init(resolvedStageId, resolvedStep)
+	end)
 end
 
 GameManager.init()

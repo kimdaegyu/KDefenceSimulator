@@ -35,6 +35,17 @@ function StageData.getAllStageIds(): { number }
 	return stageIds
 end
 
+function StageData.getStageIdsByType(stageType: Enums.StageType): { number }
+	local stageIds = {}
+	for stageId, stage in StageData.Stages do
+		if stage.StageType == stageType then
+			table.insert(stageIds, stageId)
+		end
+	end
+	table.sort(stageIds)
+	return stageIds
+end
+
 function StageData.getLocalizedName(stageId: number, player: Player?): string?
 	local stage = StageData.getStage(stageId)
 	if stage == nil then

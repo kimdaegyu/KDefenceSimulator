@@ -4,7 +4,7 @@
 	역할: 3분 이내로 진행되는 인게임 전체 흐름을 통제합니다.
 
 	흐름:
-	  1. init(stageId)로 초기화. StageSummonData에서 해당 스테이지의 소환 목록을 읽습니다.
+	  1. init(stageId, step?)로 초기화. StageSummonData에서 해당 스테이지의 소환 목록을 읽습니다.
 	  2. SummonSec == 0 인 항목은 즉시, 그 외에는 SummonSec 후에 배치합니다.
 	  3. BaseTowerType 이 타워(Main/Left/Right)면 해당 타워 Part 위에 배치합니다.
 	  4. BaseTowerType 이 Unit 이면 Workspace.Map.SummonPosition.{Left|Right} 에 배치합니다.
@@ -114,6 +114,7 @@ local FACTION_FOLDER_NAMES: { [TeamType]: string } = {
 
 InGameService.IsMatchActive = false
 InGameService.CurrentStageId = 0
+InGameService.CurrentStep = 0
 InGameService.MatchResult = nil :: MatchResult?
 
 local towerRecords: { [number]: TowerRecord } = {}
@@ -871,8 +872,14 @@ local function startPlaying(
 	print(`[InGameService] Match playing. Stage: {stageId} ({Constants.Match.DurationSeconds}s)`)
 end
 
-function InGameService.init(stageId: number)
+function InGameService.init(stageId: number, step: number?)
+	local resolvedStep = 1
+	if typeof(step) == "number" and step > 0 then
+		resolvedStep = math.floor(step)
+	end
+
 	InGameService.CurrentStageId = stageId
+	InGameService.CurrentStep = resolvedStep
 	InGameService.MatchResult = nil
 	InGameService.IsMatchActive = false
 	table.clear(towerRecords)
@@ -881,6 +888,7 @@ function InGameService.init(stageId: number)
 	ensureMatchState():SetAttribute("MatchResultPhase", "")
 	ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Preparation)
 	ensureMatchState():SetAttribute("MatchPrepStartUnix", TimeUtil.getCurrentUnixTime())
+	ensureMatchState():SetAttribute("Step", resolvedStep)
 	publishMatchState(stageId, false, 0)
 	PlacementGeometryUtil.invalidateCaches()
 
