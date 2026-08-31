@@ -1,0 +1,55 @@
+--!strict
+--[[
+	AreaRewardService (Server)
+	역할: StageClear(Blue 승리) 시 지역 누적 별 획득 보상을 자동 지급합니다.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AreaReward = require(Shared:WaitForChild("AreaReward"))
+local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
+local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+
+local Services = ServerScriptService:WaitForChild("Services")
+local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+
+local STAGE_CLEAR_AREA_REWARD_ATTRIBUTE = "StageClearAreaRewardIds"
+
+local AreaRewardService = {}
+
+function AreaRewardService.grantAfterStageClear(
+	player: Player,
+	areaId: number,
+	stage: number,
+	earnedStars: { number }
+): { number }
+	local areaKey = PlayerDataSchema.areaKey(areaId)
+	local grantedRewardIds: { number } = {}
+
+	local updated = PlayerDataService.update(player, function(data)
+		AreaStageStars.grantEarnedStars(data, areaKey, stage, earnedStars)
+		grantedRewardIds = AreaReward.grantEligibleRewards(data, areaId)
+	end)
+
+	if updated == nil then
+		warn(`[AreaRewardService] {player.Name} 지역 별 보상 지급을 건너뜁니다. 데이터가 로드되지 않았습니다.`)
+		return {}
+	end
+
+	if #grantedRewardIds > 0 then
+		print(
+			`[AreaRewardService] {player.Name} Area {areaId} 누적 별 보상 지급: `
+				.. table.concat(grantedRewardIds, ", ")
+		)
+		player:SetAttribute(
+			STAGE_CLEAR_AREA_REWARD_ATTRIBUTE,
+			AreaReward.formatGrantedRewardIdsAttribute(grantedRewardIds)
+		)
+	end
+
+	return grantedRewardIds
+end
+
+return AreaRewardService

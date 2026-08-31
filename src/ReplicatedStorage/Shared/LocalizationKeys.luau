@@ -131,6 +131,7 @@ local LocalizationKeys = {
 				Condition5 = "UI.AreaEntry.Condition5",
 				ConditionsTitle = "UI.AreaEntry.ConditionsTitle",
 				Stage = "UI.AreaEntry.Stage",
+				StarReward = "UI.AreaEntry.StarReward",
 			},
 			HUD = {
 				Area = "UI.HUD.Area",

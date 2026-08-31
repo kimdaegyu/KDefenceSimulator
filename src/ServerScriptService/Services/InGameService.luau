@@ -51,6 +51,7 @@ local CombatService = require(Services:WaitForChild("CombatService"))
 local MovementService = require(Services:WaitForChild("MovementService"))
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local DailyRewardService = require(Services:WaitForChild("DailyRewardService"))
+local AreaRewardService = require(Services:WaitForChild("AreaRewardService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 
 export type TowerRecord = {
@@ -699,7 +700,6 @@ local function endMatch(winner: TeamType?, reason: string)
 
 		local areaId = InGameService.CurrentAreaId
 		local stage = InGameService.CurrentStage
-		local areaKey = PlayerDataSchema.areaKey(areaId)
 		local starSnapshot = buildStarSnapshot()
 		local earnedStars = AreaStageStars.evaluateEarnedStars(starSnapshot)
 
@@ -709,10 +709,7 @@ local function endMatch(winner: TeamType?, reason: string)
 			end
 
 			player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, AreaStageStars.formatEarnedStarsAttribute(earnedStars))
-
-			PlayerDataService.update(player, function(data)
-				AreaStageStars.grantEarnedStars(data, areaKey, stage, earnedStars)
-			end)
+			AreaRewardService.grantAfterStageClear(player, areaId, stage, earnedStars)
 		end
 
 		print(
@@ -1028,6 +1025,7 @@ function InGameService.init(areaId: number, stage: number?)
 	ensureMatchState():SetAttribute("Winner", "")
 	for _, player in Players:GetPlayers() do
 		player:SetAttribute("StageClearDailyRewardId", nil)
+		player:SetAttribute("StageClearAreaRewardIds", "")
 		player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, "")
 	end
 	ensureMatchState():SetAttribute("MatchResultPhase", "")

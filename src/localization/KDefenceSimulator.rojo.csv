@@ -46,6 +46,7 @@ UI.AreaEntry.Condition4,Win within 2 minutes 30 seconds,Area entry star conditio
 UI.AreaEntry.Condition5,Win within 2 minutes,Area entry star condition 5,,2분 이내 승리
 UI.AreaEntry.ConditionsTitle,Clear Conditions,Area entry conditions title,,클리어 조건
 UI.AreaEntry.Stage,Stage,Area entry stage cell label,,스테이지
+UI.AreaEntry.StarReward,Star Reward,Area entry star reward label,,별 보상
 UI.HUD.Area,Area,HUD area name label,,지역
 UI.HUD.EnergyMax,Max,HUD energy max label,,최대
 UI.HUD.Go,GO!,Match kickoff cue,,GO!

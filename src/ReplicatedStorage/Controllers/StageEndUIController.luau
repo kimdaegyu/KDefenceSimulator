@@ -15,6 +15,7 @@ local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
+local AreaReward = require(Shared:WaitForChild("AreaReward"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
@@ -25,6 +26,7 @@ local UI_FOLDER_NAME = "ui"
 local REWARD_TEMPLATE_NAME = "RewardTemplate"
 local MATCH_STATE_NAME = "MatchState"
 local STAGE_CLEAR_REWARD_ATTRIBUTE = "StageClearDailyRewardId"
+local STAGE_CLEAR_AREA_REWARD_ATTRIBUTE = "StageClearAreaRewardIds"
 local MATCH_EARNED_STARS_ATTRIBUTE = "MatchEarnedStars"
 local STAR_COUNT = AreaStageStars.StarCount
 local ITEM_ID_STAR_EARNED = 10011
@@ -56,7 +58,7 @@ local StageEndUIController = {}
 local uiRefs: StageEndUIRefs? = nil
 local isInitialized = false
 local buttonConnections: { RBXScriptConnection } = {}
-local rewardCell: Frame? = nil
+local rewardCells: { Frame } = {}
 local isTeleportingToGame = false
 local isReturningToLobby = false
 local gameTeleportRemote: RemoteEvent? = nil
@@ -268,26 +270,23 @@ local function readMatchAreaStage(): (number?, number?)
 end
 
 local function clearRewardDisplay()
-	local cell = rewardCell
-	if cell ~= nil then
+	for _, cell in rewardCells do
 		cell:Destroy()
-		rewardCell = nil
 	end
+	table.clear(rewardCells)
 end
 
-local function populateClearReward(rewardId: number)
+local function populateClearReward(rewardId: number, layoutOrder: number)
 	local refs = uiRefs
 	local template = rewardTemplate
 	if refs == nil or template == nil then
 		return
 	end
 
-	clearRewardDisplay()
-
 	local frame = template:Clone()
 	frame.Name = `StageClearReward_{rewardId}`
 	frame.Visible = true
-	frame.LayoutOrder = 1
+	frame.LayoutOrder = layoutOrder
 	frame.Parent = refs.RewardFrame
 
 	local count = frame:FindFirstChild("Count")
@@ -299,7 +298,7 @@ local function populateClearReward(rewardId: number)
 
 	local stroke = frame:FindFirstChildOfClass("UIStroke")
 	DailyReward.applySlot(icon, count, rewardId, false, stroke, if stroke ~= nil then stroke.Color else nil)
-	rewardCell = frame
+	table.insert(rewardCells, frame)
 end
 
 local function applyClearRewardFrame(isVictory: boolean, player: Player)
@@ -326,11 +325,18 @@ local function applyClearRewardFrame(isVictory: boolean, player: Player)
 	end
 
 	local rewardIdValue = player:GetAttribute(STAGE_CLEAR_REWARD_ATTRIBUTE)
-	if typeof(rewardIdValue) ~= "number" or rewardIdValue <= 0 then
-		return
+	local layoutOrder = 1
+	if typeof(rewardIdValue) == "number" and rewardIdValue > 0 then
+		populateClearReward(math.floor(rewardIdValue), layoutOrder)
+		layoutOrder += 1
 	end
 
-	populateClearReward(math.floor(rewardIdValue))
+	for _, rewardId in AreaReward.parseGrantedRewardIdsAttribute(
+		player:GetAttribute(STAGE_CLEAR_AREA_REWARD_ATTRIBUTE)
+	) do
+		populateClearReward(rewardId, layoutOrder)
+		layoutOrder += 1
+	end
 end
 
 local function applyStarFrame(isVictory: boolean, player: Player)
@@ -499,17 +505,20 @@ function StageEndUIController.hide()
 end
 
 function StageEndUIController.show(isVictory: boolean, player: Player)
-	local refs = uiRefs
-	if refs == nil then
-		refs = waitForStageEndUI()
-		if refs == nil then
+	local refs: StageEndUIRefs
+	if uiRefs ~= nil then
+		refs = uiRefs
+	else
+		local loadedRefs = waitForStageEndUI()
+		if loadedRefs == nil then
 			return
 		end
-		uiRefs = refs
-		refs.ButtonTemplate.Visible = false
-		if refs.ButtonTemplate.Parent == refs.ButtonFrame then
-			refs.ButtonTemplate.Parent = refs.ScreenGui
+		uiRefs = loadedRefs
+		loadedRefs.ButtonTemplate.Visible = false
+		if loadedRefs.ButtonTemplate.Parent == loadedRefs.ButtonFrame then
+			loadedRefs.ButtonTemplate.Parent = loadedRefs.ScreenGui
 		end
+		refs = loadedRefs
 	end
 
 	refs.TitleLabel.Text = if isVictory

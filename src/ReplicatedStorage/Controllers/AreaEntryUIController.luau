@@ -20,6 +20,7 @@ local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
+local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
@@ -37,8 +38,11 @@ local UI_FOLDER_NAME = "ui"
 local REWARD_TEMPLATE_NAME = "RewardTemplate"
 local TELEPORT_REMOTE_FOLDER_NAME = "AreaTeleportRemotes"
 local TELEPORT_REQUEST_REMOTE_NAME = "RequestTeleport"
-local STAR_COUNT = 5
+local REWARDS_TITLE_LAYOUT_ORDER = 0
+local REWARDS_ROWS_FRAME_LAYOUT_ORDER = 1
+local REWARDS_ROW_LAYOUT_ORDER_START = 1
 local CONDITION_COUNT = 5
+local STAR_COUNT = AreaStageStars.StarCount
 local ITEM_ID_STAR_EARNED = 10011
 local ITEM_ID_STAR_UNEARNED = 10012
 local SELECTED_STROKE_COLOR = ColorConstants.Entry.SelectedStroke
@@ -67,6 +71,18 @@ type DailyRewardCellRefs = {
 	RewardId: number,
 }
 
+type AreaRewardRowRefs = {
+	Frame: Frame,
+	RequirementText: TextLabel,
+	Count: TextLabel,
+	Icon: ImageLabel,
+	Stroke: UIStroke?,
+	DefaultStrokeColor: Color3?,
+	RewardIndex: number,
+	RewardId: number,
+	ReqStar: number,
+}
+
 type AreaEntryUIRefs = {
 	ScreenGui: ScreenGui,
 	TitleLabel: TextLabel,
@@ -81,6 +97,11 @@ type AreaEntryUIRefs = {
 	DailyRewardGrid: Frame?,
 	DailyRewardTemplate: Frame?,
 	DailyRewardCells: { DailyRewardCellRefs },
+	RewardsFrame: Frame?,
+	RewardsTitle: TextLabel?,
+	RewardRowsFrame: Frame?,
+	RewardRowTemplate: Frame?,
+	AreaRewardRows: { AreaRewardRowRefs },
 }
 
 local AreaEntryUIController = {}
@@ -171,6 +192,83 @@ local function findFrameByName(root: Instance, name: string): Frame?
 	end
 
 	return nil
+end
+
+local function resolveRewardRowTemplate(template: Frame): boolean
+	local requirementText = template:FindFirstChild("RequirementText")
+	local rewardIcon = template:FindFirstChild("RewardIcon")
+	if requirementText == nil or not requirementText:IsA("TextLabel") then
+		warn("[AreaEntryUIController] RewardRowTemplate.RequirementText TextLabel 을 찾지 못했습니다.")
+		return false
+	end
+	if rewardIcon == nil or not rewardIcon:IsA("Frame") then
+		warn("[AreaEntryUIController] RewardRowTemplate.RewardIcon Frame 을 찾지 못했습니다.")
+		return false
+	end
+
+	return true
+end
+
+local function resolveRewardsFrameUI(mainPanel: Frame): (Frame?, TextLabel?, Frame?, Frame?)
+	local rewardsFrame = findFrameByName(mainPanel, "RewardsFrame")
+	if rewardsFrame == nil then
+		warn("[AreaEntryUIController] RewardsFrame 을 찾지 못했습니다.")
+		return nil, nil, nil, nil
+	end
+
+	local rewardsTitle = asTextLabel(rewardsFrame:FindFirstChild("Title"), "RewardsFrame.Title")
+
+	local rewardRowTemplateInstance = rewardsFrame:FindFirstChild("RewardRowTemplate", true)
+	local rewardRowTemplate = asFrame(rewardRowTemplateInstance, "RewardsFrame.RewardRowTemplate")
+	if rewardRowTemplate == nil or not resolveRewardRowTemplate(rewardRowTemplate) then
+		return rewardsFrame, rewardsTitle, nil, nil
+	end
+
+	local rewardRowsFrame = rewardRowTemplate.Parent
+	if not rewardRowsFrame:IsA("Frame") then
+		warn("[AreaEntryUIController] RewardRowTemplate 의 부모 Frame 을 찾지 못했습니다.")
+		return rewardsFrame, rewardsTitle, nil, nil
+	end
+	if rewardRowsFrame.Parent ~= rewardsFrame then
+		warn("[AreaEntryUIController] RewardRowTemplate 컨테이너 Frame 이 RewardsFrame 직계 자식이 아닙니다.")
+		return rewardsFrame, rewardsTitle, nil, nil
+	end
+
+	return rewardsFrame, rewardsTitle, rewardRowsFrame, rewardRowTemplate
+end
+
+local function clearRewardIconContents(rewardIcon: Frame)
+	for _, child in rewardIcon:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+end
+
+local function mountRewardSlot(
+	rewardIcon: Frame,
+	slotTemplate: Frame,
+	rewardId: number
+): (TextLabel?, ImageLabel?, UIStroke?, Color3?)
+	clearRewardIconContents(rewardIcon)
+
+	local slot = slotTemplate:Clone()
+	slot.Name = `RewardSlot_{rewardId}`
+	slot.Visible = true
+	slot.Size = UDim2.fromScale(1, 1)
+	slot.Position = UDim2.fromScale(0.5, 0.5)
+	slot.AnchorPoint = Vector2.new(0.5, 0.5)
+	slot.Parent = rewardIcon
+
+	local count = slot:FindFirstChild("Count")
+	local icon = slot:FindFirstChild("Icon")
+	if count == nil or not count:IsA("TextLabel") or icon == nil or not icon:IsA("ImageLabel") then
+		slot:Destroy()
+		return nil, nil, nil, nil
+	end
+
+	local stroke = slot:FindFirstChildOfClass("UIStroke")
+	return count, icon, stroke, if stroke ~= nil then stroke.Color else nil
 end
 
 local function resolveDailyRewardTemplate(template: Frame): boolean
@@ -268,6 +366,7 @@ local function resolveAreaEntryUI(root: Instance): AreaEntryUIRefs?
 	end
 
 	local dailyRewardFrame, dailyRewardGrid = resolveDailyRewardUI(root)
+	local rewardsFrame, rewardsTitle, rewardRowsFrame, rewardRowTemplate = resolveRewardsFrameUI(mainPanel)
 
 	return {
 		ScreenGui = root,
@@ -283,6 +382,11 @@ local function resolveAreaEntryUI(root: Instance): AreaEntryUIRefs?
 		DailyRewardGrid = dailyRewardGrid,
 		DailyRewardTemplate = nil,
 		DailyRewardCells = {},
+		RewardsFrame = rewardsFrame,
+		RewardsTitle = rewardsTitle,
+		RewardRowsFrame = rewardRowsFrame,
+		RewardRowTemplate = rewardRowTemplate,
+		AreaRewardRows = {},
 	}
 end
 
@@ -335,6 +439,13 @@ local function applyStaticTexts(refs: AreaEntryUIRefs, player: Player)
 	for index, conditionLabel in refs.ConditionLabels do
 		conditionLabel.Text = Localization.getTextAsync(getConditionKey(index), player)
 	end
+
+	local rewardsTitle = refs.RewardsTitle
+	if rewardsTitle ~= nil then
+		rewardsTitle.AutoLocalize = false
+		rewardsTitle.LayoutOrder = REWARDS_TITLE_LAYOUT_ORDER
+		rewardsTitle.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.StarReward, player)
+	end
 end
 
 local function clearDailyRewardCells(refs: AreaEntryUIRefs)
@@ -384,6 +495,103 @@ local function buildDailyRewardCells(refs: AreaEntryUIRefs)
 			DefaultStrokeColor = if stroke ~= nil then stroke.Color else nil,
 			RewardId = rewardId,
 		})
+	end
+end
+
+local function clearAreaRewardRows(refs: AreaEntryUIRefs)
+	local rewardRowsFrame = refs.RewardRowsFrame
+	if rewardRowsFrame ~= nil then
+		for _, child in rewardRowsFrame:GetChildren() do
+			if child:IsA("Frame") and string.sub(child.Name, 1, 14) == "AreaRewardRow_" then
+				child:Destroy()
+			end
+		end
+	end
+
+	table.clear(refs.AreaRewardRows)
+end
+
+local function buildAreaRewardRows(refs: AreaEntryUIRefs, areaId: number)
+	local rewardRowsFrame = refs.RewardRowsFrame
+	local rowTemplate = refs.RewardRowTemplate
+	local slotTemplate = refs.DailyRewardTemplate
+	if rewardRowsFrame == nil or rowTemplate == nil or slotTemplate == nil then
+		return
+	end
+
+	local area = AreaData.getArea(areaId)
+	if area == nil then
+		return
+	end
+
+	clearAreaRewardRows(refs)
+	rowTemplate.Visible = false
+
+	local layoutOrder = REWARDS_ROW_LAYOUT_ORDER_START
+	for rewardIndex, entry in area.Rewards do
+		if entry.ReqStar <= 0 then
+			continue
+		end
+
+		local row = rowTemplate:Clone()
+		row.Name = `AreaRewardRow_{rewardIndex}`
+		row.Visible = true
+		row.LayoutOrder = layoutOrder
+		row.Parent = rewardRowsFrame
+		layoutOrder += 1
+
+		local requirementText = row:FindFirstChild("RequirementText")
+		local rewardIcon = row:FindFirstChild("RewardIcon")
+		if requirementText == nil or not requirementText:IsA("TextLabel") then
+			row:Destroy()
+			continue
+		end
+		if rewardIcon == nil or not rewardIcon:IsA("Frame") then
+			row:Destroy()
+			continue
+		end
+
+		requirementText.Text = `★ x{math.floor(entry.ReqStar)}`
+
+		local count, icon, stroke, defaultStrokeColor = mountRewardSlot(rewardIcon, slotTemplate, entry.RewardId)
+		if count == nil or icon == nil then
+			row:Destroy()
+			continue
+		end
+
+		table.insert(refs.AreaRewardRows, {
+			Frame = row,
+			RequirementText = requirementText,
+			Count = count,
+			Icon = icon,
+			Stroke = stroke,
+			DefaultStrokeColor = defaultStrokeColor,
+			RewardIndex = rewardIndex,
+			RewardId = entry.RewardId,
+			ReqStar = entry.ReqStar,
+		})
+	end
+end
+
+local function refreshAreaRewards()
+	local refs = uiRefs
+	local areaId = currentAreaId
+	if refs == nil or areaId == nil then
+		return
+	end
+
+	local playerData = PlayerDataController.get()
+	local areaKey = PlayerDataSchema.areaKey(areaId)
+	for _, row in refs.AreaRewardRows do
+		local claimed = PlayerDataSchema.IsRewardClaimed(playerData, areaKey, row.RewardIndex)
+		DailyReward.applySlot(
+			row.Icon,
+			row.Count,
+			row.RewardId,
+			claimed,
+			row.Stroke,
+			row.DefaultStrokeColor
+		)
 	end
 end
 
@@ -621,6 +829,7 @@ local function refreshOpenArea()
 	applyTitle(refs, areaId, player)
 	applyPlayButtonState(refs, areaId, playerData)
 	refreshDailyRewards()
+	refreshAreaRewards()
 end
 
 local function applyOpenArea(areaId: number)
@@ -634,7 +843,9 @@ local function applyOpenArea(areaId: number)
 	currentAreaId = areaId
 	pendingAreaId = nil
 	buildCells(refs, areaId, player, PlayerDataController.get())
+	buildAreaRewardRows(refs, areaId)
 	refreshDailyRewards()
+	refreshAreaRewards()
 	GuiController.showAreaEntry()
 end
 
@@ -735,6 +946,17 @@ function AreaEntryUIController.init()
 
 		refs.DailyRewardTemplate = waitForDailyRewardTemplate()
 
+		if refs.RewardRowTemplate ~= nil then
+			refs.RewardRowTemplate.Visible = false
+			if refs.RewardRowTemplate.Parent ~= refs.ScreenGui then
+				refs.RewardRowTemplate.Parent = refs.ScreenGui
+			end
+		end
+
+		if refs.RewardRowsFrame ~= nil then
+			refs.RewardRowsFrame.LayoutOrder = REWARDS_ROWS_FRAME_LAYOUT_ORDER
+		end
+
 		buildDailyRewardCells(refs)
 		refreshDailyRewards()
 		scheduleDailyResetRefresh()
@@ -747,6 +969,7 @@ function AreaEntryUIController.init()
 
 		PlayerDataController.onChanged(function()
 			refreshDailyRewards()
+			refreshAreaRewards()
 			if GuiController.getCurrent() == "AreaEntry" then
 				refreshOpenArea()
 			end
