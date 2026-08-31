@@ -175,6 +175,10 @@ local function isTowerObject(instance: Instance?): boolean
 	return instance ~= nil and (instance:IsA("BasePart") or instance:IsA("Model"))
 end
 
+local function getMapLoadTimeout(): number
+	return Constants.Match.MapLoadTimeoutSeconds
+end
+
 local function getTowerObject(teamType: TeamType, baseTowerType: BaseTowerType, shouldWait: boolean?): Instance?
 	local map = Workspace:FindFirstChild("Map")
 	if map == nil then
@@ -245,10 +249,6 @@ local function getSummonPositionPart(
 	end
 
 	return summonPart
-end
-
-local function getMapLoadTimeout(): number
-	return Constants.Match.MapLoadTimeoutSeconds
 end
 
 local function isInitialMapReady(map: Instance): boolean

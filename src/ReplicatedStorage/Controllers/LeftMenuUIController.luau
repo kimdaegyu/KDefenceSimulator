@@ -18,6 +18,7 @@ local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -181,7 +182,7 @@ local function applyStaticSection(refs: LeftMenuUIRefs, player: Player)
 end
 
 local function applyCurrencySection(refs: LeftMenuUIRefs, data: PlayerData)
-	refs.GoldInfo.AmountLabel.Text = tostring(data.Items.Gold)
+	refs.GoldInfo.AmountLabel.Text = CurrencyUtil.format(data.Items.Gold)
 end
 
 local function applyPlayerData(data: PlayerData)
