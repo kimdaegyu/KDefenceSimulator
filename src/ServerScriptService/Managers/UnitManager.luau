@@ -30,7 +30,7 @@ export type SpawnUnitParams = {
 	Model: Model?,
 	-- 타워 Cylinder 등 충돌 반지름 (XZ). 일반 유닛은 0.
 	CollisionRadius: number?,
-	-- 미지정 시 Constants.Unit.TemporaryLevel 사용
+	-- 미지정 시 Constants.Unit.DefaultLevel 사용
 	Level: number?,
 	-- true 면 물리적으로 땅에 닿기 전까지 전투/경로 이동을 시작하지 않습니다.
 	WaitForLanding: boolean?,
@@ -246,7 +246,7 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		moveType = unitStats.MoveType
 	end
 
-	local level = params.Level or Constants.Unit.TemporaryLevel
+	local level = params.Level or Constants.Unit.DefaultLevel
 	local levelStats = StatUtil.getUnitStats(params.UnitType, level)
 
 	local maxHealth = params.MaxHealth

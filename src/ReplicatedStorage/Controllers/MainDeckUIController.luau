@@ -13,12 +13,12 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 
-local AccountLevelData = require(Data:WaitForChild("AccountLevelData"))
 local GradeData = require(Data:WaitForChild("GradeData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
+local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 local UnitPortraitUtil = require(Util:WaitForChild("UnitPortraitUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
@@ -187,12 +187,12 @@ local function getDeckUnitId(deck: PlayerDataSchema.DeckData, slotIndex: number)
 end
 
 local function applyAccountSection(refs: MainDeckUIRefs, data: PlayerData)
-	local account = data.Account
-	local progress = AccountLevelData.getExpProgress(account.Level, account.XP)
+	local towerTier = TowerTierUtil.getTowerTier(data)
+	local progress = TowerTierUtil.getExpProgress(data)
 
 	local levelLabel = refs.LevelLabel
 	if levelLabel ~= nil then
-		levelLabel.Text = `Lv.{account.Level}`
+		levelLabel.Text = `Lv.{towerTier}`
 	end
 
 	local expLabel = refs.ExpLabel

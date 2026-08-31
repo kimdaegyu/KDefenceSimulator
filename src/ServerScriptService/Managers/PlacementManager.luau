@@ -17,14 +17,15 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
+local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 
-local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
 local CostManager = require(Managers:WaitForChild("CostManager"))
 local DeckManager = require(Managers:WaitForChild("DeckManager"))
 local MovementService = require(Services:WaitForChild("MovementService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 local UnitManager = require(Managers:WaitForChild("UnitManager"))
+local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local InGameService = require(Services:WaitForChild("InGameService"))
 
 export type PlacementRequestResult = {
@@ -166,6 +167,10 @@ function PlacementManager.requestPlacement(
 	local spawnedUnits: { UnitManager.SpawnedUnit } = {}
 	local spawnPositions = PlacementGeometryUtil.getSummonPositions(unitId, placementPosition)
 	local resolvedTeamType: Enums.TeamType = teamType or Enums.TeamType.Blue
+	local playerData = PlayerDataService.get(player)
+	local unitLevel = if playerData ~= nil
+		then TowerTierUtil.getUnitLevel(playerData, unitId)
+		else Constants.Unit.DefaultLevel
 	local yaw = if resolvedTeamType == Enums.TeamType.Red
 		then IngameConstants.TeamYawDegrees.Red
 		else IngameConstants.TeamYawDegrees.Blue
@@ -192,7 +197,7 @@ function PlacementManager.requestPlacement(
 			Position = model:GetPivot().Position,
 			MoveType = stats.MoveType,
 			TeamType = resolvedTeamType,
-			Level = Constants.Unit.TemporaryLevel,
+			Level = unitLevel,
 			Model = model,
 		})
 

@@ -17,6 +17,7 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
 local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 
@@ -27,6 +28,7 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
+local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
 type TeamType = Enums.TeamType
 type BaseTowerType = Enums.BaseTowerType
@@ -44,6 +46,7 @@ local CostManager = require(Managers:WaitForChild("CostManager"))
 local UnitManager = require(Managers:WaitForChild("UnitManager"))
 local CombatService = require(Services:WaitForChild("CombatService"))
 local MovementService = require(Services:WaitForChild("MovementService"))
+local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 
 export type TowerRecord = {
@@ -446,8 +449,50 @@ local function placeUnitOnGround(model: Model?, standX: number, standZ: number, 
 	UnitModelService.placeUnitOnGround(model, standX, standZ, yawDegrees)
 end
 
-local function getTowerUnitHp(unitId: number): number
-	local levelStats = StatUtil.getUnitStats(unitId, Constants.Unit.TemporaryLevel)
+local function getBluePlayerTowerTier(): number
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("TeamType") ~= Enums.TeamType.Blue then
+			continue
+		end
+
+		local playerData = PlayerDataService.get(player)
+		if playerData ~= nil then
+			return TowerTierUtil.getTowerTier(playerData)
+		end
+	end
+
+	return Constants.Unit.DefaultLevel
+end
+
+local function resolveUnitLevel(unitId: number, teamType: Enums.TeamType): number
+	if teamType == Enums.TeamType.Blue then
+		for _, player in Players:GetPlayers() do
+			if player:GetAttribute("TeamType") ~= Enums.TeamType.Blue then
+				continue
+			end
+
+			local playerData = PlayerDataService.get(player)
+			if playerData ~= nil then
+				return TowerTierUtil.getUnitLevel(playerData, unitId)
+			end
+		end
+
+		return Constants.Unit.DefaultLevel
+	end
+
+	return Constants.Unit.DefaultLevel
+end
+
+local function resolveTowerLevel(teamType: Enums.TeamType): number
+	if teamType == Enums.TeamType.Blue then
+		return getBluePlayerTowerTier()
+	end
+
+	return Constants.Unit.DefaultLevel
+end
+
+local function getTowerUnitHp(unitId: number, level: number): number
+	local levelStats = StatUtil.getUnitStats(unitId, level)
 	if levelStats ~= nil then
 		return levelStats.Hp
 	end
@@ -699,7 +744,8 @@ local function spawnTowerUnit(
 	end
 
 	local instanceId = UnitManager.allocateInstanceId()
-	local towerHp = getTowerUnitHp(entry.UnitId)
+	local towerLevel = resolveTowerLevel(entry.TeamType)
+	local towerHp = getTowerUnitHp(entry.UnitId, towerLevel)
 	local yaw = if entry.TeamType == Enums.TeamType.Red
 		then IngameConstants.TeamYawDegrees.Red
 		else IngameConstants.TeamYawDegrees.Blue
@@ -725,6 +771,7 @@ local function spawnTowerUnit(
 		MaxHealth = towerHp,
 		MoveType = Enums.MoveType.Fix,
 		TeamType = entry.TeamType,
+		Level = towerLevel,
 		Model = model,
 		CollisionRadius = getTowerCollisionRadius(towerObject),
 	})
@@ -803,13 +850,16 @@ local function spawnStageUnit(
 			yaw
 		)
 
+		local unitLevel = resolveUnitLevel(entry.UnitId, entry.TeamType)
+
 		local spawnedUnit = UnitManager.SpawnUnit({
 			InstanceId = instanceId,
 			UnitType = entry.UnitId,
 			Position = model:GetPivot().Position,
-			MaxHealth = getTowerUnitHp(entry.UnitId),
+			MaxHealth = getTowerUnitHp(entry.UnitId, unitLevel),
 			MoveType = getUnitMoveType(entry.UnitId),
 			TeamType = entry.TeamType,
+			Level = unitLevel,
 			Model = model,
 		})
 

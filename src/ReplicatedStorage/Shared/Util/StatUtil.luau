@@ -10,7 +10,7 @@
 
 	사용 예:
 	  StatUtil.init()
-	  local stats = StatUtil.getUnitStats(101, 11) -- Basic, TemporaryLevel
+	  local stats = StatUtil.getUnitStats(101, 1)
 	  print(stats.Damage, stats.Hp)
 ]]
 

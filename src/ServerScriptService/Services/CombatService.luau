@@ -277,7 +277,7 @@ function CombatService.applyDamage(unitId: number, damage: number, currentHealth
 end
 
 function CombatService.getUnitMaxHealth(unitType: number, level: number?): number?
-	local resolvedLevel = level or Constants.Unit.TemporaryLevel
+	local resolvedLevel = level or Constants.Unit.DefaultLevel
 	local levelStats = StatUtil.getUnitStats(unitType, resolvedLevel)
 	if levelStats ~= nil then
 		return levelStats.Hp
@@ -292,7 +292,7 @@ function CombatService.getUnitMaxHealth(unitType: number, level: number?): numbe
 end
 
 function CombatService.getUnitDamage(unitType: number, level: number?): number?
-	local resolvedLevel = level or Constants.Unit.TemporaryLevel
+	local resolvedLevel = level or Constants.Unit.DefaultLevel
 	local levelStats = StatUtil.getUnitStats(unitType, resolvedLevel)
 	if levelStats ~= nil then
 		return levelStats.Damage

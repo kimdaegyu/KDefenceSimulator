@@ -12,8 +12,6 @@ export type CountMap = { [string]: number }
 export type FlagMap = { [string]: boolean }
 
 export type AccountData = {
-	XP: number,
-	Level: number,
 	-- 장착한 타이틀 ID. 0 이면 미장착
 	EquippedTitle: number,
 	-- 아직 수령하지 않은 보상들
@@ -405,8 +403,6 @@ function PlayerDataSchema.createDefault(): PlayerData
 	return {
 		Version = PlayerDataSchema.VERSION,
 		Account = {
-			XP = 0,
-			Level = 1,
 			EquippedTitle = 0,
 			RewardIds = {},
 			DailyClaimedRewards = {},
@@ -650,8 +646,6 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 	return {
 		Version = PlayerDataSchema.VERSION,
 		Account = {
-			XP = math.max(toInteger(account.XP, defaults.Account.XP), 0),
-			Level = math.max(toInteger(account.Level, defaults.Account.Level), 1),
 			EquippedTitle = math.max(toInteger(account.EquippedTitle, defaults.Account.EquippedTitle), 0),
 			RewardIds = toCountMap(account.RewardIds),
 			DailyClaimedRewards = toCountMap(account.DailyClaimedRewards),

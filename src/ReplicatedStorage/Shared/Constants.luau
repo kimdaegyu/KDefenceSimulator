@@ -24,8 +24,7 @@ export type MatchConstants = {
 }
 
 export type UnitConstants = {
-	-- Level 시스템 연동 전 임시 레벨. 이후 저장 Level 로 교체합니다.
-	TemporaryLevel: number,
+	DefaultLevel: number,
 }
 
 export type SoundIds = {
@@ -88,7 +87,7 @@ function Constants.getMatchPreparationDurationSeconds(): number
 end
 
 Constants.Unit = {
-	TemporaryLevel = 11,
+	DefaultLevel = 1,
 } :: UnitConstants
 
 -- SoundId 는 Studio 에 업로드한 에셋 ID 로 교체하세요. 0 이면 재생하지 않습니다.
