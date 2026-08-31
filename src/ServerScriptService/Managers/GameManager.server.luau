@@ -32,6 +32,7 @@ local TargetingService = require(Services:WaitForChild("TargetingService"))
 local TeamService = require(Services:WaitForChild("TeamService"))
 local CollisionService = require(Services:WaitForChild("CollisionService"))
 local LobbyTeleportService = require(Services:WaitForChild("LobbyTeleportService"))
+local AreaTeleportService = require(Services:WaitForChild("AreaTeleportService"))
 
 local GameManager = {}
 
@@ -49,6 +50,7 @@ function GameManager.init()
 	DeckManager.init()
 	PlacementManager.init()
 	LobbyTeleportService.init()
+	AreaTeleportService.init()
 
 	-- 로비 Play 버튼이 넘긴 AreaId / Stage 를 첫 입장 플레이어 JoinData 에서 읽습니다.
 	task.spawn(function()

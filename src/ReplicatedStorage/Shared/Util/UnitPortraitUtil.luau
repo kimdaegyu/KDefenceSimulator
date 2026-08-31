@@ -11,6 +11,7 @@
 ]]
 
 local Shared = script.Parent.Parent
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Data = Shared:WaitForChild("Data")
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 
@@ -180,7 +181,7 @@ function UnitPortraitUtil.apply(image: ImageGui, unitModelId: number?): boolean
 		return false
 	end
 
-	setImageGui(image, info.Image, info.ImageRectOffset, info.ImageRectSize, Color3.new(1, 1, 1))
+	setImageGui(image, info.Image, info.ImageRectOffset, info.ImageRectSize, ColorConstants.Common.ImageTint)
 	return true
 end
 

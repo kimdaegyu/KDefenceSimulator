@@ -15,6 +15,7 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
@@ -32,13 +33,15 @@ export type PlayerData = PlayerDataSchema.PlayerData
 
 local SCREEN_GUI_NAME = "AreaEntryGui"
 local MAIN_PANEL_NAME = "MainPanel"
+local UI_FOLDER_NAME = "ui"
+local REWARD_TEMPLATE_NAME = "RewardTemplate"
 local TELEPORT_REMOTE_FOLDER_NAME = "AreaTeleportRemotes"
 local TELEPORT_REQUEST_REMOTE_NAME = "RequestTeleport"
 local STAR_COUNT = 5
 local CONDITION_COUNT = 5
 local ITEM_ID_STAR_EARNED = 10011
 local ITEM_ID_STAR_UNEARNED = 10012
-local SELECTED_STROKE_COLOR = Color3.fromRGB(255, 214, 74)
+local SELECTED_STROKE_COLOR = ColorConstants.Entry.SelectedStroke
 local LOCKED_TEXT_TRANSPARENCY = 0.45
 local LOCKED_BACKGROUND_BONUS = 0.28
 
@@ -59,6 +62,8 @@ type DailyRewardCellRefs = {
 	Frame: Frame,
 	Count: TextLabel,
 	Icon: ImageLabel,
+	Stroke: UIStroke?,
+	DefaultStrokeColor: Color3?,
 	RewardId: number,
 }
 
@@ -183,24 +188,40 @@ local function resolveDailyRewardTemplate(template: Frame): boolean
 	return true
 end
 
-local function resolveDailyRewardUI(root: ScreenGui): (Frame?, Frame?, Frame?)
+local function resolveDailyRewardUI(root: ScreenGui): (Frame?, Frame?)
 	local dailyRewardFrame = findFrameByName(root, "DailyRewardFrame")
 	if dailyRewardFrame == nil then
 		warn("[AreaEntryUIController] DailyRewardFrame 을 찾지 못했습니다.")
-		return nil, nil, nil
+		return nil, nil
 	end
 
 	local rewardFrame = asFrame(dailyRewardFrame:FindFirstChild("RewardFrame"), "DailyRewardFrame.RewardFrame")
 	if rewardFrame == nil then
-		return dailyRewardFrame, nil, nil
+		return dailyRewardFrame, nil
 	end
 
-	local template = asFrame(rewardFrame:FindFirstChild("RewardTemplate"), "DailyRewardFrame.RewardFrame.RewardTemplate")
-	if template == nil or not resolveDailyRewardTemplate(template) then
-		return dailyRewardFrame, rewardFrame, nil
+	return dailyRewardFrame, rewardFrame
+end
+
+local function waitForDailyRewardTemplate(): Frame?
+	local uiFolder = Shared:WaitForChild(UI_FOLDER_NAME, 30)
+	if uiFolder == nil then
+		warn(`[AreaEntryUIController] Shared.{UI_FOLDER_NAME} 를 찾지 못했습니다.`)
+		return nil
 	end
 
-	return dailyRewardFrame, rewardFrame, template
+	local template = uiFolder:WaitForChild(REWARD_TEMPLATE_NAME, 30)
+	if template == nil or not template:IsA("Frame") then
+		warn(`[AreaEntryUIController] Shared.{UI_FOLDER_NAME}.{REWARD_TEMPLATE_NAME} Frame 을 찾지 못했습니다.`)
+		return nil
+	end
+
+	if not resolveDailyRewardTemplate(template) then
+		return nil
+	end
+
+	template.Visible = false
+	return template
 end
 
 local function resolveAreaEntryUI(root: Instance): AreaEntryUIRefs?
@@ -221,6 +242,8 @@ local function resolveAreaEntryUI(root: Instance): AreaEntryUIRefs?
 	if titleLabel == nil or stageGrid == nil or playButton == nil or closeButton == nil then
 		return nil
 	end
+
+	playButton.BackgroundColor3 = ColorConstants.Button.Play
 
 	local cellTemplate = asFrame(stageGrid:FindFirstChild("StageCellTemplate"), "StageCellTemplate")
 	if cellTemplate == nil or not resolveCellTemplate(cellTemplate) then
@@ -244,7 +267,7 @@ local function resolveAreaEntryUI(root: Instance): AreaEntryUIRefs?
 		end
 	end
 
-	local dailyRewardFrame, dailyRewardGrid, dailyRewardTemplate = resolveDailyRewardUI(root)
+	local dailyRewardFrame, dailyRewardGrid = resolveDailyRewardUI(root)
 
 	return {
 		ScreenGui = root,
@@ -258,7 +281,7 @@ local function resolveAreaEntryUI(root: Instance): AreaEntryUIRefs?
 		CloseButton = closeButton,
 		DailyRewardFrame = dailyRewardFrame,
 		DailyRewardGrid = dailyRewardGrid,
-		DailyRewardTemplate = dailyRewardTemplate,
+		DailyRewardTemplate = nil,
 		DailyRewardCells = {},
 	}
 end
@@ -351,10 +374,14 @@ local function buildDailyRewardCells(refs: AreaEntryUIRefs)
 			continue
 		end
 
+		local stroke = frame:FindFirstChildOfClass("UIStroke")
+
 		table.insert(refs.DailyRewardCells, {
 			Frame = frame,
 			Count = count,
 			Icon = icon,
+			Stroke = stroke,
+			DefaultStrokeColor = if stroke ~= nil then stroke.Color else nil,
 			RewardId = rewardId,
 		})
 	end
@@ -372,7 +399,9 @@ local function refreshDailyRewards()
 			cell.Icon,
 			cell.Count,
 			cell.RewardId,
-			DailyReward.isClaimed(playerData, cell.RewardId)
+			DailyReward.isClaimed(playerData, cell.RewardId),
+			cell.Stroke,
+			cell.DefaultStrokeColor
 		)
 	end
 end
@@ -704,13 +733,7 @@ function AreaEntryUIController.init()
 			refs.CellTemplate.Parent = refs.ScreenGui
 		end
 
-		local dailyRewardTemplate = refs.DailyRewardTemplate
-		if dailyRewardTemplate ~= nil then
-			dailyRewardTemplate.Visible = false
-			if refs.DailyRewardGrid ~= nil and dailyRewardTemplate.Parent == refs.DailyRewardGrid then
-				dailyRewardTemplate.Parent = refs.ScreenGui
-			end
-		end
+		refs.DailyRewardTemplate = waitForDailyRewardTemplate()
 
 		buildDailyRewardCells(refs)
 		refreshDailyRewards()

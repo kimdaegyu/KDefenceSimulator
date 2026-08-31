@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local UnitPortraitUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitPortraitUtil"))
 
 local CARD_SLOT_COUNT = 4
@@ -54,26 +55,7 @@ local NEXT_CAPTION_OVERLAP_PX = 3
 local MAX_LABEL_UP_OFFSET_PX = 2
 local NEXT_SPACER_EXTRA_PX = 12
 
-local COLOR = {
-	Tray = Color3.fromRGB(16, 28, 64),
-	TrayStroke = Color3.fromRGB(70, 110, 190),
-	TopChip = Color3.fromRGB(12, 18, 36),
-	Card = Color3.fromRGB(36, 58, 110),
-	CardEmpty = Color3.fromRGB(22, 32, 58),
-	CardSelected = Color3.fromRGB(255, 214, 96),
-	CardIdleStroke = Color3.fromRGB(230, 236, 255),
-	Cost = Color3.fromRGB(168, 72, 230),
-	CostLocked = Color3.fromRGB(86, 86, 110),
-	EnergyFill = Color3.fromRGB(186, 78, 232),
-	EnergyEmpty = Color3.fromRGB(42, 28, 72),
-	Text = Color3.fromRGB(255, 255, 255),
-	TextMuted = Color3.fromRGB(196, 206, 230),
-	ResultWin = Color3.fromRGB(60, 100, 200),
-	ResultLose = Color3.fromRGB(220, 60, 60),
-	ResultButton = Color3.fromRGB(36, 58, 110),
-	KickoffReady = Color3.fromRGB(168, 72, 230),
-	KickoffGo = Color3.fromRGB(168, 72, 230),
-}
+local COLOR = ColorConstants.Hud
 
 export type CardView = {
 	UnitId: number?,
@@ -94,6 +76,8 @@ export type BattleHud = {
 	ScreenGui: ScreenGui,
 	setCaptions: (nextCaptionText: string, energyMaxText: string) -> (),
 	setTimerVisible: (boolean) -> (),
+	setBottomUiVisible: (boolean) -> (),
+	setTopRightUiVisible: (boolean) -> (),
 	setStageName: (string) -> (),
 	setRemainingSeconds: (number) -> (),
 	setEnergy: (current: number, maxEnergy: number) -> (),
@@ -103,8 +87,6 @@ export type BattleHud = {
 	onCardActivated: ((index: number) -> ()) -> (),
 	onCardPressed: ((index: number, input: InputObject) -> ()) -> (),
 	onCameraResetActivated: (() -> ()) -> (),
-	showMatchResult: (isVictory: boolean, title: string, confirmText: string) -> (),
-	onMatchResultConfirm: (() -> ()) -> (),
 	showKickoffOverlay: () -> (),
 	playKickoffCue: (kind: "Ready" | "Go", text: string) -> (),
 	hideKickoff: () -> (),
@@ -159,7 +141,7 @@ local function createShadowText(name: string, parent: Instance): TextLabel
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.GothamBold
 	label.TextColor3 = COLOR.Text
-	label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	label.TextStrokeColor3 = ColorConstants.Common.Black
 	label.TextStrokeTransparency = 0.35
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Center
@@ -185,7 +167,7 @@ local function createTopChip(name: string, parent: Instance, anchor: Vector2, po
 	sizeConstraint.Parent = chip
 
 	applyCorner(chip, 0.22)
-	applyStroke(chip, Color3.fromRGB(255, 255, 255), 1, 0.82)
+	applyStroke(chip, ColorConstants.Common.White, 1, 0.82)
 
 	local padding = Instance.new("UIPadding")
 	padding.PaddingLeft = UDim.new(0.06, 0)
@@ -251,7 +233,7 @@ local function createCard(name: string, parent: Instance, isPreview: boolean): C
 	costAspect.AspectRatio = 1
 	costAspect.Parent = costBadge
 	applyCorner(costBadge, 1)
-	applyStroke(costBadge, Color3.fromRGB(255, 255, 255), 1.4, 0.25)
+	applyStroke(costBadge, ColorConstants.Common.White, 1.4, 0.25)
 
 	local costLabel = createShadowText("Cost", costBadge)
 	costLabel.Size = UDim2.fromScale(1, 1)
@@ -321,7 +303,7 @@ local function createEnergyCurrentColumn(parent: Instance): (Frame, TextLabel)
 	currentLabel.Font = Enum.Font.GothamBold
 	currentLabel.Text = "0"
 	currentLabel.TextColor3 = COLOR.Text
-	currentLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	currentLabel.TextStrokeColor3 = ColorConstants.Common.Black
 	currentLabel.TextStrokeTransparency = 0.15
 	currentLabel.TextXAlignment = Enum.TextXAlignment.Left
 	currentLabel.TextYAlignment = Enum.TextYAlignment.Bottom
@@ -378,7 +360,7 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, TextLabe
 		tick.AnchorPoint = Vector2.new(0.5, 0.5)
 		tick.Position = UDim2.fromScale(index / ENERGY_SEGMENT_COUNT, 0.5)
 		tick.Size = UDim2.new(0, 1, 0.7, 0)
-		tick.BackgroundColor3 = Color3.fromRGB(12, 18, 36)
+		tick.BackgroundColor3 = COLOR.TopChip
 		tick.BackgroundTransparency = 0.35
 		tick.BorderSizePixel = 0
 		tick.ZIndex = 2
@@ -392,7 +374,7 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, TextLabe
 	outline.ZIndex = 3
 	outline.Parent = row
 	applyCorner(outline, 0.5)
-	applyStroke(outline, Color3.fromRGB(255, 255, 255), 1, 0.75)
+	applyStroke(outline, ColorConstants.Common.White, 1, 0.75)
 
 	local overlay = Instance.new("Frame")
 	overlay.Name = "LabelOverlay"
@@ -413,7 +395,7 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, TextLabe
 	maxLabel.Font = Enum.Font.GothamBold
 	maxLabel.Text = ""
 	maxLabel.TextColor3 = COLOR.EnergyFill
-	maxLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	maxLabel.TextStrokeColor3 = ColorConstants.Common.Black
 	maxLabel.TextStrokeTransparency = 0
 	maxLabel.TextXAlignment = Enum.TextXAlignment.Left
 	maxLabel.TextYAlignment = Enum.TextYAlignment.Center
@@ -640,7 +622,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local kickoffOverlay = Instance.new("Frame")
 	kickoffOverlay.Name = "KickoffOverlay"
-	kickoffOverlay.BackgroundColor3 = Color3.fromRGB(4, 8, 22)
+	kickoffOverlay.BackgroundColor3 = COLOR.KickoffOverlay
 	kickoffOverlay.BackgroundTransparency = 1
 	kickoffOverlay.BorderSizePixel = 0
 	kickoffOverlay.Size = UDim2.fromScale(1, 1)
@@ -659,7 +641,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	kickoffLabel.Text = ""
 	kickoffLabel.TextColor3 = COLOR.KickoffReady
 	kickoffLabel.TextTransparency = 1
-	kickoffLabel.TextStrokeColor3 = Color3.fromRGB(12, 8, 0)
+	kickoffLabel.TextStrokeColor3 = COLOR.KickoffReadyTextStroke
 	kickoffLabel.TextStrokeTransparency = 1
 	kickoffLabel.TextScaled = true
 	kickoffLabel.Rotation = 0
@@ -674,7 +656,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local kickoffStroke = Instance.new("UIStroke")
 	kickoffStroke.Name = "PunchStroke"
-	kickoffStroke.Color = Color3.fromRGB(255, 255, 255)
+	kickoffStroke.Color = ColorConstants.Common.White
 	kickoffStroke.Thickness = 0
 	kickoffStroke.Transparency = 1
 	kickoffStroke.Parent = kickoffLabel
@@ -745,8 +727,8 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		kickoffLabel.Text = text
 		kickoffLabel.Font = if isGo then Enum.Font.FredokaOne else Enum.Font.GothamBlack
 		kickoffLabel.TextColor3 = if isGo then COLOR.KickoffGo else COLOR.KickoffReady
-		kickoffLabel.TextStrokeColor3 = if isGo then Color3.fromRGB(0, 36, 12) else Color3.fromRGB(48, 24, 0)
-		kickoffStroke.Color = if isGo then Color3.fromRGB(210, 255, 220) else Color3.fromRGB(255, 250, 180)
+		kickoffLabel.TextStrokeColor3 = if isGo then COLOR.KickoffGoTextStroke else COLOR.KickoffReadyLabelStroke
+		kickoffStroke.Color = if isGo then COLOR.KickoffGoStroke else COLOR.KickoffReadyStroke
 		kickoffLabel.Visible = true
 		kickoffLabel.TextTransparency = 1
 		kickoffLabel.TextStrokeTransparency = 1
@@ -845,77 +827,6 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		end)
 	end
 
-	local resultOverlay = Instance.new("Frame")
-	resultOverlay.Name = "MatchResultOverlay"
-	resultOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-	resultOverlay.BackgroundTransparency = 0.35
-	resultOverlay.BorderSizePixel = 0
-	resultOverlay.Size = UDim2.fromScale(1, 1)
-	resultOverlay.Visible = false
-	resultOverlay.ZIndex = 50
-	resultOverlay.Active = true
-	resultOverlay.Parent = screenGui
-
-	local resultContent = Instance.new("Frame")
-	resultContent.Name = "Content"
-	resultContent.AnchorPoint = Vector2.new(0.5, 0.5)
-	resultContent.Position = UDim2.fromScale(0.5, 0.48)
-	resultContent.Size = UDim2.fromScale(0.72, 0.28)
-	resultContent.BackgroundTransparency = 1
-	resultContent.ZIndex = 51
-	resultContent.Parent = resultOverlay
-
-	local resultTitle = Instance.new("TextLabel")
-	resultTitle.Name = "Title"
-	resultTitle.BackgroundTransparency = 1
-	resultTitle.AnchorPoint = Vector2.new(0.5, 0.5)
-	resultTitle.Position = UDim2.fromScale(0.5, 0.38)
-	resultTitle.Size = UDim2.fromScale(1, 0.55)
-	resultTitle.Font = Enum.Font.GothamBlack
-	resultTitle.Text = ""
-	resultTitle.TextColor3 = COLOR.ResultWin
-	resultTitle.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-	resultTitle.TextStrokeTransparency = 0.4
-	resultTitle.TextScaled = true
-	resultTitle.ZIndex = 52
-	resultTitle.Parent = resultContent
-
-	local resultTitleSize = Instance.new("UITextSizeConstraint")
-	resultTitleSize.MinTextSize = 28
-	resultTitleSize.MaxTextSize = 72
-	resultTitleSize.Parent = resultTitle
-
-	local resultTitleScale = Instance.new("UIScale")
-	resultTitleScale.Scale = 0.2
-	resultTitleScale.Parent = resultTitle
-
-	local confirmButton = Instance.new("TextButton")
-	confirmButton.Name = "Confirm"
-	confirmButton.AnchorPoint = Vector2.new(0.5, 0.5)
-	confirmButton.Position = UDim2.fromScale(0.5, 0.88)
-	confirmButton.Size = UDim2.fromScale(0.28, 0.28)
-	confirmButton.BackgroundColor3 = COLOR.ResultButton
-	confirmButton.BorderSizePixel = 0
-	confirmButton.AutoButtonColor = true
-	confirmButton.Font = Enum.Font.GothamBold
-	confirmButton.Text = ""
-	confirmButton.TextColor3 = COLOR.Text
-	confirmButton.TextScaled = true
-	confirmButton.ZIndex = 52
-	confirmButton.Parent = resultContent
-	applyCorner(confirmButton, 0.18)
-	applyStroke(confirmButton, COLOR.TrayStroke, 2, 0.15)
-
-	local confirmTextSize = Instance.new("UITextSizeConstraint")
-	confirmTextSize.MinTextSize = 16
-	confirmTextSize.MaxTextSize = 28
-	confirmTextSize.Parent = confirmButton
-
-	local confirmSizeConstraint = Instance.new("UISizeConstraint")
-	confirmSizeConstraint.MinSize = Vector2.new(140, 44)
-	confirmSizeConstraint.MaxSize = Vector2.new(280, 64)
-	confirmSizeConstraint.Parent = confirmButton
-
 	local function getViewportSize(): Vector2
 		local camera = workspace.CurrentCamera
 		if camera ~= nil and camera.ViewportSize.X > 0 and camera.ViewportSize.Y > 0 then
@@ -984,7 +895,18 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local cardActivated: ((number) -> ())? = nil
 	local cardPressed: ((number, InputObject) -> ())? = nil
 	local cameraResetActivated: (() -> ())? = nil
-	local matchResultConfirm: (() -> ())? = nil
+	local bottomUiVisible = true
+	local topRightUiVisible = true
+	local timerVisibleByMatch = false
+
+	local function refreshTopRightUiVisibility()
+		timerChip.Visible = topRightUiVisible and timerVisibleByMatch
+	end
+
+	local function refreshBottomUiVisibility()
+		tray.Visible = bottomUiVisible
+		cameraResetButton.Visible = bottomUiVisible
+	end
 
 	local function refreshSelection()
 		for index, card in cards do
@@ -1027,13 +949,6 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		end
 	end)
 
-	confirmButton.Activated:Connect(function()
-		local callback = matchResultConfirm
-		if callback ~= nil then
-			callback()
-		end
-	end)
-
 	local hud: BattleHud = {
 		ScreenGui = screenGui,
 		setCaptions = function(nextCaptionText: string, energyMaxText: string)
@@ -1041,7 +956,16 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			energyMaxCaption = energyMaxText
 		end,
 		setTimerVisible = function(isVisible: boolean)
-			timerChip.Visible = isVisible
+			timerVisibleByMatch = isVisible
+			refreshTopRightUiVisibility()
+		end,
+		setBottomUiVisible = function(isVisible: boolean)
+			bottomUiVisible = isVisible
+			refreshBottomUiVisibility()
+		end,
+		setTopRightUiVisible = function(isVisible: boolean)
+			topRightUiVisible = isVisible
+			refreshTopRightUiVisibility()
 		end,
 		setStageName = function(name: string)
 			timerStageTitle = string.gsub(name, "[\r\n]+", " ")
@@ -1084,21 +1008,6 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		end,
 		onCameraResetActivated = function(callback: () -> ())
 			cameraResetActivated = callback
-		end,
-		showMatchResult = function(isVictory: boolean, title: string, confirmText: string)
-			resultTitle.Text = title
-			resultTitle.TextColor3 = if isVictory then COLOR.ResultWin else COLOR.ResultLose
-			confirmButton.Text = confirmText
-			resultTitleScale.Scale = 0.2
-			resultOverlay.Visible = true
-			TweenService:Create(
-				resultTitleScale,
-				TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-				{ Scale = 1 }
-			):Play()
-		end,
-		onMatchResultConfirm = function(callback: () -> ())
-			matchResultConfirm = callback
 		end,
 		showKickoffOverlay = showKickoffOverlay,
 		playKickoffCue = playKickoffCue,

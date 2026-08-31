@@ -15,7 +15,9 @@ local Workspace = game:GetService("Workspace")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local AreaEntryUIController = require(Controllers:WaitForChild("AreaEntryUIController"))
 
@@ -31,8 +33,8 @@ local PAD_XZ_PADDING = 1.5
 local PAD_MAX_STAND_HEIGHT = 8
 local GAUGE_WIDTH = 14
 local GAUGE_HEIGHT = 44
-local GAUGE_FILL_COLOR = Color3.fromRGB(46, 204, 64)
-local GAUGE_TRACK_COLOR = Color3.fromRGB(18, 22, 20)
+local GAUGE_FILL_COLOR = ColorConstants.Gauge.Fill
+local GAUGE_TRACK_COLOR = ColorConstants.Gauge.Track
 
 type StagePad = {
 	Folder: Instance,
@@ -231,7 +233,7 @@ local function ensureStandGauge(base: BasePart)
 	gaugeFillGradient = fillGradient
 
 	local trackStroke = Instance.new("UIStroke")
-	trackStroke.Color = Color3.fromRGB(230, 230, 230)
+	trackStroke.Color = ColorConstants.Gauge.TrackStroke
 	trackStroke.Thickness = 1
 	trackStroke.Transparency = 0.25
 	trackStroke.Parent = track

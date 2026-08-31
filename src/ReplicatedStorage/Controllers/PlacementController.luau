@@ -15,6 +15,7 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
 
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local CameraController = require(Controllers:WaitForChild("CameraController"))
 local UIController = require(Controllers:WaitForChild("UIController"))
 local Localization = require(Shared:WaitForChild("Localization"))
@@ -32,8 +33,8 @@ local DRAG_THRESHOLD_PIXELS = 8
 local RAY_DISTANCE = 2000
 local PREVIEW_THICKNESS = 0.16
 local SUMMON_HEIGHT = 10
-local PREVIEW_VALID_COLOR = Color3.fromRGB(70, 230, 120)
-local PREVIEW_INVALID_COLOR = Color3.fromRGB(245, 80, 80)
+local PREVIEW_VALID_COLOR = ColorConstants.Placement.Valid
+local PREVIEW_INVALID_COLOR = ColorConstants.Placement.Invalid
 
 local PlacementController = {}
 
@@ -121,7 +122,7 @@ local function isPlacementGuiObject(guiObject: GuiObject): boolean
 		end
 		if current:IsA("GuiButton") then
 			local button = current :: GuiButton
-			if button.Active and current:FindFirstAncestor("MatchResultOverlay") ~= nil then
+			if button.Active and current:FindFirstAncestor("StageEndGui") ~= nil then
 				return true
 			end
 		end

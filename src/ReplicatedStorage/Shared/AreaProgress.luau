@@ -160,4 +160,62 @@ function AreaProgress.resolveMatchEntry(
 	return AreaProgress.getDefaultEntry()
 end
 
+--[[
+	현재 Area/Stage 기준 다음으로 플레이 가능한 AreaStage 를 반환합니다.
+	justClearedStage 가 true 이면 currentStage 를 방금 클리어한 것으로 간주합니다.
+]]
+function AreaProgress.getNextPlayableAreaStage(
+	playerData: PlayerData?,
+	currentAreaId: number,
+	currentStage: number,
+	justClearedStage: boolean
+): (number?, number?)
+	if AreaStageData.getStage(currentAreaId, currentStage + 1) ~= nil then
+		local previousStageCleared = AreaProgress.isStageCleared(playerData, currentAreaId, currentStage)
+			or justClearedStage
+		if previousStageCleared and AreaProgress.isAreaUnlocked(playerData, currentAreaId) then
+			if AreaProgress.canEnter(playerData, currentAreaId, currentStage + 1) or justClearedStage then
+				return currentAreaId, currentStage + 1
+			end
+		end
+	end
+
+	if not justClearedStage then
+		return nil, nil
+	end
+
+	local maxStage = AreaStageData.getMaxStage(currentAreaId)
+	if currentStage < maxStage then
+		return nil, nil
+	end
+
+	local normalIds = AreaProgress.getNormalAreaIds()
+	for index, areaId in normalIds do
+		if areaId ~= currentAreaId then
+			continue
+		end
+
+		if index >= #normalIds then
+			return nil, nil
+		end
+
+		local nextAreaId = normalIds[index + 1]
+		if AreaStageData.getStage(nextAreaId, 1) == nil then
+			return nil, nil
+		end
+
+		if AreaProgress.canEnter(playerData, nextAreaId, 1) then
+			return nextAreaId, 1
+		end
+
+		if AreaProgress.isAreaUnlocked(playerData, nextAreaId) then
+			return nextAreaId, 1
+		end
+
+		return nil, nil
+	end
+
+	return nil, nil
+end
+
 return AreaProgress

@@ -60,12 +60,30 @@ local function readPositiveInt(value: unknown): number?
 	return math.floor(value)
 end
 
-local function buildTeleportOptions(areaId: number, stage: number): TeleportOptions
+local function resolveReturnPlaceId(player: Player): number
+	local joinData = player:GetJoinData()
+	local teleportData = joinData.TeleportData
+	if typeof(teleportData) == "table" then
+		local incoming = teleportData :: { [string]: unknown }
+		local returnPlaceId = readPositiveInt(incoming.ReturnPlaceId)
+		if returnPlaceId ~= nil then
+			return returnPlaceId
+		end
+	end
+
+	if game.PlaceId == Constants.PlaceId.Game then
+		return Constants.PlaceId.Lobby
+	end
+
+	return game.PlaceId
+end
+
+local function buildTeleportOptions(player: Player, areaId: number, stage: number): TeleportOptions
 	local teleportOptions = Instance.new("TeleportOptions")
 	teleportOptions:SetTeleportData({
 		AreaId = areaId,
 		Stage = stage,
-		ReturnPlaceId = game.PlaceId,
+		ReturnPlaceId = resolveReturnPlaceId(player),
 	})
 	return teleportOptions
 end
@@ -106,7 +124,7 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 	PlayerDataService.saveNow(player)
 
 	local targetPlaceId = Constants.PlaceId.Game
-	local teleportOptions = buildTeleportOptions(areaId, stage)
+	local teleportOptions = buildTeleportOptions(player, areaId, stage)
 	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, teleportOptions)
 	if not success then
 		teleportingPlayers[player] = nil

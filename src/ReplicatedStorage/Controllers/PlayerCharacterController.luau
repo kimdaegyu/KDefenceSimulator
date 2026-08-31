@@ -8,6 +8,10 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
+local PLASMA_COLORS = ColorConstants.VFX.PlayerPlasma
+
 local PlayerCharacterController = {}
 
 local MATCH_STATE_NAME = "MatchState"
@@ -93,11 +97,12 @@ local function createFlowEmitter(parent: Instance, name: string): ParticleEmitte
 		NumberSequenceKeypoint.new(0.45, 0.68),
 		NumberSequenceKeypoint.new(1, 1),
 	})
+	local plasma = PLASMA_COLORS
 	emitter.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(210, 245, 255)),
-		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(95, 175, 255)),
-		ColorSequenceKeypoint.new(0.8, Color3.fromRGB(120, 95, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(170, 120, 255)),
+		ColorSequenceKeypoint.new(0, plasma.TrailStart),
+		ColorSequenceKeypoint.new(0.45, plasma.TrailMid),
+		ColorSequenceKeypoint.new(0.8, plasma.TrailPurple),
+		ColorSequenceKeypoint.new(1, plasma.TrailEnd),
 	})
 	emitter.Parent = parent
 	return emitter
@@ -130,9 +135,9 @@ local function createWispEmitter(parent: Instance, name: string): ParticleEmitte
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	emitter.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(130, 210, 255)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(80, 150, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 110, 255)),
+		ColorSequenceKeypoint.new(0, PLASMA_COLORS.WispStart),
+		ColorSequenceKeypoint.new(0.5, PLASMA_COLORS.WispMid),
+		ColorSequenceKeypoint.new(1, PLASMA_COLORS.WispEnd),
 	})
 	emitter.Parent = parent
 	return emitter
@@ -165,9 +170,9 @@ local function createPlasmaHighlight(character: Model): Highlight
 	highlight.Name = "PlayerPlasmaHighlight"
 	markPlasmaInstance(highlight)
 	highlight.Adornee = character
-	highlight.FillColor = Color3.fromRGB(85, 165, 255)
+	highlight.FillColor = PLASMA_COLORS.HighlightFill
 	highlight.FillTransparency = 0.88
-	highlight.OutlineColor = Color3.fromRGB(150, 20, 255)
+	highlight.OutlineColor = PLASMA_COLORS.HighlightOutline
 	highlight.OutlineTransparency = 0.65
 	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
 	highlight.Parent = character
@@ -178,7 +183,7 @@ local function createPlasmaLight(root: BasePart): PointLight
 	local light = Instance.new("PointLight")
 	light.Name = "PlayerPlasmaGlow"
 	markPlasmaInstance(light)
-	light.Color = Color3.fromRGB(110, 185, 255)
+	light.Color = PLASMA_COLORS.Light
 	light.Brightness = 0.22
 	light.Range = 7
 	light.Parent = root

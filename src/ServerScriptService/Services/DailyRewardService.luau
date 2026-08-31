@@ -45,6 +45,7 @@ local function grantToPlayer(player: Player)
 
 	if grantedRewardId ~= nil then
 		print(`[DailyRewardService] {player.Name} StageClear 일일 보상 {grantedRewardId} 지급`)
+		player:SetAttribute("StageClearDailyRewardId", grantedRewardId)
 	end
 end
 

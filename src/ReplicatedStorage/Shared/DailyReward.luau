@@ -13,6 +13,8 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local RewardData = require(Data:WaitForChild("RewardData"))
+local UnitData = require(Data:WaitForChild("UnitData"))
+local GradeData = require(Data:WaitForChild("GradeData"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local UnitPortraitUtil = require(Util:WaitForChild("UnitPortraitUtil"))
 
@@ -86,7 +88,54 @@ function DailyReward.markClaimed(playerData: PlayerData, rewardId: number)
 	playerData.Account.DailyClaimedRewards[rewardKey(rewardId)] = 1
 end
 
-function DailyReward.applySlot(icon: ImageLabel, countLabel: TextLabel, rewardId: number, claimed: boolean)
+local function getUnitGradeColor(unitId: number): Color3?
+	local unitStats = UnitData.getUnit(unitId)
+	if unitStats == nil then
+		return nil
+	end
+
+	local gradeStats = GradeData.getGrade(unitStats.Grade)
+	if gradeStats == nil then
+		return nil
+	end
+
+	return gradeStats.Color
+end
+
+local function applyStroke(stroke: UIStroke?, defaultStrokeColor: Color3?, rewardId: number, claimed: boolean)
+	if stroke == nil then
+		return
+	end
+
+	if defaultStrokeColor ~= nil then
+		stroke.Color = defaultStrokeColor
+	end
+
+	if claimed then
+		return
+	end
+
+	local reward = RewardData.getReward(rewardId)
+	if reward == nil or reward.RewardType ~= Enums.RewardType.Unit then
+		return
+	end
+
+	local gradeColor = getUnitGradeColor(reward.RewardValue)
+	if gradeColor ~= nil then
+		stroke.Color = gradeColor
+	end
+end
+
+function DailyReward.applySlot(
+	icon: ImageLabel,
+	countLabel: TextLabel,
+	rewardId: number,
+	claimed: boolean,
+	stroke: UIStroke?,
+	defaultStrokeColor: Color3?
+)
+	applyStroke(stroke, defaultStrokeColor, rewardId, claimed)
+
 	if claimed then
 		countLabel.Visible = false
 		countLabel.Text = ""

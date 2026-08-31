@@ -12,6 +12,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Util = Shared:WaitForChild("Util")
 local Data = Shared:WaitForChild("Data")
 local Enums = require(Shared:WaitForChild("Enums"))
@@ -288,7 +289,7 @@ end
 
 --local WHITE_COLOR = Color3.fromRGB(255, 255, 255)
 --local WHITE_BRICK_COLOR = BrickColor.new("White")
-local LIGHT_ORANGE_COLOR = Color3.fromRGB(234, 184, 146)
+local LIGHT_ORANGE_COLOR = ColorConstants.UnitModel.LightOrange
 local LIGHT_ORANGE_BRICK_COLOR = BrickColor.new("Light orange")
 
 -- Rig Builder "R15 Mesh Avatar (2016)" 에 해당하는 Robloxian 2.0 limb 패키지
@@ -656,7 +657,7 @@ local function createFallbackPistol(): Tool
 	local handle = Instance.new("Part")
 	handle.Name = "Handle"
 	handle.Size = Vector3.new(0.22, 0.72, 0.28)
-	handle.Color = Color3.fromRGB(36, 36, 36)
+	handle.Color = ColorConstants.UnitModel.WeaponHandle
 	handle.Material = Enum.Material.Metal
 	handle.Massless = true
 	handle.CanCollide = false
@@ -665,7 +666,7 @@ local function createFallbackPistol(): Tool
 	local body = Instance.new("Part")
 	body.Name = "Body"
 	body.Size = Vector3.new(0.22, 0.24, 0.72)
-	body.Color = Color3.fromRGB(28, 28, 28)
+	body.Color = ColorConstants.UnitModel.WeaponBody
 	body.Material = Enum.Material.Metal
 	body.Massless = true
 	body.CanCollide = false
@@ -680,7 +681,7 @@ local function createFallbackPistol(): Tool
 	local barrel = Instance.new("Part")
 	barrel.Name = "Barrel"
 	barrel.Size = Vector3.new(0.14, 0.14, 0.62)
-	barrel.Color = Color3.fromRGB(20, 20, 20)
+	barrel.Color = ColorConstants.UnitModel.WeaponBarrel
 	barrel.Material = Enum.Material.Metal
 	barrel.Massless = true
 	barrel.CanCollide = false

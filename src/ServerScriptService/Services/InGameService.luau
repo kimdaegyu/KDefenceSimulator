@@ -30,6 +30,7 @@ local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 type TeamType = Enums.TeamType
 type BaseTowerType = Enums.BaseTowerType
 type SummonPositionType = Enums.SummonPositionType
@@ -658,6 +659,19 @@ local function endMatch(winner: TeamType?, reason: string)
 
 	if winner == Enums.TeamType.Blue then
 		DailyRewardService.grantOnStageClear()
+
+		local areaId = InGameService.CurrentAreaId
+		local stage = InGameService.CurrentStage
+		local areaKey = PlayerDataSchema.areaKey(areaId)
+		for _, player in Players:GetPlayers() do
+			if player:GetAttribute("TeamType") ~= Enums.TeamType.Blue then
+				continue
+			end
+
+			PlayerDataService.update(player, function(data)
+				PlayerDataSchema.EarnStar(data, areaKey, stage, 1)
+			end)
+		end
 	end
 
 	local resultThread = task.delay(CAMERA_RESET_SECONDS, function()
@@ -968,6 +982,9 @@ function InGameService.init(areaId: number, stage: number?)
 	table.clear(towerRecords)
 	ensureMatchState():SetAttribute("RedNoSpawnZoneMode", "AllTower")
 	ensureMatchState():SetAttribute("Winner", "")
+	for _, player in Players:GetPlayers() do
+		player:SetAttribute("StageClearDailyRewardId", nil)
+	end
 	ensureMatchState():SetAttribute("MatchResultPhase", "")
 	ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Preparation)
 	ensureMatchState():SetAttribute("MatchPrepStartUnix", TimeUtil.getCurrentUnixTime())

@@ -153,6 +153,8 @@ local LocalizationKeys = {
 			Result = {
 				Confirm = "UI.Result.Confirm",
 				Defeated = "UI.Result.Defeated",
+				PlayAgain = "UI.Result.PlayAgain",
+				PlayNext = "UI.Result.PlayNext",
 				StageClear = "UI.Result.StageClear",
 			},
 		},

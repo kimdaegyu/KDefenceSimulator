@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local CameraController = require(Controllers:WaitForChild("CameraController"))
+local StageEndUIController = require(Controllers:WaitForChild("StageEndUIController"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local Constants = require(Shared:WaitForChild("Constants"))
@@ -27,8 +28,6 @@ export type BattleHud = HudBuilder.BattleHud
 
 local MATCH_STATE_NAME = "MatchState"
 local DECK_SLOT_COUNT = HudBuilder.CardSlotCount
-local LOBBY_TELEPORT_REMOTE_FOLDER_NAME = "LobbyTeleportRemotes"
-local LOBBY_TELEPORT_REQUEST_REMOTE_NAME = "RequestReturnToLobby"
 
 local UIController = {}
 
@@ -41,12 +40,11 @@ local nextDeckUnitId: number? = nil
 local lastDisplayedSecond: number? = nil
 local hasShownMatchHud = false
 local isMatchResultPlaying = false
-local isReturningToLobby = false
-local lobbyTeleportRemote: RemoteEvent? = nil
 local kickoffGeneration = 0
 local cardPressedListeners: { (index: number, input: InputObject) -> () } = {}
 
 local refreshCards: (player: Player) -> ()
+local refreshMatchChrome: (player: Player) -> ()
 
 local function readDeckUnitIdAttribute(player: Player, attributeName: string): number?
 	local value = player:GetAttribute(attributeName)
@@ -270,20 +268,32 @@ local function beginKickoffSequence(player: Player)
 	end)
 end
 
-local function showMatchResultUi(player: Player)
+local function hideMatchHudChrome()
 	local currentHud = hud
 	if currentHud == nil then
 		return
 	end
 
+	currentHud.setBottomUiVisible(false)
+	currentHud.setTopRightUiVisible(false)
+end
+
+local function restoreMatchHudChrome(player: Player)
+	local currentHud = hud
+	if currentHud == nil then
+		return
+	end
+
+	currentHud.setBottomUiVisible(true)
+	currentHud.setTopRightUiVisible(true)
+	refreshMatchChrome(player)
+end
+
+local function showStageEndUi(player: Player)
+	hideMatchHudChrome()
+
 	local isVictory = getWinner() == Enums.TeamType.Blue
-	currentHud.showMatchResult(
-		isVictory,
-		if isVictory
-			then Localization.getTextAsync(LocalizationKeys.UI.Result.StageClear, player)
-			else Localization.getTextAsync(LocalizationKeys.UI.Result.Defeated, player),
-		Localization.getTextAsync(LocalizationKeys.UI.Result.Confirm, player)
-	)
+	StageEndUIController.show(isVictory, player)
 end
 
 local function beginMatchResultSequence(player: Player)
@@ -304,7 +314,7 @@ local function beginMatchResultSequence(player: Player)
 			end
 			task.wait(0.05)
 		end
-		showMatchResultUi(player)
+		showStageEndUi(player)
 	end)
 end
 
@@ -341,7 +351,7 @@ function refreshCards(player: Player)
 	currentHud.setEnergy(energy, Constants.Energy.Max)
 end
 
-local function refreshMatchChrome(player: Player)
+refreshMatchChrome = function(player: Player)
 	local currentHud = hud
 	if currentHud == nil then
 		return
@@ -420,26 +430,7 @@ function UIController.init()
 	local playerGui = player:WaitForChild("PlayerGui")
 
 	Localization.preloadAsync(player)
-
-	task.spawn(function()
-		local remotesFolder = ReplicatedStorage:WaitForChild(LOBBY_TELEPORT_REMOTE_FOLDER_NAME, 30)
-		if remotesFolder == nil then
-			warn(`[UIController] {LOBBY_TELEPORT_REMOTE_FOLDER_NAME} 을 찾지 못했습니다.`)
-			return
-		end
-
-		local requestRemote = remotesFolder:WaitForChild(LOBBY_TELEPORT_REQUEST_REMOTE_NAME, 30)
-		if requestRemote == nil or not requestRemote:IsA("RemoteEvent") then
-			warn(`[UIController] {LOBBY_TELEPORT_REQUEST_REMOTE_NAME} RemoteEvent 를 찾지 못했습니다.`)
-			return
-		end
-
-		lobbyTeleportRemote = requestRemote
-		requestRemote.OnClientEvent:Connect(function(err: unknown)
-			isReturningToLobby = false
-			warn(`[UIController] Lobby Place 이동에 실패했습니다: {err}`)
-		end)
-	end)
+	StageEndUIController.init()
 
 	if hud ~= nil then
 		hud.destroy()
@@ -469,20 +460,6 @@ function UIController.init()
 		end
 	end)
 	created.onCameraResetActivated(CameraController.resetToDefault)
-	created.onMatchResultConfirm(function()
-		if isReturningToLobby then
-			return
-		end
-
-		local requestRemote = lobbyTeleportRemote
-		if requestRemote == nil then
-			warn("[UIController] Lobby Place 이동 RemoteEvent 를 찾지 못했습니다.")
-			return
-		end
-
-		isReturningToLobby = true
-		requestRemote:FireServer()
-	end)
 
 	local selectedIndex: number? = nil
 	for index = 1, DECK_SLOT_COUNT do
@@ -519,6 +496,8 @@ function UIController.init()
 			refreshTimer()
 			if isMatchActive() then
 				isMatchResultPlaying = false
+				StageEndUIController.hide()
+				restoreMatchHudChrome(player)
 				kickoffGeneration += 1
 				hideKickoffUi()
 				CameraController.setInputLocked(false)

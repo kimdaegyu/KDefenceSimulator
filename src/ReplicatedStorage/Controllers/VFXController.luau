@@ -13,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local WorldVFXUtil = require(Util:WaitForChild("WorldVFXUtil"))
 
@@ -82,13 +83,13 @@ local function createProjectilePart(projectileId: string, origin: Vector3, goal:
 		part.Name = "Bullet"
 		part.Shape = Enum.PartType.Block
 		part.Size = Vector3.new(0.12, 0.12, 0.55)
-		part.Color = Color3.fromRGB(218, 186, 88)
+		part.Color = ColorConstants.VFX.Projectile.Bullet
 		part.Material = Enum.Material.Metal
 		part.CFrame = lookAtOrIdentity(origin, goal)
 	else
 		part.Shape = Enum.PartType.Ball
 		part.Size = Vector3.new(0.6, 0.6, 0.6)
-		part.Color = Color3.fromRGB(255, 220, 80)
+		part.Color = ColorConstants.VFX.Projectile.Default
 		part.Material = Enum.Material.Neon
 		part.CFrame = CFrame.new(origin)
 	end

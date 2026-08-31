@@ -60,6 +60,8 @@ UI.LeftMenu.Pass,Pass,Left menu pass button,,패스
 UI.Placement.Cancel,Press Esc to cancel,Placement hint,,Esc 키로 취소
 UI.Result.Confirm,OK,Match result confirm button,,확인
 UI.Result.Defeated,Defeated,Match defeat title,,Defeated
+UI.Result.PlayAgain,Play Again,Match result play again button,,다시 플레이
+UI.Result.PlayNext,Play Next,Match result play next button,,다음 플레이
 UI.Result.StageClear,Stage Clear,Match victory title,,Stage Clear
 Unit.MainTower.Name,Unit.MainTower.Name,,,Unit.MainTower.Name
 Unit.SubTower.Name,Unit.SubTower.Name,,,Unit.SubTower.Name

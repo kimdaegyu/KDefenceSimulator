@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 
 local HealthBarController = {}
@@ -19,8 +20,8 @@ local HealthBarController = {}
 local BILLBOARD_NAME = "UnitHealthBillboard"
 local UNIT_READY_TIMEOUT = 10
 local HEAD_OFFSET = Vector3.new(0, 3, 0)
-local HP_FILL_COLOR_RED = Color3.fromRGB(220, 55, 55)
-local HP_FILL_COLOR_BLUE = Color3.fromRGB(55, 55, 220)
+local HP_FILL_COLOR_RED = ColorConstants.HealthBar.FillRed
+local HP_FILL_COLOR_BLUE = ColorConstants.HealthBar.FillBlue
 
 type BarWidgets = {
 	Billboard: BillboardGui,
@@ -73,7 +74,7 @@ local function createHealthValueLabel(container: Frame): TextLabel
 	label.ZIndex = 3
 	label.Font = Enum.Font.GothamBold
 	label.TextSize = 16
-	label.TextColor3 = Color3.fromRGB(255, 255, 255)
+	label.TextColor3 = ColorConstants.HealthBar.Text
 	label.TextStrokeTransparency = 0.2
 	label.TextXAlignment = Enum.TextXAlignment.Center
 	label.TextYAlignment = Enum.TextYAlignment.Center
@@ -167,7 +168,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	-- Level 숫자보다 조금 큰 배지 배경으로 가독성 확보
 	local levelBadge = Instance.new("Frame")
 	levelBadge.Name = "LevelBadge"
-	levelBadge.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+	levelBadge.BackgroundColor3 = ColorConstants.HealthBar.Background
 	levelBadge.BackgroundTransparency = 0.45
 	levelBadge.BorderSizePixel = 0
 	levelBadge.Position = UDim2.fromOffset(0, 1)
@@ -186,7 +187,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	levelLabel.Size = UDim2.fromScale(1, 1)
 	levelLabel.Font = Enum.Font.GothamBold
 	levelLabel.TextSize = 11
-	levelLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	levelLabel.TextColor3 = ColorConstants.HealthBar.Text
 	levelLabel.TextStrokeTransparency = 0.25
 	levelLabel.TextXAlignment = Enum.TextXAlignment.Center
 	levelLabel.TextYAlignment = Enum.TextYAlignment.Center
@@ -194,7 +195,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 
 	local barBackground = Instance.new("Frame")
 	barBackground.Name = "BarBackground"
-	barBackground.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+	barBackground.BackgroundColor3 = ColorConstants.HealthBar.Background
 	barBackground.BackgroundTransparency = 0.45
 	barBackground.BorderSizePixel = 0
 	-- LevelBadge(15px) + HP 게이지(35px) = 50px

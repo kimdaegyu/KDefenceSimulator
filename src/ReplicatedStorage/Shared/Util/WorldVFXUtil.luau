@@ -6,8 +6,12 @@
 ]]
 
 local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 
 local WorldVFXUtil = {}
 
@@ -72,13 +76,14 @@ local function configureBurstEmitter(emitter: ParticleEmitter)
 end
 
 function WorldVFXUtil.playTowerDestroy(position: Vector3, scale: number)
+	local colors = ColorConstants.VFX.TowerDestroy
 	local s = resolveScale(scale) * TOWER_DESTROY_SIZE_FACTOR
 	local duration = 1.35
 	local anchor = makeAnchor("TowerDestroy", position)
 
 	local light = Instance.new("PointLight")
 	light.Name = "FlashLight"
-	light.Color = Color3.fromRGB(255, 170, 70)
+	light.Color = colors.FlashLight
 	light.Brightness = 6
 	light.Range = 24 * s
 	light.Parent = anchor
@@ -91,7 +96,7 @@ function WorldVFXUtil.playTowerDestroy(position: Vector3, scale: number)
 	flash.Name = "ExplosionFlash"
 	flash.Shape = Enum.PartType.Ball
 	flash.Material = Enum.Material.Neon
-	flash.Color = Color3.fromRGB(255, 230, 140)
+	flash.Color = colors.ExplosionFlash
 	flash.Anchored = true
 	flash.CanCollide = false
 	flash.CanQuery = false
@@ -110,7 +115,7 @@ function WorldVFXUtil.playTowerDestroy(position: Vector3, scale: number)
 	shockwave.Name = "ExplosionShockwave"
 	shockwave.Shape = Enum.PartType.Cylinder
 	shockwave.Material = Enum.Material.Neon
-	shockwave.Color = Color3.fromRGB(255, 150, 60)
+	shockwave.Color = colors.ExplosionShockwave
 	shockwave.Anchored = true
 	shockwave.CanCollide = false
 	shockwave.CanQuery = false
@@ -146,9 +151,9 @@ function WorldVFXUtil.playTowerDestroy(position: Vector3, scale: number)
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	fire.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 245, 190)),
-		ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 130, 35)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(70, 25, 15)),
+		ColorSequenceKeypoint.new(0, colors.FireStart),
+		ColorSequenceKeypoint.new(0.35, colors.FireMid),
+		ColorSequenceKeypoint.new(1, colors.FireEnd),
 	})
 	fire.Parent = anchor
 	fire:Emit(emitCount(48, s))
@@ -174,8 +179,8 @@ function WorldVFXUtil.playTowerDestroy(position: Vector3, scale: number)
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	smoke.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(90, 80, 75)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(45, 45, 45)),
+		ColorSequenceKeypoint.new(0, colors.SmokeStart),
+		ColorSequenceKeypoint.new(1, colors.SmokeEnd),
 	})
 	smoke.Parent = anchor
 	smoke:Emit(emitCount(26, s))
@@ -200,8 +205,8 @@ function WorldVFXUtil.playTowerDestroy(position: Vector3, scale: number)
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	sparks.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 240, 160)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 110, 40)),
+		ColorSequenceKeypoint.new(0, colors.SparkStart),
+		ColorSequenceKeypoint.new(1, colors.SparkEnd),
 	})
 	sparks.Parent = anchor
 	sparks:Emit(emitCount(32, s))
@@ -212,13 +217,14 @@ function WorldVFXUtil.playTowerDestroy(position: Vector3, scale: number)
 end
 
 function WorldVFXUtil.playUnitDestroy(position: Vector3, scale: number)
+	local colors = ColorConstants.VFX.UnitDestroy
 	local s = resolveScale(scale)
 	local duration = 0.95
 	local anchor = makeAnchor("UnitDestroy", position)
 
 	local light = Instance.new("PointLight")
 	light.Name = "VanishLight"
-	light.Color = Color3.fromRGB(190, 230, 255)
+	light.Color = colors.VanishLight
 	light.Brightness = 2.4
 	light.Range = 10 * s
 	light.Parent = anchor
@@ -231,7 +237,7 @@ function WorldVFXUtil.playUnitDestroy(position: Vector3, scale: number)
 	glow.Name = "VanishGlow"
 	glow.Shape = Enum.PartType.Ball
 	glow.Material = Enum.Material.Neon
-	glow.Color = Color3.fromRGB(210, 240, 255)
+	glow.Color = colors.VanishGlow
 	glow.Anchored = true
 	glow.CanCollide = false
 	glow.CanQuery = false
@@ -250,7 +256,7 @@ function WorldVFXUtil.playUnitDestroy(position: Vector3, scale: number)
 	ring.Name = "VanishRing"
 	ring.Shape = Enum.PartType.Cylinder
 	ring.Material = Enum.Material.Neon
-	ring.Color = Color3.fromRGB(170, 220, 255)
+	ring.Color = colors.VanishRing
 	ring.Anchored = true
 	ring.CanCollide = false
 	ring.CanQuery = false
@@ -287,9 +293,9 @@ function WorldVFXUtil.playUnitDestroy(position: Vector3, scale: number)
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	motes.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(170, 220, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 170, 255)),
+		ColorSequenceKeypoint.new(0, colors.MoteStart),
+		ColorSequenceKeypoint.new(0.5, colors.MoteMid),
+		ColorSequenceKeypoint.new(1, colors.MoteEnd),
 	})
 	motes.Parent = anchor
 	motes:Emit(emitCount(22, s))
@@ -315,8 +321,8 @@ function WorldVFXUtil.playUnitDestroy(position: Vector3, scale: number)
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	dust.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(220, 235, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 185, 220)),
+		ColorSequenceKeypoint.new(0, colors.DustStart),
+		ColorSequenceKeypoint.new(1, colors.DustEnd),
 	})
 	dust.Parent = anchor
 	dust:Emit(emitCount(12, s))
