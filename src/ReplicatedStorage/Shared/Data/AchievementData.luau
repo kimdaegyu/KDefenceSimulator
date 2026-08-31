@@ -12,8 +12,8 @@ export type AchievementStats = {
 	NameKey: string,
 	DescKey: string,
 	TitleKey: string,
-	StageId: number,
-	StageStep: number,
+	AreaId: number,
+	Stage: number,
 	ClearRemainSec: number,
 	RewardId: number,
 }

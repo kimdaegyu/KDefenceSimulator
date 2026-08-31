@@ -1,6 +1,6 @@
 --!strict
 --[[
-	StageTeleportService (Server)
+	AreaTeleportService (Server)
 	역할: 로비 Play 요청을 검증한 뒤 인게임 Place 로 TeleportAsync 합니다.
 	      TeleportService:TeleportAsync 는 서버에서만 호출할 수 있습니다.
 ]]
@@ -13,18 +13,18 @@ local TeleportService = game:GetService("TeleportService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local Constants = require(Shared:WaitForChild("Constants"))
-local StageData = require(Data:WaitForChild("StageData"))
-local StageProgress = require(Shared:WaitForChild("StageProgress"))
+local AreaData = require(Data:WaitForChild("AreaData"))
+local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local PlaceTeleportUtil = require(Services:WaitForChild("PlaceTeleportUtil"))
 
-local REMOTE_FOLDER_NAME = "StageTeleportRemotes"
+local REMOTE_FOLDER_NAME = "AreaTeleportRemotes"
 local REQUEST_REMOTE_NAME = "RequestTeleport"
 local REQUEST_COOLDOWN_SECONDS = 1
 
-local StageTeleportService = {}
+local AreaTeleportService = {}
 
 local isInitialized = false
 local lastRequestAt: { [Player]: number } = {}
@@ -60,11 +60,11 @@ local function readPositiveInt(value: unknown): number?
 	return math.floor(value)
 end
 
-local function buildTeleportOptions(stageId: number, step: number): TeleportOptions
+local function buildTeleportOptions(areaId: number, stage: number): TeleportOptions
 	local teleportOptions = Instance.new("TeleportOptions")
 	teleportOptions:SetTeleportData({
-		StageId = stageId,
-		Step = step,
+		AreaId = areaId,
+		Stage = stage,
 		ReturnPlaceId = game.PlaceId,
 	})
 	return teleportOptions
@@ -79,7 +79,7 @@ local function notifyTeleportFailure(player: Player, err: string?)
 	end
 end
 
-local function teleportPlayer(player: Player, stageId: number, step: number): (boolean, string?)
+local function teleportPlayer(player: Player, areaId: number, stage: number): (boolean, string?)
 	if teleportingPlayers[player] then
 		return false, "이미 이동 중입니다."
 	end
@@ -91,13 +91,13 @@ local function teleportPlayer(player: Player, stageId: number, step: number): (b
 	end
 	lastRequestAt[player] = now
 
-	if StageData.getStage(stageId) == nil then
-		return false, `StageDataSheet.Id({stageId}) 를 찾지 못했습니다.`
+	if AreaData.getArea(areaId) == nil then
+		return false, `AreaDataSheet.Id({areaId}) 를 찾지 못했습니다.`
 	end
 
 	local playerData = PlayerDataService.waitFor(player)
-	if not StageProgress.canEnter(playerData, stageId, step) then
-		return false, `Stage {stageId} Step {step} 은 아직 입장할 수 없습니다.`
+	if not AreaProgress.canEnter(playerData, areaId, stage) then
+		return false, `Area {areaId} Stage {stage} 은 아직 입장할 수 없습니다.`
 	end
 
 	teleportingPlayers[player] = true
@@ -106,12 +106,12 @@ local function teleportPlayer(player: Player, stageId: number, step: number): (b
 	PlayerDataService.saveNow(player)
 
 	local targetPlaceId = Constants.PlaceId.Game
-	local teleportOptions = buildTeleportOptions(stageId, step)
+	local teleportOptions = buildTeleportOptions(areaId, stage)
 	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, teleportOptions)
 	if not success then
 		teleportingPlayers[player] = nil
 		warn(
-			`[StageTeleportService] Teleport 실패 (from={game.PlaceId}, to={targetPlaceId}, stage={stageId}, step={step}): {err}`
+			`[AreaTeleportService] Teleport 실패 (from={game.PlaceId}, to={targetPlaceId}, area={areaId}, stage={stage}): {err}`
 		)
 		return false, PlaceTeleportUtil.formatError(err)
 	end
@@ -119,7 +119,7 @@ local function teleportPlayer(player: Player, stageId: number, step: number): (b
 	return true, nil
 end
 
-function StageTeleportService.init()
+function AreaTeleportService.init()
 	if isInitialized then
 		return
 	end
@@ -150,7 +150,7 @@ function StageTeleportService.init()
 				return
 			end
 
-			warn(`[StageTeleportService] {player.Name} TeleportInitFailed 재시도 실패: {err}`)
+			warn(`[AreaTeleportService] {player.Name} TeleportInitFailed 재시도 실패: {err}`)
 			notifyTeleportFailure(player, PlaceTeleportUtil.formatError(err))
 			return
 		end
@@ -162,13 +162,13 @@ function StageTeleportService.init()
 				return
 			end
 
-			warn(`[StageTeleportService] {player.Name} TeleportInitFailed 재시도 실패: {err}`)
+			warn(`[AreaTeleportService] {player.Name} TeleportInitFailed 재시도 실패: {err}`)
 			notifyTeleportFailure(player, PlaceTeleportUtil.formatError(err))
 			return
 		end
 
 		warn(
-			`[StageTeleportService] {player.Name} TeleportInitFailed ({teleportResult.Name}): {errorMessage}`
+			`[AreaTeleportService] {player.Name} TeleportInitFailed ({teleportResult.Name}): {errorMessage}`
 		)
 		notifyTeleportFailure(player, PlaceTeleportUtil.formatError(errorMessage))
 	end)
@@ -176,24 +176,24 @@ function StageTeleportService.init()
 	local remote = requestRemote
 	assert(remote ~= nil)
 
-	remote.OnServerEvent:Connect(function(player: Player, stageIdValue: unknown, stepValue: unknown)
-		local stageId = readPositiveInt(stageIdValue)
-		local step = readPositiveInt(stepValue)
-		if stageId == nil or step == nil then
-			remote:FireClient(player, "유효하지 않은 StageId 또는 Step 입니다.")
+	remote.OnServerEvent:Connect(function(player: Player, areaIdValue: unknown, stageValue: unknown)
+		local areaId = readPositiveInt(areaIdValue)
+		local stage = readPositiveInt(stageValue)
+		if areaId == nil or stage == nil then
+			remote:FireClient(player, "유효하지 않은 AreaId 또는 Stage 입니다.")
 			return
 		end
 
-		local success, err = teleportPlayer(player, stageId, step)
+		local success, err = teleportPlayer(player, areaId, stage)
 		if success then
 			return
 		end
 
-		warn(`[StageTeleportService] {player.Name} 인게임 Place 이동 거부: {err}`)
+		warn(`[AreaTeleportService] {player.Name} 인게임 Place 이동 거부: {err}`)
 		if player.Parent ~= nil then
 			remote:FireClient(player, err)
 		end
 	end)
 end
 
-return StageTeleportService
+return AreaTeleportService

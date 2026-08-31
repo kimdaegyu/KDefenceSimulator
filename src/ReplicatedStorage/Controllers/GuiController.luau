@@ -9,7 +9,7 @@
 
 local Players = game:GetService("Players")
 
-export type GuiScreen = "MainDeck" | "StageEntry" | "Shop" | "Deck" | "Achievement"
+export type GuiScreen = "MainDeck" | "AreaEntry" | "Shop" | "Deck" | "Achievement"
 export type MainDeckContentSection = "MainDeckUI" | "LeftMenuUI"
 
 type ScreenGuiConfig = {
@@ -24,14 +24,14 @@ local SCREEN_GUI_WAIT_SECONDS = 30
 
 local SCREEN_CONFIG: { [GuiScreen]: ScreenGuiConfig } = {
 	MainDeck = { screenGuiName = "MainDeckScreenGui", hidesMainDeck = false },
-	StageEntry = { screenGuiName = "StageEntryGui", hidesMainDeck = true },
+	AreaEntry = { screenGuiName = "AreaEntryGui", hidesMainDeck = true },
 	Shop = { screenGuiName = "ShopGui", hidesMainDeck = true },
 	Deck = { screenGuiName = "DeckGui", hidesMainDeck = true },
 	Achievement = { screenGuiName = "AchievementGui", hidesMainDeck = true },
 }
 
 local OVERLAY_SCREENS: { GuiScreen } = {
-	"StageEntry",
+	"AreaEntry",
 	"Shop",
 	"Deck",
 	"Achievement",
@@ -272,8 +272,8 @@ function GuiController.showMainDeck(): boolean
 	return GuiController.show(MAIN_DECK_SCREEN)
 end
 
-function GuiController.showStageEntry(): boolean
-	return GuiController.show("StageEntry")
+function GuiController.showAreaEntry(): boolean
+	return GuiController.show("AreaEntry")
 end
 
 function GuiController.showShop(): boolean

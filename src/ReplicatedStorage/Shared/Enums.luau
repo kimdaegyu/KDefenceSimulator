@@ -15,7 +15,7 @@ export type RangeType = "Melee" | "Ranged"
 export type DamageType = "Single" | "Multi"
 export type Grade = "Common" | "Rare" | "Epic" | "Legendary" | "Champion"
 export type MatchPhase = "Preparation" | "Playing" | "Ended"
-export type StageType = "Normal" | "Event"
+export type AreaType = "Normal" | "Event"
 export type UnitAcquisitionType = "Default" | "StageReward" | "GoldPurchase" | "RobuxPurchase"
 export type RewardType = "Gold" | "Unit" | "AuraPower"
 export type AuraType = "AttackBonus" | "AttackSpeedBonus" | "DamageReduction" | "HealthRegen"
@@ -96,10 +96,10 @@ Enums.Grade = {
 	Champion = "Champion" :: Grade,
 }
 
--- 스테이지 타입: 일반 / 이벤트
-Enums.StageType = {
-	Normal = "Normal" :: StageType,
-	Event = "Event" :: StageType,
+-- 지역 타입: 일반 / 이벤트
+Enums.AreaType = {
+	Normal = "Normal" :: AreaType,
+	Event = "Event" :: AreaType,
 }
 
 -- 유닛 획득 타입
@@ -183,7 +183,7 @@ local VALID_GRADES: { [string]: Grade } = {
 	Champion = "Champion",
 }
 
-local VALID_STAGE_TYPES: { [string]: StageType } = {
+local VALID_AREA_TYPES: { [string]: AreaType } = {
 	Normal = "Normal",
 	Event = "Event",
 }
@@ -244,8 +244,8 @@ function Enums.parseGrade(value: string): Grade?
 	return VALID_GRADES[value]
 end
 
-function Enums.parseStageType(value: string): StageType?
-	return VALID_STAGE_TYPES[value]
+function Enums.parseAreaType(value: string): AreaType?
+	return VALID_AREA_TYPES[value]
 end
 
 function Enums.parseUnitAcquisitionType(value: string): UnitAcquisitionType?

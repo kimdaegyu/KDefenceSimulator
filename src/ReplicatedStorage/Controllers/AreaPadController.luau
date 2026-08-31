@@ -1,11 +1,11 @@
 --!strict
 --[[
-	StagePadController (Client)
+	AreaPadController (Client)
 	역할: Workspace.Stages.Stage_*.Base 위에 2초간 서 있으면
-	      해당 Base.Value(StageDataSheet.Id) 로 StageEntryGui 를 엽니다.
+	      해당 Base.Value(AreaDataSheet.Id) 로 AreaEntryGui 를 엽니다.
 	      서 있는 동안 세로 캡슐 게이지가 아래에서 위로 녹색으로 채워지고,
 	      GUI 가 열리거나 발판에서 내려오면 게이지가 사라지며 시간이 리셋됩니다.
-	      StageEntryGui 가 열린 뒤 해당 Base 와 충돌이 끝나면 GUI 를 닫습니다.
+	      AreaEntryGui 가 열린 뒤 해당 Base 와 충돌이 끝나면 GUI 를 닫습니다.
 	      Stage_* 폴더는 이후 스테이지가 추가되어도 ChildAdded 로 자동 바인딩합니다.
 ]]
 
@@ -17,7 +17,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local GuiController = require(Controllers:WaitForChild("GuiController"))
-local StageEntryUIController = require(Controllers:WaitForChild("StageEntryUIController"))
+local AreaEntryUIController = require(Controllers:WaitForChild("AreaEntryUIController"))
 
 local STAGES_FOLDER_NAME = "Stages"
 local STAGE_FOLDER_PREFIX = "Stage_"
@@ -37,10 +37,10 @@ local GAUGE_TRACK_COLOR = Color3.fromRGB(18, 22, 20)
 type StagePad = {
 	Folder: Instance,
 	Base: BasePart,
-	StageId: number,
+	AreaId: number,
 }
 
-local StagePadController = {}
+local AreaPadController = {}
 
 local isInitialized = false
 local padsByBase: { [BasePart]: StagePad } = {}
@@ -93,7 +93,7 @@ local function readValueNumber(valueObject: Instance): number?
 	return nil
 end
 
-local function readStageId(base: Instance): number?
+local function readAreaId(base: Instance): number?
 	local valueObject = base:FindFirstChild(VALUE_NAME)
 	if valueObject ~= nil then
 		local fromChild = readValueNumber(valueObject)
@@ -259,15 +259,15 @@ end
 local function bindPad(stageFolder: Instance, baseInstance: Instance)
 	local basePart = resolveBasePart(baseInstance)
 	if basePart == nil then
-		warn(`[StagePadController] {stageFolder.Name}.{BASE_NAME} 에서 발판 Part 를 찾지 못했습니다.`)
+		warn(`[AreaPadController] {stageFolder.Name}.{BASE_NAME} 에서 발판 Part 를 찾지 못했습니다.`)
 		return
 	end
 
-	local stageId = readStageId(baseInstance)
-	if stageId == nil and basePart ~= baseInstance then
-		stageId = readStageId(basePart)
+	local areaId = readAreaId(baseInstance)
+	if areaId == nil and basePart ~= baseInstance then
+		areaId = readAreaId(basePart)
 	end
-	if stageId == nil then
+	if areaId == nil then
 		trackConnection(
 			stageFolder,
 			baseInstance.ChildAdded:Connect(function(child: Instance)
@@ -276,20 +276,20 @@ local function bindPad(stageFolder: Instance, baseInstance: Instance)
 				end
 			end)
 		)
-		warn(`[StagePadController] {stageFolder.Name}.{BASE_NAME}.{VALUE_NAME} StageDataSheet.Id 를 읽지 못했습니다.`)
+		warn(`[AreaPadController] {stageFolder.Name}.{BASE_NAME}.{VALUE_NAME} AreaDataSheet.Id 를 읽지 못했습니다.`)
 		return
 	end
 
 	local existing = padsByBase[basePart]
 	if existing ~= nil then
-		existing.StageId = stageId
+	existing.AreaId = areaId
 		return
 	end
 
 	padsByBase[basePart] = {
 		Folder = stageFolder,
 		Base = basePart,
-		StageId = stageId,
+		AreaId = areaId,
 	}
 
 	trackConnection(
@@ -306,10 +306,10 @@ local function bindPad(stageFolder: Instance, baseInstance: Instance)
 		trackConnection(
 			stageFolder,
 			valueObject:GetPropertyChangedSignal("Value"):Connect(function()
-				local nextStageId = readStageId(baseInstance)
+				local nextAreaId = readAreaId(baseInstance)
 				local pad = padsByBase[basePart]
-				if nextStageId ~= nil and pad ~= nil then
-					pad.StageId = nextStageId
+				if nextAreaId ~= nil and pad ~= nil then
+					pad.AreaId = nextAreaId
 				end
 			end)
 		)
@@ -417,13 +417,13 @@ local function findStandingPad(character: Model): StagePad?
 	return nil
 end
 
-local function closeStageEntryForBase(base: BasePart)
+local function closeAreaEntryForBase(base: BasePart)
 	if openedForBase ~= base then
 		return
 	end
 
-	if GuiController.getCurrent() == "StageEntry" then
-		StageEntryUIController.close()
+	if GuiController.getCurrent() == "AreaEntry" then
+		AreaEntryUIController.close()
 	end
 end
 
@@ -444,7 +444,7 @@ local function startPolling()
 		if character == nil then
 			if standingBase ~= nil or openedForBase ~= nil then
 				if openedForBase ~= nil then
-					closeStageEntryForBase(openedForBase)
+					closeAreaEntryForBase(openedForBase)
 				end
 				resetStandState()
 			end
@@ -455,7 +455,7 @@ local function startPolling()
 		if pad == nil then
 			if standingBase ~= nil or openedForBase ~= nil then
 				if openedForBase ~= nil then
-					closeStageEntryForBase(openedForBase)
+					closeAreaEntryForBase(openedForBase)
 				end
 				resetStandState()
 			end
@@ -464,7 +464,7 @@ local function startPolling()
 
 		if standingBase ~= pad.Base then
 			if openedForBase ~= nil then
-				closeStageEntryForBase(openedForBase)
+				closeAreaEntryForBase(openedForBase)
 			end
 
 			standingBase = pad.Base
@@ -492,12 +492,12 @@ local function startPolling()
 		end
 
 		openedForBase = pad.Base
-		StageEntryUIController.open(pad.StageId)
+		AreaEntryUIController.open(pad.AreaId)
 		destroyStandGauge()
 	end)
 end
 
-function StagePadController.init()
+function AreaPadController.init()
 	if isInitialized then
 		return
 	end
@@ -511,7 +511,7 @@ function StagePadController.init()
 		end
 
 		if stagesFolder == nil then
-			warn("[StagePadController] Workspace.Stages 를 찾지 못했습니다. 이후 추가되면 자동으로 연결합니다.")
+			warn("[AreaPadController] Workspace.Stages 를 찾지 못했습니다. 이후 추가되면 자동으로 연결합니다.")
 			Workspace.ChildAdded:Connect(function(child: Instance)
 				if child.Name == STAGES_FOLDER_NAME then
 					bindStagesFolder(child)
@@ -525,4 +525,4 @@ function StagePadController.init()
 	end)
 end
 
-return StagePadController
+return AreaPadController

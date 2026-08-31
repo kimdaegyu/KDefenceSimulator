@@ -1,8 +1,8 @@
 --!strict
 --[[
-	StageEntryUIController (Client)
-	역할: StarterGui StageEntryGui 를 StageData / PlayerData 와 동기화하고
-	      단계 선택·인게임 Place 이동·닫기를 처리합니다.
+	AreaEntryUIController (Client)
+	역할: StarterGui StageEntryGui 를 AreaData / PlayerData 와 동기화하고
+	      스테이지 선택·인게임 Place 이동·닫기를 처리합니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -18,18 +18,19 @@ local Util = Shared:WaitForChild("Util")
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
-local StageProgress = require(Shared:WaitForChild("StageProgress"))
-local StageData = require(Data:WaitForChild("StageData"))
+local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
+local AreaData = require(Data:WaitForChild("AreaData"))
+local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
-local StageDisplayTextUtil = require(Util:WaitForChild("StageDisplayTextUtil"))
+local AreaDisplayTextUtil = require(Util:WaitForChild("AreaDisplayTextUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
-local SCREEN_GUI_NAME = "StageEntryGui"
+local SCREEN_GUI_NAME = "AreaEntryGui"
 local MAIN_PANEL_NAME = "MainPanel"
-local TELEPORT_REMOTE_FOLDER_NAME = "StageTeleportRemotes"
+local TELEPORT_REMOTE_FOLDER_NAME = "AreaTeleportRemotes"
 local TELEPORT_REQUEST_REMOTE_NAME = "RequestTeleport"
 local STAR_COUNT = 5
 local CONDITION_COUNT = 5
@@ -48,11 +49,11 @@ type StageCellRefs = {
 	DefaultStrokeThickness: number?,
 	DefaultBackgroundTransparency: number,
 	DefaultTextTransparency: number,
-	Step: number,
+	Stage: number,
 	IsEnterable: boolean,
 }
 
-type StageEntryUIRefs = {
+type AreaEntryUIRefs = {
 	ScreenGui: ScreenGui,
 	TitleLabel: TextLabel,
 	StageGrid: Frame,
@@ -64,13 +65,13 @@ type StageEntryUIRefs = {
 	CloseButton: TextButton,
 }
 
-local StageEntryUIController = {}
+local AreaEntryUIController = {}
 
-local uiRefs: StageEntryUIRefs? = nil
+local uiRefs: AreaEntryUIRefs? = nil
 local isInitialized = false
-local currentStageId: number? = nil
-local selectedStep = 1
-local pendingStageId: number? = nil
+local currentAreaId: number? = nil
+local selectedStage = 1
+local pendingAreaId: number? = nil
 local isTeleporting = false
 local teleportRequestRemote: RemoteEvent? = nil
 local cellActivatedConnections: { RBXScriptConnection } = {}
@@ -84,7 +85,7 @@ end
 
 local function asTextLabel(instance: Instance?, contextName: string): TextLabel?
 	if instance == nil or not instance:IsA("TextLabel") then
-		warn(`[StageEntryUIController] {contextName} TextLabel 을 찾지 못했습니다.`)
+		warn(`[AreaEntryUIController] {contextName} TextLabel 을 찾지 못했습니다.`)
 		return nil
 	end
 
@@ -93,7 +94,7 @@ end
 
 local function asTextButton(instance: Instance?, contextName: string): TextButton?
 	if instance == nil or not instance:IsA("TextButton") then
-		warn(`[StageEntryUIController] {contextName} TextButton 을 찾지 못했습니다.`)
+		warn(`[AreaEntryUIController] {contextName} TextButton 을 찾지 못했습니다.`)
 		return nil
 	end
 
@@ -102,7 +103,7 @@ end
 
 local function asFrame(instance: Instance?, contextName: string): Frame?
 	if instance == nil or not instance:IsA("Frame") then
-		warn(`[StageEntryUIController] {contextName} Frame 을 찾지 못했습니다.`)
+		warn(`[AreaEntryUIController] {contextName} Frame 을 찾지 못했습니다.`)
 		return nil
 	end
 
@@ -114,7 +115,7 @@ local function resolveStars(starsContainer: Instance): { ImageLabel }?
 	for starIndex = 1, STAR_COUNT do
 		local star = starsContainer:FindFirstChild(`Star{starIndex}`)
 		if star == nil or not star:IsA("ImageLabel") then
-			warn(`[StageEntryUIController] StarsContainer.Star{starIndex} ImageLabel 을 찾지 못했습니다.`)
+			warn(`[AreaEntryUIController] StarsContainer.Star{starIndex} ImageLabel 을 찾지 못했습니다.`)
 			return nil
 		end
 
@@ -128,20 +129,20 @@ local function resolveCellTemplate(template: Frame): boolean
 	local stageName = template:FindFirstChild("StageName")
 	local starsContainer = template:FindFirstChild("StarsContainer")
 	if stageName == nil or not stageName:IsA("TextLabel") then
-		warn("[StageEntryUIController] StageCellTemplate.StageName TextLabel 을 찾지 못했습니다.")
+		warn("[AreaEntryUIController] StageCellTemplate.StageName TextLabel 을 찾지 못했습니다.")
 		return false
 	end
 	if starsContainer == nil or not starsContainer:IsA("Frame") then
-		warn("[StageEntryUIController] StageCellTemplate.StarsContainer Frame 을 찾지 못했습니다.")
+		warn("[AreaEntryUIController] StageCellTemplate.StarsContainer Frame 을 찾지 못했습니다.")
 		return false
 	end
 
 	return resolveStars(starsContainer) ~= nil
 end
 
-local function resolveStageEntryUI(root: Instance): StageEntryUIRefs?
+local function resolveAreaEntryUI(root: Instance): AreaEntryUIRefs?
 	if not root:IsA("ScreenGui") then
-		warn("[StageEntryUIController] StageEntryGui ScreenGui 형식이 올바르지 않습니다.")
+		warn("[AreaEntryUIController] AreaEntryGui ScreenGui 형식이 올바르지 않습니다.")
 		return nil
 	end
 
@@ -193,7 +194,7 @@ local function resolveStageEntryUI(root: Instance): StageEntryUIRefs?
 	}
 end
 
-local function waitForStageEntryUI(): StageEntryUIRefs?
+local function waitForAreaEntryUI(): AreaEntryUIRefs?
 	local player = Players.LocalPlayer
 	if player == nil then
 		return nil
@@ -202,41 +203,41 @@ local function waitForStageEntryUI(): StageEntryUIRefs?
 	local playerGui = player:WaitForChild("PlayerGui")
 	local screenGui = playerGui:WaitForChild(SCREEN_GUI_NAME, 30)
 	if screenGui == nil then
-		warn("[StageEntryUIController] StageEntryGui 를 찾지 못했습니다.")
+		warn("[AreaEntryUIController] AreaEntryGui 를 찾지 못했습니다.")
 		return nil
 	end
 
-	return resolveStageEntryUI(screenGui)
+	return resolveAreaEntryUI(screenGui)
 end
 
 local function applyItemIcon(icon: ImageLabel, itemId: number, contextName: string)
 	local applied = ItemIconUtil.apply(icon, itemId)
 	if not applied then
-		warn(`[StageEntryUIController] {contextName} 아이템 아이콘({itemId}) 적용에 실패했습니다.`)
+		warn(`[AreaEntryUIController] {contextName} 아이템 아이콘({itemId}) 적용에 실패했습니다.`)
 	end
 	icon.ImageTransparency = if applied then 0 else 1
 end
 
 local function getConditionKey(conditionIndex: number): string
 	if conditionIndex == 1 then
-		return LocalizationKeys.UI.StageEntry.Condition1
+		return LocalizationKeys.UI.AreaEntry.Condition1
 	elseif conditionIndex == 2 then
-		return LocalizationKeys.UI.StageEntry.Condition2
+		return LocalizationKeys.UI.AreaEntry.Condition2
 	elseif conditionIndex == 3 then
-		return LocalizationKeys.UI.StageEntry.Condition3
+		return LocalizationKeys.UI.AreaEntry.Condition3
 	elseif conditionIndex == 4 then
-		return LocalizationKeys.UI.StageEntry.Condition4
+		return LocalizationKeys.UI.AreaEntry.Condition4
 	end
 
-	return LocalizationKeys.UI.StageEntry.Condition5
+	return LocalizationKeys.UI.AreaEntry.Condition5
 end
 
-local function applyStaticTexts(refs: StageEntryUIRefs, player: Player)
+local function applyStaticTexts(refs: AreaEntryUIRefs, player: Player)
 	Localization.preloadAsync(player)
 
 	local conditionsTitle = refs.ConditionsTitle
 	if conditionsTitle ~= nil then
-		conditionsTitle.Text = Localization.getTextAsync(LocalizationKeys.UI.StageEntry.ConditionsTitle, player)
+		conditionsTitle.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.ConditionsTitle, player)
 	end
 
 	for index, conditionLabel in refs.ConditionLabels do
@@ -244,10 +245,10 @@ local function applyStaticTexts(refs: StageEntryUIRefs, player: Player)
 	end
 end
 
-local function applyCellStars(cell: StageCellRefs, stageId: number, playerData: PlayerData?)
-	local stageKey = PlayerDataSchema.stageKey(stageId)
+local function applyCellStars(cell: StageCellRefs, areaId: number, playerData: PlayerData?)
+	local areaKey = PlayerDataSchema.areaKey(areaId)
 	for starIndex, star in cell.Stars do
-		local earned = PlayerDataSchema.IsStarEarned(playerData, stageKey, cell.Step, starIndex)
+		local earned = PlayerDataSchema.IsStarEarned(playerData, areaKey, cell.Stage, starIndex)
 		applyItemIcon(star, if earned then ITEM_ID_STAR_EARNED else ITEM_ID_STAR_UNEARNED, `Star{starIndex}`)
 	end
 end
@@ -286,28 +287,28 @@ local function applyCellSelection(cell: StageCellRefs, isSelected: boolean)
 	end
 end
 
-local function applyPlayButtonState(refs: StageEntryUIRefs, stageId: number, playerData: PlayerData?)
-	local canPlay = selectedStep > 0 and StageProgress.canEnter(playerData, stageId, selectedStep)
+local function applyPlayButtonState(refs: AreaEntryUIRefs, areaId: number, playerData: PlayerData?)
+	local canPlay = selectedStage > 0 and AreaProgress.canEnter(playerData, areaId, selectedStage)
 	refs.PlayButton.Active = canPlay
 	refs.PlayButton.AutoButtonColor = canPlay
 	refs.PlayButton.TextTransparency = if canPlay then 0 else 0.45
 end
 
-local function applyTitle(refs: StageEntryUIRefs, stageId: number, player: Player)
-	if selectedStep > 0 then
-		refs.TitleLabel.Text = StageDisplayTextUtil.getEntryTitle(stageId, selectedStep, player)
+local function applyTitle(refs: AreaEntryUIRefs, areaId: number, player: Player)
+	if selectedStage > 0 then
+		refs.TitleLabel.Text = AreaDisplayTextUtil.getEntryTitle(areaId, selectedStage, player)
 	else
-		refs.TitleLabel.Text = StageDisplayTextUtil.getLocalizedStageName(stageId, player)
+		refs.TitleLabel.Text = AreaDisplayTextUtil.getLocalizedAreaName(areaId, player)
 	end
 end
 
-local function applySelectionVisuals(refs: StageEntryUIRefs)
+local function applySelectionVisuals(refs: AreaEntryUIRefs)
 	for _, cell in refs.Cells do
-		applyCellSelection(cell, cell.Step == selectedStep)
+		applyCellSelection(cell, cell.Stage == selectedStage)
 	end
 end
 
-local function clearGeneratedCells(refs: StageEntryUIRefs)
+local function clearGeneratedCells(refs: AreaEntryUIRefs)
 	disconnectCellConnections()
 
 	for _, child in refs.StageGrid:GetChildren() do
@@ -321,11 +322,11 @@ end
 
 local function bindCellInput(cell: StageCellRefs)
 	local function selectThisCell()
-		if currentStageId == nil or selectedStep == cell.Step or not cell.IsEnterable then
+		if currentAreaId == nil or selectedStage == cell.Stage or not cell.IsEnterable then
 			return
 		end
 
-		selectedStep = cell.Step
+		selectedStage = cell.Stage
 		local refs = uiRefs
 		local player = Players.LocalPlayer
 		if refs == nil or player == nil then
@@ -333,8 +334,8 @@ local function bindCellInput(cell: StageCellRefs)
 		end
 
 		applySelectionVisuals(refs)
-		applyTitle(refs, currentStageId, player)
-		applyPlayButtonState(refs, currentStageId, PlayerDataController.get())
+		applyTitle(refs, currentAreaId, player)
+		applyPlayButtonState(refs, currentAreaId, PlayerDataController.get())
 	end
 
 	table.insert(
@@ -353,24 +354,24 @@ local function bindCellInput(cell: StageCellRefs)
 	)
 end
 
-local function buildCells(refs: StageEntryUIRefs, stageId: number, player: Player, playerData: PlayerData?)
-	local stage = StageData.getStage(stageId)
-	if stage == nil then
-		warn(`[StageEntryUIController] StageDataSheet.Id({stageId}) 를 찾지 못했습니다.`)
+local function buildCells(refs: AreaEntryUIRefs, areaId: number, player: Player, playerData: PlayerData?)
+	local area = AreaData.getArea(areaId)
+	if area == nil then
+		warn(`[AreaEntryUIController] AreaDataSheet.Id({areaId}) 를 찾지 못했습니다.`)
 		return
 	end
 
 	clearGeneratedCells(refs)
 	refs.CellTemplate.Visible = false
 
-	local maxStep = math.max(1, math.floor(stage.MaxStep))
+	local maxStage = math.max(1, AreaStageData.getMaxStage(areaId))
 
-	for step = 1, maxStep do
+	for stage = 1, maxStage do
 		local frame = refs.CellTemplate:Clone()
-		frame.Name = `StageCell_{step}`
+		frame.Name = `StageCell_{stage}`
 		frame.Visible = true
 		frame.Active = true
-		frame.LayoutOrder = step
+		frame.LayoutOrder = stage
 		frame.Parent = refs.StageGrid
 
 		local stageName = frame:FindFirstChild("StageName")
@@ -390,7 +391,7 @@ local function buildCells(refs: StageEntryUIRefs, stageId: number, player: Playe
 			continue
 		end
 
-		stageName.Text = StageDisplayTextUtil.getStepDisplayName(step, player)
+		stageName.Text = AreaDisplayTextUtil.getStageDisplayName(stage, player)
 
 		local stroke = frame:FindFirstChildOfClass("UIStroke")
 		local cell: StageCellRefs = {
@@ -402,117 +403,117 @@ local function buildCells(refs: StageEntryUIRefs, stageId: number, player: Playe
 			DefaultStrokeThickness = if stroke ~= nil then stroke.Thickness else nil,
 			DefaultBackgroundTransparency = frame.BackgroundTransparency,
 			DefaultTextTransparency = stageName.TextTransparency,
-			Step = step,
+			Stage = stage,
 			IsEnterable = false,
 		}
 
-		applyCellStars(cell, stageId, playerData)
-		applyCellAccess(cell, StageProgress.canEnter(playerData, stageId, step))
+		applyCellStars(cell, areaId, playerData)
+		applyCellAccess(cell, AreaProgress.canEnter(playerData, areaId, stage))
 		bindCellInput(cell)
 		table.insert(refs.Cells, cell)
 	end
 
-	local highestEnterable = StageProgress.getHighestEnterableStep(playerData, stageId)
+	local highestEnterable = AreaProgress.getHighestEnterableStage(playerData, areaId)
 	if highestEnterable ~= nil then
-		selectedStep = highestEnterable
+		selectedStage = highestEnterable
 	else
-		selectedStep = 0
+		selectedStage = 0
 	end
 
 	applySelectionVisuals(refs)
-	applyTitle(refs, stageId, player)
-	applyPlayButtonState(refs, stageId, playerData)
+	applyTitle(refs, areaId, player)
+	applyPlayButtonState(refs, areaId, playerData)
 end
 
-local function refreshOpenStage()
+local function refreshOpenArea()
 	local refs = uiRefs
-	local stageId = currentStageId
+	local areaId = currentAreaId
 	local player = Players.LocalPlayer
-	if refs == nil or stageId == nil or player == nil then
+	if refs == nil or areaId == nil or player == nil then
 		return
 	end
 
 	local playerData = PlayerDataController.get()
 	for _, cell in refs.Cells do
-		applyCellStars(cell, stageId, playerData)
-		applyCellAccess(cell, StageProgress.canEnter(playerData, stageId, cell.Step))
+		applyCellStars(cell, areaId, playerData)
+		applyCellAccess(cell, AreaProgress.canEnter(playerData, areaId, cell.Stage))
 	end
 
-	if selectedStep <= 0 or not StageProgress.canEnter(playerData, stageId, selectedStep) then
-		selectedStep = StageProgress.getHighestEnterableStep(playerData, stageId) or 0
+	if selectedStage <= 0 or not AreaProgress.canEnter(playerData, areaId, selectedStage) then
+		selectedStage = AreaProgress.getHighestEnterableStage(playerData, areaId) or 0
 	end
 
 	applySelectionVisuals(refs)
-	applyTitle(refs, stageId, player)
-	applyPlayButtonState(refs, stageId, playerData)
+	applyTitle(refs, areaId, player)
+	applyPlayButtonState(refs, areaId, playerData)
 end
 
-local function applyOpenStage(stageId: number)
+local function applyOpenArea(areaId: number)
 	local refs = uiRefs
 	local player = Players.LocalPlayer
 	if refs == nil or player == nil then
-		pendingStageId = stageId
+		pendingAreaId = areaId
 		return
 	end
 
-	currentStageId = stageId
-	pendingStageId = nil
-	buildCells(refs, stageId, player, PlayerDataController.get())
-	GuiController.showStageEntry()
+	currentAreaId = areaId
+	pendingAreaId = nil
+	buildCells(refs, areaId, player, PlayerDataController.get())
+	GuiController.showAreaEntry()
 end
 
-function StageEntryUIController.open(stageId: number)
-	if typeof(stageId) ~= "number" or stageId <= 0 then
-		warn("[StageEntryUIController] 유효하지 않은 StageId 입니다.")
+function AreaEntryUIController.open(areaId: number)
+	if typeof(areaId) ~= "number" or areaId <= 0 then
+		warn("[AreaEntryUIController] 유효하지 않은 AreaId 입니다.")
 		return
 	end
 
-	if StageData.getStage(stageId) == nil then
-		warn(`[StageEntryUIController] StageDataSheet.Id({stageId}) 를 찾지 못했습니다.`)
+	if AreaData.getArea(areaId) == nil then
+		warn(`[AreaEntryUIController] AreaDataSheet.Id({areaId}) 를 찾지 못했습니다.`)
 		return
 	end
 
-	if currentStageId == stageId and GuiController.getCurrent() == "StageEntry" then
+	if currentAreaId == areaId and GuiController.getCurrent() == "AreaEntry" then
 		return
 	end
 
-	applyOpenStage(math.floor(stageId))
+	applyOpenArea(math.floor(areaId))
 end
 
-function StageEntryUIController.close()
-	if GuiController.getCurrent() == "StageEntry" then
+function AreaEntryUIController.close()
+	if GuiController.getCurrent() == "AreaEntry" then
 		GuiController.showMainDeck()
 	end
 end
 
 local function teleportToGame()
 	local player = Players.LocalPlayer
-	local stageId = currentStageId
-	if player == nil or stageId == nil or isTeleporting then
+	local areaId = currentAreaId
+	if player == nil or areaId == nil or isTeleporting then
 		return
 	end
 
-	if StageData.getStage(stageId) == nil then
-		warn(`[StageEntryUIController] 이동할 StageDataSheet.Id({stageId}) 가 없습니다.`)
+	if AreaData.getArea(areaId) == nil then
+		warn(`[AreaEntryUIController] 이동할 AreaDataSheet.Id({areaId}) 가 없습니다.`)
 		return
 	end
 
-	if not StageProgress.canEnter(PlayerDataController.get(), stageId, selectedStep) then
-		warn(`[StageEntryUIController] Stage {stageId} Step {selectedStep} 은 아직 입장할 수 없습니다.`)
+	if not AreaProgress.canEnter(PlayerDataController.get(), areaId, selectedStage) then
+		warn(`[AreaEntryUIController] Area {areaId} Stage {selectedStage} 은 아직 입장할 수 없습니다.`)
 		return
 	end
 
 	local requestRemote = teleportRequestRemote
 	if requestRemote == nil then
-		warn("[StageEntryUIController] 인게임 Place 이동 RemoteEvent 를 찾지 못했습니다.")
+		warn("[AreaEntryUIController] 인게임 Place 이동 RemoteEvent 를 찾지 못했습니다.")
 		return
 	end
 
 	isTeleporting = true
-	requestRemote:FireServer(stageId, selectedStep)
+	requestRemote:FireServer(areaId, selectedStage)
 end
 
-function StageEntryUIController.init()
+function AreaEntryUIController.init()
 	if isInitialized then
 		return
 	end
@@ -522,20 +523,20 @@ function StageEntryUIController.init()
 	task.spawn(function()
 		local remotesFolder = ReplicatedStorage:WaitForChild(TELEPORT_REMOTE_FOLDER_NAME, 30)
 		if remotesFolder == nil then
-			warn(`[StageEntryUIController] {TELEPORT_REMOTE_FOLDER_NAME} 을 찾지 못했습니다.`)
+			warn(`[AreaEntryUIController] {TELEPORT_REMOTE_FOLDER_NAME} 을 찾지 못했습니다.`)
 			return
 		end
 
 		local requestRemote = remotesFolder:WaitForChild(TELEPORT_REQUEST_REMOTE_NAME, 30)
 		if requestRemote == nil or not requestRemote:IsA("RemoteEvent") then
-			warn(`[StageEntryUIController] {TELEPORT_REQUEST_REMOTE_NAME} RemoteEvent 를 찾지 못했습니다.`)
+			warn(`[AreaEntryUIController] {TELEPORT_REQUEST_REMOTE_NAME} RemoteEvent 를 찾지 못했습니다.`)
 			return
 		end
 
 		teleportRequestRemote = requestRemote
 		requestRemote.OnClientEvent:Connect(function(err: unknown)
 			isTeleporting = false
-			warn(`[StageEntryUIController] 인게임 Place 이동에 실패했습니다: {err}`)
+			warn(`[AreaEntryUIController] 인게임 Place 이동에 실패했습니다: {err}`)
 		end)
 	end)
 
@@ -545,7 +546,7 @@ function StageEntryUIController.init()
 			return
 		end
 
-		local refs = waitForStageEntryUI()
+		local refs = waitForAreaEntryUI()
 		if refs == nil then
 			return
 		end
@@ -558,21 +559,21 @@ function StageEntryUIController.init()
 		applyStaticTexts(refs, player)
 
 		refs.CloseButton.Activated:Connect(function()
-			StageEntryUIController.close()
+			AreaEntryUIController.close()
 		end)
 		refs.PlayButton.Activated:Connect(teleportToGame)
 
 		PlayerDataController.onChanged(function()
-			if GuiController.getCurrent() == "StageEntry" then
-				refreshOpenStage()
+			if GuiController.getCurrent() == "AreaEntry" then
+				refreshOpenArea()
 			end
 		end)
 
-		local queuedStageId = pendingStageId
-		if queuedStageId ~= nil then
-			applyOpenStage(queuedStageId)
+		local queuedAreaId = pendingAreaId
+		if queuedAreaId ~= nil then
+			applyOpenArea(queuedAreaId)
 		end
 	end)
 end
 
-return StageEntryUIController
+return AreaEntryUIController

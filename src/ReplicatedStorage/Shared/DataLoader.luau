@@ -16,8 +16,9 @@ local DATA_INSTANCES = {
 	UnitModel = "UnitModelDataSheet",
 	UnitLevel = "UnitLevelDataSheet",
 	Grade = "GradeDataSheet",
-	Stage = "StageDataSheet",
-	StageSummon = "StageSummonDataSheet",
+	Area = "AreaDataSheet",
+	AreaStage = "AreaStageDataSheet",
+	AreaSummon = "AreaSummonDataSheet",
 	TowerTier = "TowerTierDataSheet",
 	Item = "ItemDataSheet",
 	Achievement = "AchievementDataSheet",
@@ -145,13 +146,13 @@ local function parseGrade(value: string, rowId: string): Enums.Grade
 	return grade
 end
 
-local function parseStageType(value: string, rowId: string): Enums.StageType
-	local stageType = Enums.parseStageType(value)
-	if stageType == nil then
-		error(`[DataLoader] Invalid StageType in row '{rowId}': {value} (expected Normal | Event)`)
+local function parseAreaType(value: string, rowId: string): Enums.AreaType
+	local areaType = Enums.parseAreaType(value)
+	if areaType == nil then
+		error(`[DataLoader] Invalid AreaType in row '{rowId}': {value} (expected Normal | Event)`)
 	end
 
-	return stageType
+	return areaType
 end
 
 local function parseRewardType(value: string, rowId: string): Enums.RewardType
@@ -399,26 +400,25 @@ function DataLoader.loadGradeRows(): { [string]: {
 	return grades
 end
 
-export type StageRewardEntry = {
+export type AreaRewardEntry = {
 	ReqStar: number,
 	RewardId: number,
 	AchievementId: number,
 }
 
-function DataLoader.loadStageRows(): { [number]: {
+function DataLoader.loadAreaRows(): { [number]: {
 	NameKey: string,
-	StageType: Enums.StageType,
-	MaxStep: number,
-	Rewards: { StageRewardEntry },
+	AreaType: Enums.AreaType,
+	Rewards: { AreaRewardEntry },
 } }
-	local csvContent = getCsvContent(DATA_INSTANCES.Stage)
+	local csvContent = getCsvContent(DATA_INSTANCES.Area)
 	local parsedRows = CsvParser.parse(csvContent)
-	local stages = {}
+	local areas = {}
 
 	for _, row in parsedRows do
 		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
 		local rowId = tostring(id)
-		local rewards: { StageRewardEntry } = {}
+		local rewards: { AreaRewardEntry } = {}
 
 		for rewardIndex = 1, 5 do
 			local reqStarField = `Reward{rewardIndex}ReqStar`
@@ -432,18 +432,56 @@ function DataLoader.loadStageRows(): { [number]: {
 			})
 		end
 
-		stages[id] = {
+		areas[id] = {
 			NameKey = requireField(row, "NameKey", rowId),
-			StageType = parseStageType(requireField(row, "StageType", rowId), rowId),
-			MaxStep = parsePositiveInteger(requireField(row, "MaxStep", rowId), "MaxStep", rowId),
+			AreaType = parseAreaType(requireField(row, "AreaType", rowId), rowId),
 			Rewards = rewards,
+		}
+	end
+
+	return areas
+end
+
+export type AreaStageEntry = {
+	Id: number,
+	AreaId: number,
+	StageId: number,
+	TowerTier: number,
+	UnitLevel: number,
+}
+
+function DataLoader.loadAreaStageRows(): { [number]: AreaStageEntry }
+	local csvContent = getCsvContent(DATA_INSTANCES.AreaStage)
+	local parsedRows = CsvParser.parse(csvContent)
+	local stages: { [number]: AreaStageEntry } = {}
+
+	for _, row in parsedRows do
+		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		local areaId = parsePositiveInteger(requireField(row, "AreaId", rowId), "AreaId", rowId)
+		local stageId = parsePositiveInteger(requireField(row, "StageId", rowId), "StageId", rowId)
+		local expectedId = areaId * 100 + stageId
+		if id ~= expectedId then
+			error(`[DataLoader] Id must equal AreaId*100+StageId in row '{rowId}': got {id}, expected {expectedId}`)
+		end
+
+		if stages[id] ~= nil then
+			error(`[DataLoader] Duplicate AreaStage Id '{rowId}'`)
+		end
+
+		stages[id] = {
+			Id = id,
+			AreaId = areaId,
+			StageId = stageId,
+			TowerTier = parsePositiveInteger(requireField(row, "TowerTier", rowId), "TowerTier", rowId),
+			UnitLevel = parsePositiveInteger(requireField(row, "UnitLevel", rowId), "UnitLevel", rowId),
 		}
 	end
 
 	return stages
 end
 
-export type StageSummonEntry = {
+export type AreaSummonEntry = {
 	SummonSec: number,
 	TeamType: Enums.TeamType,
 	BaseTowerType: Enums.BaseTowerType,
@@ -451,14 +489,14 @@ export type StageSummonEntry = {
 	SummonPositionType: Enums.SummonPositionType?,
 }
 
-function DataLoader.loadStageSummonRows(): { [number]: { StageSummonEntry } }
-	local csvContent = getCsvContent(DATA_INSTANCES.StageSummon)
+function DataLoader.loadAreaSummonRows(): { [number]: { AreaSummonEntry } }
+	local csvContent = getCsvContent(DATA_INSTANCES.AreaSummon)
 	local parsedRows = CsvParser.parse(csvContent)
-	local stages: { [number]: { StageSummonEntry } } = {}
+	local areas: { [number]: { AreaSummonEntry } } = {}
 
 	for _, row in parsedRows do
-		local stageId = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
-		local rowId = `{stageId}@{row.SummonSec or "?"}`
+		local areaId = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = `{areaId}@{row.SummonSec or "?"}`
 
 		local entry = {
 			SummonSec = parseNumber(requireField(row, "SummonSec", rowId), "SummonSec", rowId),
@@ -468,20 +506,20 @@ function DataLoader.loadStageSummonRows(): { [number]: { StageSummonEntry } }
 			SummonPositionType = parseOptionalSummonPositionType(row.SummonPositionType or "", rowId),
 		}
 
-		if stages[stageId] == nil then
-			stages[stageId] = {}
+		if areas[areaId] == nil then
+			areas[areaId] = {}
 		end
 
-		table.insert(stages[stageId], entry)
+		table.insert(areas[areaId], entry)
 	end
 
-	for _, summons in stages do
+	for _, summons in areas do
 		table.sort(summons, function(left, right)
 			return left.SummonSec < right.SummonSec
 		end)
 	end
 
-	return stages
+	return areas
 end
 
 function DataLoader.loadAccountLevelRows(): { [number]: {
@@ -546,8 +584,8 @@ function DataLoader.loadAchievementRows(): { [number]: {
 	NameKey: string,
 	DescKey: string,
 	TitleKey: string,
-	StageId: number,
-	StageStep: number,
+	AreaId: number,
+	Stage: number,
 	ClearRemainSec: number,
 	RewardId: number,
 } }
@@ -563,8 +601,8 @@ function DataLoader.loadAchievementRows(): { [number]: {
 			NameKey = requireField(row, "NameKey", rowId),
 			DescKey = requireField(row, "DescKey", rowId),
 			TitleKey = requireField(row, "TitleKey", rowId),
-			StageId = parseId(requireField(row, "StageId", rowId), "StageId", rowId),
-			StageStep = parseNonNegative(requireField(row, "StageStep", rowId), "StageStep", rowId),
+			AreaId = parseId(requireField(row, "AreaId", rowId), "AreaId", rowId),
+			Stage = parseNonNegative(requireField(row, "Stage", rowId), "Stage", rowId),
 			ClearRemainSec = parseNonNegative(requireField(row, "ClearRemainSec", rowId), "ClearRemainSec", rowId),
 			RewardId = parseId(requireField(row, "RewardId", rowId), "RewardId", rowId),
 		}

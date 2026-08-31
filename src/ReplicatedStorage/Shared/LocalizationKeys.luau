@@ -6,6 +6,38 @@
 ]]
 
 local LocalizationKeys = {
+		Area = {
+			Area1 = {
+				Name = "Area.Area1.Name",
+			},
+			Area10 = {
+				Name = "Area.Area10.Name",
+			},
+			Area2 = {
+				Name = "Area.Area2.Name",
+			},
+			Area3 = {
+				Name = "Area.Area3.Name",
+			},
+			Area4 = {
+				Name = "Area.Area4.Name",
+			},
+			Area5 = {
+				Name = "Area.Area5.Name",
+			},
+			Area6 = {
+				Name = "Area.Area6.Name",
+			},
+			Area7 = {
+				Name = "Area.Area7.Name",
+			},
+			Area8 = {
+				Name = "Area.Area8.Name",
+			},
+			Area9 = {
+				Name = "Area.Area9.Name",
+			},
+		},
 		Grade = {
 			Champion = {
 				Name = "Grade.Champion.Name",
@@ -55,38 +87,6 @@ local LocalizationKeys = {
 				},
 			},
 		},
-		Stage = {
-			Stage1 = {
-				Name = "Stage.Stage1.Name",
-			},
-			Stage10 = {
-				Name = "Stage.Stage10.Name",
-			},
-			Stage2 = {
-				Name = "Stage.Stage2.Name",
-			},
-			Stage3 = {
-				Name = "Stage.Stage3.Name",
-			},
-			Stage4 = {
-				Name = "Stage.Stage4.Name",
-			},
-			Stage5 = {
-				Name = "Stage.Stage5.Name",
-			},
-			Stage6 = {
-				Name = "Stage.Stage6.Name",
-			},
-			Stage7 = {
-				Name = "Stage.Stage7.Name",
-			},
-			Stage8 = {
-				Name = "Stage.Stage8.Name",
-			},
-			Stage9 = {
-				Name = "Stage.Stage9.Name",
-			},
-		},
 		Tower = {
 			Archer = {
 				Name = "Tower.Archer.Name",
@@ -123,14 +123,23 @@ local LocalizationKeys = {
 			},
 		},
 		UI = {
+			AreaEntry = {
+				Condition1 = "UI.AreaEntry.Condition1",
+				Condition2 = "UI.AreaEntry.Condition2",
+				Condition3 = "UI.AreaEntry.Condition3",
+				Condition4 = "UI.AreaEntry.Condition4",
+				Condition5 = "UI.AreaEntry.Condition5",
+				ConditionsTitle = "UI.AreaEntry.ConditionsTitle",
+				Stage = "UI.AreaEntry.Stage",
+			},
 			HUD = {
+				Area = "UI.HUD.Area",
 				EnergyMax = "UI.HUD.EnergyMax",
 				Go = "UI.HUD.Go",
 				Gold = "UI.HUD.Gold",
 				Next = "UI.HUD.Next",
 				Ready = "UI.HUD.Ready",
 				RemainingTime = "UI.HUD.RemainingTime",
-				Stage = "UI.HUD.Stage",
 				Wave = "UI.HUD.Wave",
 			},
 			LeftMenu = {
@@ -145,15 +154,6 @@ local LocalizationKeys = {
 				Confirm = "UI.Result.Confirm",
 				Defeated = "UI.Result.Defeated",
 				StageClear = "UI.Result.StageClear",
-			},
-			StageEntry = {
-				Condition1 = "UI.StageEntry.Condition1",
-				Condition2 = "UI.StageEntry.Condition2",
-				Condition3 = "UI.StageEntry.Condition3",
-				Condition4 = "UI.StageEntry.Condition4",
-				Condition5 = "UI.StageEntry.Condition5",
-				ConditionsTitle = "UI.StageEntry.ConditionsTitle",
-				Step = "UI.StageEntry.Step",
 			},
 		},
 		Unit = {

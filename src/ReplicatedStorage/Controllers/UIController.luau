@@ -17,7 +17,7 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
-local StageDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("StageDisplayTextUtil"))
+local AreaDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("AreaDisplayTextUtil"))
 local IngameDeckUtil = require(Shared:WaitForChild("Util"):WaitForChild("IngameDeckUtil"))
 local Data = Shared:WaitForChild("Data")
 local UnitData = require(Data:WaitForChild("UnitData"))
@@ -99,20 +99,6 @@ local function getMatchState(): Folder?
 	return nil
 end
 
-local function getStep(): number?
-	local matchState = getMatchState()
-	if matchState == nil then
-		return nil
-	end
-
-	local step = matchState:GetAttribute("Step")
-	if typeof(step) == "number" and step > 0 then
-		return math.floor(step)
-	end
-
-	return nil
-end
-
 local function isMatchActive(): boolean
 	local matchState = getMatchState()
 	if matchState == nil then
@@ -136,18 +122,32 @@ local function getRemainingSeconds(): number?
 	return math.max(0, matchEndUnix - TimeUtil.getCurrentUnixTime())
 end
 
-local function getStageId(): number?
+local function getAreaId(): number?
 	local matchState = getMatchState()
 	if matchState == nil then
 		return nil
 	end
 
-	local stageId = matchState:GetAttribute("StageId")
-	if typeof(stageId) ~= "number" or stageId <= 0 then
+	local areaId = matchState:GetAttribute("AreaId")
+	if typeof(areaId) ~= "number" or areaId <= 0 then
 		return nil
 	end
 
-	return stageId
+	return areaId
+end
+
+local function getStage(): number?
+	local matchState = getMatchState()
+	if matchState == nil then
+		return nil
+	end
+
+	local stage = matchState:GetAttribute("Stage")
+	if typeof(stage) ~= "number" or stage <= 0 then
+		return nil
+	end
+
+	return stage
 end
 
 local function getWinner(): Enums.TeamType?
@@ -351,10 +351,10 @@ local function refreshMatchChrome(player: Player)
 		hasShownMatchHud = true
 		currentHud.setTimerVisible(true)
 
-		local stageId = getStageId()
-		if stageId ~= nil then
-			local step = getStep() or 1
-			currentHud.setStageName(StageDisplayTextUtil.getEntryTitle(stageId, step, player))
+		local areaId = getAreaId()
+		if areaId ~= nil then
+			local stage = getStage() or 1
+			currentHud.setStageName(AreaDisplayTextUtil.getEntryTitle(areaId, stage, player))
 		end
 		return
 	end
@@ -541,7 +541,10 @@ function UIController.init()
 				beginMatchResultSequence(player)
 			end
 		end)
-		matchState:GetAttributeChangedSignal("StageId"):Connect(function()
+		matchState:GetAttributeChangedSignal("AreaId"):Connect(function()
+			refreshStage(player)
+		end)
+		matchState:GetAttributeChangedSignal("Stage"):Connect(function()
 			refreshStage(player)
 		end)
 		matchState:GetAttributeChangedSignal("MatchEndUnix"):Connect(function()

@@ -4,7 +4,7 @@
 	역할: 3분 이내로 진행되는 인게임 전체 흐름을 통제합니다.
 
 	흐름:
-	  1. init(stageId, step?)로 초기화. StageSummonData에서 해당 스테이지의 소환 목록을 읽습니다.
+	  1. init(areaId, step?)로 초기화. AreaSummonData에서 해당 스테이지의 소환 목록을 읽습니다.
 	  2. SummonSec == 0 인 항목은 즉시, 그 외에는 SummonSec 후에 배치합니다.
 	  3. BaseTowerType 이 타워(Main/Left/Right)면 해당 타워 Part 위에 배치합니다.
 	  4. BaseTowerType 이 Unit 이면 Workspace.Map.SummonPosition.{Left|Right} 에 배치합니다.
@@ -34,7 +34,8 @@ type TeamType = Enums.TeamType
 type BaseTowerType = Enums.BaseTowerType
 type SummonPositionType = Enums.SummonPositionType
 type MatchPhase = Enums.MatchPhase
-local StageSummonData = require(Data:WaitForChild("StageSummonData"))
+local AreaSummonData = require(Data:WaitForChild("AreaSummonData"))
+local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
@@ -83,7 +84,7 @@ local function ensureMatchState(): Folder
 
 	local folder = Instance.new("Folder")
 	folder.Name = MATCH_STATE_NAME
-	folder:SetAttribute("StageId", 0)
+	folder:SetAttribute("AreaId", 0)
 	folder:SetAttribute("IsMatchActive", false)
 	folder:SetAttribute("MatchEndUnix", 0)
 	folder:SetAttribute("MatchStartUnix", 0)
@@ -97,10 +98,10 @@ local function ensureMatchState(): Folder
 	return folder
 end
 
-local function publishMatchState(stageId: number, isActive: boolean, remainingSeconds: number)
+local function publishMatchState(areaId: number, isActive: boolean, remainingSeconds: number)
 	local folder = ensureMatchState()
 	local nowUnix = TimeUtil.getCurrentUnixTime()
-	folder:SetAttribute("StageId", stageId)
+	folder:SetAttribute("AreaId", areaId)
 	folder:SetAttribute("IsMatchActive", isActive)
 	if isActive then
 		folder:SetAttribute("MatchStartUnix", nowUnix)
@@ -117,8 +118,8 @@ local FACTION_FOLDER_NAMES: { [TeamType]: string } = {
 }
 
 InGameService.IsMatchActive = false
-InGameService.CurrentStageId = 0
-InGameService.CurrentStep = 0
+InGameService.CurrentAreaId = 0
+InGameService.CurrentStage = 0
 InGameService.MatchResult = nil :: MatchResult?
 
 local towerRecords: { [number]: TowerRecord } = {}
@@ -128,6 +129,7 @@ local prepCountdownThread: thread? = nil
 local statusLogThread: thread? = nil
 local scheduledThreads: { thread } = {}
 local isCallbackRegistered = false
+local currentAreaStageEntry: AreaStageData.AreaStageEntry? = nil
 
 local function publishRedNoSpawnZoneMode()
 	local isLeftAlive = false
@@ -465,6 +467,15 @@ local function getBluePlayerTowerTier(): number
 end
 
 local function resolveUnitLevel(unitId: number, teamType: Enums.TeamType): number
+	if teamType == Enums.TeamType.Red then
+		local stageEntry = currentAreaStageEntry
+		if stageEntry ~= nil then
+			return stageEntry.UnitLevel
+		end
+
+		return Constants.Unit.DefaultLevel
+	end
+
 	if teamType == Enums.TeamType.Blue then
 		for _, player in Players:GetPlayers() do
 			if player:GetAttribute("TeamType") ~= Enums.TeamType.Blue then
@@ -484,6 +495,15 @@ local function resolveUnitLevel(unitId: number, teamType: Enums.TeamType): numbe
 end
 
 local function resolveTowerLevel(teamType: Enums.TeamType): number
+	if teamType == Enums.TeamType.Red then
+		local stageEntry = currentAreaStageEntry
+		if stageEntry ~= nil then
+			return stageEntry.TowerTier
+		end
+
+		return Constants.Unit.DefaultLevel
+	end
+
 	if teamType == Enums.TeamType.Blue then
 		return getBluePlayerTowerTier()
 	end
@@ -624,7 +644,7 @@ local function endMatch(winner: TeamType?, reason: string)
 	matchState:SetAttribute("MatchPhase", Enums.MatchPhase.Ended)
 	matchState:SetAttribute("Winner", winner or "")
 	matchState:SetAttribute("MatchResultPhase", "Camera")
-	publishMatchState(InGameService.CurrentStageId, false, 0)
+	publishMatchState(InGameService.CurrentAreaId, false, 0)
 	-- Heartbeat 를 먼저 끊어 mid-tick 이 Idle 을 Moving 으로 덮어쓰지 않게 함
 	CombatService.stop()
 	CombatService.freezeAllUnitsIdle()
@@ -728,8 +748,8 @@ local function handleUnitRemoved(unit: UnitManager.SpawnedUnit)
 end
 
 local function spawnTowerUnit(
-	stageId: number,
-	entry: StageSummonData.StageSummonEntry,
+	areaId: number,
+	entry: AreaSummonData.AreaSummonEntry,
 	index: number,
 	shouldWaitForMap: boolean?
 )
@@ -807,14 +827,14 @@ local function getSummonCount(unitId: number): number
 end
 
 local function spawnStageUnit(
-	stageId: number,
-	entry: StageSummonData.StageSummonEntry,
+	areaId: number,
+	entry: AreaSummonData.AreaSummonEntry,
 	index: number,
 	shouldWaitForMap: boolean?
 )
 	local summonPositionType = entry.SummonPositionType
 	if summonPositionType == nil then
-		warn(`[InGameService] Stage unit summon #{index} in '{stageId}' is missing SummonPositionType.`)
+		warn(`[InGameService] Stage unit summon #{index} in '{areaId}' is missing SummonPositionType.`)
 		return
 	end
 
@@ -870,26 +890,26 @@ local function spawnStageUnit(
 	end
 end
 
-local function dispatchStageSummon(
-	stageId: number,
-	entry: StageSummonData.StageSummonEntry,
+local function dispatchAreaSummon(
+	areaId: number,
+	entry: AreaSummonData.AreaSummonEntry,
 	index: number,
 	shouldWaitForMap: boolean?
 )
 	if entry.BaseTowerType == Enums.BaseTowerType.Unit then
-		spawnStageUnit(stageId, entry, index, shouldWaitForMap)
+		spawnStageUnit(areaId, entry, index, shouldWaitForMap)
 	elseif entry.BaseTowerType == Enums.BaseTowerType.NormalTower then
 		warn(
-			`[InGameService] Stage summon #{index} in '{stageId}' uses NormalTower; that type is for mid-match placement only.`
+			`[InGameService] Stage summon #{index} in '{areaId}' uses NormalTower; that type is for mid-match placement only.`
 		)
 	else
-		spawnTowerUnit(stageId, entry, index, shouldWaitForMap)
+		spawnTowerUnit(areaId, entry, index, shouldWaitForMap)
 	end
 end
 
 local function startPlaying(
-	stageId: number,
-	delayedSummons: { { Entry: StageSummonData.StageSummonEntry, Index: number } }
+	areaId: number,
+	delayedSummons: { { Entry: AreaSummonData.AreaSummonEntry, Index: number } }
 )
 	if InGameService.IsMatchActive then
 		return
@@ -911,27 +931,33 @@ local function startPlaying(
 		local summonIndex = summon.Index
 		local thread = task.delay(summonEntry.SummonSec, function()
 			if InGameService.IsMatchActive then
-				dispatchStageSummon(stageId, summonEntry, summonIndex, true)
+				dispatchAreaSummon(areaId, summonEntry, summonIndex, true)
 			end
 		end)
 		table.insert(scheduledThreads, thread)
 	end
 
 	matchTimerThread = task.delay(Constants.Match.DurationSeconds, evaluateTimeUp)
-	publishMatchState(stageId, true, Constants.Match.DurationSeconds)
+	publishMatchState(areaId, true, Constants.Match.DurationSeconds)
 	startStatusLogging()
 
-	print(`[InGameService] Match playing. Stage: {stageId} ({Constants.Match.DurationSeconds}s)`)
+	print(`[InGameService] Match playing. Stage: {areaId} ({Constants.Match.DurationSeconds}s)`)
 end
 
-function InGameService.init(stageId: number, step: number?)
-	local resolvedStep = 1
-	if typeof(step) == "number" and step > 0 then
-		resolvedStep = math.floor(step)
+function InGameService.init(areaId: number, stage: number?)
+	local resolvedStage = 1
+	if typeof(stage) == "number" and stage > 0 then
+		resolvedStage = math.floor(stage)
 	end
 
-	InGameService.CurrentStageId = stageId
-	InGameService.CurrentStep = resolvedStep
+	InGameService.CurrentAreaId = areaId
+	InGameService.CurrentStage = resolvedStage
+	currentAreaStageEntry = AreaStageData.getStage(areaId, resolvedStage)
+	if currentAreaStageEntry == nil then
+		warn(
+			`[InGameService] AreaStageDataSheet 에 Area {areaId} Stage {resolvedStage} 가 없습니다. RedTeam 기본 레벨을 사용합니다.`
+		)
+	end
 	InGameService.MatchResult = nil
 	InGameService.IsMatchActive = false
 	table.clear(towerRecords)
@@ -940,14 +966,14 @@ function InGameService.init(stageId: number, step: number?)
 	ensureMatchState():SetAttribute("MatchResultPhase", "")
 	ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Preparation)
 	ensureMatchState():SetAttribute("MatchPrepStartUnix", TimeUtil.getCurrentUnixTime())
-	ensureMatchState():SetAttribute("Step", resolvedStep)
-	publishMatchState(stageId, false, 0)
+	ensureMatchState():SetAttribute("Stage", resolvedStage)
+	publishMatchState(areaId, false, 0)
 	PlacementGeometryUtil.invalidateCaches()
 	DeckManager.initMatchForAllPlayers()
 
-	local summons = StageSummonData.getStageSummons(stageId)
+	local summons = AreaSummonData.getAreaSummons(areaId)
 	if summons == nil then
-		warn(`[InGameService] Stage '{stageId}' has no summon data.`)
+		warn(`[InGameService] Area '{areaId}' has no summon data.`)
 		ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Ended)
 		return
 	end
@@ -959,8 +985,8 @@ function InGameService.init(stageId: number, step: number?)
 
 	CombatService.setEnabled(false)
 
-	local immediateSummons: { { Entry: StageSummonData.StageSummonEntry, Index: number } } = {}
-	local delayedSummons: { { Entry: StageSummonData.StageSummonEntry, Index: number } } = {}
+	local immediateSummons: { { Entry: AreaSummonData.AreaSummonEntry, Index: number } } = {}
+	local delayedSummons: { { Entry: AreaSummonData.AreaSummonEntry, Index: number } } = {}
 
 	for index, entry in summons do
 		if entry.SummonSec <= 0 then
@@ -981,7 +1007,7 @@ function InGameService.init(stageId: number, step: number?)
 		end
 
 		for _, summon in immediateSummons do
-			dispatchStageSummon(stageId, summon.Entry, summon.Index, false)
+			dispatchAreaSummon(areaId, summon.Entry, summon.Index, false)
 		end
 	end)
 
@@ -989,7 +1015,7 @@ function InGameService.init(stageId: number, step: number?)
 	safeCancelThread(prepCountdownThread)
 	prepCountdownThread = task.delay(prepDuration, function()
 		prepCountdownThread = nil
-		startPlaying(stageId, delayedSummons)
+		startPlaying(areaId, delayedSummons)
 	end)
 end
 

@@ -1,4 +1,4 @@
-﻿# Edit StageSummonDataSheet.csv, then run: scripts/sync-data.ps1,,,,
+﻿# Edit AreaSummonDataSheet.csv, then run: scripts/sync-data.ps1,,,,
 Id,SummonSec,TeamType,BaseTowerType,UnitId,SummonPositionType
 1,0,Red,MainTower,1,
 1,0,Red,LeftTower,2,Left

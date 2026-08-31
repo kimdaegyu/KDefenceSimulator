@@ -21,8 +21,8 @@ export type VFXConstants = {
 
 export type StudioTestConstants = {
 	Enabled: boolean,
-	StageId: number,
-	Step: number,
+	AreaId: number,
+	Stage: number,
 }
 
 local IngameConstants = {}
@@ -44,8 +44,8 @@ IngameConstants.VFX = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	StageId = 1,
-	Step = 1,
+	AreaId = 1,
+	Stage = 1,
 } :: StudioTestConstants
 
 return IngameConstants

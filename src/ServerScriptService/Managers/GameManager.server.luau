@@ -13,8 +13,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local StatUtil = require(Util:WaitForChild("StatUtil"))
-local StageData = require(Data:WaitForChild("StageData"))
-local StageProgress = require(Shared:WaitForChild("StageProgress"))
+local AreaData = require(Data:WaitForChild("AreaData"))
+local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
@@ -50,7 +50,7 @@ function GameManager.init()
 	PlacementManager.init()
 	LobbyTeleportService.init()
 
-	-- 로비 Play 버튼이 넘긴 StageId / Step 을 첫 입장 플레이어 JoinData 에서 읽습니다.
+	-- 로비 Play 버튼이 넘긴 AreaId / Stage 를 첫 입장 플레이어 JoinData 에서 읽습니다.
 	task.spawn(function()
 		local player = Players:GetPlayers()[1]
 		if player == nil then
@@ -65,54 +65,54 @@ function GameManager.init()
 			return math.floor(value)
 		end
 
-		local stageId = 1
-		local step = 1
+		local areaId = 1
+		local stage = 1
 		local usedStudioTest = false
 
 		if RunService:IsStudio() and IngameConstants.StudioTest.Enabled then
-			stageId = math.max(1, math.floor(IngameConstants.StudioTest.StageId))
-			step = math.max(1, math.floor(IngameConstants.StudioTest.Step))
+			areaId = math.max(1, math.floor(IngameConstants.StudioTest.AreaId))
+			stage = math.max(1, math.floor(IngameConstants.StudioTest.Stage))
 			usedStudioTest = true
 		else
 			local joinData = player:GetJoinData()
 			local teleportData = joinData.TeleportData
 			if typeof(teleportData) == "table" then
 				local incoming = teleportData :: { [string]: unknown }
-				local incomingStageId = readPositiveInt(incoming.StageId)
-				local incomingStep = readPositiveInt(incoming.Step)
-				if incomingStageId ~= nil then
-					stageId = incomingStageId
+				local incomingAreaId = readPositiveInt(incoming.AreaId) or readPositiveInt(incoming.StageId)
+				local incomingStage = readPositiveInt(incoming.Stage) or readPositiveInt(incoming.Step)
+				if incomingAreaId ~= nil then
+					areaId = incomingAreaId
 				end
-				if incomingStep ~= nil then
-					step = incomingStep
+				if incomingStage ~= nil then
+					stage = incomingStage
 				end
 			end
 		end
 
 		if usedStudioTest then
-			print(`[GameManager] StudioTest Stage {stageId} Step {step} 로 매치를 시작합니다.`)
+			print(`[GameManager] StudioTest Area {areaId} Stage {stage} 로 매치를 시작합니다.`)
 		end
 
-		if StageData.getStage(stageId) == nil then
-			warn(`[GameManager] StageId({stageId}) 가 StageDataSheet 에 없어 Stage 1 Step 1 로 보정합니다.`)
-			stageId = 1
-			step = 1
+		if AreaData.getArea(areaId) == nil then
+			warn(`[GameManager] AreaId({areaId}) 가 AreaDataSheet 에 없어 Area 1 Stage 1 로 보정합니다.`)
+			areaId = 1
+			stage = 1
 		end
 
-		local resolvedStageId = stageId
-		local resolvedStep = step
+		local resolvedAreaId = areaId
+		local resolvedStage = stage
 		if not usedStudioTest then
 			local playerData = PlayerDataService.waitFor(player)
-			resolvedStageId, resolvedStep = StageProgress.resolveMatchEntry(playerData, stageId, step)
-			if resolvedStageId ~= stageId or resolvedStep ~= step then
+			resolvedAreaId, resolvedStage = AreaProgress.resolveMatchEntry(playerData, areaId, stage)
+			if resolvedAreaId ~= areaId or resolvedStage ~= stage then
 				warn(
-					`[GameManager] 입장 불가 Stage {stageId} Step {step} 을 `
-						.. `Stage {resolvedStageId} Step {resolvedStep} 로 보정했습니다.`
+					`[GameManager] 입장 불가 Area {areaId} Stage {stage} 을 `
+						.. `Area {resolvedAreaId} Stage {resolvedStage} 로 보정했습니다.`
 				)
 			end
 		end
 
-		InGameService.init(resolvedStageId, resolvedStep)
+		InGameService.init(resolvedAreaId, resolvedStage)
 	end)
 end
 

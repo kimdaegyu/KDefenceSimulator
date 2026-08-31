@@ -52,21 +52,21 @@ export type UnitRecord = {
 -- 키는 PlayerDataSchema.unitKey(unitId) 형식입니다. 예) Units["Unit_101"]
 export type UnitsData = { [string]: UnitRecord }
 
--- 별 획득 맵. 예) SubStages["1"]["3"] = true (1단계 3별 획득). 미획득은 키 없음.
+-- 별 획득 맵. 예) Stages["1"]["3"] = true (1스테이지 3별 획득). 미획득은 키 없음.
 export type StarMap = FlagMap
 
--- 서브스테이지별 별 획득. 예) SubStages["1"] = { ["1"] = true, ["2"] = true }
-export type SubStagesMap = { [string]: StarMap }
+-- 스테이지별 별 획득. 예) Stages["1"] = { ["1"] = true, ["2"] = true }
+export type StagesMap = { [string]: StarMap }
 
 -- 도전/수령 기록이 있는 항목만 존재합니다. 빈 테이블은 저장하지 않습니다.
-export type StageRecord = {
+export type AreaRecord = {
 	-- Rewards["1"] = true (1번 보상 수령 완료). 미수령은 키 없음.
 	Rewards: FlagMap?,
-	SubStages: SubStagesMap?,
+	Stages: StagesMap?,
 }
 
--- 키는 PlayerDataSchema.stageKey(stageId) 형식입니다. 예) Stages["Stage_1"]
-export type StagesData = { [string]: StageRecord }
+-- 키는 PlayerDataSchema.areaKey(areaId) 형식입니다. 예) Areas["Area_1"]
+export type AreasData = { [string]: AreaRecord }
 
 export type PassProgress = {
 	-- 시즌 ID. 년+월 형식. 예) 202608
@@ -106,15 +106,15 @@ export type PlayerData = {
 	Items: ItemsData,
 	Achievements: AchievementsData,
 	Units: UnitsData,
-	-- 도전 기록이 없는 스테이지는 키가 없습니다.
-	Stages: StagesData,
+	-- 도전 기록이 없는 지역은 키가 없습니다.
+	Areas: AreasData,
 	Pass: PassProgress,
 	Settings: SettingsData,
 	Deck: DeckData,
 }
 
 local UNIT_KEY_PREFIX = "Unit_"
-local STAGE_KEY_PREFIX = "Stage_"
+local AREA_KEY_PREFIX = "Area_"
 
 local PlayerDataSchema = {}
 
@@ -123,7 +123,7 @@ local PlayerDataSchema = {}
 	기존 필드의 의미나 형식을 바꿀 때만 올리고 PlayerDataService 의 migrations 에
 	변환 함수를 함께 추가하세요.
 ]]
-PlayerDataSchema.VERSION = 1
+PlayerDataSchema.VERSION = 2
 
 local STARTER_UNIT_IDS = { 101, 102, 103, 104, 105, 106, 107, 108 }
 
@@ -177,8 +177,8 @@ function PlayerDataSchema.unitKey(unitId: number): string
 	return UNIT_KEY_PREFIX .. tostring(unitId)
 end
 
-function PlayerDataSchema.stageKey(stageId: number): string
-	return STAGE_KEY_PREFIX .. tostring(stageId)
+function PlayerDataSchema.areaKey(areaId: number): string
+	return AREA_KEY_PREFIX .. tostring(areaId)
 end
 
 local function isFiniteNumber(value: any): boolean
@@ -198,16 +198,16 @@ local function toIndexKey(index: number): string?
 	return tostring(math.floor(index))
 end
 
-local function getStageRecord(playerData: PlayerData?, stageId: string): StageRecord?
-	if playerData == nil or not isNonEmptyString(stageId) then
+local function getAreaRecord(playerData: PlayerData?, areaId: string): AreaRecord?
+	if playerData == nil or not isNonEmptyString(areaId) then
 		return nil
 	end
 
-	if typeof(playerData.Stages) ~= "table" then
+	if typeof(playerData.Areas) ~= "table" then
 		return nil
 	end
 
-	local record = playerData.Stages[stageId]
+	local record = playerData.Areas[areaId]
 	if typeof(record) ~= "table" then
 		return nil
 	end
@@ -215,20 +215,20 @@ local function getStageRecord(playerData: PlayerData?, stageId: string): StageRe
 	return record
 end
 
-local function ensureStages(playerData: PlayerData): StagesData
-	if typeof(playerData.Stages) ~= "table" then
-		playerData.Stages = {}
+local function ensureAreas(playerData: PlayerData): AreasData
+	if typeof(playerData.Areas) ~= "table" then
+		playerData.Areas = {}
 	end
 
-	return playerData.Stages
+	return playerData.Areas
 end
 
-local function ensureStageRecord(playerData: PlayerData, stageId: string): StageRecord
-	local stages = ensureStages(playerData)
-	local record = stages[stageId]
+local function ensureAreaRecord(playerData: PlayerData, areaId: string): AreaRecord
+	local areas = ensureAreas(playerData)
+	local record = areas[areaId]
 	if typeof(record) ~= "table" then
 		record = {}
-		stages[stageId] = record
+		areas[areaId] = record
 	end
 
 	return record
@@ -250,8 +250,8 @@ local function countTrueFlags(map: FlagMap?): number
 end
 
 -- 특정 보상 수령 여부. 키가 없으면 false.
-function PlayerDataSchema.IsRewardClaimed(playerData: PlayerData?, stageId: string, rewardIndex: number): boolean
-	local record = getStageRecord(playerData, stageId)
+function PlayerDataSchema.IsRewardClaimed(playerData: PlayerData?, areaId: string, rewardIndex: number): boolean
+	local record = getAreaRecord(playerData, areaId)
 	if record == nil then
 		return false
 	end
@@ -269,9 +269,9 @@ function PlayerDataSchema.IsRewardClaimed(playerData: PlayerData?, stageId: stri
 	return rewards[key] == true
 end
 
--- 보상 수령. 필요 시 Stages / StageRecord / Rewards 를 생성합니다.
-function PlayerDataSchema.ClaimReward(playerData: PlayerData?, stageId: string, rewardIndex: number)
-	if playerData == nil or not isNonEmptyString(stageId) then
+-- 보상 수령. 필요 시 Areas / AreaRecord / Rewards 를 생성합니다.
+function PlayerDataSchema.ClaimReward(playerData: PlayerData?, areaId: string, rewardIndex: number)
+	if playerData == nil or not isNonEmptyString(areaId) then
 		return
 	end
 
@@ -280,7 +280,7 @@ function PlayerDataSchema.ClaimReward(playerData: PlayerData?, stageId: string, 
 		return
 	end
 
-	local record = ensureStageRecord(playerData, stageId)
+	local record = ensureAreaRecord(playerData, areaId)
 	local rewards: FlagMap
 	if typeof(record.Rewards) == "table" then
 		rewards = record.Rewards
@@ -292,30 +292,30 @@ function PlayerDataSchema.ClaimReward(playerData: PlayerData?, stageId: string, 
 	rewards[key] = true
 end
 
--- 특정 단계의 별 획득 여부. 키가 없으면 false.
+-- 특정 스테이지의 별 획득 여부. 키가 없으면 false.
 function PlayerDataSchema.IsStarEarned(
 	playerData: PlayerData?,
-	stageId: string,
-	subStageIndex: number,
+	areaId: string,
+	stageIndex: number,
 	starIndex: number
 ): boolean
-	local record = getStageRecord(playerData, stageId)
+	local record = getAreaRecord(playerData, areaId)
 	if record == nil then
 		return false
 	end
 
-	local subStages = record.SubStages
-	if typeof(subStages) ~= "table" then
+	local stages = record.Stages
+	if typeof(stages) ~= "table" then
 		return false
 	end
 
-	local subStageKey = toIndexKey(subStageIndex)
+	local stageKey = toIndexKey(stageIndex)
 	local starKey = toIndexKey(starIndex)
-	if subStageKey == nil or starKey == nil then
+	if stageKey == nil or starKey == nil then
 		return false
 	end
 
-	local stars = subStages[subStageKey]
+	local stars = stages[stageKey]
 	if typeof(stars) ~= "table" then
 		return false
 	end
@@ -323,75 +323,75 @@ function PlayerDataSchema.IsStarEarned(
 	return stars[starKey] == true
 end
 
--- 해당 단계에 별 기록이 하나라도 있으면 클리어로 봅니다. 키가 없으면 false.
-function PlayerDataSchema.IsSubStageCleared(playerData: PlayerData?, stageId: string, subStageIndex: number): boolean
-	local record = getStageRecord(playerData, stageId)
+-- 해당 스테이지에 별 기록이 하나라도 있으면 클리어로 봅니다. 키가 없으면 false.
+function PlayerDataSchema.IsStageCleared(playerData: PlayerData?, areaId: string, stageIndex: number): boolean
+	local record = getAreaRecord(playerData, areaId)
 	if record == nil then
 		return false
 	end
 
-	local subStages = record.SubStages
-	if typeof(subStages) ~= "table" then
+	local stages = record.Stages
+	if typeof(stages) ~= "table" then
 		return false
 	end
 
-	local subStageKey = toIndexKey(subStageIndex)
-	if subStageKey == nil then
+	local stageKey = toIndexKey(stageIndex)
+	if stageKey == nil then
 		return false
 	end
 
-	return countTrueFlags(subStages[subStageKey]) > 0
+	return countTrueFlags(stages[stageKey]) > 0
 end
 
 -- 별 획득. 필요 시 상위 테이블들을 자동 생성합니다.
 function PlayerDataSchema.EarnStar(
 	playerData: PlayerData?,
-	stageId: string,
-	subStageIndex: number,
+	areaId: string,
+	stageIndex: number,
 	starIndex: number
 )
-	if playerData == nil or not isNonEmptyString(stageId) then
+	if playerData == nil or not isNonEmptyString(areaId) then
 		return
 	end
 
-	local subStageKey = toIndexKey(subStageIndex)
+	local stageKey = toIndexKey(stageIndex)
 	local starKey = toIndexKey(starIndex)
-	if subStageKey == nil or starKey == nil then
+	if stageKey == nil or starKey == nil then
 		return
 	end
 
-	local record = ensureStageRecord(playerData, stageId)
-	local subStages: SubStagesMap
-	if typeof(record.SubStages) == "table" then
-		subStages = record.SubStages
+	local record = ensureAreaRecord(playerData, areaId)
+	local stages: StagesMap
+	if typeof(record.Stages) == "table" then
+		stages = record.Stages
 	else
-		subStages = {}
-		record.SubStages = subStages
+		stages = {}
+		record.Stages = stages
 	end
 
 	local stars: StarMap
-	if typeof(subStages[subStageKey]) == "table" then
-		stars = subStages[subStageKey]
+	if typeof(stages[stageKey]) == "table" then
+		stars = stages[stageKey]
 	else
 		stars = {}
-		subStages[subStageKey] = stars
+		stages[stageKey] = stars
 	end
 
 	stars[starKey] = true
 end
 
 -- 수령한 보상 개수, 획득한 별 개수. 기록이 없으면 0, 0.
-function PlayerDataSchema.GetStageProgress(playerData: PlayerData?, stageId: string): (number, number)
-	local record = getStageRecord(playerData, stageId)
+function PlayerDataSchema.GetAreaProgress(playerData: PlayerData?, areaId: string): (number, number)
+	local record = getAreaRecord(playerData, areaId)
 	if record == nil then
 		return 0, 0
 	end
 
 	local claimedRewardCount = countTrueFlags(record.Rewards)
 	local earnedStarCount = 0
-	local subStages = record.SubStages
-	if typeof(subStages) == "table" then
-		for _, stars in subStages do
+	local stages = record.Stages
+	if typeof(stages) == "table" then
+		for _, stars in stages do
 			earnedStarCount += countTrueFlags(stars)
 		end
 	end
@@ -424,7 +424,7 @@ function PlayerDataSchema.createDefault(): PlayerData
 			ClearIds = {},
 		},
 		Units = {},
-		Stages = {},
+		Areas = {},
 		Pass = {
 			CurrentSeasonId = 0,
 			PassId = 0,
@@ -541,8 +541,8 @@ local function toUnitsData(value: any): UnitsData
 	return result
 end
 
-local function toSubStagesMap(value: any): SubStagesMap?
-	local result: SubStagesMap = {}
+local function toStagesMap(value: any): StagesMap?
+	local result: StagesMap = {}
 
 	for key, stars in toTable(value) do
 		local keyType = typeof(key)
@@ -565,46 +565,66 @@ local function toSubStagesMap(value: any): SubStagesMap?
 	return result
 end
 
-local function toStageRecord(value: any): StageRecord?
+local function toAreaRecord(value: any): AreaRecord?
 	if typeof(value) ~= "table" then
 		return nil
 	end
 
 	local rewards = toFlagMap(value.Rewards)
-	local subStages = toSubStagesMap(value.SubStages)
+	local stages = toStagesMap(value.Stages) or toStagesMap(value.SubStages)
 
-	if next(rewards) == nil and subStages == nil then
+	if next(rewards) == nil and stages == nil then
 		return nil
 	end
 
-	local record: StageRecord = {}
+	local record: AreaRecord = {}
 	if next(rewards) ~= nil then
 		record.Rewards = rewards
 	end
-	if subStages ~= nil then
-		record.SubStages = subStages
+	if stages ~= nil then
+		record.Stages = stages
 	end
 
 	return record
 end
 
-local function toStagesData(value: any): StagesData
-	local result: StagesData = {}
+local function migrateLegacyAreaKey(key: string): string
+	if string.sub(key, 1, 6) == "Stage_" then
+		return "Area_" .. string.sub(key, 7)
+	end
+
+	return key
+end
+
+local function toAreasData(value: any): AreasData
+	local result: AreasData = {}
 
 	for key, record in toTable(value) do
 		if typeof(key) ~= "string" and typeof(key) ~= "number" then
 			continue
 		end
 
-		local stageRecord = toStageRecord(record)
-		if stageRecord == nil then
+		local areaRecord = toAreaRecord(record)
+		if areaRecord == nil then
 			continue
 		end
 
-		result[tostring(key)] = stageRecord
+		result[migrateLegacyAreaKey(tostring(key))] = areaRecord
 	end
 
 	return result
+end
+
+local function normalizeAreasSource(source: any): any
+	if typeof(source.Areas) == "table" then
+		return source.Areas
+	end
+
+	if typeof(source.Stages) == "table" then
+		return source.Stages
+	end
+
+	return {}
 end
 
 local function toDeckData(value: any, defaults: DeckData): DeckData
@@ -673,7 +693,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 			ClearIds = toCountMap(achievements.ClearIds),
 		},
 		Units = toUnitsData(source.Units),
-		Stages = toStagesData(source.Stages),
+		Areas = toAreasData(normalizeAreasSource(source)),
 		Pass = {
 			CurrentSeasonId = math.max(toInteger(pass.CurrentSeasonId, defaults.Pass.CurrentSeasonId), 0),
 			PassId = math.max(toInteger(pass.PassId, defaults.Pass.PassId), 0),
