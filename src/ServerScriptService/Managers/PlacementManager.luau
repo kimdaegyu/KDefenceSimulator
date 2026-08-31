@@ -19,6 +19,7 @@ local UnitData = require(Data:WaitForChild("UnitData"))
 local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 
+local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
 local CostManager = require(Managers:WaitForChild("CostManager"))
 local DeckManager = require(Managers:WaitForChild("DeckManager"))
