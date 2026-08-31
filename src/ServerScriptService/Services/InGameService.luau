@@ -48,6 +48,7 @@ local UnitManager = require(Managers:WaitForChild("UnitManager"))
 local CombatService = require(Services:WaitForChild("CombatService"))
 local MovementService = require(Services:WaitForChild("MovementService"))
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+local DailyRewardService = require(Services:WaitForChild("DailyRewardService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 
 export type TowerRecord = {
@@ -653,6 +654,10 @@ local function endMatch(winner: TeamType?, reason: string)
 		print(`[InGameService] Match ended. Winner: {winner} ({reason})`)
 	else
 		print(`[InGameService] Match ended in a draw. ({reason})`)
+	end
+
+	if winner == Enums.TeamType.Blue then
+		DailyRewardService.grantOnStageClear()
 	end
 
 	local resultThread = task.delay(CAMERA_RESET_SECONDS, function()

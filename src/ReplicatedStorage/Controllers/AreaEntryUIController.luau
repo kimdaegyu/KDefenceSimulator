@@ -19,12 +19,14 @@ local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
+local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local AreaDisplayTextUtil = require(Util:WaitForChild("AreaDisplayTextUtil"))
+local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -53,6 +55,13 @@ type StageCellRefs = {
 	IsEnterable: boolean,
 }
 
+type DailyRewardCellRefs = {
+	Frame: Frame,
+	Count: TextLabel,
+	Icon: ImageLabel,
+	RewardId: number,
+}
+
 type AreaEntryUIRefs = {
 	ScreenGui: ScreenGui,
 	TitleLabel: TextLabel,
@@ -63,6 +72,10 @@ type AreaEntryUIRefs = {
 	ConditionLabels: { TextLabel },
 	PlayButton: TextButton,
 	CloseButton: TextButton,
+	DailyRewardFrame: Frame?,
+	DailyRewardGrid: Frame?,
+	DailyRewardTemplate: Frame?,
+	DailyRewardCells: { DailyRewardCellRefs },
 }
 
 local AreaEntryUIController = {}
@@ -75,6 +88,7 @@ local pendingAreaId: number? = nil
 local isTeleporting = false
 local teleportRequestRemote: RemoteEvent? = nil
 local cellActivatedConnections: { RBXScriptConnection } = {}
+local dailyResetThread: thread? = nil
 
 local function disconnectCellConnections()
 	for _, connection in cellActivatedConnections do
@@ -140,6 +154,55 @@ local function resolveCellTemplate(template: Frame): boolean
 	return resolveStars(starsContainer) ~= nil
 end
 
+local function findFrameByName(root: Instance, name: string): Frame?
+	local found = root:FindFirstChild(name)
+	if found ~= nil and found:IsA("Frame") then
+		return found
+	end
+
+	found = root:FindFirstChild(name, true)
+	if found ~= nil and found:IsA("Frame") then
+		return found
+	end
+
+	return nil
+end
+
+local function resolveDailyRewardTemplate(template: Frame): boolean
+	local count = template:FindFirstChild("Count")
+	local icon = template:FindFirstChild("Icon")
+	if count == nil or not count:IsA("TextLabel") then
+		warn("[AreaEntryUIController] RewardTemplate.Count TextLabel 을 찾지 못했습니다.")
+		return false
+	end
+	if icon == nil or not icon:IsA("ImageLabel") then
+		warn("[AreaEntryUIController] RewardTemplate.Icon ImageLabel 을 찾지 못했습니다.")
+		return false
+	end
+
+	return true
+end
+
+local function resolveDailyRewardUI(root: ScreenGui): (Frame?, Frame?, Frame?)
+	local dailyRewardFrame = findFrameByName(root, "DailyRewardFrame")
+	if dailyRewardFrame == nil then
+		warn("[AreaEntryUIController] DailyRewardFrame 을 찾지 못했습니다.")
+		return nil, nil, nil
+	end
+
+	local rewardFrame = asFrame(dailyRewardFrame:FindFirstChild("RewardFrame"), "DailyRewardFrame.RewardFrame")
+	if rewardFrame == nil then
+		return dailyRewardFrame, nil, nil
+	end
+
+	local template = asFrame(rewardFrame:FindFirstChild("RewardTemplate"), "DailyRewardFrame.RewardFrame.RewardTemplate")
+	if template == nil or not resolveDailyRewardTemplate(template) then
+		return dailyRewardFrame, rewardFrame, nil
+	end
+
+	return dailyRewardFrame, rewardFrame, template
+end
+
 local function resolveAreaEntryUI(root: Instance): AreaEntryUIRefs?
 	if not root:IsA("ScreenGui") then
 		warn("[AreaEntryUIController] AreaEntryGui ScreenGui 형식이 올바르지 않습니다.")
@@ -181,6 +244,8 @@ local function resolveAreaEntryUI(root: Instance): AreaEntryUIRefs?
 		end
 	end
 
+	local dailyRewardFrame, dailyRewardGrid, dailyRewardTemplate = resolveDailyRewardUI(root)
+
 	return {
 		ScreenGui = root,
 		TitleLabel = titleLabel,
@@ -191,6 +256,10 @@ local function resolveAreaEntryUI(root: Instance): AreaEntryUIRefs?
 		ConditionLabels = conditionLabels,
 		PlayButton = playButton,
 		CloseButton = closeButton,
+		DailyRewardFrame = dailyRewardFrame,
+		DailyRewardGrid = dailyRewardGrid,
+		DailyRewardTemplate = dailyRewardTemplate,
+		DailyRewardCells = {},
 	}
 end
 
@@ -243,6 +312,82 @@ local function applyStaticTexts(refs: AreaEntryUIRefs, player: Player)
 	for index, conditionLabel in refs.ConditionLabels do
 		conditionLabel.Text = Localization.getTextAsync(getConditionKey(index), player)
 	end
+end
+
+local function clearDailyRewardCells(refs: AreaEntryUIRefs)
+	local grid = refs.DailyRewardGrid
+	if grid ~= nil then
+		for _, child in grid:GetChildren() do
+			if child:IsA("Frame") and child ~= refs.DailyRewardTemplate and string.sub(child.Name, 1, 13) == "DailyReward_" then
+				child:Destroy()
+			end
+		end
+	end
+
+	table.clear(refs.DailyRewardCells)
+end
+
+local function buildDailyRewardCells(refs: AreaEntryUIRefs)
+	local grid = refs.DailyRewardGrid
+	local template = refs.DailyRewardTemplate
+	if grid == nil or template == nil then
+		return
+	end
+
+	clearDailyRewardCells(refs)
+	template.Visible = false
+
+	for index, rewardId in DailyReward.getRewardIds() do
+		local frame = template:Clone()
+		frame.Name = `DailyReward_{rewardId}`
+		frame.Visible = true
+		frame.LayoutOrder = index
+		frame.Parent = grid
+
+		local count = frame:FindFirstChild("Count")
+		local icon = frame:FindFirstChild("Icon")
+		if count == nil or not count:IsA("TextLabel") or icon == nil or not icon:IsA("ImageLabel") then
+			frame:Destroy()
+			continue
+		end
+
+		table.insert(refs.DailyRewardCells, {
+			Frame = frame,
+			Count = count,
+			Icon = icon,
+			RewardId = rewardId,
+		})
+	end
+end
+
+local function refreshDailyRewards()
+	local refs = uiRefs
+	if refs == nil then
+		return
+	end
+
+	local playerData = PlayerDataController.get()
+	for _, cell in refs.DailyRewardCells do
+		DailyReward.applySlot(
+			cell.Icon,
+			cell.Count,
+			cell.RewardId,
+			DailyReward.isClaimed(playerData, cell.RewardId)
+		)
+	end
+end
+
+local function scheduleDailyResetRefresh()
+	if dailyResetThread ~= nil then
+		pcall(task.cancel, dailyResetThread)
+		dailyResetThread = nil
+	end
+
+	dailyResetThread = task.delay(TimeUtil.getSecondsUntilNextUtcMidnight(), function()
+		dailyResetThread = nil
+		refreshDailyRewards()
+		scheduleDailyResetRefresh()
+	end)
 end
 
 local function applyCellStars(cell: StageCellRefs, areaId: number, playerData: PlayerData?)
@@ -446,6 +591,7 @@ local function refreshOpenArea()
 	applySelectionVisuals(refs)
 	applyTitle(refs, areaId, player)
 	applyPlayButtonState(refs, areaId, playerData)
+	refreshDailyRewards()
 end
 
 local function applyOpenArea(areaId: number)
@@ -459,6 +605,7 @@ local function applyOpenArea(areaId: number)
 	currentAreaId = areaId
 	pendingAreaId = nil
 	buildCells(refs, areaId, player, PlayerDataController.get())
+	refreshDailyRewards()
 	GuiController.showAreaEntry()
 end
 
@@ -556,6 +703,18 @@ function AreaEntryUIController.init()
 		if refs.CellTemplate.Parent == refs.StageGrid then
 			refs.CellTemplate.Parent = refs.ScreenGui
 		end
+
+		local dailyRewardTemplate = refs.DailyRewardTemplate
+		if dailyRewardTemplate ~= nil then
+			dailyRewardTemplate.Visible = false
+			if refs.DailyRewardGrid ~= nil and dailyRewardTemplate.Parent == refs.DailyRewardGrid then
+				dailyRewardTemplate.Parent = refs.ScreenGui
+			end
+		end
+
+		buildDailyRewardCells(refs)
+		refreshDailyRewards()
+		scheduleDailyResetRefresh()
 		applyStaticTexts(refs, player)
 
 		refs.CloseButton.Activated:Connect(function()
@@ -564,6 +723,7 @@ function AreaEntryUIController.init()
 		refs.PlayButton.Activated:Connect(teleportToGame)
 
 		PlayerDataController.onChanged(function()
+			refreshDailyRewards()
 			if GuiController.getCurrent() == "AreaEntry" then
 				refreshOpenArea()
 			end

@@ -16,7 +16,7 @@ export type AccountData = {
 	EquippedTitle: number,
 	-- 아직 수령하지 않은 보상들
 	RewardIds: CountMap,
-	-- 오늘 수령한 보상들. LastDailyReset 이 바뀔 때 비워집니다
+	-- 오늘 수령한 일일 보상. 키는 RewardDataSheet.Id. LastDailyReset 이 UTC 날짜와 다를 때 비워집니다
 	DailyClaimedRewards: CountMap,
 	-- 마지막 일일 초기화 날짜(UTC)를 YYYYMMDD 정수로 저장. 예) 20260823
 	LastDailyReset: number,

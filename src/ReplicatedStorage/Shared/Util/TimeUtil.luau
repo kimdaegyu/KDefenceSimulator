@@ -79,6 +79,15 @@ function TimeUtil.getUtcDateStamp(): number
 	return utc.Year * 10000 + utc.Month * 100 + utc.Day
 end
 
+--[[
+	다음 UTC 0시까지 남은 초. 일일 보상 UI 를 날짜 경계에서 다시 그릴 때 씁니다.
+]]
+function TimeUtil.getSecondsUntilNextUtcMidnight(): number
+	local utc = toUniversalParts(TimeUtil.getCurrentDateTime())
+	local elapsed = utc.Hour * 3600 + utc.Minute * 60 + utc.Second + utc.Millisecond / 1000
+	return math.max(0.05, 86400 - elapsed)
+end
+
 function TimeUtil.getCurrentTimeKst(): CurrentTime
 	local unix = TimeUtil.getCurrentUnixTime()
 	local dateTime = DateTime.fromUnixTimestamp(unix)

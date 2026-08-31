@@ -21,6 +21,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
+local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
 
@@ -284,7 +285,6 @@ local function applyStarterContent(player: Player)
 end
 
 local function applyLoginStamp(player: Player)
-	local today = TimeUtil.getUtcDateStamp()
 	local now = math.floor(TimeUtil.getCurrentUnixTime())
 
 	PlayerDataService.update(player, function(data)
@@ -294,10 +294,7 @@ local function applyLoginStamp(player: Player)
 
 		data.Account.LastLoginDate = now
 
-		if data.Account.LastDailyReset ~= today then
-			data.Account.LastDailyReset = today
-			data.Account.DailyClaimedRewards = {}
-		end
+		DailyReward.resetIfNeeded(data)
 	end)
 end
 
