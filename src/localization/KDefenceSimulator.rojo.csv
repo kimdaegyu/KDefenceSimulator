@@ -40,10 +40,10 @@ Tower.Scout.Name,Scout,Tower display name,,정찰병
 Tower.Sniper.Name,Sniper Tower,Tower display name,,저격 타워
 Tower.Wizard.Name,Wizard,Tower display name,,마법사
 UI.AreaEntry.Condition1,Clear the stage,Area entry star condition 1,,스테이지를 클리어하세요
-UI.AreaEntry.Condition2,Keep the main tower above 50% HP,Area entry star condition 2,,메인 타워 HP 50% 이상을 유지하세요
-UI.AreaEntry.Condition3,Keep the main tower at 100% HP,Area entry star condition 3,,메인 타워 HP 100%를 유지하세요
-UI.AreaEntry.Condition4,Clear within the time limit,Area entry star condition 4,,제한 시간 안에 클리어하세요
-UI.AreaEntry.Condition5,Clear with 8 units or fewer,Area entry star condition 5,,유닛 8기 이하로 클리어하세요
+UI.AreaEntry.Condition2,Destroy all 3 Red team towers,Area entry star condition 2,,RedTeam 타워 3개 모두 제거
+UI.AreaEntry.Condition3,Keep all towers at 100% HP,Area entry star condition 3,,모든 타워 HP 100%를 유지하세요
+UI.AreaEntry.Condition4,Win within 2 minutes 30 seconds,Area entry star condition 4,,2분 30초 이내 승리
+UI.AreaEntry.Condition5,Win within 2 minutes,Area entry star condition 5,,2분 이내 승리
 UI.AreaEntry.ConditionsTitle,Clear Conditions,Area entry conditions title,,클리어 조건
 UI.AreaEntry.Stage,Stage,Area entry stage cell label,,스테이지
 UI.HUD.Area,Area,HUD area name label,,지역

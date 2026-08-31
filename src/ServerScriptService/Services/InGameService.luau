@@ -31,6 +31,7 @@ local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil")
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 type TeamType = Enums.TeamType
 type BaseTowerType = Enums.BaseTowerType
 type SummonPositionType = Enums.SummonPositionType
@@ -77,6 +78,7 @@ local TOWER_STAND_SURFACE_Y = 5
 local MAP_LOAD_FACTION_FOLDERS = { "RedFaction", "BlueFaction" }
 local SUMMON_POSITION_FOLDER_NAME = "SummonPosition"
 local MATCH_STATE_NAME = "MatchState"
+local MATCH_EARNED_STARS_ATTRIBUTE = "MatchEarnedStars"
 
 local function ensureMatchState(): Folder
 	local existing = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
@@ -547,6 +549,37 @@ local function countAliveTowers(teamType: TeamType): number
 	return count
 end
 
+local function getMatchElapsedSeconds(): number
+	if matchStartClock <= 0 then
+		return math.huge
+	end
+
+	return math.max(0, os.clock() - matchStartClock)
+end
+
+local function areBlueTowersAtFullHealth(): boolean
+	for _, record in towerRecords do
+		if record.TeamType ~= Enums.TeamType.Blue then
+			continue
+		end
+
+		local unit = UnitManager.getUnit(record.UnitId)
+		if unit == nil or unit.Health < unit.MaxHealth then
+			return false
+		end
+	end
+
+	return true
+end
+
+local function buildStarSnapshot(): AreaStageStars.MatchStarSnapshot
+	return {
+		ElapsedSeconds = getMatchElapsedSeconds(),
+		RedTowersRemaining = countAliveTowers(Enums.TeamType.Red),
+		BlueTowersAtFullHealth = areBlueTowersAtFullHealth(),
+	}
+end
+
 local function findLowestHpTowerTeam(): TeamType?
 	local lowestHp: number? = nil
 	local lowestTeam: TeamType? = nil
@@ -651,6 +684,10 @@ local function endMatch(winner: TeamType?, reason: string)
 	CombatService.stop()
 	CombatService.freezeAllUnitsIdle()
 
+	for _, player in Players:GetPlayers() do
+		player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, "")
+	end
+
 	if winner ~= nil then
 		print(`[InGameService] Match ended. Winner: {winner} ({reason})`)
 	else
@@ -663,27 +700,34 @@ local function endMatch(winner: TeamType?, reason: string)
 		local areaId = InGameService.CurrentAreaId
 		local stage = InGameService.CurrentStage
 		local areaKey = PlayerDataSchema.areaKey(areaId)
+		local starSnapshot = buildStarSnapshot()
+		local earnedStars = AreaStageStars.evaluateEarnedStars(starSnapshot)
+
 		for _, player in Players:GetPlayers() do
 			if player:GetAttribute("TeamType") ~= Enums.TeamType.Blue then
 				continue
 			end
 
+			player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, AreaStageStars.formatEarnedStarsAttribute(earnedStars))
+
 			PlayerDataService.update(player, function(data)
-				PlayerDataSchema.EarnStar(data, areaKey, stage, 1)
+				AreaStageStars.grantEarnedStars(data, areaKey, stage, earnedStars)
 			end)
 		end
+
+		print(
+			`[InGameService] Area {areaId} Stage {stage} stars earned: `
+				.. table.concat(
+					earnedStars,
+					", "
+				)
+				.. ` (elapsed={string.format("%.1f", starSnapshot.ElapsedSeconds)}s, redTowers={starSnapshot.RedTowersRemaining}, blueFullHp={starSnapshot.BlueTowersAtFullHealth})`
+		)
 	end
 
 	local resultThread = task.delay(CAMERA_RESET_SECONDS, function()
 		if InGameService.MatchResult == nil then
 			return
-		end
-
-		if winner ~= nil then
-			local losingTeam: TeamType = if winner == Enums.TeamType.Blue
-				then Enums.TeamType.Red
-				else Enums.TeamType.Blue
-			UnitManager.removeUnitsByTeam(losingTeam)
 		end
 
 		ensureMatchState():SetAttribute("MatchResultPhase", "Result")
@@ -984,6 +1028,7 @@ function InGameService.init(areaId: number, stage: number?)
 	ensureMatchState():SetAttribute("Winner", "")
 	for _, player in Players:GetPlayers() do
 		player:SetAttribute("StageClearDailyRewardId", nil)
+		player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, "")
 	end
 	ensureMatchState():SetAttribute("MatchResultPhase", "")
 	ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Preparation)

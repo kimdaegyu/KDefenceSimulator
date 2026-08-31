@@ -40,6 +40,7 @@ local nextDeckUnitId: number? = nil
 local lastDisplayedSecond: number? = nil
 local hasShownMatchHud = false
 local isMatchResultPlaying = false
+local isMatchInputLocked = false
 local kickoffGeneration = 0
 local cardPressedListeners: { (index: number, input: InputObject) -> () } = {}
 
@@ -206,9 +207,43 @@ local function hideKickoffUi()
 	if currentHud ~= nil then
 		currentHud.hideKickoff()
 	end
-	if not isMatchResultPlaying then
+	if not isMatchResultPlaying and not isMatchInputLocked then
 		CameraController.setInputLocked(false)
 	end
+end
+
+local function lockMatchInput()
+	if isMatchInputLocked then
+		return
+	end
+
+	isMatchInputLocked = true
+	CameraController.setInputLocked(true)
+
+	local PlacementController = require(Controllers:WaitForChild("PlacementController"))
+	PlacementController.cancelPlacement()
+
+	local currentHud = hud
+	if currentHud ~= nil then
+		currentHud.setInputEnabled(false)
+	end
+end
+
+local function unlockMatchInput()
+	if not isMatchInputLocked then
+		return
+	end
+
+	isMatchInputLocked = false
+
+	local currentHud = hud
+	if currentHud ~= nil then
+		currentHud.setInputEnabled(true)
+	end
+end
+
+function UIController.isMatchInputLocked(): boolean
+	return isMatchInputLocked
 end
 
 local function beginKickoffSequence(player: Player)
@@ -301,7 +336,7 @@ local function beginMatchResultSequence(player: Player)
 		return
 	end
 	isMatchResultPlaying = true
-	CameraController.setInputLocked(true)
+	lockMatchInput()
 	CameraController.tweenToDefault(0.5)
 
 	task.spawn(function()
@@ -437,6 +472,8 @@ function UIController.init()
 	end
 
 	hasShownMatchHud = false
+	isMatchResultPlaying = false
+	isMatchInputLocked = false
 	lastDisplayedSecond = nil
 	kickoffGeneration += 1
 
@@ -451,6 +488,10 @@ function UIController.init()
 	)
 
 	created.onCardPressed(function(index: number, input: InputObject)
+		if isMatchInputLocked then
+			return
+		end
+
 		if UIController.selectDeckIndex(index) == nil then
 			return
 		end
@@ -459,7 +500,13 @@ function UIController.init()
 			listener(index, input)
 		end
 	end)
-	created.onCameraResetActivated(CameraController.resetToDefault)
+	created.onCameraResetActivated(function()
+		if isMatchInputLocked then
+			return
+		end
+
+		CameraController.resetToDefault()
+	end)
 
 	local selectedIndex: number? = nil
 	for index = 1, DECK_SLOT_COUNT do
@@ -496,12 +543,13 @@ function UIController.init()
 			refreshTimer()
 			if isMatchActive() then
 				isMatchResultPlaying = false
+				unlockMatchInput()
 				StageEndUIController.hide()
 				restoreMatchHudChrome(player)
 				kickoffGeneration += 1
 				hideKickoffUi()
-				CameraController.setInputLocked(false)
 			elseif hasShownMatchHud then
+				lockMatchInput()
 				beginMatchResultSequence(player)
 			end
 		end)
@@ -511,12 +559,19 @@ function UIController.init()
 				beginKickoffSequence(player)
 			elseif phase == Enums.MatchPhase.Playing or phase == Enums.MatchPhase.Ended then
 				kickoffGeneration += 1
+				if phase == Enums.MatchPhase.Ended and hasShownMatchHud then
+					lockMatchInput()
+				end
 				hideKickoffUi()
+				if phase == Enums.MatchPhase.Ended and hasShownMatchHud then
+					beginMatchResultSequence(player)
+				end
 			end
 		end)
 		matchState:GetAttributeChangedSignal("MatchResultPhase"):Connect(function()
 			local phase = matchState:GetAttribute("MatchResultPhase")
 			if phase == "Camera" or phase == "Result" then
+				lockMatchInput()
 				beginMatchResultSequence(player)
 			end
 		end)

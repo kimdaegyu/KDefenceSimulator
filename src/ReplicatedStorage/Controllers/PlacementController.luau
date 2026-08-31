@@ -63,8 +63,17 @@ local function getMatchState(): Folder?
 end
 
 local function isPlacementAllowed(): boolean
+	if UIController.isMatchInputLocked() then
+		return false
+	end
+
 	local matchState = getMatchState()
 	if matchState == nil then
+		return false
+	end
+
+	local resultPhase = matchState:GetAttribute("MatchResultPhase")
+	if resultPhase == "Camera" or resultPhase == "Result" then
 		return false
 	end
 
@@ -288,6 +297,10 @@ local function beginCardInteraction(index: number, input: InputObject)
 end
 
 local function selectKeyboardSlot(index: number)
+	if not isPlacementAllowed() then
+		return
+	end
+
 	if PlacementController.IsPlacing and selectedDeckIndex == index then
 		PlacementController.cancelPlacement()
 		return
@@ -434,6 +447,12 @@ local function refreshPlacementAfterZoneModeChanged()
 	end
 end
 
+local function onMatchInputGateChanged()
+	if not isPlacementAllowed() then
+		PlacementController.cancelPlacement()
+	end
+end
+
 local function bindMatchState()
 	local matchState = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
 	if matchState == nil then
@@ -444,6 +463,9 @@ local function bindMatchState()
 	end
 
 	matchState:GetAttributeChangedSignal("RedNoSpawnZoneMode"):Connect(refreshPlacementAfterZoneModeChanged)
+	matchState:GetAttributeChangedSignal("IsMatchActive"):Connect(onMatchInputGateChanged)
+	matchState:GetAttributeChangedSignal("MatchPhase"):Connect(onMatchInputGateChanged)
+	matchState:GetAttributeChangedSignal("MatchResultPhase"):Connect(onMatchInputGateChanged)
 end
 
 function PlacementController.init()

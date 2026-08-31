@@ -78,6 +78,7 @@ export type BattleHud = {
 	setTimerVisible: (boolean) -> (),
 	setBottomUiVisible: (boolean) -> (),
 	setTopRightUiVisible: (boolean) -> (),
+	setInputEnabled: (boolean) -> (),
 	setStageName: (string) -> (),
 	setRemainingSeconds: (number) -> (),
 	setEnergy: (current: number, maxEnergy: number) -> (),
@@ -897,6 +898,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local cameraResetActivated: (() -> ())? = nil
 	local bottomUiVisible = true
 	local topRightUiVisible = true
+	local inputEnabled = true
 	local timerVisibleByMatch = false
 
 	local function refreshTopRightUiVisibility()
@@ -906,6 +908,13 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local function refreshBottomUiVisibility()
 		tray.Visible = bottomUiVisible
 		cameraResetButton.Visible = bottomUiVisible
+	end
+
+	local function refreshInputEnabled()
+		for _, card in cards do
+			card.Button.Active = inputEnabled
+		end
+		cameraResetButton.Active = inputEnabled
 	end
 
 	local function refreshSelection()
@@ -922,6 +931,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	for index, card in cards do
 		card.Button.InputBegan:Connect(function(input: InputObject)
+			if not inputEnabled then
+				return
+			end
+
 			if input.UserInputType ~= Enum.UserInputType.MouseButton1
 				and input.UserInputType ~= Enum.UserInputType.Touch
 			then
@@ -935,6 +948,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		end)
 
 		card.Button.Activated:Connect(function()
+			if not inputEnabled then
+				return
+			end
+
 			local callback = cardActivated
 			if callback ~= nil then
 				callback(index)
@@ -943,6 +960,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	end
 
 	cameraResetButton.Activated:Connect(function()
+		if not inputEnabled then
+			return
+		end
+
 		local callback = cameraResetActivated
 		if callback ~= nil then
 			callback()
@@ -966,6 +987,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		setTopRightUiVisible = function(isVisible: boolean)
 			topRightUiVisible = isVisible
 			refreshTopRightUiVisibility()
+		end,
+		setInputEnabled = function(isEnabled: boolean)
+			inputEnabled = isEnabled
+			refreshInputEnabled()
 		end,
 		setStageName = function(name: string)
 			timerStageTitle = string.gsub(name, "[\r\n]+", " ")

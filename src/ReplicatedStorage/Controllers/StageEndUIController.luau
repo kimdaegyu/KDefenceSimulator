@@ -14,8 +14,10 @@ local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
+local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
+local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
 
 local SCREEN_GUI_NAME = "StageEndGui"
 local MAIN_PANEL_NAME = "MainPanel"
@@ -23,6 +25,10 @@ local UI_FOLDER_NAME = "ui"
 local REWARD_TEMPLATE_NAME = "RewardTemplate"
 local MATCH_STATE_NAME = "MatchState"
 local STAGE_CLEAR_REWARD_ATTRIBUTE = "StageClearDailyRewardId"
+local MATCH_EARNED_STARS_ATTRIBUTE = "MatchEarnedStars"
+local STAR_COUNT = AreaStageStars.StarCount
+local ITEM_ID_STAR_EARNED = 10011
+local ITEM_ID_STAR_UNEARNED = 10012
 
 local TELEPORT_REMOTE_FOLDER_NAME = "AreaTeleportRemotes"
 local TELEPORT_REQUEST_REMOTE_NAME = "RequestTeleport"
@@ -39,6 +45,8 @@ type StageEndUIRefs = {
 	RewardFrame: Frame,
 	ButtonFrame: Frame,
 	ButtonTemplate: TextButton,
+	StarFrame: Frame?,
+	StarIcons: { ImageLabel },
 	DefaultClearRewardBackgroundTransparency: number,
 	DefaultClearRewardStrokeTransparency: number?,
 }
@@ -86,6 +94,45 @@ local function asFrame(instance: Instance?, contextName: string): Frame?
 	end
 
 	return instance
+end
+
+local function applyItemIcon(icon: ImageLabel, itemId: number, contextName: string)
+	local applied = ItemIconUtil.apply(icon, itemId)
+	if not applied then
+		warn(`[StageEndUIController] {contextName} 아이템 아이콘({itemId}) 적용에 실패했습니다.`)
+	end
+	icon.ImageTransparency = if applied then 0 else 1
+end
+
+local function resolveStarIcons(starFrame: Frame): { ImageLabel }?
+	local stars: { ImageLabel } = {}
+	for starIndex = 1, STAR_COUNT do
+		local star = starFrame:FindFirstChild(`Star{starIndex}`)
+		if star == nil or not star:IsA("ImageLabel") then
+			warn(`[StageEndUIController] StarFrame.Star{starIndex} ImageLabel 을 찾지 못했습니다.`)
+			return nil
+		end
+
+		table.insert(stars, star)
+	end
+
+	return stars
+end
+
+local function parseEarnedStarsAttribute(value: unknown): { [number]: boolean }
+	local earned: { [number]: boolean } = {}
+	if typeof(value) ~= "string" or value == "" then
+		return earned
+	end
+
+	for token in string.gmatch(value, "[^,]+") do
+		local starIndex = tonumber(token)
+		if starIndex ~= nil and starIndex >= 1 and starIndex <= STAR_COUNT then
+			earned[math.floor(starIndex)] = true
+		end
+	end
+
+	return earned
 end
 
 local function resolveRewardTemplate(template: Frame): boolean
@@ -152,6 +199,17 @@ local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 
 	local clearRewardStroke = clearRewardFrame:FindFirstChildOfClass("UIStroke")
 
+	local starFrame = asFrame(mainPanel:FindFirstChild("StarFrame"), "StarFrame")
+	local starIcons: { ImageLabel } = {}
+	if starFrame ~= nil then
+		local resolvedStars = resolveStarIcons(starFrame)
+		if resolvedStars == nil then
+			starFrame = nil
+		else
+			starIcons = resolvedStars
+		end
+	end
+
 	return {
 		ScreenGui = root,
 		TitleLabel = titleLabel,
@@ -159,6 +217,8 @@ local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 		RewardFrame = rewardFrame,
 		ButtonFrame = buttonFrame,
 		ButtonTemplate = buttonTemplate,
+		StarFrame = starFrame,
+		StarIcons = starIcons,
 		DefaultClearRewardBackgroundTransparency = clearRewardFrame.BackgroundTransparency,
 		DefaultClearRewardStrokeTransparency = if clearRewardStroke ~= nil then clearRewardStroke.Transparency else nil,
 	}
@@ -271,6 +331,35 @@ local function applyClearRewardFrame(isVictory: boolean, player: Player)
 	end
 
 	populateClearReward(math.floor(rewardIdValue))
+end
+
+local function applyStarFrame(isVictory: boolean, player: Player)
+	local refs = uiRefs
+	if refs == nil then
+		return
+	end
+
+	local starFrame = refs.StarFrame
+	if starFrame == nil then
+		return
+	end
+
+	if not isVictory then
+		starFrame.Visible = false
+		return
+	end
+
+	starFrame.Visible = true
+
+	local earnedThisMatch = parseEarnedStarsAttribute(player:GetAttribute(MATCH_EARNED_STARS_ATTRIBUTE))
+	for starIndex, icon in refs.StarIcons do
+		local earned = earnedThisMatch[starIndex] == true
+		applyItemIcon(
+			icon,
+			if earned then ITEM_ID_STAR_EARNED else ITEM_ID_STAR_UNEARNED,
+			`Star{starIndex}`
+		)
+	end
 end
 
 local function clearResultButtons(refs: StageEndUIRefs)
@@ -429,6 +518,7 @@ function StageEndUIController.show(isVictory: boolean, player: Player)
 	refs.TitleLabel.TextColor3 = if isVictory then VICTORY_TITLE_COLOR else DEFEAT_TITLE_COLOR
 
 	applyClearRewardFrame(isVictory, player)
+	applyStarFrame(isVictory, player)
 	populateButtons(isVictory, player)
 	refs.ScreenGui.Enabled = true
 end
