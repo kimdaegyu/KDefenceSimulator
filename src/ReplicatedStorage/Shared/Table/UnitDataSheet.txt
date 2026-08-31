@@ -1,14 +1,14 @@
-# Edit UnitDataSheet.csv (UTF-8), then run: scripts/sync-data.ps1,,,,,,,,,,,,,,,,
-Id,NameKey,Concept,Grade,ReqEnergy,SummonUnitCount,Range,AggroRadius,Damage,Hp,FireRate,AttackType,MoveType,Speed,RangeType,ProjectileSpeed,DamageType,ProjectileDamageRange
-1,Unit.MainTower.Name,MainTower,Common,0,1,20,20,10,3000,1,All,Base,0,Ranged,60,Single,0
-2,Unit.SubTower.Name,SubTower,Common,0,1,18,15,5,2000,1,All,Base,0,Ranged,60,Single,0
-101,Tower.Fighter.Name,주먹을 휘둘러 상대방을 공격하는 유닛,Common,3,1,5,15,5,120,2,Ground,Walk,8,Melee,0,Single,0
-102,Tower.Sniper.Name,한손에 작은 권총을 들고 방아쇠를 당겨 사격을 하는 유닛. 탄환으로 총알이 발사 된다.,Common,5,1,15,15,5,80,1,All,Walk,5,Ranged,40,Single,0
-103,Tower.Knight.Name,Knight,Common,4,1,5,15,12,280,1,Ground,Walk,5,Melee,0,Single,0
-104,Tower.Scout.Name,Scout,Common,3,3,5,15,6,45,1,Ground,Walk,10,Melee,0,Single,0
-105,Tower.Archer.Name,Archer,Common,3,1,8,15,7,70,2,Ground,Walk,6,Ranged,12,Single,0
-106,Tower.Giant.Name,Giant,Rare,6,1,5,15,18,600,2,Tower,Walk,3,Melee,0,Single,0
-107,Tower.Wizard.Name,Wizard,Rare,6,1,8,15,10,90,2,All,Walk,5,Ranged,14,Multi,4
-108,Tower.Balloon.Name,Balloon,Common,5,1,4,15,22,150,3,Tower,Fly,4,Ranged,8,Single,0
-109,Tower.Cannon.Name,Cannon,Common,4,1,9,15,14,350,2,Ground,Fix,0,Ranged,16,Single,0
-110,Tower.Rocket.Name,Rocket,Common,8,1,12,15,25,200,4,Tower,Fire,6,Ranged,12,Multi,5
+# Edit UnitDataSheet.csv (UTF-8), then run: scripts/sync-data.ps1,,,,,,,,,,,,,,,,,,
+Id,NameKey,Concept,Grade,ReqEnergy,SummonUnitCount,Range,AggroRadius,Damage,Hp,FireRate,AttackType,MoveType,Speed,RangeType,ProjectileSpeed,DamageType,ProjectileDamageRange,UnitAcquisitionType,Price
+1,Unit.MainTower.Name,MainTower,Common,0,1,20,20,10,3000,1,All,Base,0,Ranged,60,Single,0,Default,0
+2,Unit.SubTower.Name,SubTower,Common,0,1,18,15,5,2000,1,All,Base,0,Ranged,60,Single,0,Default,0
+101,Tower.Fighter.Name,주먹을 휘둘러 상대방을 공격하는 유닛,Common,3,1,5,15,5,120,2,Ground,Walk,8,Melee,0,Single,0,Default,0
+102,Tower.Sniper.Name,한손에 작은 권총을 들고 방아쇠를 당겨 사격을 하는 유닛. 탄환으로 총알이 발사 된다.,Common,5,1,15,15,5,80,1,All,Walk,5,Ranged,40,Single,0,Default,0
+103,Tower.Knight.Name,Knight,Common,4,1,5,15,12,280,1,Ground,Walk,5,Melee,0,Single,0,Default,0
+104,Tower.Scout.Name,Scout,Common,3,3,5,15,6,45,1,Ground,Walk,10,Melee,0,Single,0,Default,0
+105,Tower.Archer.Name,Archer,Common,3,1,8,15,7,70,2,Ground,Walk,6,Ranged,12,Single,0,Default,0
+106,Tower.Giant.Name,Giant,Rare,6,1,5,15,18,600,2,Tower,Walk,3,Melee,0,Single,0,Default,0
+107,Tower.Wizard.Name,Wizard,Rare,6,1,8,15,10,90,2,All,Walk,5,Ranged,14,Multi,4,Default,0
+108,Tower.Balloon.Name,Balloon,Common,5,1,4,15,22,150,3,Tower,Fly,4,Ranged,8,Single,0,Default,0
+109,Tower.Cannon.Name,Cannon,Common,4,1,9,15,14,350,2,Ground,Fix,0,Ranged,16,Single,0,GoldPurchase,3000
+110,Tower.Rocket.Name,Rocket,Rare,8,1,12,15,25,200,4,Tower,Fire,6,Ranged,12,Multi,5,GoldPurchase,5000

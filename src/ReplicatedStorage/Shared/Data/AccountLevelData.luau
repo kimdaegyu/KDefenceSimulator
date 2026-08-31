@@ -1,15 +1,15 @@
 --!strict
 --[[
 	AccountLevelData
-	역할: 계정 레벨 Config. AccountLevelDataSheet.csv에서 로드합니다.
+	역할: 계정 레벨 Config. TowerTierDataSheet.csv에서 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent
 local DataLoader = require(Shared:WaitForChild("DataLoader"))
 
 export type AccountLevelRow = {
-	MinExp: number,
-	MaxExp: number,
+	MinLevel: number,
+	MaxLevel: number,
 }
 
 export type ExpProgress = {
@@ -39,7 +39,7 @@ end
 function AccountLevelData.getLevelByExp(exp: number): number?
 	for _, levelId in AccountLevelData.getAllLevelIds() do
 		local row = AccountLevelData.Levels[levelId]
-		if row ~= nil and exp >= row.MinExp and exp <= row.MaxExp then
+		if row ~= nil and exp >= row.MinLevel and exp <= row.MaxLevel then
 			return levelId
 		end
 	end
@@ -60,9 +60,9 @@ function AccountLevelData.getExpProgress(level: number, totalExp: number): ExpPr
 
 	local levelIds = AccountLevelData.getAllLevelIds()
 	local isMaxLevel = levelIds[#levelIds] == level
-	local clampedExp = math.clamp(totalExp, row.MinExp, row.MaxExp)
-	local currentExp = clampedExp - row.MinExp
-	local requiredExp = math.max(row.MaxExp - row.MinExp + 1, 1)
+	local clampedExp = math.clamp(totalExp, row.MinLevel, row.MaxLevel)
+	local currentExp = clampedExp - row.MinLevel
+	local requiredExp = math.max(row.MaxLevel - row.MinLevel + 1, 1)
 	local ratio = if isMaxLevel then 1 else math.clamp(currentExp / requiredExp, 0, 1)
 
 	return {

@@ -25,9 +25,8 @@ local SCREEN_GUI_NAME = "MainDeckScreenGui"
 local LEFT_MENU_FRAME_NAME = "LeftMenuFrame"
 
 local ITEM_ID_GOLD = 1
-local ITEM_ID_RUBY = 2
 local ITEM_ID_ACHIEVEMENT = 10001
-local ITEM_ID_SHOP = 10010
+local ITEM_ID_PASS = 10010
 local ITEM_ID_DECK = 10008
 
 type MenuButtonRefs = {
@@ -46,9 +45,8 @@ type CurrencyInfoRefs = {
 type LeftMenuUIRefs = {
 	DeckButton: MenuButtonRefs,
 	GoldInfo: CurrencyInfoRefs,
-	GemInfo: CurrencyInfoRefs,
 	AchievementButton: MenuButtonRefs,
-	ShopButton: MenuButtonRefs,
+	PassButton: MenuButtonRefs,
 }
 
 local LeftMenuUIController = {}
@@ -121,34 +119,26 @@ local function resolveLeftMenuUI(root: Instance): LeftMenuUIRefs?
 
 	local deckButton = leftMenuFrame:FindFirstChild("DeckButton")
 	local goldInfoFrame = leftMenuFrame:FindFirstChild("GoldInfoFrame")
-	local gemInfoFrame = leftMenuFrame:FindFirstChild("GemInfoFrame")
 	local achievementButton = leftMenuFrame:FindFirstChild("AchievementButton")
-	local shopButton = leftMenuFrame:FindFirstChild("ShopButton")
-	if deckButton == nil or goldInfoFrame == nil or gemInfoFrame == nil or achievementButton == nil or shopButton == nil then
+	local passButton = leftMenuFrame:FindFirstChild("PassButton")
+	if deckButton == nil or goldInfoFrame == nil or achievementButton == nil or passButton == nil then
 		warn(`[LeftMenuUIController] LeftMenuFrame 필수 자식 요소를 찾지 못했습니다.`)
 		return nil
 	end
 
 	local deckButtonRefs = resolveMenuButton(deckButton, LocalizationKeys.UI.LeftMenu.Deck)
 	local goldInfoRefs = resolveCurrencyInfo(goldInfoFrame)
-	local gemInfoRefs = resolveCurrencyInfo(gemInfoFrame)
 	local achievementButtonRefs = resolveMenuButton(achievementButton, LocalizationKeys.UI.LeftMenu.Achievement)
-	local shopButtonRefs = resolveMenuButton(shopButton, LocalizationKeys.UI.LeftMenu.Shop)
-	if deckButtonRefs == nil
-		or goldInfoRefs == nil
-		or gemInfoRefs == nil
-		or achievementButtonRefs == nil
-		or shopButtonRefs == nil
-	then
+	local passButtonRefs = resolveMenuButton(passButton, LocalizationKeys.UI.LeftMenu.Pass)
+	if deckButtonRefs == nil or goldInfoRefs == nil or achievementButtonRefs == nil or passButtonRefs == nil then
 		return nil
 	end
 
 	return {
 		DeckButton = deckButtonRefs,
 		GoldInfo = goldInfoRefs,
-		GemInfo = gemInfoRefs,
 		AchievementButton = achievementButtonRefs,
-		ShopButton = shopButtonRefs,
+		PassButton = passButtonRefs,
 	}
 end
 
@@ -182,18 +172,16 @@ local function applyStaticSection(refs: LeftMenuUIRefs, player: Player)
 	refs.DeckButton.Label.Text = Localization.getTextAsync(refs.DeckButton.LocalizationKey, player)
 
 	applyItemIcon(refs.GoldInfo.Icon, ITEM_ID_GOLD, "GoldInfoFrame")
-	applyItemIcon(refs.GemInfo.Icon, ITEM_ID_RUBY, "GemInfoFrame")
 
 	applyItemIcon(refs.AchievementButton.Icon, ITEM_ID_ACHIEVEMENT, "AchievementButton")
 	refs.AchievementButton.Label.Text = Localization.getTextAsync(refs.AchievementButton.LocalizationKey, player)
 
-	applyItemIcon(refs.ShopButton.Icon, ITEM_ID_SHOP, "ShopButton")
-	refs.ShopButton.Label.Text = Localization.getTextAsync(refs.ShopButton.LocalizationKey, player)
+	applyItemIcon(refs.PassButton.Icon, ITEM_ID_PASS, "PassButton")
+	refs.PassButton.Label.Text = Localization.getTextAsync(refs.PassButton.LocalizationKey, player)
 end
 
 local function applyCurrencySection(refs: LeftMenuUIRefs, data: PlayerData)
 	refs.GoldInfo.AmountLabel.Text = tostring(data.Items.Gold)
-	refs.GemInfo.AmountLabel.Text = tostring(data.Items.Ruby)
 end
 
 local function applyPlayerData(data: PlayerData)

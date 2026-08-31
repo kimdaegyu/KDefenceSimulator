@@ -16,6 +16,9 @@ export type DamageType = "Single" | "Multi"
 export type Grade = "Common" | "Rare" | "Epic" | "Legendary" | "Champion"
 export type MatchPhase = "Preparation" | "Playing" | "Ended"
 export type StageType = "Normal" | "Event"
+export type UnitAcquisitionType = "Default" | "StageReward" | "GoldPurchase" | "RobuxPurchase"
+export type RewardType = "Gold" | "Unit" | "AuraPower"
+export type AuraType = "AttackBonus" | "AttackSpeedBonus" | "DamageReduction" | "HealthRegen"
 
 local Enums = {}
 
@@ -99,6 +102,29 @@ Enums.StageType = {
 	Event = "Event" :: StageType,
 }
 
+-- 유닛 획득 타입
+Enums.UnitAcquisitionType = {
+	Default = "Default" :: UnitAcquisitionType, -- 기본 지급
+	StageReward = "StageReward" :: UnitAcquisitionType, -- 스테이지 별 획득 보상
+	GoldPurchase = "GoldPurchase" :: UnitAcquisitionType, -- 골드 구매
+	RobuxPurchase = "RobuxPurchase" :: UnitAcquisitionType, -- 로벅스 구매
+}
+
+-- 보상 타입
+Enums.RewardType = {
+	Gold = "Gold" :: RewardType, -- 골드
+	Unit = "Unit" :: RewardType, -- 유닛
+	AuraPower = "AuraPower" :: RewardType, -- 오오라 파워
+}
+
+-- 오오라 타입
+Enums.AuraType = {
+	AttackBonus = "AttackBonus" :: AuraType, -- 추가 공격력 n% 증가
+	AttackSpeedBonus = "AttackSpeedBonus" :: AuraType, -- 공격 속도 n% 증가
+	DamageReduction = "DamageReduction" :: AuraType, -- 데미지 감소 n%
+	HealthRegen = "HealthRegen" :: AuraType, -- 1초마다 HP n% 회복
+}
+
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
 	All = "All",
 	Ground = "Ground",
@@ -162,6 +188,26 @@ local VALID_STAGE_TYPES: { [string]: StageType } = {
 	Event = "Event",
 }
 
+local VALID_UNIT_ACQUISITION_TYPES: { [string]: UnitAcquisitionType } = {
+	Default = "Default",
+	StageReward = "StageReward",
+	GoldPurchase = "GoldPurchase",
+	RobuxPurchase = "RobuxPurchase",
+}
+
+local VALID_REWARD_TYPES: { [string]: RewardType } = {
+	Gold = "Gold",
+	Unit = "Unit",
+	AuraPower = "AuraPower",
+}
+
+local VALID_AURA_TYPES: { [string]: AuraType } = {
+	AttackBonus = "AttackBonus",
+	AttackSpeedBonus = "AttackSpeedBonus",
+	DamageReduction = "DamageReduction",
+	HealthRegen = "HealthRegen",
+}
+
 function Enums.parseAttackType(value: string): AttackType?
 	return VALID_ATTACK_TYPES[value]
 end
@@ -200,6 +246,18 @@ end
 
 function Enums.parseStageType(value: string): StageType?
 	return VALID_STAGE_TYPES[value]
+end
+
+function Enums.parseUnitAcquisitionType(value: string): UnitAcquisitionType?
+	return VALID_UNIT_ACQUISITION_TYPES[value]
+end
+
+function Enums.parseRewardType(value: string): RewardType?
+	return VALID_REWARD_TYPES[value]
+end
+
+function Enums.parseAuraType(value: string): AuraType?
+	return VALID_AURA_TYPES[value]
 end
 
 function Enums.getOpposingTeamType(teamType: TeamType): TeamType

@@ -18,7 +18,7 @@ local DATA_INSTANCES = {
 	Grade = "GradeDataSheet",
 	Stage = "StageDataSheet",
 	StageSummon = "StageSummonDataSheet",
-	AccountLevel = "AccountLevelDataSheet",
+	TowerTier = "TowerTierDataSheet",
 	Item = "ItemDataSheet",
 	Achievement = "AchievementDataSheet",
 	Pass = "PassDataSheet",
@@ -154,6 +154,26 @@ local function parseStageType(value: string, rowId: string): Enums.StageType
 	return stageType
 end
 
+local function parseRewardType(value: string, rowId: string): Enums.RewardType
+	local rewardType = Enums.parseRewardType(value)
+	if rewardType == nil then
+		error(`[DataLoader] Invalid RewardType in row '{rowId}': {value} (expected Gold | Unit | AuraPower)`)
+	end
+
+	return rewardType
+end
+
+local function parseUnitAcquisitionType(value: string, rowId: string): Enums.UnitAcquisitionType
+	local unitAcquisitionType = Enums.parseUnitAcquisitionType(value)
+	if unitAcquisitionType == nil then
+		error(
+			`[DataLoader] Invalid UnitAcquisitionType in row '{rowId}': {value} (expected Default | StageReward | GoldPurchase | RobuxPurchase)`
+		)
+	end
+
+	return unitAcquisitionType
+end
+
 local function parseProjectileDamageRange(
 	value: string,
 	rowId: string,
@@ -256,6 +276,8 @@ function DataLoader.loadUnitRows(): { [number]: {
 	ProjectileSpeed: number,
 	DamageType: Enums.DamageType,
 	ProjectileDamageRange: number,
+	UnitAcquisitionType: Enums.UnitAcquisitionType,
+	Price: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Unit)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -288,6 +310,8 @@ function DataLoader.loadUnitRows(): { [number]: {
 				rowId,
 				damageType
 			),
+			UnitAcquisitionType = parseUnitAcquisitionType(requireField(row, "UnitAcquisitionType", rowId), rowId),
+			Price = parseNonNegative(requireField(row, "Price", rowId), "Price", rowId),
 		}
 	end
 
@@ -461,25 +485,25 @@ function DataLoader.loadStageSummonRows(): { [number]: { StageSummonEntry } }
 end
 
 function DataLoader.loadAccountLevelRows(): { [number]: {
-	MinExp: number,
-	MaxExp: number,
+	MinLevel: number,
+	MaxLevel: number,
 } }
-	local csvContent = getCsvContent(DATA_INSTANCES.AccountLevel)
+	local csvContent = getCsvContent(DATA_INSTANCES.TowerTier)
 	local parsedRows = CsvParser.parse(csvContent)
 	local levels = {}
 
 	for _, row in parsedRows do
 		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
 		local rowId = tostring(id)
-		local minExp = parseNonNegative(requireField(row, "MinExp", rowId), "MinExp", rowId)
-		local maxExp = parseNonNegative(requireField(row, "MaxExp", rowId), "MaxExp", rowId)
-		if minExp > maxExp then
-			error(`[DataLoader] MinExp must be <= MaxExp in row '{rowId}'`)
+		local minLevel = parseNonNegative(requireField(row, "MinLevel", rowId), "MinLevel", rowId)
+		local maxLevel = parseNonNegative(requireField(row, "MaxLevel", rowId), "MaxLevel", rowId)
+		if minLevel > maxLevel then
+			error(`[DataLoader] MinLevel must be <= MaxLevel in row '{rowId}'`)
 		end
 
 		levels[id] = {
-			MinExp = minExp,
-			MaxExp = maxExp,
+			MinLevel = minLevel,
+			MaxLevel = maxLevel,
 		}
 	end
 
@@ -589,11 +613,9 @@ function DataLoader.loadPassRows(): { [number]: { PassStep } }
 end
 
 function DataLoader.loadRewardRows(): { [number]: {
-	FixUnitId: number,
-	FixUnitPartCount: number,
-	FixItemId: number,
-	FixItemCount: number,
-	BoxGrade: number,
+	RewardType: Enums.RewardType,
+	RewardValue: number,
+	desc: string,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Reward)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -602,17 +624,11 @@ function DataLoader.loadRewardRows(): { [number]: {
 	for _, row in parsedRows do
 		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
 		local rowId = tostring(id)
-		local boxGrade = parseNonNegative(requireField(row, "BoxGrade", rowId), "BoxGrade", rowId)
-		if boxGrade > 5 then
-			error(`[DataLoader] Invalid BoxGrade in row '{rowId}': {boxGrade} (expected 0 ~ 5)`)
-		end
 
 		rewards[id] = {
-			FixUnitId = parseNonNegative(requireField(row, "FixUnitId", rowId), "FixUnitId", rowId),
-			FixUnitPartCount = parseNonNegative(requireField(row, "FixUnitPartCount", rowId), "FixUnitPartCount", rowId),
-			FixItemId = parseNonNegative(requireField(row, "FixItemId", rowId), "FixItemId", rowId),
-			FixItemCount = parseNonNegative(requireField(row, "FixItemCount", rowId), "FixItemCount", rowId),
-			BoxGrade = boxGrade,
+			RewardType = parseRewardType(requireField(row, "RewardType", rowId), rowId),
+			RewardValue = parseNumber(requireField(row, "RewardValue", rowId), "RewardValue", rowId),
+			desc = row.desc or "",
 		}
 	end
 

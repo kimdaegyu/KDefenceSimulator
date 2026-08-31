@@ -136,7 +136,7 @@ local LocalizationKeys = {
 			LeftMenu = {
 				Achievement = "UI.LeftMenu.Achievement",
 				Deck = "UI.LeftMenu.Deck",
-				Shop = "UI.LeftMenu.Shop",
+				Pass = "UI.LeftMenu.Pass",
 			},
 			Placement = {
 				Cancel = "UI.Placement.Cancel",

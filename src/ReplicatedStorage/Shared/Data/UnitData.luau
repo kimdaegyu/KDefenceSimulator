@@ -30,6 +30,8 @@ export type UnitStats = {
 	DamageType: Enums.DamageType,
 	-- 발사체 광역 데미지 범위. DamageType=Single 이면 0
 	ProjectileDamageRange: number,
+	UnitAcquisitionType: Enums.UnitAcquisitionType,
+	Price: number,
 }
 
 local UnitData = {}
