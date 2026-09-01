@@ -24,6 +24,7 @@ local DATA_INSTANCES = {
 	Achievement = "AchievementDataSheet",
 	Pass = "PassDataSheet",
 	Reward = "RewardDataSheet",
+	Aura = "AuraDataSheet",
 }
 
 local LOAD_TIMEOUT = 10
@@ -671,6 +672,30 @@ function DataLoader.loadRewardRows(): { [number]: {
 	end
 
 	return rewards
+end
+
+function DataLoader.loadAuraRows(): { [string]: {
+	NameKey: string,
+	ColorHex: string,
+	OpenPower: number,
+	DescKey: string,
+} }
+	local csvContent = getCsvContent(DATA_INSTANCES.Aura)
+	local parsedRows = CsvParser.parse(csvContent)
+	local auras = {}
+
+	for _, row in parsedRows do
+		local id = requireField(row, "Id", "unknown")
+
+		auras[id] = {
+			NameKey = requireField(row, "NameKey", id),
+			ColorHex = requireField(row, "ColorHex", id),
+			OpenPower = parsePositiveInteger(requireField(row, "OpenPower", id), "OpenPower", id),
+			DescKey = requireField(row, "DescKey", id),
+		}
+	end
+
+	return auras
 end
 
 return DataLoader

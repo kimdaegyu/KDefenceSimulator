@@ -7,6 +7,7 @@ Id,NameKey,DescKey,IconDesc,MinCount,MaxCount
 13,Item.ShardTicket.Epic.Name,Item.ShardTicket.Epic.Desc,Epic 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,9999
 14,Item.ShardTicket.Legendary.Name,Item.ShardTicket.Legendary.Desc,Legendary 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,9999
 15,Item.ShardTicket.Champion.Name,Item.ShardTicket.Champion.Desc,Champion 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,9999
+16,Item.AuraShard.Name,Item.AuraShard.Desc,오오라 조각,0,9999
 10001,,,단순한 Tower Icon,0,0
 10002,,,단순한 빠르게 뛰는 모션 Icon,0,0
 10003,,,보상 상장 Icon 1단계 ,0,0
@@ -24,3 +25,7 @@ Id,NameKey,DescKey,IconDesc,MinCount,MaxCount
 10015,,,단색 단순한 Tower Icon (10001 단색 버전),0,0
 10016,,,단색 Energy Icon (10009 단색 버전),0,0
 10017,,,경험치 Icon (Exp 스펠링을 단순하게 디자인),0,0
+10018,,,공격력 증가 붉은색 오오라,0,0
+10019,,,공격속도 증가 하얀색 오오라,0,0
+10020,,,방어력 증가 파란색 오오라,0,0
+10021,,,체력 회복 녹색 오오라,0,0

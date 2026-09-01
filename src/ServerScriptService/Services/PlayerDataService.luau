@@ -64,6 +64,7 @@ local sessions: { [Player]: Session } = {}
 local openingPlayers: { [Player]: boolean } = {}
 local syncRemote: RemoteEvent? = nil
 local isRunning = false
+local applyDefaultAuraOnLoad = false
 
 local function getDocumentStore(): DocumentService.DocumentStore<PlayerData>
 	local existing = documentStore
@@ -164,6 +165,15 @@ end
 
 function PlayerDataService.isLoaded(player: Player): boolean
 	return sessions[player] ~= nil
+end
+
+--[[
+	Lobby Place 에서 PlayerDataService.init() 호출 전에 true 로 설정합니다.
+	Studio 미발행 Place 는 game.PlaceId 가 Constants.PlaceId.Lobby 와 달라질 수 있어
+	PlaceId 대신 LobbyInit 에서 명시적으로 켭니다.
+]]
+function PlayerDataService.setApplyDefaultAuraOnLoad(enabled: boolean)
+	applyDefaultAuraOnLoad = enabled
 end
 
 --[[
@@ -298,6 +308,38 @@ local function applyLoginStamp(player: Player)
 	end)
 end
 
+local function shouldApplyDefaultAura(): boolean
+	return applyDefaultAuraOnLoad
+end
+
+--[[
+	Lobby 진입 후 데이터 로드가 끝났을 때, 오오라가 한 번도 설정되지 않은 유저에게
+	기본 Power / Type 을 문서 캐시에 반영합니다. 세션 등록 전에 호출해
+	FetchPlayerData 가 보정 전 값을 돌려주지 않도록 합니다.
+]]
+local function applyDefaultAuraToDocument(document: Document)
+	if not shouldApplyDefaultAura() then
+		return
+	end
+
+	local draft = PlayerDataSchema.reconcile(document:GetCache())
+	if not PlayerDataSchema.applyDefaultAuraIfUnset(draft) then
+		return
+	end
+
+	document:SetCache(PlayerDataSchema.reconcile(draft))
+end
+
+local function applyDefaultAura(player: Player)
+	if not shouldApplyDefaultAura() then
+		return
+	end
+
+	PlayerDataService.update(player, function(draft)
+		PlayerDataSchema.applyDefaultAuraIfUnset(draft)
+	end)
+end
+
 local function openDocument(player: Player): (Document?, string?)
 	local document = getDocumentStore():GetDocument(tostring(player.UserId))
 
@@ -340,11 +382,15 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 
+	applyDefaultAuraToDocument(document)
+
 	sessions[player] = {
 		Player = player,
 		Document = document,
 		Saving = false,
 	}
+
+	applyDefaultAura(player)
 
 	-- update() 가 클라이언트 동기화까지 처리하므로 별도 초기 전송은 필요 없습니다.
 	applyStarterContent(player)

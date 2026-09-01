@@ -9,11 +9,21 @@ Area.Area6.Name,Area.Area6.Name,,,Area.Area6.Name
 Area.Area7.Name,Area.Area7.Name,,,Area.Area7.Name
 Area.Area8.Name,Area.Area8.Name,,,Area.Area8.Name
 Area.Area9.Name,Area.Area9.Name,,,Area.Area9.Name
+Aura.AttackBonus.Desc,Aura.AttackBonus.Desc,,,Aura.AttackBonus.Desc
+Aura.AttackBonus.Name,Aura.AttackBonus.Name,,,Aura.AttackBonus.Name
+Aura.AttackSpeedBonus.Desc,Aura.AttackSpeedBonus.Desc,,,Aura.AttackSpeedBonus.Desc
+Aura.AttackSpeedBonus.Name,Aura.AttackSpeedBonus.Name,,,Aura.AttackSpeedBonus.Name
+Aura.DamageReduction.Desc,Aura.DamageReduction.Desc,,,Aura.DamageReduction.Desc
+Aura.DamageReduction.Name,Aura.DamageReduction.Name,,,Aura.DamageReduction.Name
+Aura.HealthRegen.Desc,Aura.HealthRegen.Desc,,,Aura.HealthRegen.Desc
+Aura.HealthRegen.Name,Aura.HealthRegen.Name,,,Aura.HealthRegen.Name
 Grade.Champion.Name,Grade.Champion.Name,,,챔피언
 Grade.Common.Name,Common,Grade display name,,일반
 Grade.Epic.Name,Epic,Grade display name,,영웅
 Grade.Legendary.Name,Legendary,Grade display name,,전설
 Grade.Rare.Name,Rare,Grade display name,,희귀
+Item.AuraShard.Desc,Item.AuraShard.Desc,,,Item.AuraShard.Desc
+Item.AuraShard.Name,Item.AuraShard.Name,,,Item.AuraShard.Name
 Item.Gold.Desc,Standard currency for shop purchases and unit level up,Item description,,일반적인 게임 재화. 상점 상품 구입 및 유닛 레벨업에 사용합니다.
 Item.Gold.Name,Gold,Item display name,,골드
 Item.Ruby.Desc,Premium currency for shop purchases and selected unit shards,Item description,,특수 게임 재화. 상점 상품 구입 및 지정된 유닛 조각 구입에 사용합니다.

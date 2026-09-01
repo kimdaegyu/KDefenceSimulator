@@ -18,6 +18,7 @@ require(Controllers:WaitForChild("AreaEntryUIController")).init()
 require(Controllers:WaitForChild("AreaPadController")).init()
 require(Controllers:WaitForChild("MainDeckUIController")).init()
 require(Controllers:WaitForChild("LeftMenuUIController")).init()
+require(Controllers:WaitForChild("AuraUIController")).init()
 
 local currentTime = TimeUtil.getCurrentTimeKst()
 print(`[Lobby]^_^ Client loaded at {currentTime.iso} (unix: {currentTime.unix})`)

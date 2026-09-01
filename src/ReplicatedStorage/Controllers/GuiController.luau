@@ -10,7 +10,7 @@
 local Players = game:GetService("Players")
 
 export type GuiScreen = "MainDeck" | "AreaEntry" | "Shop" | "Deck" | "Achievement"
-export type MainDeckContentSection = "MainDeckUI" | "LeftMenuUI"
+export type MainDeckContentSection = "MainDeckUI" | "LeftMenuUI" | "AuraUI"
 
 type ScreenGuiConfig = {
 	screenGuiName: string,
@@ -40,6 +40,7 @@ local OVERLAY_SCREENS: { GuiScreen } = {
 local MAIN_DECK_CONTENT_SECTIONS: { MainDeckContentSection } = {
 	"MainDeckUI",
 	"LeftMenuUI",
+	"AuraUI",
 }
 
 local GuiController = {}

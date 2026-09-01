@@ -7,6 +7,10 @@
 	Id 를 키로 쓰는 맵은 모두 문자열 키로 정의합니다.
 ]]
 
+local Enums = require(script.Parent.Enums)
+
+export type AuraType = Enums.AuraType
+
 -- Id 를 문자열 키로 쓰는 맵. 예) RewardIds["10101"] = 2 (10101 보상 2개 보유)
 export type CountMap = { [string]: number }
 export type FlagMap = { [string]: boolean }
@@ -14,6 +18,10 @@ export type FlagMap = { [string]: boolean }
 export type AccountData = {
 	-- 장착한 타이틀 ID. 0 이면 미장착
 	EquippedTitle: number,
+	-- 오오라 파워. 0 이면 미설정(Lobby 최초 진입 시 1 로 보정)
+	AuraPower: number,
+	-- 활성화된 오오라 타입
+	AuraType: AuraType,
 	-- 아직 수령하지 않은 보상들
 	RewardIds: CountMap,
 	-- 오늘 수령한 일일 보상. 키는 RewardDataSheet.Id. LastDailyReset 이 UTC 날짜와 다를 때 비워집니다
@@ -29,6 +37,7 @@ export type AccountData = {
 export type ItemsData = {
 	Gold: number,
 	Ruby: number,
+	AuraShard: number,
 	CommonShardTicket: number,
 	RareShardTicket: number,
 	EpicShardTicket: number,
@@ -404,6 +413,8 @@ function PlayerDataSchema.createDefault(): PlayerData
 		Version = PlayerDataSchema.VERSION,
 		Account = {
 			EquippedTitle = 0,
+			AuraPower = 0,
+			AuraType = Enums.AuraType.HealthRegen,
 			RewardIds = {},
 			DailyClaimedRewards = {},
 			LastDailyReset = 0,
@@ -414,6 +425,7 @@ function PlayerDataSchema.createDefault(): PlayerData
 		Items = {
 			Gold = 0,
 			Ruby = 0,
+			AuraShard = 0,
 			CommonShardTicket = 0,
 			RareShardTicket = 0,
 			EpicShardTicket = 0,
@@ -475,6 +487,14 @@ local function toBoolean(value: any, fallback: boolean): boolean
 	end
 
 	return value
+end
+
+local function toAuraType(value: any, fallback: AuraType): AuraType
+	if typeof(value) ~= "string" then
+		return fallback
+	end
+
+	return Enums.parseAuraType(value) or fallback
 end
 
 local function toTable(value: any): { [any]: any }
@@ -667,6 +687,8 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 		Version = PlayerDataSchema.VERSION,
 		Account = {
 			EquippedTitle = math.max(toInteger(account.EquippedTitle, defaults.Account.EquippedTitle), 0),
+			AuraPower = math.max(toInteger(account.AuraPower, defaults.Account.AuraPower), 0),
+			AuraType = toAuraType(account.AuraType, defaults.Account.AuraType),
 			RewardIds = toCountMap(account.RewardIds),
 			DailyClaimedRewards = toCountMap(account.DailyClaimedRewards),
 			LastDailyReset = math.max(toInteger(account.LastDailyReset, defaults.Account.LastDailyReset), 0),
@@ -677,6 +699,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 		Items = {
 			Gold = math.max(toInteger(items.Gold, defaults.Items.Gold), 0),
 			Ruby = math.max(toInteger(items.Ruby, defaults.Items.Ruby), 0),
+			AuraShard = math.max(toInteger(items.AuraShard, defaults.Items.AuraShard), 0),
 			CommonShardTicket = math.max(toInteger(items.CommonShardTicket, defaults.Items.CommonShardTicket), 0),
 			RareShardTicket = math.max(toInteger(items.RareShardTicket, defaults.Items.RareShardTicket), 0),
 			EpicShardTicket = math.max(toInteger(items.EpicShardTicket, defaults.Items.EpicShardTicket), 0),
@@ -709,6 +732,20 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 		},
 		Deck = toDeckData(source.Deck, defaults.Deck),
 	}
+end
+
+--[[
+	Account.AuraPower 가 0 이거나 reconcile 이후 값이 없을 때 기본 오오라를 부여합니다.
+	Lobby 진입 후 데이터 로드 직후 PlayerDataService 에서 호출합니다.
+]]
+function PlayerDataSchema.applyDefaultAuraIfUnset(data: PlayerData): boolean
+	if data.Account.AuraPower > 0 then
+		return false
+	end
+
+	data.Account.AuraPower = 1
+	data.Account.AuraType = Enums.AuraType.HealthRegen
+	return true
 end
 
 --[[

@@ -15,6 +15,7 @@ local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local AreaTeleportService = require(Services:WaitForChild("AreaTeleportService"))
 
+PlayerDataService.setApplyDefaultAuraOnLoad(true)
 PlayerDataService.init()
 AreaTeleportService.init()
 

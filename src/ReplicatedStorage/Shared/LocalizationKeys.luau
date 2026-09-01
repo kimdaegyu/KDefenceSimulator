@@ -38,6 +38,24 @@ local LocalizationKeys = {
 				Name = "Area.Area9.Name",
 			},
 		},
+		Aura = {
+			AttackBonus = {
+				Desc = "Aura.AttackBonus.Desc",
+				Name = "Aura.AttackBonus.Name",
+			},
+			AttackSpeedBonus = {
+				Desc = "Aura.AttackSpeedBonus.Desc",
+				Name = "Aura.AttackSpeedBonus.Name",
+			},
+			DamageReduction = {
+				Desc = "Aura.DamageReduction.Desc",
+				Name = "Aura.DamageReduction.Name",
+			},
+			HealthRegen = {
+				Desc = "Aura.HealthRegen.Desc",
+				Name = "Aura.HealthRegen.Name",
+			},
+		},
 		Grade = {
 			Champion = {
 				Name = "Grade.Champion.Name",
@@ -56,6 +74,10 @@ local LocalizationKeys = {
 			},
 		},
 		Item = {
+			AuraShard = {
+				Desc = "Item.AuraShard.Desc",
+				Name = "Item.AuraShard.Name",
+			},
 			Gold = {
 				Desc = "Item.Gold.Desc",
 				Name = "Item.Gold.Name",
