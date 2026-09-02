@@ -168,9 +168,9 @@ function PlayerDataService.isLoaded(player: Player): boolean
 end
 
 --[[
-	Lobby Place 에서 PlayerDataService.init() 호출 전에 true 로 설정합니다.
+	Lobby·Game Place 에서 PlayerDataService.init() 호출 전에 true 로 설정합니다.
 	Studio 미발행 Place 는 game.PlaceId 가 Constants.PlaceId.Lobby 와 달라질 수 있어
-	PlaceId 대신 LobbyInit 에서 명시적으로 켭니다.
+	PlaceId 대신 각 Place Init/GameManager 에서 명시적으로 켭니다.
 ]]
 function PlayerDataService.setApplyDefaultAuraOnLoad(enabled: boolean)
 	applyDefaultAuraOnLoad = enabled

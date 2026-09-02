@@ -25,6 +25,7 @@ local DATA_INSTANCES = {
 	Pass = "PassDataSheet",
 	Reward = "RewardDataSheet",
 	Aura = "AuraDataSheet",
+	AuraPower = "AuraPowerDataSheet",
 }
 
 local LOAD_TIMEOUT = 10
@@ -696,6 +697,41 @@ function DataLoader.loadAuraRows(): { [string]: {
 	end
 
 	return auras
+end
+
+function DataLoader.loadAuraPowerRows(): { [number]: {
+	ReqShard: number,
+	PowerUpGold: number,
+	Radius: number,
+	AttackBonus: number,
+	AttackSpeedBonus: number,
+	DamageReduction: number,
+	HealthRegen: number,
+} }
+	local csvContent = getCsvContent(DATA_INSTANCES.AuraPower)
+	local parsedRows = CsvParser.parse(csvContent)
+	local auraPowers = {}
+
+	for _, row in parsedRows do
+		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+
+		auraPowers[id] = {
+			ReqShard = parseNonNegative(requireField(row, "ReqShard", rowId), "ReqShard", rowId),
+			PowerUpGold = parseNonNegative(requireField(row, "PowerUpGold", rowId), "PowerUpGold", rowId),
+			Radius = parseNonNegative(requireField(row, "Radius", rowId), "Radius", rowId),
+			AttackBonus = parseNonNegative(requireField(row, "AttackBonus", rowId), "AttackBonus", rowId),
+			AttackSpeedBonus = parseNonNegative(
+				requireField(row, "AttackSpeedBonus", rowId),
+				"AttackSpeedBonus",
+				rowId
+			),
+			DamageReduction = parseNonNegative(requireField(row, "DamageReduction", rowId), "DamageReduction", rowId),
+			HealthRegen = parseNonNegative(requireField(row, "HealthRegen", rowId), "HealthRegen", rowId),
+		}
+	end
+
+	return auraPowers
 end
 
 return DataLoader

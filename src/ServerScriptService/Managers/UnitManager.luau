@@ -42,8 +42,12 @@ export type SpawnedUnit = {
 	Position: Vector3,
 	Health: number,
 	MaxHealth: number,
-	-- Level 배율이 적용된 공격력
+	-- Level 배율만 적용된 기본 스탯. 오오라는 항상 이 값을 기준으로 다시 계산합니다.
+	BaseDamage: number,
+	BaseFireRate: number,
+	-- 오오라가 반영된 런타임 스탯
 	Damage: number,
+	DamageReduction: number,
 	Level: number,
 	MoveType: Enums.MoveType?,
 	TeamType: Enums.TeamType?,
@@ -174,8 +178,25 @@ end
 
 function UnitManager.setFireRate(unit: SpawnedUnit, fireRate: number)
 	unit.FireRate = math.max(0.05, fireRate)
+	if unit.Model ~= nil then
+		unit.Model:SetAttribute("FireRate", unit.FireRate)
+	end
 	if unit.State == Enums.UnitState.Attacking and unit.Model ~= nil then
 		unit.Model:SetAttribute("AttackDuration", unit.FireRate)
+	end
+end
+
+function UnitManager.setDamage(unit: SpawnedUnit, damage: number)
+	unit.Damage = math.max(0, math.ceil(damage))
+	if unit.Model ~= nil then
+		unit.Model:SetAttribute("Damage", unit.Damage)
+	end
+end
+
+function UnitManager.setDamageReduction(unit: SpawnedUnit, percent: number)
+	unit.DamageReduction = math.max(0, percent)
+	if unit.Model ~= nil then
+		unit.Model:SetAttribute("DamageReduction", unit.DamageReduction)
 	end
 end
 
@@ -283,7 +304,10 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		Position = params.Position,
 		Health = maxHealth,
 		MaxHealth = maxHealth,
+		BaseDamage = damage,
+		BaseFireRate = if unitStats ~= nil then unitStats.FireRate else 1,
 		Damage = damage,
+		DamageReduction = 0,
 		Level = level,
 		MoveType = moveType,
 		TeamType = params.TeamType,
@@ -305,6 +329,9 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		model:SetAttribute("UnitLevel", level)
 		model:SetAttribute("Health", maxHealth)
 		model:SetAttribute("MaxHealth", maxHealth)
+		model:SetAttribute("Damage", damage)
+		model:SetAttribute("FireRate", spawnedUnit.FireRate)
+		model:SetAttribute("DamageReduction", 0)
 		model:SetAttribute("MoveSpeed", moveSpeed)
 		model:SetAttribute("IsLanded", spawnedUnit.IsLanded)
 		if moveType ~= nil then

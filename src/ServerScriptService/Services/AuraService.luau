@@ -1,0 +1,299 @@
+--!strict
+--[[
+	AuraService (Server)
+	역할: 오오라 타입 교체 요청을 검증하고, 1초마다 범위 내 아군 유닛의
+	      오오라 버프를 기본 스탯 기준으로 갱신합니다.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Data = Shared:WaitForChild("Data")
+local Util = Shared:WaitForChild("Util")
+local Enums = require(Shared:WaitForChild("Enums"))
+local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
+local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
+
+local Managers = ServerScriptService:WaitForChild("Managers")
+local Services = ServerScriptService:WaitForChild("Services")
+local UnitManager = require(Managers:WaitForChild("UnitManager"))
+local AuraAttributeService = require(Services:WaitForChild("AuraAttributeService"))
+local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+
+export type PlayerData = PlayerDataSchema.PlayerData
+
+local REMOTE_FOLDER_NAME = "AuraRemotes"
+local SET_AURA_TYPE_REMOTE_NAME = "SetAuraType"
+local REQUEST_COOLDOWN_SECONDS = 0.15
+local BUFF_TICK_SECONDS = 1
+local MATCH_STATE_NAME = "MatchState"
+
+type ActiveAura = {
+	Position: Vector3,
+	Radius: number,
+	AuraType: Enums.AuraType,
+	AuraPower: number,
+	TeamType: Enums.TeamType,
+}
+
+type BestPowersByType = { [string]: number }
+
+local AuraService = {}
+
+local lastRequestAt: { [Player]: number } = {}
+local isInitialized = false
+
+local function isMatchAuraActive(): boolean
+	local matchState = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
+	if matchState == nil or not matchState:IsA("Folder") then
+		return false
+	end
+
+	local phase = matchState:GetAttribute("MatchPhase")
+	return phase == Enums.MatchPhase.Preparation or phase == Enums.MatchPhase.Playing
+end
+
+local function isTower(unit: UnitManager.SpawnedUnit): boolean
+	return unit.MoveType == Enums.MoveType.Base or unit.MoveType == Enums.MoveType.Fix
+end
+
+local function isWithinRadiusXZ(a: Vector3, b: Vector3, radius: number): boolean
+	local dx = a.X - b.X
+	local dz = a.Z - b.Z
+	return dx * dx + dz * dz <= radius * radius
+end
+
+local function ensureRemoteFolder(): Folder
+	local existing = ReplicatedStorage:FindFirstChild(REMOTE_FOLDER_NAME)
+	if existing ~= nil and existing:IsA("Folder") then
+		return existing
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = REMOTE_FOLDER_NAME
+	folder.Parent = ReplicatedStorage
+
+	return folder
+end
+
+local function ensureSetAuraTypeRemote(): RemoteEvent
+	local folder = ensureRemoteFolder()
+
+	local existing = folder:FindFirstChild(SET_AURA_TYPE_REMOTE_NAME)
+	if existing ~= nil then
+		assert(existing:IsA("RemoteEvent"), `{SET_AURA_TYPE_REMOTE_NAME} must be a RemoteEvent`)
+		return existing
+	end
+
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = SET_AURA_TYPE_REMOTE_NAME
+	remote.Parent = folder
+
+	return remote
+end
+
+local function collectActiveAuras(): { ActiveAura }
+	local activeAuras: { ActiveAura } = {}
+
+	if not isMatchAuraActive() then
+		return activeAuras
+	end
+
+	for _, player in Players:GetPlayers() do
+		local data = PlayerDataService.get(player)
+		if data == nil then
+			continue
+		end
+
+		local auraPower = data.Account.AuraPower
+		local powerStats = AuraPowerData.getAuraPower(auraPower)
+		local teamTypeValue = player:GetAttribute("TeamType")
+		local teamType = if typeof(teamTypeValue) == "string" then Enums.parseTeamType(teamTypeValue) else nil
+		local character = player.Character
+		local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
+
+		if
+			powerStats == nil
+			or powerStats.Radius <= 0
+			or teamType == nil
+			or root == nil
+			or not root:IsA("BasePart")
+		then
+			continue
+		end
+
+		table.insert(activeAuras, {
+			Position = root.Position,
+			Radius = powerStats.Radius,
+			AuraType = data.Account.AuraType,
+			AuraPower = auraPower,
+			TeamType = teamType,
+		})
+	end
+
+	return activeAuras
+end
+
+local function setRuntimeStats(
+	unit: UnitManager.SpawnedUnit,
+	damage: number,
+	fireRate: number,
+	damageReduction: number
+)
+	if unit.Damage ~= damage then
+		UnitManager.setDamage(unit, damage)
+	end
+	if unit.FireRate ~= fireRate then
+		UnitManager.setFireRate(unit, fireRate)
+	end
+	if unit.DamageReduction ~= damageReduction then
+		UnitManager.setDamageReduction(unit, damageReduction)
+	end
+end
+
+local function applyBestAuras(unit: UnitManager.SpawnedUnit, bestPowers: BestPowersByType?)
+	local damage = unit.BaseDamage
+	local fireRate = unit.BaseFireRate
+	local damageReduction = 0
+
+	if bestPowers ~= nil then
+		local attackPower = bestPowers[Enums.AuraType.AttackBonus]
+		if attackPower ~= nil then
+			local percent = AuraPowerUtil.getAuraTypeValue(attackPower, Enums.AuraType.AttackBonus)
+			damage = AuraPowerUtil.applyAttackBonus(unit.BaseDamage, percent)
+		end
+
+		local attackSpeedPower = bestPowers[Enums.AuraType.AttackSpeedBonus]
+		if attackSpeedPower ~= nil then
+			local percent = AuraPowerUtil.getAuraTypeValue(attackSpeedPower, Enums.AuraType.AttackSpeedBonus)
+			fireRate = AuraPowerUtil.applyAttackSpeedBonus(unit.BaseFireRate, percent)
+		end
+
+		local reductionPower = bestPowers[Enums.AuraType.DamageReduction]
+		if reductionPower ~= nil then
+			damageReduction = AuraPowerUtil.getAuraTypeValue(reductionPower, Enums.AuraType.DamageReduction)
+		end
+
+		local regenPower = bestPowers[Enums.AuraType.HealthRegen]
+		if regenPower ~= nil and unit.Health > 0 and unit.Health < unit.MaxHealth then
+			local percent = AuraPowerUtil.getAuraTypeValue(regenPower, Enums.AuraType.HealthRegen)
+			local heal = AuraPowerUtil.calculateHeal(unit.MaxHealth, percent)
+			if heal > 0 then
+				unit.Health = math.min(unit.MaxHealth, unit.Health + heal)
+				UnitManager.syncModelHealth(unit)
+			end
+		end
+	end
+
+	setRuntimeStats(unit, damage, fireRate, damageReduction)
+end
+
+function AuraService.refreshBuffs()
+	local activeAuras = collectActiveAuras()
+
+	for _, unit in UnitManager.AliveUnits do
+		local bestPowers: BestPowersByType? = nil
+
+		if
+			not isTower(unit)
+			and unit.TeamType ~= nil
+			and unit.Health > 0
+			and unit.State ~= Enums.UnitState.Dead
+		then
+			for _, aura in activeAuras do
+				if
+					aura.TeamType == unit.TeamType
+					and isWithinRadiusXZ(aura.Position, unit.Position, aura.Radius)
+				then
+					if bestPowers == nil then
+						bestPowers = {}
+					end
+
+					local currentPower = bestPowers[aura.AuraType]
+					if currentPower == nil or aura.AuraPower > currentPower then
+						bestPowers[aura.AuraType] = aura.AuraPower
+					end
+				end
+			end
+		end
+
+		applyBestAuras(unit, bestPowers)
+	end
+end
+
+local function runBuffLoop()
+	while isInitialized do
+		AuraService.refreshBuffs()
+		task.wait(BUFF_TICK_SECONDS)
+	end
+end
+
+local function trySetAuraType(player: Player, auraTypeValue: unknown): boolean
+	if typeof(auraTypeValue) ~= "string" then
+		return false
+	end
+
+	local auraType = Enums.parseAuraType(auraTypeValue)
+	if auraType == nil then
+		return false
+	end
+
+	local data = PlayerDataService.get(player)
+	if data == nil then
+		return false
+	end
+
+	local auraPower = data.Account.AuraPower
+	if not AuraPowerUtil.isAuraTypeAvailable(auraPower, auraType) then
+		return false
+	end
+
+	if data.Account.AuraType == auraType then
+		AuraAttributeService.sync(player, data)
+		return true
+	end
+
+	local updated = PlayerDataService.update(player, function(draft)
+		draft.Account.AuraType = auraType
+	end)
+
+	if updated == nil then
+		return false
+	end
+
+	AuraAttributeService.sync(player, updated)
+	return true
+end
+
+function AuraService.init()
+	if isInitialized then
+		return
+	end
+
+	isInitialized = true
+
+	AuraAttributeService.init()
+
+	local setAuraTypeRemote = ensureSetAuraTypeRemote()
+	setAuraTypeRemote.OnServerEvent:Connect(function(player: Player, auraTypeValue: unknown)
+		local now = os.clock()
+		local previous = lastRequestAt[player]
+		if previous ~= nil and now - previous < REQUEST_COOLDOWN_SECONDS then
+			return
+		end
+		lastRequestAt[player] = now
+
+		trySetAuraType(player, auraTypeValue)
+	end)
+
+	Players.PlayerRemoving:Connect(function(player: Player)
+		lastRequestAt[player] = nil
+	end)
+
+	task.spawn(runBuffLoop)
+end
+
+return AuraService

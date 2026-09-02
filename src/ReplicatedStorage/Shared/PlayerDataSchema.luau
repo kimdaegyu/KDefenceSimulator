@@ -736,7 +736,7 @@ end
 
 --[[
 	Account.AuraPower 가 0 이거나 reconcile 이후 값이 없을 때 기본 오오라를 부여합니다.
-	Lobby 진입 후 데이터 로드 직후 PlayerDataService 에서 호출합니다.
+	Lobby·Game Place 진입 후 데이터 로드 직후 PlayerDataService 에서 호출합니다.
 ]]
 function PlayerDataSchema.applyDefaultAuraIfUnset(data: PlayerData): boolean
 	if data.Account.AuraPower > 0 then

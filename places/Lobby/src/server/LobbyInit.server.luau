@@ -14,9 +14,14 @@ local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local AreaTeleportService = require(Services:WaitForChild("AreaTeleportService"))
+local AuraAttributeService = require(Services:WaitForChild("AuraAttributeService"))
+local StudioCheatService = require(Services:WaitForChild("StudioCheatService"))
 
 PlayerDataService.setApplyDefaultAuraOnLoad(true)
 PlayerDataService.init()
+StudioCheatService.init()
+-- Lobby 에는 버프 대상 유닛이 없어 AuraService 대신 Attribute 동기화만 켭니다.
+AuraAttributeService.init()
 AreaTeleportService.init()
 
 local currentTime = TimeUtil.getCurrentTimeKst()

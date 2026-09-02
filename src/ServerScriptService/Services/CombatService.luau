@@ -30,6 +30,7 @@ local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
+local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
@@ -307,7 +308,8 @@ function CombatService.getUnitDamage(unitType: number, level: number?): number?
 end
 
 local function dealDamageToUnit(target: UnitManager.SpawnedUnit, amount: number, attackerId: number)
-	local applied = CombatService.calculateDamage(amount, nil)
+	local rawDamage = CombatService.calculateDamage(amount, nil)
+	local applied = AuraPowerUtil.applyDamageReduction(rawDamage, target.DamageReduction)
 	local newHealth, isDead = CombatService.applyDamage(target.Id, applied, target.Health)
 	target.Health = newHealth
 	UnitManager.syncModelHealth(target)
