@@ -53,6 +53,42 @@ function AuraPowerUtil.isAuraTypeAvailable(auraPower: number, auraType: AuraType
 	return AuraPowerUtil.getAuraTypeValue(auraPower, auraType) > 0
 end
 
+function AuraPowerUtil.getMinAuraPowerForType(auraType: AuraType): number?
+	for _, auraPowerId in AuraPowerData.getAllIds() do
+		if AuraPowerUtil.getAuraTypeValue(auraPowerId, auraType) > 0 then
+			return auraPowerId
+		end
+	end
+
+	return nil
+end
+
+function AuraPowerUtil.hasInsufficientPowerUpResources(auraPower: number, auraShard: number, gold: number): boolean
+	local powerStats = AuraPowerData.getAuraPower(auraPower)
+	if powerStats == nil then
+		return true
+	end
+
+	return auraShard < powerStats.ReqShard or gold < powerStats.PowerUpGold
+end
+
+function AuraPowerUtil.canPowerUp(auraPower: number, auraShard: number, gold: number): boolean
+	local powerStats = AuraPowerData.getAuraPower(auraPower)
+	if powerStats == nil then
+		return false
+	end
+
+	if powerStats.ReqShard <= 0 then
+		return false
+	end
+
+	if AuraPowerUtil.hasInsufficientPowerUpResources(auraPower, auraShard, gold) then
+		return false
+	end
+
+	return AuraPowerData.getAuraPower(auraPower + 1) ~= nil
+end
+
 -- 모든 오오라 계산은 현재값이 아닌 기본값을 기준으로 하며,
 -- 퍼센트로 계산된 변화량을 먼저 올림한 뒤 정수로 적용합니다.
 function AuraPowerUtil.applyAttackBonus(baseDamage: number, percent: number): number

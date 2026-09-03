@@ -10,13 +10,13 @@ Area.Area7.Name,Area.Area7.Name,,,Area.Area7.Name
 Area.Area8.Name,Area.Area8.Name,,,Area.Area8.Name
 Area.Area9.Name,Area.Area9.Name,,,Area.Area9.Name
 Aura.AttackBonus.Desc,Aura.AttackBonus.Desc,,,Aura.AttackBonus.Desc
-Aura.AttackBonus.Name,Aura.AttackBonus.Name,,,Aura.AttackBonus.Name
+Aura.AttackBonus.Name,Attack Bonus,Aura type name,,공격력 보너스
 Aura.AttackSpeedBonus.Desc,Aura.AttackSpeedBonus.Desc,,,Aura.AttackSpeedBonus.Desc
-Aura.AttackSpeedBonus.Name,Aura.AttackSpeedBonus.Name,,,Aura.AttackSpeedBonus.Name
+Aura.AttackSpeedBonus.Name,Attack Speed Bonus,Aura type name,,공격 속도 보너스
 Aura.DamageReduction.Desc,Aura.DamageReduction.Desc,,,Aura.DamageReduction.Desc
-Aura.DamageReduction.Name,Aura.DamageReduction.Name,,,Aura.DamageReduction.Name
+Aura.DamageReduction.Name,Damage Reduction,Aura type name,,피해 감소
 Aura.HealthRegen.Desc,Aura.HealthRegen.Desc,,,Aura.HealthRegen.Desc
-Aura.HealthRegen.Name,Aura.HealthRegen.Name,,,Aura.HealthRegen.Name
+Aura.HealthRegen.Name,Health Regen,Aura type name,,체력 재생
 Grade.Champion.Name,Grade.Champion.Name,,,챔피언
 Grade.Common.Name,Common,Grade display name,,일반
 Grade.Epic.Name,Epic,Grade display name,,영웅
@@ -68,6 +68,9 @@ UI.HUD.Wave,Wave,HUD wave label,,웨이브
 UI.LeftMenu.Achievement,Achievement,Left menu achievement button,,업적
 UI.LeftMenu.Deck,Deck,Left menu deck button,,덱
 UI.LeftMenu.Pass,Pass,Left menu pass button,,패스
+UI.Aura.Title,Aura,Aura gui title,,오오라
+UI.Aura.Radius,Radius,Aura list radius column,,범위
+UI.Aura.Activate,Activate,Aura type unlock label,,활성화
 UI.Placement.Cancel,Press Esc to cancel,Placement hint,,Esc 키로 취소
 UI.Result.Confirm,OK,Match result confirm button,,확인
 UI.Result.Defeated,Defeated,Match defeat title,,Defeated

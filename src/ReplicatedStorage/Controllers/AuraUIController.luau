@@ -80,6 +80,9 @@ local function bindAuraUI(playerGui: PlayerGui, binding: AuraBinding): boolean
 
 	if binding.markMainDeckReady then
 		GuiController.markMainDeckSectionReady("AuraUI")
+		refs.Button.Activated:Connect(function()
+			GuiController.showAura()
+		end)
 	end
 
 	return true

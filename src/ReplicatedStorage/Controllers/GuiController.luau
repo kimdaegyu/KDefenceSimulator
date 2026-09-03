@@ -2,14 +2,14 @@
 --[[
 	GuiController (Client)
 	역할: 로비 ScreenGui 표시 상태를 중앙에서 관리합니다.
-	      평상시 MainDeckScreenGui 를 표시하고, StageEntry·Shop·Deck·Achievement 등
+	      평상시 MainDeckScreenGui 를 표시하고, StageEntry·Shop·Deck·Achievement·Aura 등
 	      오버레이 화면 활성화 시 MainDeckScreenGui 를 숨긴 뒤 해당 화면을 표시합니다.
 	      MainDeckScreenGui 는 PlayerData·UI 바인딩이 끝난 뒤에만 표시합니다.
 ]]
 
 local Players = game:GetService("Players")
 
-export type GuiScreen = "MainDeck" | "AreaEntry" | "Shop" | "Deck" | "Achievement"
+export type GuiScreen = "MainDeck" | "AreaEntry" | "Shop" | "Deck" | "Achievement" | "Aura"
 export type MainDeckContentSection = "MainDeckUI" | "LeftMenuUI" | "AuraUI"
 
 type ScreenGuiConfig = {
@@ -28,6 +28,7 @@ local SCREEN_CONFIG: { [GuiScreen]: ScreenGuiConfig } = {
 	Shop = { screenGuiName = "ShopGui", hidesMainDeck = true },
 	Deck = { screenGuiName = "DeckGui", hidesMainDeck = true },
 	Achievement = { screenGuiName = "AchievementGui", hidesMainDeck = true },
+	Aura = { screenGuiName = "AuraGui", hidesMainDeck = true },
 }
 
 local OVERLAY_SCREENS: { GuiScreen } = {
@@ -35,6 +36,7 @@ local OVERLAY_SCREENS: { GuiScreen } = {
 	"Shop",
 	"Deck",
 	"Achievement",
+	"Aura",
 }
 
 local MAIN_DECK_CONTENT_SECTIONS: { MainDeckContentSection } = {
@@ -287,6 +289,10 @@ end
 
 function GuiController.showAchievement(): boolean
 	return GuiController.show("Achievement")
+end
+
+function GuiController.showAura(): boolean
+	return GuiController.show("Aura")
 end
 
 function GuiController.init()

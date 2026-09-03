@@ -29,4 +29,15 @@ function AuraPowerData.getAuraPower(auraPower: number): AuraPowerStats?
 	return AuraPowerData.AuraPowers[auraPower]
 end
 
+function AuraPowerData.getAllIds(): { number }
+	local ids: { number } = {}
+
+	for auraPowerId in AuraPowerData.AuraPowers do
+		table.insert(ids, auraPowerId)
+	end
+
+	table.sort(ids)
+	return ids
+end
+
 return AuraPowerData

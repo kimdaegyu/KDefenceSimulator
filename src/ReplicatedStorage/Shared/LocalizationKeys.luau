@@ -170,6 +170,11 @@ local LocalizationKeys = {
 				Deck = "UI.LeftMenu.Deck",
 				Pass = "UI.LeftMenu.Pass",
 			},
+			Aura = {
+				Activate = "UI.Aura.Activate",
+				Radius = "UI.Aura.Radius",
+				Title = "UI.Aura.Title",
+			},
 			Placement = {
 				Cancel = "UI.Placement.Cancel",
 			},

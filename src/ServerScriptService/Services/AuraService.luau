@@ -17,16 +17,58 @@ local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
 local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
 
-local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
-local UnitManager = require(Managers:WaitForChild("UnitManager"))
 local AuraAttributeService = require(Services:WaitForChild("AuraAttributeService"))
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+
+type AuraBuffUnit = {
+	MoveType: Enums.MoveType,
+	BaseDamage: number,
+	BaseFireRate: number,
+	Damage: number,
+	FireRate: number,
+	DamageReduction: number,
+	Health: number,
+	MaxHealth: number,
+	TeamType: Enums.TeamType?,
+	Position: Vector3,
+	State: Enums.UnitState,
+}
+
+type UnitManagerModule = {
+	AliveUnits: { AuraBuffUnit },
+	setDamage: (AuraBuffUnit, number) -> (),
+	setFireRate: (AuraBuffUnit, number) -> (),
+	setDamageReduction: (AuraBuffUnit, number) -> (),
+	syncModelHealth: (AuraBuffUnit) -> (),
+}
+
+local unitManager: UnitManagerModule? = nil
+
+local function getUnitManager(): UnitManagerModule?
+	if unitManager ~= nil then
+		return unitManager
+	end
+
+	local managers = ServerScriptService:FindFirstChild("Managers")
+	if managers == nil then
+		return nil
+	end
+
+	local unitManagerModule = managers:FindFirstChild("UnitManager")
+	if unitManagerModule == nil or not unitManagerModule:IsA("ModuleScript") then
+		return nil
+	end
+
+	unitManager = require(unitManagerModule) :: UnitManagerModule
+	return unitManager
+end
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
 local REMOTE_FOLDER_NAME = "AuraRemotes"
 local SET_AURA_TYPE_REMOTE_NAME = "SetAuraType"
+local POWER_UP_AURA_REMOTE_NAME = "PowerUpAura"
 local REQUEST_COOLDOWN_SECONDS = 0.15
 local BUFF_TICK_SECONDS = 1
 local MATCH_STATE_NAME = "MatchState"
@@ -45,6 +87,7 @@ local AuraService = {}
 
 local lastRequestAt: { [Player]: number } = {}
 local isInitialized = false
+local isRequestHandlingInitialized = false
 
 local function isMatchAuraActive(): boolean
 	local matchState = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
@@ -56,7 +99,7 @@ local function isMatchAuraActive(): boolean
 	return phase == Enums.MatchPhase.Preparation or phase == Enums.MatchPhase.Playing
 end
 
-local function isTower(unit: UnitManager.SpawnedUnit): boolean
+local function isTower(unit: AuraBuffUnit): boolean
 	return unit.MoveType == Enums.MoveType.Base or unit.MoveType == Enums.MoveType.Fix
 end
 
@@ -90,6 +133,22 @@ local function ensureSetAuraTypeRemote(): RemoteEvent
 
 	local remote = Instance.new("RemoteEvent")
 	remote.Name = SET_AURA_TYPE_REMOTE_NAME
+	remote.Parent = folder
+
+	return remote
+end
+
+local function ensurePowerUpAuraRemote(): RemoteEvent
+	local folder = ensureRemoteFolder()
+
+	local existing = folder:FindFirstChild(POWER_UP_AURA_REMOTE_NAME)
+	if existing ~= nil then
+		assert(existing:IsA("RemoteEvent"), `{POWER_UP_AURA_REMOTE_NAME} must be a RemoteEvent`)
+		return existing
+	end
+
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = POWER_UP_AURA_REMOTE_NAME
 	remote.Parent = folder
 
 	return remote
@@ -138,23 +197,28 @@ local function collectActiveAuras(): { ActiveAura }
 end
 
 local function setRuntimeStats(
-	unit: UnitManager.SpawnedUnit,
+	unitManagerModule: UnitManagerModule,
+	unit: AuraBuffUnit,
 	damage: number,
 	fireRate: number,
 	damageReduction: number
 )
 	if unit.Damage ~= damage then
-		UnitManager.setDamage(unit, damage)
+		unitManagerModule.setDamage(unit, damage)
 	end
 	if unit.FireRate ~= fireRate then
-		UnitManager.setFireRate(unit, fireRate)
+		unitManagerModule.setFireRate(unit, fireRate)
 	end
 	if unit.DamageReduction ~= damageReduction then
-		UnitManager.setDamageReduction(unit, damageReduction)
+		unitManagerModule.setDamageReduction(unit, damageReduction)
 	end
 end
 
-local function applyBestAuras(unit: UnitManager.SpawnedUnit, bestPowers: BestPowersByType?)
+local function applyBestAuras(
+	unitManagerModule: UnitManagerModule,
+	unit: AuraBuffUnit,
+	bestPowers: BestPowersByType?
+)
 	local damage = unit.BaseDamage
 	local fireRate = unit.BaseFireRate
 	local damageReduction = 0
@@ -183,18 +247,23 @@ local function applyBestAuras(unit: UnitManager.SpawnedUnit, bestPowers: BestPow
 			local heal = AuraPowerUtil.calculateHeal(unit.MaxHealth, percent)
 			if heal > 0 then
 				unit.Health = math.min(unit.MaxHealth, unit.Health + heal)
-				UnitManager.syncModelHealth(unit)
+				unitManagerModule.syncModelHealth(unit)
 			end
 		end
 	end
 
-	setRuntimeStats(unit, damage, fireRate, damageReduction)
+	setRuntimeStats(unitManagerModule, unit, damage, fireRate, damageReduction)
 end
 
 function AuraService.refreshBuffs()
+	local unitManagerModule = getUnitManager()
+	if unitManagerModule == nil then
+		return
+	end
+
 	local activeAuras = collectActiveAuras()
 
-	for _, unit in UnitManager.AliveUnits do
+	for _, unit in unitManagerModule.AliveUnits do
 		local bestPowers: BestPowersByType? = nil
 
 		if
@@ -220,7 +289,7 @@ function AuraService.refreshBuffs()
 			end
 		end
 
-		applyBestAuras(unit, bestPowers)
+		applyBestAuras(unitManagerModule, unit, bestPowers)
 	end
 end
 
@@ -268,14 +337,45 @@ local function trySetAuraType(player: Player, auraTypeValue: unknown): boolean
 	return true
 end
 
-function AuraService.init()
-	if isInitialized then
+local function tryPowerUpAura(player: Player): boolean
+	local data = PlayerDataService.get(player)
+	if data == nil then
+		return false
+	end
+
+	local auraPower = data.Account.AuraPower
+	local powerStats = AuraPowerData.getAuraPower(auraPower)
+	if powerStats == nil then
+		return false
+	end
+
+	if not AuraPowerUtil.canPowerUp(auraPower, data.Items.AuraShard, data.Items.Gold) then
+		return false
+	end
+
+	local reqShard = powerStats.ReqShard
+	local powerUpGold = powerStats.PowerUpGold
+
+	local updated = PlayerDataService.update(player, function(draft)
+		draft.Items.AuraShard -= reqShard
+		draft.Items.Gold -= powerUpGold
+		draft.Account.AuraPower += 1
+	end)
+
+	if updated == nil then
+		return false
+	end
+
+	AuraAttributeService.sync(player, updated)
+	return true
+end
+
+local function initAuraRequestHandling()
+	if isRequestHandlingInitialized then
 		return
 	end
 
-	isInitialized = true
-
-	AuraAttributeService.init()
+	isRequestHandlingInitialized = true
 
 	local setAuraTypeRemote = ensureSetAuraTypeRemote()
 	setAuraTypeRemote.OnServerEvent:Connect(function(player: Player, auraTypeValue: unknown)
@@ -289,9 +389,36 @@ function AuraService.init()
 		trySetAuraType(player, auraTypeValue)
 	end)
 
+	local powerUpAuraRemote = ensurePowerUpAuraRemote()
+	powerUpAuraRemote.OnServerEvent:Connect(function(player: Player)
+		local now = os.clock()
+		local previous = lastRequestAt[player]
+		if previous ~= nil and now - previous < REQUEST_COOLDOWN_SECONDS then
+			return
+		end
+		lastRequestAt[player] = now
+
+		tryPowerUpAura(player)
+	end)
+
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastRequestAt[player] = nil
 	end)
+end
+
+function AuraService.initRequestHandling()
+	initAuraRequestHandling()
+end
+
+function AuraService.init()
+	if isInitialized then
+		return
+	end
+
+	isInitialized = true
+
+	AuraAttributeService.init()
+	initAuraRequestHandling()
 
 	task.spawn(runBuffLoop)
 end

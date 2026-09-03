@@ -123,4 +123,65 @@ function AuraUIUtil.applyListOption(button: ImageButton, auraType: AuraType, ava
 	button.AutoButtonColor = available
 end
 
+export type AuraChoiceOptionRefs = {
+	Button: ImageButton,
+	Stroke: UIStroke,
+	UnlockLabel: TextLabel?,
+	AuraType: AuraType,
+	DefaultStrokeColor: Color3,
+}
+
+function AuraUIUtil.resolveChoiceOption(
+	container: Instance,
+	auraType: AuraType,
+	contextName: string
+): AuraChoiceOptionRefs?
+	local button = container:FindFirstChild(auraType)
+	if button == nil or not button:IsA("ImageButton") then
+		warn(`[{contextName}] {auraType}(ImageButton) 을 찾지 못했습니다.`)
+		return nil
+	end
+
+	local stroke = button:FindFirstChildOfClass("UIStroke")
+	if stroke == nil then
+		warn(`[{contextName}] {auraType} UIStroke 를 찾지 못했습니다.`)
+		return nil
+	end
+
+	local unlockLabel = button:FindFirstChild("TextLabel")
+	local resolvedUnlockLabel: TextLabel? = if unlockLabel ~= nil and unlockLabel:IsA("TextLabel") then unlockLabel else nil
+
+	return {
+		Button = button,
+		Stroke = stroke,
+		UnlockLabel = resolvedUnlockLabel,
+		AuraType = auraType,
+		DefaultStrokeColor = stroke.Color,
+	}
+end
+
+function AuraUIUtil.applyChoiceOption(
+	refs: AuraChoiceOptionRefs,
+	selectedAuraType: AuraType,
+	available: boolean,
+	contextName: string
+)
+	AuraUIUtil.applyListOption(refs.Button, refs.AuraType, available, contextName)
+
+	local auraStats = AuraData.getAura(refs.AuraType)
+	local isSelected = selectedAuraType == refs.AuraType
+	refs.Stroke.Enabled = isSelected
+
+	if auraStats ~= nil then
+		refs.Stroke.Color = auraStats.Color
+	else
+		warn(`[{contextName}] AuraData 를 찾지 못했습니다: {refs.AuraType}`)
+		refs.Stroke.Color = refs.DefaultStrokeColor
+	end
+
+	if refs.UnlockLabel ~= nil then
+		refs.UnlockLabel.Visible = not available
+	end
+end
+
 return AuraUIUtil

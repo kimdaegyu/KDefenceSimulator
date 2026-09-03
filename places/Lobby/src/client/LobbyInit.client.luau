@@ -20,6 +20,7 @@ require(Controllers:WaitForChild("AreaPadController")).init()
 require(Controllers:WaitForChild("MainDeckUIController")).init()
 require(Controllers:WaitForChild("LeftMenuUIController")).init()
 require(Controllers:WaitForChild("AuraUIController")).init()
+require(Controllers:WaitForChild("AuraGuiUIController")).init()
 require(Controllers:WaitForChild("AuraEffectController")).init()
 
 local currentTime = TimeUtil.getCurrentTimeKst()
