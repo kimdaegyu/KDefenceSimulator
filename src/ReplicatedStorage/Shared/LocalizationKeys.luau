@@ -155,6 +155,14 @@ local LocalizationKeys = {
 				Stage = "UI.AreaEntry.Stage",
 				StarReward = "UI.AreaEntry.StarReward",
 			},
+			Aura = {
+				Activate = "UI.Aura.Activate",
+				Radius = "UI.Aura.Radius",
+				Title = "UI.Aura.Title",
+			},
+			Deck = {
+				UnitTitle = "UI.Deck.UnitTitle",
+			},
 			HUD = {
 				Area = "UI.HUD.Area",
 				EnergyMax = "UI.HUD.EnergyMax",
@@ -169,11 +177,6 @@ local LocalizationKeys = {
 				Achievement = "UI.LeftMenu.Achievement",
 				Deck = "UI.LeftMenu.Deck",
 				Pass = "UI.LeftMenu.Pass",
-			},
-			Aura = {
-				Activate = "UI.Aura.Activate",
-				Radius = "UI.Aura.Radius",
-				Title = "UI.Aura.Title",
 			},
 			Placement = {
 				Cancel = "UI.Placement.Cancel",

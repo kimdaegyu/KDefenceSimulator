@@ -194,6 +194,12 @@ local function applyPlayerData(data: PlayerData)
 	applyCurrencySection(refs, data)
 end
 
+local function bindInteractions(refs: LeftMenuUIRefs)
+	refs.DeckButton.Button.Activated:Connect(function()
+		GuiController.showDeck()
+	end)
+end
+
 function LeftMenuUIController.init()
 	if isInitialized then
 		return
@@ -214,6 +220,7 @@ function LeftMenuUIController.init()
 
 		uiRefs = refs
 		applyStaticSection(refs, player)
+		bindInteractions(refs)
 
 		local data = PlayerDataController.waitFor()
 		if data == nil then

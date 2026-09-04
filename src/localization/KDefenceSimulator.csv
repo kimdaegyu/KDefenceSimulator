@@ -57,6 +57,10 @@ UI.AreaEntry.Condition5,Win within 2 minutes,Area entry star condition 5,,2분 �
 UI.AreaEntry.ConditionsTitle,Clear Conditions,Area entry conditions title,,클리어 조건
 UI.AreaEntry.Stage,Stage,Area entry stage cell label,,스테이지
 UI.AreaEntry.StarReward,Star Reward,Area entry star reward label,,별 보상
+UI.Aura.Activate,Activate,Aura type unlock label,,활성화
+UI.Aura.Radius,Radius,Aura list radius column,,범위
+UI.Aura.Title,Aura,Aura gui title,,오오라
+UI.Deck.UnitTitle,Unit,Deck gui unit list title,,유닛
 UI.HUD.Area,Area,HUD area name label,,지역
 UI.HUD.EnergyMax,Max,HUD energy max label,,최대
 UI.HUD.Go,GO!,Match kickoff cue,,GO!
@@ -68,9 +72,6 @@ UI.HUD.Wave,Wave,HUD wave label,,웨이브
 UI.LeftMenu.Achievement,Achievement,Left menu achievement button,,업적
 UI.LeftMenu.Deck,Deck,Left menu deck button,,덱
 UI.LeftMenu.Pass,Pass,Left menu pass button,,패스
-UI.Aura.Title,Aura,Aura gui title,,오오라
-UI.Aura.Radius,Radius,Aura list radius column,,범위
-UI.Aura.Activate,Activate,Aura type unlock label,,활성화
 UI.Placement.Cancel,Press Esc to cancel,Placement hint,,Esc 키로 취소
 UI.Result.Confirm,OK,Match result confirm button,,확인
 UI.Result.Defeated,Defeated,Match defeat title,,Defeated

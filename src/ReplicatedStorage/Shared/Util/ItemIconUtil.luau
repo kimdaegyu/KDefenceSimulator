@@ -25,7 +25,7 @@ local CONTENT_SIZE = CELL_SIZE - PADDING * 2
 -- Studio에서 assets/item-icons/atlas/ItemIconAtlas_N.png 를 업로드한 뒤
 -- 해당 아틀라스의 Image AssetId 를 넣습니다.
 local ATLAS_IMAGE_IDS: { [number]: number } = {
-	[1] = 140285107228187,
+	[1] = 78995614087316,
 }
 
 export type IconInfo = {
