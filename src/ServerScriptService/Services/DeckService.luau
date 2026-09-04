@@ -1,0 +1,307 @@
+--!strict
+--[[
+	DeckService (Server)
+	역할: Lobby DeckGui 의 유닛 구매·레벨업·덱 편집 요청을 검증하고 PlayerData 를 갱신합니다.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Data = Shared:WaitForChild("Data")
+local Util = Shared:WaitForChild("Util")
+local Enums = require(Shared:WaitForChild("Enums"))
+local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local UnitData = require(Data:WaitForChild("UnitData"))
+local UnitLevelData = require(Data:WaitForChild("UnitLevelData"))
+local GradeData = require(Data:WaitForChild("GradeData"))
+local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
+
+local Services = ServerScriptService:WaitForChild("Services")
+local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+
+export type PlayerData = PlayerDataSchema.PlayerData
+
+local REMOTE_FOLDER_NAME = "DeckRemotes"
+local PURCHASE_OR_LEVEL_UP_REMOTE_NAME = "PurchaseOrLevelUpUnit"
+local ASSIGN_DECK_UNIT_REMOTE_NAME = "AssignDeckUnit"
+local REMOVE_DECK_UNIT_REMOTE_NAME = "RemoveDeckUnit"
+local REQUEST_COOLDOWN_SECONDS = 0.15
+
+local DEFAULT_UNIT_RECORD = {
+	Level = 1,
+	TotalFragments = 0,
+	RemainingFragments = 0,
+}
+
+local DeckService = {}
+
+local lastRequestAt: { [Player]: number } = {}
+local isRequestHandlingInitialized = false
+
+local function ensureRemoteFolder(): Folder
+	local existing = ReplicatedStorage:FindFirstChild(REMOTE_FOLDER_NAME)
+	if existing ~= nil and existing:IsA("Folder") then
+		return existing
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = REMOTE_FOLDER_NAME
+	folder.Parent = ReplicatedStorage
+
+	return folder
+end
+
+local function ensureRemoteEvent(name: string): RemoteEvent
+	local folder = ensureRemoteFolder()
+
+	local existing = folder:FindFirstChild(name)
+	if existing ~= nil then
+		assert(existing:IsA("RemoteEvent"), `{name} must be a RemoteEvent`)
+		return existing
+	end
+
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = name
+	remote.Parent = folder
+
+	return remote
+end
+
+local function parseUnitId(value: unknown): number?
+	if typeof(value) ~= "number" then
+		return nil
+	end
+
+	local unitId = math.floor(value)
+	if unitId <= 0 or UnitData.getUnit(unitId) == nil then
+		return nil
+	end
+
+	return unitId
+end
+
+local function parseSlotIndex(value: unknown): number?
+	if typeof(value) ~= "number" then
+		return nil
+	end
+
+	local slotIndex = math.floor(value)
+	if slotIndex < 1 or slotIndex > DeckDataUtil.SLOT_COUNT then
+		return nil
+	end
+
+	return slotIndex
+end
+
+local function shouldAcceptRequest(player: Player): boolean
+	local now = os.clock()
+	local previous = lastRequestAt[player]
+	if previous ~= nil and now - previous < REQUEST_COOLDOWN_SECONDS then
+		return false
+	end
+
+	lastRequestAt[player] = now
+	return true
+end
+
+local function getUnitMaxLevel(unitStats: UnitData.UnitStats): number
+	local gradeStats = GradeData.getGrade(unitStats.Grade)
+	if gradeStats == nil then
+		return 1
+	end
+
+	return gradeStats.MaxLevel
+end
+
+local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boolean
+	local unitId = parseUnitId(unitIdValue)
+	if unitId == nil then
+		return false
+	end
+
+	local data = PlayerDataService.get(player)
+	if data == nil then
+		return false
+	end
+
+	local unitStats = UnitData.getUnit(unitId)
+	if unitStats == nil then
+		return false
+	end
+
+	local unitKey = PlayerDataSchema.unitKey(unitId)
+	local unitRecord = data.Units[unitKey]
+
+	if unitRecord == nil then
+		if unitStats.UnitAcquisitionType ~= Enums.UnitAcquisitionType.GoldPurchase then
+			return false
+		end
+
+		local price = math.max(math.floor(unitStats.Price), 0)
+		if data.Items.Gold < price then
+			return false
+		end
+
+		local updated = PlayerDataService.update(player, function(draft)
+			if draft.Units[unitKey] ~= nil then
+				return
+			end
+
+			if draft.Items.Gold < price then
+				return
+			end
+
+			draft.Items.Gold -= price
+			draft.Units[unitKey] = {
+				Level = DEFAULT_UNIT_RECORD.Level,
+				TotalFragments = DEFAULT_UNIT_RECORD.TotalFragments,
+				RemainingFragments = DEFAULT_UNIT_RECORD.RemainingFragments,
+			}
+		end)
+
+		return updated ~= nil
+	end
+
+	local maxLevel = getUnitMaxLevel(unitStats)
+	if unitRecord.Level >= maxLevel then
+		return false
+	end
+
+	local nextLevel = unitRecord.Level + 1
+	local nextLevelRow = UnitLevelData.getLevel(nextLevel)
+	if nextLevelRow == nil then
+		return false
+	end
+
+	local reqGold = math.max(math.floor(nextLevelRow.ReqGold), 0)
+	if data.Items.Gold < reqGold then
+		return false
+	end
+
+	local updated = PlayerDataService.update(player, function(draft)
+		local record = draft.Units[unitKey]
+		if record == nil or record.Level >= maxLevel then
+			return
+		end
+
+		local levelRow = UnitLevelData.getLevel(record.Level + 1)
+		if levelRow == nil then
+			return
+		end
+
+		local cost = math.max(math.floor(levelRow.ReqGold), 0)
+		if draft.Items.Gold < cost then
+			return
+		end
+
+		draft.Items.Gold -= cost
+		record.Level += 1
+		draft.Items.AuraShard += math.max(math.floor(levelRow.GetAuraShard), 0)
+	end)
+
+	return updated ~= nil
+end
+
+local function tryAssignDeckUnit(player: Player, unitIdValue: unknown, slotIndexValue: unknown): boolean
+	local unitId = parseUnitId(unitIdValue)
+	local slotIndex = parseSlotIndex(slotIndexValue)
+	if unitId == nil or slotIndex == nil then
+		return false
+	end
+
+	local data = PlayerDataService.get(player)
+	if data == nil then
+		return false
+	end
+
+	local unitKey = PlayerDataSchema.unitKey(unitId)
+	if data.Units[unitKey] == nil then
+		return false
+	end
+
+	local updated = PlayerDataService.update(player, function(draft)
+		if draft.Units[unitKey] == nil then
+			return
+		end
+
+		DeckDataUtil.setSlotUnitId(draft.Deck, slotIndex :: number, unitId :: number)
+	end)
+
+	return updated ~= nil
+end
+
+local function tryRemoveDeckUnit(player: Player, unitIdValue: unknown): boolean
+	local unitId = parseUnitId(unitIdValue)
+	if unitId == nil then
+		return false
+	end
+
+	local data = PlayerDataService.get(player)
+	if data == nil then
+		return false
+	end
+
+	local slotIndex = DeckDataUtil.findSlotByUnitId(data.Deck, unitId)
+	if slotIndex == nil then
+		return false
+	end
+
+	local updated = PlayerDataService.update(player, function(draft)
+		local resolvedSlotIndex = DeckDataUtil.findSlotByUnitId(draft.Deck, unitId :: number)
+		if resolvedSlotIndex == nil then
+			return
+		end
+
+		DeckDataUtil.setSlotUnitId(draft.Deck, resolvedSlotIndex, 0)
+	end)
+
+	return updated ~= nil
+end
+
+local function initRequestHandling()
+	if isRequestHandlingInitialized then
+		return
+	end
+
+	isRequestHandlingInitialized = true
+
+	ensureRemoteEvent(PURCHASE_OR_LEVEL_UP_REMOTE_NAME).OnServerEvent:Connect(function(player: Player, unitIdValue: unknown)
+		if not shouldAcceptRequest(player) then
+			return
+		end
+
+		tryPurchaseOrLevelUp(player, unitIdValue)
+	end)
+
+	ensureRemoteEvent(ASSIGN_DECK_UNIT_REMOTE_NAME).OnServerEvent:Connect(function(
+		player: Player,
+		unitIdValue: unknown,
+		slotIndexValue: unknown
+	)
+		if not shouldAcceptRequest(player) then
+			return
+		end
+
+		tryAssignDeckUnit(player, unitIdValue, slotIndexValue)
+	end)
+
+	ensureRemoteEvent(REMOVE_DECK_UNIT_REMOTE_NAME).OnServerEvent:Connect(function(player: Player, unitIdValue: unknown)
+		if not shouldAcceptRequest(player) then
+			return
+		end
+
+		tryRemoveDeckUnit(player, unitIdValue)
+	end)
+
+	Players.PlayerRemoving:Connect(function(player: Player)
+		lastRequestAt[player] = nil
+	end)
+end
+
+function DeckService.init()
+	initRequestHandling()
+end
+
+return DeckService

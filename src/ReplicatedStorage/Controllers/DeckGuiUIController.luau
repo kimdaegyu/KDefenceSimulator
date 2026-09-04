@@ -7,6 +7,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
@@ -20,12 +21,15 @@ local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local GradeData = require(Data:WaitForChild("GradeData"))
+local UnitLevelData = require(Data:WaitForChild("UnitLevelData"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
+local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local UnitPortraitUtil = require(Util:WaitForChild("UnitPortraitUtil"))
+local UnitViewportPreviewUtil = require(Util:WaitForChild("UnitViewportPreviewUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -44,6 +48,7 @@ local DECK_FRAME_NAME = "Deck"
 local DECK_SLOT_COUNT = 8
 
 local ITEM_ID_GOLD = 1
+local ITEM_ID_GOLD_INFO = 10010
 local ITEM_ID_ENERGY = 10009
 local ITEM_ID_TOGGLE = 10022
 local ITEM_ID_STAT_DAMAGE = 10023
@@ -56,11 +61,26 @@ local ITEM_ID_STAT_RANGE = 10028
 local SELECTED_STROKE_COLOR = Color3.fromRGB(255, 255, 255)
 local SELECTED_STROKE_THICKNESS = 3
 
+local DISABLED_BUTTON_COLOR = ColorConstants.Hud.CostLocked
+local INSUFFICIENT_TEXT_COLOR = ColorConstants.Hud.ResultLose
+local ETC_REMOVE_BUTTON_COLOR = Color3.fromRGB(220, 0, 0)
+local ETC_USE_BUTTON_COLOR = Color3.fromRGB(255, 215, 90)
+
+local REMOTE_FOLDER_NAME = "DeckRemotes"
+local PURCHASE_OR_LEVEL_UP_REMOTE_NAME = "PurchaseOrLevelUpUnit"
+local ASSIGN_DECK_UNIT_REMOTE_NAME = "AssignDeckUnit"
+local REMOVE_DECK_UNIT_REMOTE_NAME = "RemoveDeckUnit"
+
+local DECK_SLOT_SHAKE_OFFSET = 8
+local DECK_SLOT_SHAKE_STEP_SECONDS = 0.08
+
 local LOCKED_TEXT_TRANSPARENCY = 0.45
 local LOCKED_BACKGROUND_BONUS = 0.28
 local LOCKED_PORTRAIT_TRANSPARENCY = 0.45
 local LOCKED_STROKE_TRANSPARENCY = 0.35
 local DISABLED_TEXT_COLOR = ColorConstants.Hud.TextMuted
+
+type ImageGui = ImageLabel | ImageButton
 
 type UnitRowRefs = {
 	Frame: Frame,
@@ -97,6 +117,8 @@ type InfoStatRefs = {
 
 type InfoPanelRefs = {
 	Frame: Frame,
+	UnitFrame: ViewportFrame?,
+	UnitFrameInput: GuiObject?,
 	NameLabel: TextLabel,
 	LevelLabel: TextLabel,
 	Grade: InfoValueRefs,
@@ -107,13 +129,40 @@ type InfoPanelRefs = {
 type CurrencyInfoRefs = {
 	Frame: Frame,
 	Icon: ImageLabel,
+	ImageButton: ImageButton,
 	AmountLabel: TextLabel,
+}
+
+type LevelUpButtonRefs = {
+	Button: TextButton,
+	LevelUpLabel: TextLabel,
+	PriceLabel: TextLabel,
+	GoldIcon: ImageLabel,
+	Stroke: UIStroke?,
+	DefaultBackgroundColor: Color3,
+	DefaultBackgroundTransparency: number,
+	DefaultLabelColor: Color3,
+	DefaultPriceColor: Color3,
+	DefaultGoldIconColor: Color3,
+	DefaultStrokeColor: Color3?,
+}
+
+type InfoButtonFrameRefs = {
+	ButtonFrame: Frame,
+	LevelUpButton: LevelUpButtonRefs,
+	EtcButton: TextButton,
+	EtcStroke: UIStroke?,
+	DefaultEtcBackgroundColor: Color3,
+	DefaultEtcBackgroundTransparency: number,
+	DefaultEtcTextColor: Color3,
+	DefaultEtcStrokeColor: Color3?,
 }
 
 type DeckSlotRefs = {
 	SlotFrame: Frame,
 	SlotIndex: number,
 	UnitCard: UnitRowRefs?,
+	DefaultPosition: UDim2,
 }
 
 type DeckGuiUIRefs = {
@@ -130,6 +179,7 @@ type DeckGuiUIRefs = {
 	DeckSlots: { DeckSlotRefs },
 	GoldInfo: CurrencyInfoRefs,
 	Info: InfoPanelRefs?,
+	InfoButtonFrame: InfoButtonFrameRefs?,
 }
 
 local DeckGuiUIController = {}
@@ -140,6 +190,18 @@ local selectedUnitId: number? = nil
 local isInitialized = false
 local isPlayerDataBound = false
 local listRowSelectionConnections: { RBXScriptConnection } = {}
+local deckSlotPickConnections: { RBXScriptConnection } = {}
+local deckSlotShakeTweens: { Tween } = {}
+
+local purchaseOrLevelUpRemote: RemoteEvent? = nil
+local assignDeckUnitRemote: RemoteEvent? = nil
+local removeDeckUnitRemote: RemoteEvent? = nil
+
+local loadedPreviewUnitId: number? = nil
+local previewRequestId = 0
+
+local isDeckSlotPickMode = false
+local deckSlotPickUnitId: number? = nil
 
 local function asTextLabel(instance: Instance?, name: string): TextLabel?
 	if instance == nil then
@@ -230,7 +292,7 @@ local function applyItemIcon(icon: ImageGui, itemId: number, contextName: string
 	if not applied then
 		warn(`[{CONTEXT_NAME}] {contextName} 아이템 아이콘({itemId}) 적용에 실패했습니다.`)
 	end
-	icon.ImageTransparency = if applied then 0 else 1
+	(icon :: ImageLabel).ImageTransparency = if applied then 0 else 1
 end
 
 local function resolveCurrencyInfo(frame: Instance): CurrencyInfoRefs?
@@ -239,10 +301,10 @@ local function resolveCurrencyInfo(frame: Instance): CurrencyInfoRefs?
 		return nil
 	end
 
-	local icon = frame:FindFirstChild("Icon")
+	local icon = asImageLabel(frame:FindFirstChild("Icon"), `{frame.Name}.Icon`)
+	local imageButton = asImageButton(frame:FindFirstChild("ImageButton"), `{frame.Name}.ImageButton`)
 	local amountLabel = frame:FindFirstChild("AmountLabel")
-	if icon == nil or not icon:IsA("ImageLabel") then
-		warn(`[{CONTEXT_NAME}] {frame.Name} Icon(ImageLabel) 을 찾지 못했습니다.`)
+	if icon == nil or imageButton == nil then
 		return nil
 	end
 	if amountLabel == nil or not amountLabel:IsA("TextLabel") then
@@ -253,6 +315,7 @@ local function resolveCurrencyInfo(frame: Instance): CurrencyInfoRefs?
 	return {
 		Frame = frame,
 		Icon = icon,
+		ImageButton = imageButton,
 		AmountLabel = amountLabel,
 	}
 end
@@ -324,25 +387,7 @@ local function getUnitGradeColor(unitId: number): Color3?
 end
 
 local function getDeckUnitId(deck: PlayerDataSchema.DeckData, slotIndex: number): number
-	if slotIndex == 1 then
-		return deck.UnitSlot1
-	elseif slotIndex == 2 then
-		return deck.UnitSlot2
-	elseif slotIndex == 3 then
-		return deck.UnitSlot3
-	elseif slotIndex == 4 then
-		return deck.UnitSlot4
-	elseif slotIndex == 5 then
-		return deck.UnitSlot5
-	elseif slotIndex == 6 then
-		return deck.UnitSlot6
-	elseif slotIndex == 7 then
-		return deck.UnitSlot7
-	elseif slotIndex == 8 then
-		return deck.UnitSlot8
-	end
-
-	return 0
+	return DeckDataUtil.getSlotUnitId(deck, slotIndex)
 end
 
 local function formatStatNumber(value: number): string
@@ -427,6 +472,33 @@ local function getLocalizedRangeText(unitStats: UnitData.UnitStats, player: Play
 	return tostring(unitStats.Range)
 end
 
+local function clearStatAddValues(info: InfoPanelRefs)
+	for _, stat in info.Stats do
+		if stat.AddValueLabel ~= nil then
+			stat.AddValueLabel.Text = ""
+		end
+	end
+end
+
+local function applyInfoFixedStats(info: InfoPanelRefs, unitStats: UnitData.UnitStats, player: Player)
+	local secondText = Localization.getTextAsync(LocalizationKeys.UI.Deck.Second, player)
+	info.Stats[4].ValueLabel.Text = `{formatStatNumber(unitStats.FireRate)} {secondText}`
+	info.Stats[5].ValueLabel.Text = getLocalizedAttackTypeText(unitStats.AttackType, player)
+	info.Stats[6].ValueLabel.Text = getLocalizedRangeText(unitStats, player)
+end
+
+local function applyInfoBaseStats(info: InfoPanelRefs, unitStats: UnitData.UnitStats)
+	local fireRate = unitStats.FireRate
+	local baseDamage = unitStats.Damage
+	local baseHp = unitStats.Hp
+	local baseDps = if fireRate > 0 then baseDamage / fireRate else baseDamage
+
+	info.Stats[1].ValueLabel.Text = formatStatNumber(baseDamage)
+	info.Stats[2].ValueLabel.Text = formatStatNumber(baseDps)
+	info.Stats[3].ValueLabel.Text = formatStatNumber(baseHp)
+	clearStatAddValues(info)
+end
+
 local function resolveInfoValueGroup(frame: Instance, groupName: string): InfoValueRefs?
 	if not frame:IsA("Frame") then
 		warn(`[{CONTEXT_NAME}] {groupName} Frame 형식이 올바르지 않습니다.`)
@@ -502,6 +574,27 @@ local function resolveInfoPanel(mainPanel: Frame): InfoPanelRefs?
 		return nil
 	end
 
+	local unitFrameContainer = infoFrame:FindFirstChild("UnitFrame")
+	local unitViewport: ViewportFrame? = nil
+	if unitFrameContainer == nil then
+		warn(`[{CONTEXT_NAME}] Info.UnitFrame 를 찾지 못했습니다.`)
+	elseif unitFrameContainer:IsA("ViewportFrame") then
+		unitViewport = unitFrameContainer
+	elseif unitFrameContainer:IsA("Frame") then
+		local viewportChild = unitFrameContainer:FindFirstChildWhichIsA("ViewportFrame", true)
+		if viewportChild ~= nil then
+			unitViewport = viewportChild
+		else
+			warn(`[{CONTEXT_NAME}] Info.UnitFrame ViewportFrame 을 찾지 못했습니다.`)
+		end
+	else
+		warn(`[{CONTEXT_NAME}] Info.UnitFrame 형식이 올바르지 않습니다.`)
+	end
+
+	if unitFrameContainer ~= nil and unitFrameContainer:IsA("GuiObject") then
+		unitFrameContainer.Visible = true
+	end
+
 	local stats: { InfoStatRefs } = {}
 	for statIndex = 1, 6 do
 		local statChild = statFrame:FindFirstChild(`Stat{statIndex}`)
@@ -518,8 +611,17 @@ local function resolveInfoPanel(mainPanel: Frame): InfoPanelRefs?
 		table.insert(stats, statRefs)
 	end
 
+	local unitFrameInput: GuiObject? = nil
+	if unitFrameContainer ~= nil and unitFrameContainer:IsA("GuiObject") then
+		unitFrameInput = unitFrameContainer
+	elseif unitViewport ~= nil then
+		unitFrameInput = unitViewport :: GuiObject
+	end
+
 	return {
 		Frame = infoFrame,
+		UnitFrame = unitViewport,
+		UnitFrameInput = unitFrameInput,
 		NameLabel = nameLabel,
 		LevelLabel = levelLabel,
 		Grade = gradeGroup,
@@ -604,12 +706,8 @@ local function applyInfoPanel(refs: DeckGuiUIRefs, data: PlayerData?)
 	info.UnitType.ValueLabel.Text = getLocalizedMoveTypeText(unitStats.MoveType, player)
 
 	if ownedLevel == nil then
-		for _, stat in info.Stats do
-			stat.ValueLabel.Text = ""
-			if stat.AddValueLabel ~= nil then
-				stat.AddValueLabel.Text = ""
-			end
-		end
+		applyInfoBaseStats(info, unitStats)
+		applyInfoFixedStats(info, unitStats, player)
 		return
 	end
 
@@ -628,41 +726,590 @@ local function applyInfoPanel(refs: DeckGuiUIRefs, data: PlayerData?)
 	local currentDps = if fireRate > 0 then currentDamage / fireRate else currentDamage
 
 	info.Stats[1].ValueLabel.Text = formatStatNumber(currentDamage)
-	if info.Stats[1].AddValueLabel ~= nil then
+	local damageAddLabel = info.Stats[1].AddValueLabel
+	if damageAddLabel ~= nil then
 		if atMaxLevel or nextStats == nil then
-			info.Stats[1].AddValueLabel.Text = ""
+			damageAddLabel.Text = ""
 		else
 			local addText = formatAddValue(currentDamage, nextStats.Damage)
-			info.Stats[1].AddValueLabel.Text = if addText ~= nil then addText else ""
+			damageAddLabel.Text = if addText ~= nil then addText else ""
 		end
 	end
 
 	info.Stats[2].ValueLabel.Text = formatStatNumber(currentDps)
-	if info.Stats[2].AddValueLabel ~= nil then
+	local dpsAddLabel = info.Stats[2].AddValueLabel
+	if dpsAddLabel ~= nil then
 		if atMaxLevel or nextStats == nil or fireRate <= 0 then
-			info.Stats[2].AddValueLabel.Text = ""
+			dpsAddLabel.Text = ""
 		else
 			local nextDps = nextStats.Damage / fireRate
 			local addText = formatAddValue(currentDps, nextDps)
-			info.Stats[2].AddValueLabel.Text = if addText ~= nil then addText else ""
+			dpsAddLabel.Text = if addText ~= nil then addText else ""
 		end
 	end
 
 	info.Stats[3].ValueLabel.Text = formatStatNumber(currentHp)
-	if info.Stats[3].AddValueLabel ~= nil then
+	local hpAddLabel = info.Stats[3].AddValueLabel
+	if hpAddLabel ~= nil then
 		if atMaxLevel or nextStats == nil then
-			info.Stats[3].AddValueLabel.Text = ""
+			hpAddLabel.Text = ""
 		else
 			local addText = formatAddValue(currentHp, nextStats.Hp)
-			info.Stats[3].AddValueLabel.Text = if addText ~= nil then addText else ""
+			hpAddLabel.Text = if addText ~= nil then addText else ""
 		end
 	end
 
-	local secondText = Localization.getTextAsync(LocalizationKeys.UI.Deck.Second, player)
-	info.Stats[4].ValueLabel.Text = `{formatStatNumber(fireRate)}{secondText}`
+	applyInfoFixedStats(info, unitStats, player)
+end
 
-	info.Stats[5].ValueLabel.Text = getLocalizedAttackTypeText(unitStats.AttackType, player)
-	info.Stats[6].ValueLabel.Text = getLocalizedRangeText(unitStats, player)
+local function ensureUnitFrameVisible(refs: DeckGuiUIRefs)
+	local info = refs.Info
+	if info == nil then
+		return
+	end
+
+	local unitFrame = info.Frame:FindFirstChild("UnitFrame")
+	if unitFrame ~= nil and unitFrame:IsA("GuiObject") then
+		unitFrame.Visible = true
+	end
+end
+
+local function clearUnitPreview(refs: DeckGuiUIRefs)
+	previewRequestId += 1
+	loadedPreviewUnitId = nil
+
+	local info = refs.Info
+	if info ~= nil and info.UnitFrame ~= nil then
+		UnitViewportPreviewUtil.clear(info.UnitFrame)
+	end
+end
+
+local function applyUnitPreview(refs: DeckGuiUIRefs, unitId: number)
+	local info = refs.Info
+	if info == nil or info.UnitFrame == nil then
+		return
+	end
+
+	UnitViewportPreviewUtil.showUnit(info.UnitFrame, unitId, info.UnitFrameInput)
+	loadedPreviewUnitId = unitId
+end
+
+local function scheduleDeferredUnitPreview(refs: DeckGuiUIRefs)
+	local unitId = selectedUnitId
+	if unitId == nil then
+		clearUnitPreview(refs)
+		return
+	end
+
+	if loadedPreviewUnitId == unitId then
+		return
+	end
+
+	previewRequestId += 1
+	local requestId = previewRequestId
+
+	task.defer(function()
+		if requestId ~= previewRequestId then
+			return
+		end
+
+		if uiRefs ~= refs then
+			return
+		end
+
+		if selectedUnitId ~= unitId then
+			return
+		end
+
+		local info = refs.Info
+		if info == nil or info.UnitFrame == nil or not info.Frame.Visible then
+			return
+		end
+
+		applyUnitPreview(refs, unitId)
+	end)
+end
+
+local function applyInfoVisibility(refs: DeckGuiUIRefs)
+	local info = refs.Info
+	if info == nil then
+		return
+	end
+
+	local hasSelection = selectedUnitId ~= nil
+	info.Frame.Visible = hasSelection
+
+	if hasSelection then
+		ensureUnitFrameVisible(refs)
+	else
+		clearUnitPreview(refs)
+	end
+end
+
+local function ensureDeckRemotes()
+	if purchaseOrLevelUpRemote ~= nil then
+		return
+	end
+
+	local folder = ReplicatedStorage:WaitForChild(REMOTE_FOLDER_NAME, 30)
+	if folder == nil then
+		warn(`[{CONTEXT_NAME}] {REMOTE_FOLDER_NAME} Folder 를 찾지 못했습니다.`)
+		return
+	end
+
+	local purchaseRemote = folder:WaitForChild(PURCHASE_OR_LEVEL_UP_REMOTE_NAME, 30)
+	local assignRemote = folder:WaitForChild(ASSIGN_DECK_UNIT_REMOTE_NAME, 30)
+	local removeRemote = folder:WaitForChild(REMOVE_DECK_UNIT_REMOTE_NAME, 30)
+	if purchaseRemote == nil or assignRemote == nil or removeRemote == nil then
+		warn(`[{CONTEXT_NAME}] Deck RemoteEvent 를 찾지 못했습니다.`)
+		return
+	end
+
+	if
+		not purchaseRemote:IsA("RemoteEvent")
+		or not assignRemote:IsA("RemoteEvent")
+		or not removeRemote:IsA("RemoteEvent")
+	then
+		warn(`[{CONTEXT_NAME}] Deck RemoteEvent 형식이 올바르지 않습니다.`)
+		return
+	end
+
+	purchaseOrLevelUpRemote = purchaseRemote
+	assignDeckUnitRemote = assignRemote
+	removeDeckUnitRemote = removeRemote
+end
+
+local function resolveLevelUpButton(button: TextButton): LevelUpButtonRefs?
+	local levelUpLabel = asTextLabel(button:FindFirstChild("LevelUpLabel"), "LevelUpButton.LevelUpLabel")
+	local priceLabel = asTextLabel(button:FindFirstChild("PriceLabel"), "LevelUpButton.PriceLabel")
+	local goldIcon = asImageLabel(button:FindFirstChild("ImageLabel"), "LevelUpButton.ImageLabel")
+	if levelUpLabel == nil or priceLabel == nil or goldIcon == nil then
+		return nil
+	end
+
+	local stroke = button:FindFirstChildOfClass("UIStroke")
+
+	return {
+		Button = button,
+		LevelUpLabel = levelUpLabel,
+		PriceLabel = priceLabel,
+		GoldIcon = goldIcon,
+		Stroke = stroke,
+		DefaultBackgroundColor = button.BackgroundColor3,
+		DefaultBackgroundTransparency = button.BackgroundTransparency,
+		DefaultLabelColor = levelUpLabel.TextColor3,
+		DefaultPriceColor = priceLabel.TextColor3,
+		DefaultGoldIconColor = goldIcon.ImageColor3,
+		DefaultStrokeColor = if stroke ~= nil then stroke.Color else nil,
+	}
+end
+
+local function resolveInfoButtonFrame(infoFrame: Frame): InfoButtonFrameRefs?
+	local buttonFrame = asFrame(infoFrame:FindFirstChild("ButtonFrame"), "Info.ButtonFrame")
+	if buttonFrame == nil then
+		return nil
+	end
+
+	local levelUpButton = asTextButton(buttonFrame:FindFirstChild("LevelUpButton"), "Info.ButtonFrame.LevelUpButton")
+	local etcButton = asTextButton(buttonFrame:FindFirstChild("EtcButton"), "Info.ButtonFrame.EtcButton")
+	if levelUpButton == nil or etcButton == nil then
+		return nil
+	end
+
+	local levelUpRefs = resolveLevelUpButton(levelUpButton)
+	if levelUpRefs == nil then
+		return nil
+	end
+
+	local etcStroke = etcButton:FindFirstChildOfClass("UIStroke")
+
+	return {
+		ButtonFrame = buttonFrame,
+		LevelUpButton = levelUpRefs,
+		EtcButton = etcButton,
+		EtcStroke = etcStroke,
+		DefaultEtcBackgroundColor = etcButton.BackgroundColor3,
+		DefaultEtcBackgroundTransparency = etcButton.BackgroundTransparency,
+		DefaultEtcTextColor = etcButton.TextColor3,
+		DefaultEtcStrokeColor = if etcStroke ~= nil then etcStroke.Color else nil,
+	}
+end
+
+local function getLevelUpCost(data: PlayerData, unitId: number, unitStats: UnitData.UnitStats): number?
+	local unitKey = PlayerDataSchema.unitKey(unitId)
+	local unitRecord = data.Units[unitKey]
+
+	if unitRecord == nil then
+		if unitStats.UnitAcquisitionType ~= Enums.UnitAcquisitionType.GoldPurchase then
+			return nil
+		end
+
+		return math.max(math.floor(unitStats.Price), 0)
+	end
+
+	local ownedLevel = unitRecord.Level
+	if isUnitAtMaxLevel(unitId, ownedLevel) then
+		return nil
+	end
+
+	local nextLevelRow = UnitLevelData.getLevel(ownedLevel + 1)
+	if nextLevelRow == nil then
+		return nil
+	end
+
+	return math.max(math.floor(nextLevelRow.ReqGold), 0)
+end
+
+local function applyLevelUpButtonVisual(buttonRefs: LevelUpButtonRefs, enabled: boolean, hasInsufficientGold: boolean)
+	local button = buttonRefs.Button
+
+	button.Active = enabled
+	button.AutoButtonColor = false
+	button.Selectable = enabled
+
+	if enabled then
+		button.BackgroundColor3 = buttonRefs.DefaultBackgroundColor
+		button.BackgroundTransparency = buttonRefs.DefaultBackgroundTransparency
+		buttonRefs.LevelUpLabel.TextColor3 = buttonRefs.DefaultLabelColor
+		buttonRefs.LevelUpLabel.TextTransparency = 0
+		buttonRefs.PriceLabel.TextColor3 = buttonRefs.DefaultPriceColor
+		buttonRefs.PriceLabel.TextTransparency = 0
+		buttonRefs.GoldIcon.ImageColor3 = buttonRefs.DefaultGoldIconColor
+		buttonRefs.GoldIcon.ImageTransparency = 0
+
+		local stroke = buttonRefs.Stroke
+		if stroke ~= nil and buttonRefs.DefaultStrokeColor ~= nil then
+			stroke.Color = buttonRefs.DefaultStrokeColor
+			stroke.Transparency = 0
+			stroke.Enabled = true
+		end
+
+		return
+	end
+
+	button.BackgroundColor3 = DISABLED_BUTTON_COLOR
+	button.BackgroundTransparency = math.clamp(buttonRefs.DefaultBackgroundTransparency + 0.1, 0, 0.45)
+	buttonRefs.LevelUpLabel.TextColor3 = DISABLED_TEXT_COLOR
+	buttonRefs.LevelUpLabel.TextTransparency = 0.15
+	buttonRefs.PriceLabel.TextColor3 = if hasInsufficientGold then INSUFFICIENT_TEXT_COLOR else DISABLED_TEXT_COLOR
+	buttonRefs.PriceLabel.TextTransparency = if hasInsufficientGold then 0 else 0.15
+	buttonRefs.GoldIcon.ImageColor3 = buttonRefs.DefaultGoldIconColor
+	buttonRefs.GoldIcon.ImageTransparency = 0
+
+	local stroke = buttonRefs.Stroke
+	if stroke ~= nil then
+		stroke.Color = DISABLED_TEXT_COLOR
+		stroke.Transparency = 0.35
+		stroke.Enabled = true
+	end
+end
+
+local function applyEtcButtonVisual(
+	buttonRefs: InfoButtonFrameRefs,
+	enabled: boolean,
+	isRemoveMode: boolean,
+	player: Player
+)
+	local etcButton = buttonRefs.EtcButton
+
+	etcButton.Active = enabled
+	etcButton.AutoButtonColor = false
+	etcButton.Selectable = enabled
+
+	if not enabled then
+		etcButton.BackgroundColor3 = DISABLED_BUTTON_COLOR
+		etcButton.BackgroundTransparency = math.clamp(buttonRefs.DefaultEtcBackgroundTransparency + 0.1, 0, 0.45)
+		etcButton.TextColor3 = DISABLED_TEXT_COLOR
+		etcButton.TextTransparency = 0.15
+
+		local stroke = buttonRefs.EtcStroke
+		if stroke ~= nil then
+			stroke.Color = DISABLED_TEXT_COLOR
+			stroke.Transparency = 0.35
+			stroke.Enabled = true
+		end
+
+		return
+	end
+
+	if isRemoveMode then
+		etcButton.Text = Localization.getTextAsync(LocalizationKeys.UI.Deck.Remove, player)
+		etcButton.BackgroundColor3 = ETC_REMOVE_BUTTON_COLOR
+	else
+		etcButton.Text = Localization.getTextAsync(LocalizationKeys.UI.Deck.Use, player)
+		etcButton.BackgroundColor3 = ETC_USE_BUTTON_COLOR
+	end
+
+	etcButton.BackgroundTransparency = buttonRefs.DefaultEtcBackgroundTransparency
+	etcButton.TextColor3 = buttonRefs.DefaultEtcTextColor
+	etcButton.TextTransparency = 0
+
+	local stroke = buttonRefs.EtcStroke
+	if stroke ~= nil then
+		if buttonRefs.DefaultEtcStrokeColor ~= nil then
+			stroke.Color = buttonRefs.DefaultEtcStrokeColor
+		end
+		stroke.Transparency = 0
+		stroke.Enabled = true
+	end
+end
+
+local function applyInfoButtonFrame(refs: DeckGuiUIRefs, data: PlayerData?)
+	local infoButton = refs.InfoButtonFrame
+	if infoButton == nil then
+		return
+	end
+
+	local player = localPlayer
+	local unitId = selectedUnitId
+	local hasSelection = unitId ~= nil and data ~= nil and player ~= nil
+
+	infoButton.ButtonFrame.Active = hasSelection
+
+	if not hasSelection or unitId == nil or data == nil or player == nil then
+		infoButton.LevelUpButton.LevelUpLabel.Text = ""
+		infoButton.LevelUpButton.PriceLabel.Text = ""
+		applyLevelUpButtonVisual(infoButton.LevelUpButton, false, false)
+		if player ~= nil then
+			applyEtcButtonVisual(infoButton, false, false, player)
+		end
+		return
+	end
+
+	local unitStats = UnitData.getUnit(unitId)
+	if unitStats == nil then
+		infoButton.LevelUpButton.LevelUpLabel.Text = ""
+		infoButton.LevelUpButton.PriceLabel.Text = ""
+		applyLevelUpButtonVisual(infoButton.LevelUpButton, false, false)
+		applyEtcButtonVisual(infoButton, false, false, player)
+		return
+	end
+
+	local unitKey = PlayerDataSchema.unitKey(unitId)
+	local unitRecord = data.Units[unitKey]
+	local ownedLevel = if unitRecord ~= nil then unitRecord.Level else nil
+	local isOwned = unitRecord ~= nil
+	local isInDeck = DeckDataUtil.isUnitInDeck(data.Deck, unitId)
+	local cost = getLevelUpCost(data, unitId, unitStats)
+	local hasInsufficientGold = cost ~= nil and data.Items.Gold < cost
+
+	if not isOwned then
+		if unitStats.UnitAcquisitionType == Enums.UnitAcquisitionType.GoldPurchase then
+			infoButton.LevelUpButton.LevelUpLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.Deck.Buy, player)
+			infoButton.LevelUpButton.PriceLabel.Text = if cost ~= nil then CurrencyUtil.format(cost) else ""
+			applyLevelUpButtonVisual(infoButton.LevelUpButton, not hasInsufficientGold, hasInsufficientGold)
+		else
+			infoButton.LevelUpButton.LevelUpLabel.Text = ""
+			infoButton.LevelUpButton.PriceLabel.Text = ""
+			applyLevelUpButtonVisual(infoButton.LevelUpButton, false, false)
+		end
+
+		applyEtcButtonVisual(infoButton, false, false, player)
+		return
+	end
+
+	if ownedLevel ~= nil and isUnitAtMaxLevel(unitId, ownedLevel) then
+		infoButton.LevelUpButton.LevelUpLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.Deck.MaxLevel, player)
+		infoButton.LevelUpButton.PriceLabel.Text = ""
+		applyLevelUpButtonVisual(infoButton.LevelUpButton, false, false)
+	else
+		infoButton.LevelUpButton.LevelUpLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.Deck.LevelUp, player)
+		infoButton.LevelUpButton.PriceLabel.Text = if cost ~= nil then CurrencyUtil.format(cost) else ""
+		applyLevelUpButtonVisual(infoButton.LevelUpButton, not hasInsufficientGold, hasInsufficientGold)
+	end
+
+	applyEtcButtonVisual(infoButton, true, isInDeck, player)
+end
+
+local function stopDeckSlotShake(refs: DeckGuiUIRefs)
+	for _, tween in deckSlotShakeTweens do
+		tween:Cancel()
+	end
+	table.clear(deckSlotShakeTweens)
+
+	for _, slot in refs.DeckSlots do
+		slot.SlotFrame.Position = slot.DefaultPosition
+	end
+end
+
+local function startDeckSlotShake(refs: DeckGuiUIRefs)
+	stopDeckSlotShake(refs)
+
+	for _, slot in refs.DeckSlots do
+		local slotFrame = slot.SlotFrame
+		local defaultPosition = slot.DefaultPosition
+		local leftPosition = UDim2.new(
+			defaultPosition.X.Scale,
+			defaultPosition.X.Offset - DECK_SLOT_SHAKE_OFFSET,
+			defaultPosition.Y.Scale,
+			defaultPosition.Y.Offset
+		)
+		local rightPosition = UDim2.new(
+			defaultPosition.X.Scale,
+			defaultPosition.X.Offset + DECK_SLOT_SHAKE_OFFSET,
+			defaultPosition.Y.Scale,
+			defaultPosition.Y.Offset
+		)
+
+		local leftTween = TweenService:Create(
+			slotFrame,
+			TweenInfo.new(DECK_SLOT_SHAKE_STEP_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+			{ Position = leftPosition }
+		)
+		local rightTween = TweenService:Create(
+			slotFrame,
+			TweenInfo.new(DECK_SLOT_SHAKE_STEP_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+			{ Position = rightPosition }
+		)
+
+		leftTween.Completed:Connect(function(playbackState)
+			if playbackState == Enum.PlaybackState.Completed and isDeckSlotPickMode then
+				rightTween:Play()
+			end
+		end)
+		rightTween.Completed:Connect(function(playbackState)
+			if playbackState == Enum.PlaybackState.Completed and isDeckSlotPickMode then
+				leftTween:Play()
+			end
+		end)
+
+		table.insert(deckSlotShakeTweens, leftTween)
+		table.insert(deckSlotShakeTweens, rightTween)
+		leftTween:Play()
+	end
+end
+
+local function clearDeckSlotPickConnections()
+	for _, connection in deckSlotPickConnections do
+		connection:Disconnect()
+	end
+	table.clear(deckSlotPickConnections)
+end
+
+local function exitDeckSlotPickMode(refs: DeckGuiUIRefs?)
+	isDeckSlotPickMode = false
+	deckSlotPickUnitId = nil
+
+	if refs ~= nil then
+		stopDeckSlotShake(refs)
+	end
+end
+
+local function enterDeckSlotPickMode(refs: DeckGuiUIRefs, unitId: number)
+	isDeckSlotPickMode = true
+	deckSlotPickUnitId = unitId
+	startDeckSlotShake(refs)
+end
+
+local function requestAssignDeckUnit(unitId: number, slotIndex: number)
+	ensureDeckRemotes()
+	if assignDeckUnitRemote ~= nil then
+		assignDeckUnitRemote:FireServer(unitId, slotIndex)
+	end
+end
+
+local function requestRemoveDeckUnit(unitId: number)
+	ensureDeckRemotes()
+	if removeDeckUnitRemote ~= nil then
+		removeDeckUnitRemote:FireServer(unitId)
+	end
+end
+
+local function requestPurchaseOrLevelUp(unitId: number)
+	ensureDeckRemotes()
+	if purchaseOrLevelUpRemote ~= nil then
+		purchaseOrLevelUpRemote:FireServer(unitId)
+	end
+end
+
+local function onDeckSlotPickActivated(refs: DeckGuiUIRefs, slotIndex: number)
+	if not isDeckSlotPickMode or deckSlotPickUnitId == nil then
+		return
+	end
+
+	local unitId = deckSlotPickUnitId
+	exitDeckSlotPickMode(refs)
+	requestAssignDeckUnit(unitId, slotIndex)
+end
+
+local function bindDeckSlotPickInputs(refs: DeckGuiUIRefs)
+	clearDeckSlotPickConnections()
+
+	for _, slot in refs.DeckSlots do
+		table.insert(
+			deckSlotPickConnections,
+			slot.SlotFrame.InputBegan:Connect(function(input: InputObject)
+				if not isDeckSlotPickMode then
+					return
+				end
+
+				if
+					input.UserInputType ~= Enum.UserInputType.MouseButton1
+					and input.UserInputType ~= Enum.UserInputType.Touch
+				then
+					return
+				end
+
+				onDeckSlotPickActivated(refs, slot.SlotIndex)
+			end)
+		)
+	end
+end
+
+local function onLevelUpButtonActivated(refs: DeckGuiUIRefs)
+	local unitId = selectedUnitId
+	if unitId == nil then
+		return
+	end
+
+	local data = PlayerDataController.get()
+	if data == nil then
+		return
+	end
+
+	local unitStats = UnitData.getUnit(unitId)
+	if unitStats == nil then
+		return
+	end
+
+	local cost = getLevelUpCost(data, unitId, unitStats)
+	if cost == nil or data.Items.Gold < cost then
+		return
+	end
+
+	requestPurchaseOrLevelUp(unitId)
+end
+
+local function onEtcButtonActivated(refs: DeckGuiUIRefs)
+	local unitId = selectedUnitId
+	if unitId == nil then
+		return
+	end
+
+	local data = PlayerDataController.get()
+	if data == nil then
+		return
+	end
+
+	local unitKey = PlayerDataSchema.unitKey(unitId)
+	if data.Units[unitKey] == nil then
+		return
+	end
+
+	if DeckDataUtil.isUnitInDeck(data.Deck, unitId) then
+		exitDeckSlotPickMode(refs)
+		requestRemoveDeckUnit(unitId)
+		return
+	end
+
+	local emptySlotIndex = DeckDataUtil.findFirstEmptySlot(data.Deck)
+	if emptySlotIndex ~= nil then
+		exitDeckSlotPickMode(refs)
+		requestAssignDeckUnit(unitId, emptySlotIndex)
+		return
+	end
+
+	enterDeckSlotPickMode(refs, unitId)
 end
 
 local function applyUnitRowSelectionVisual(row: UnitRowRefs, isSelected: boolean)
@@ -701,16 +1348,28 @@ local function applySelectionVisuals(refs: DeckGuiUIRefs)
 end
 
 local function setSelectedUnit(refs: DeckGuiUIRefs, unitId: number?)
+	if unitId ~= selectedUnitId then
+		exitDeckSlotPickMode(refs)
+	end
+
 	selectedUnitId = unitId
 	applySelectionVisuals(refs)
+	applyInfoVisibility(refs)
 
 	local data = PlayerDataController.get()
 	applyInfoPanel(refs, data)
+	applyInfoButtonFrame(refs, data)
+	scheduleDeferredUnitPreview(refs)
 end
 
-local function bindUnitCardSelection(refs: DeckGuiUIRefs, row: UnitRowRefs)
+local function bindUnitCardSelection(refs: DeckGuiUIRefs, row: UnitRowRefs, deckSlotIndex: number?)
 	row.Frame.InputBegan:Connect(function(input: InputObject)
 		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+
+		if isDeckSlotPickMode and deckSlotIndex ~= nil then
+			onDeckSlotPickActivated(refs, deckSlotIndex)
 			return
 		end
 
@@ -727,6 +1386,10 @@ local function bindListRowSelections(refs: DeckGuiUIRefs)
 	for _, row in refs.UnitRowsById do
 		table.insert(listRowSelectionConnections, row.Frame.InputBegan:Connect(function(input: InputObject)
 			if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+				return
+			end
+
+			if isDeckSlotPickMode then
 				return
 			end
 
@@ -778,6 +1441,7 @@ local function resolveDeckSlots(deckFrame: Frame): { DeckSlotRefs }?
 			SlotFrame = slotFrame,
 			SlotIndex = slotIndex,
 			UnitCard = nil,
+			DefaultPosition = slotFrame.Position,
 		})
 	end
 
@@ -895,6 +1559,7 @@ local function resolveDeckGuiUI(root: Instance, unitTemplate: Frame): DeckGuiUIR
 	end
 
 	local infoPanel = resolveInfoPanel(mainPanel)
+	local infoButtonFrame = if infoPanel ~= nil then resolveInfoButtonFrame(infoPanel.Frame) else nil
 
 	local titleLabel = mainPanel:FindFirstChild("TitleLabel")
 	local resolvedTitleLabel = if titleLabel ~= nil and titleLabel:IsA("TextLabel") then titleLabel else nil
@@ -921,6 +1586,7 @@ local function resolveDeckGuiUI(root: Instance, unitTemplate: Frame): DeckGuiUIR
 		DeckSlots = deckSlots,
 		GoldInfo = goldInfo,
 		Info = infoPanel,
+		InfoButtonFrame = infoButtonFrame,
 	}
 end
 
@@ -981,7 +1647,8 @@ local function createDeckSlotUnitCard(
 	slotFrame: Frame,
 	template: Frame,
 	unitId: number,
-	level: number
+	level: number,
+	slotIndex: number
 ): UnitRowRefs?
 	local card = template:Clone()
 	card.Name = UNIT_TEMPLATE_NAME
@@ -996,7 +1663,7 @@ local function createDeckSlotUnitCard(
 
 	setupUnitCardVisuals(rowRefs, unitId)
 	applyOwnedUnitRow(rowRefs, level)
-	bindUnitCardSelection(refs, rowRefs)
+	bindUnitCardSelection(refs, rowRefs, slotIndex)
 	return rowRefs
 end
 
@@ -1012,7 +1679,7 @@ local function applyDeckSlots(refs: DeckGuiUIRefs, data: PlayerData)
 
 		local unitRecord = data.Units[PlayerDataSchema.unitKey(unitId)]
 		local unitLevel = if unitRecord ~= nil then unitRecord.Level else 1
-		slot.UnitCard = createDeckSlotUnitCard(refs, slot.SlotFrame, refs.UnitTemplate, unitId, unitLevel)
+		slot.UnitCard = createDeckSlotUnitCard(refs, slot.SlotFrame, refs.UnitTemplate, unitId, unitLevel, slot.SlotIndex)
 	end
 
 	applySelectionVisuals(refs)
@@ -1043,9 +1710,18 @@ local function applyStaticSection(refs: DeckGuiUIRefs, player: Player)
 	refs.UnitTitle.Text = Localization.getTextAsync(LocalizationKeys.UI.Deck.UnitTitle, player)
 	applyItemIcon(refs.ToggleButton, ITEM_ID_TOGGLE, "List.TitleFrame.ToggleButton")
 	applyItemIcon(refs.GoldInfo.Icon, ITEM_ID_GOLD, "GoldInfoFrame.Icon")
+	applyItemIcon(refs.GoldInfo.ImageButton, ITEM_ID_GOLD_INFO, "GoldInfoFrame.ImageButton")
 
 	if refs.Info ~= nil then
 		applyInfoStaticLabels(refs.Info, player)
+	end
+
+	if refs.InfoButtonFrame ~= nil then
+		applyItemIcon(
+			refs.InfoButtonFrame.LevelUpButton.GoldIcon,
+			ITEM_ID_GOLD,
+			"Info.ButtonFrame.LevelUpButton.ImageLabel"
+		)
 	end
 end
 
@@ -1058,7 +1734,18 @@ local function applyPlayerData(data: PlayerData)
 	applyDeckSlots(refs, data)
 	applyUnitList(refs, data)
 	applyGoldInfo(refs, data)
+	applyInfoVisibility(refs)
 	applyInfoPanel(refs, data)
+	applyInfoButtonFrame(refs, data)
+
+	if selectedUnitId ~= nil and loadedPreviewUnitId ~= selectedUnitId then
+		scheduleDeferredUnitPreview(refs)
+	end
+
+	local deckUnitIds = DeckDataUtil.getDeckUnitIds(data.Deck)
+	if #deckUnitIds > 0 then
+		UnitViewportPreviewUtil.preloadUnits(deckUnitIds)
+	end
 end
 
 local function setDeckGuiContentVisible(visible: boolean)
@@ -1090,6 +1777,7 @@ local function bindGuiVisibility()
 		end
 
 		setDeckGuiContentVisible(false)
+		exitDeckSlotPickMode(uiRefs)
 	end)
 end
 
@@ -1097,8 +1785,19 @@ local function bindInteractions(refs: DeckGuiUIRefs)
 	if refs.CloseButton ~= nil then
 		refs.CloseButton.Activated:Connect(function()
 			if GuiController.getCurrent() == "Deck" then
+				exitDeckSlotPickMode(refs)
 				GuiController.showMainDeck()
 			end
+		end)
+	end
+
+	if refs.InfoButtonFrame ~= nil then
+		refs.InfoButtonFrame.LevelUpButton.Button.Activated:Connect(function()
+			onLevelUpButtonActivated(refs)
+		end)
+
+		refs.InfoButtonFrame.EtcButton.Activated:Connect(function()
+			onEtcButtonActivated(refs)
 		end)
 	end
 end
@@ -1152,10 +1851,13 @@ function DeckGuiUIController.init()
 		end
 
 		uiRefs = refs
+		applyInfoVisibility(refs)
 		setDeckGuiContentVisible(false)
 		applyStaticSection(refs, player)
 		bindListRowSelections(refs)
+		bindDeckSlotPickInputs(refs)
 		bindInteractions(refs)
+		ensureDeckRemotes()
 		bindGuiVisibility()
 		ensurePlayerDataBinding()
 	end)

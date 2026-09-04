@@ -362,6 +362,8 @@ end
 
 function DataLoader.loadUnitLevelRows(): { [number]: {
 	StatValue: number,
+	ReqGold: number,
+	GetAuraShard: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.UnitLevel)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -369,9 +371,12 @@ function DataLoader.loadUnitLevelRows(): { [number]: {
 
 	for _, row in parsedRows do
 		local level = parseNumber(requireField(row, "Level", "unknown"), "Level", "unknown")
+		local rowId = tostring(level)
 
 		levels[level] = {
-			StatValue = parseNumber(requireField(row, "StatValue", tostring(level)), "StatValue", tostring(level)),
+			StatValue = parseNumber(requireField(row, "StatValue", rowId), "StatValue", rowId),
+			ReqGold = parseNonNegative(requireField(row, "ReqGold", rowId), "ReqGold", rowId),
+			GetAuraShard = parseNonNegative(requireField(row, "GetAuraShard", rowId), "GetAuraShard", rowId),
 		}
 	end
 

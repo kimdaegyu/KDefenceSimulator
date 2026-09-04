@@ -9,6 +9,8 @@ local DataLoader = require(Shared:WaitForChild("DataLoader"))
 
 export type UnitLevelRow = {
 	StatValue: number,
+	ReqGold: number,
+	GetAuraShard: number,
 }
 
 local UnitLevelData = {}

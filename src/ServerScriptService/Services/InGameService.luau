@@ -27,6 +27,7 @@ local Util = Shared:WaitForChild("Util")
 local Constants = require(Shared:WaitForChild("Constants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
+local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
@@ -1062,6 +1063,33 @@ function InGameService.init(areaId: number, stage: number?)
 	end
 
 	task.spawn(function()
+		local priorityUnitIds: { number } = {}
+		local seenPriorityUnitIds: { [number]: boolean } = {}
+
+		local function addPriorityUnit(unitId: number?)
+			if unitId == nil or unitId <= 0 or seenPriorityUnitIds[unitId] then
+				return
+			end
+			seenPriorityUnitIds[unitId] = true
+			table.insert(priorityUnitIds, unitId)
+		end
+
+		for _, entry in summons do
+			addPriorityUnit(entry.UnitId)
+		end
+
+		for _, player in Players:GetPlayers() do
+			local playerData = PlayerDataService.get(player)
+			if playerData ~= nil and playerData.Deck ~= nil then
+				for _, unitId in DeckDataUtil.getDeckUnitIds(playerData.Deck) do
+					addPriorityUnit(unitId)
+				end
+			end
+		end
+
+		if #priorityUnitIds > 0 then
+			UnitModelService.warmPool(priorityUnitIds)
+		end
 		UnitModelService.warmPool()
 	end)
 

@@ -64,19 +64,24 @@ UI.Deck.All,All,Deck info attack target all,,전체
 UI.Deck.AttackSpeed,Attack Speed,Deck info attack speed stat,,Attack Speed
 UI.Deck.AttackTarget,Attack Target,Deck info attack target stat,,공격 대상
 UI.Deck.Building,Building,Deck info building unit type,,건물
+UI.Deck.Buy,Buy,Deck level up button buy label,,Buy
 UI.Deck.Damage,Damage,Deck info damage stat,,Damage
 UI.Deck.DamagePerSecond,Damage Per Second,Deck info dps stat,,초당 데미지
 UI.Deck.Grade,Grade,Deck info grade title,,Grade
 UI.Deck.Ground,Ground,Deck info attack target ground,,지상
 UI.Deck.Hp,HP,Deck info hp stat,,Hp
+UI.Deck.LevelUp,LevelUP,Deck level up button label,,LevelUP
+UI.Deck.MaxLevel,MaxLevel,Deck level up button max level label,,MaxLevel
 UI.Deck.Melee,Melee,Deck info melee range type,,근접
 UI.Deck.Range,Range,Deck info range stat,,사정 거리
+UI.Deck.Remove,Remove,Deck etc button remove label,,제거
 UI.Deck.Second,sec,Time unit seconds,,초
 UI.Deck.Skill,Skill,Deck info skill unit type,,기술
 UI.Deck.Tower,Tower,Deck info attack target tower,,Tower
 UI.Deck.Unit,Unit,Deck info generic unit move type,,Unit
 UI.Deck.UnitTitle,Unit,Deck gui unit list title,,유닛
 UI.Deck.UnitType,Unit Type,Deck info unit type title,,UnitType
+UI.Deck.Use,Use,Deck etc button use label,,사용
 UI.HUD.Area,Area,HUD area name label,,지역
 UI.HUD.EnergyMax,Max,HUD energy max label,,최대
 UI.HUD.Go,GO!,Match kickoff cue,,GO!
