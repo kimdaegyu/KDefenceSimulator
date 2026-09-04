@@ -2,7 +2,7 @@
 --[[
 	DeckGuiUIController (Client)
 	역할: Lobby Place StarterGui DeckGui MainPanel UI 를 PlayerData 와 동기화하고
-	      덱 슬롯·보유/미보유 유닛 목록을 표시합니다.
+	      덱 슬롯·보유/미보유 유닛 목록·선택 유닛 Info 패널을 표시합니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -24,6 +24,7 @@ local PlayerDataController = require(Controllers:WaitForChild("PlayerDataControl
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local StatUtil = require(Util:WaitForChild("StatUtil"))
 local UnitPortraitUtil = require(Util:WaitForChild("UnitPortraitUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
@@ -38,12 +39,22 @@ local TITLE_FRAME_NAME = "TitleFrame"
 local SCROLLING_FRAME_NAME = "ScrollingFrame"
 local UNIT_TEMPLATE_NAME = "UnitTemplate"
 local GOLD_INFO_FRAME_NAME = "GoldInfoFrame"
+local INFO_FRAME_NAME = "Info"
 local DECK_FRAME_NAME = "Deck"
 local DECK_SLOT_COUNT = 8
 
 local ITEM_ID_GOLD = 1
 local ITEM_ID_ENERGY = 10009
 local ITEM_ID_TOGGLE = 10022
+local ITEM_ID_STAT_DAMAGE = 10023
+local ITEM_ID_STAT_DPS = 10024
+local ITEM_ID_STAT_HP = 10025
+local ITEM_ID_STAT_ATTACK_SPEED = 10026
+local ITEM_ID_STAT_ATTACK_TARGET = 10027
+local ITEM_ID_STAT_RANGE = 10028
+
+local SELECTED_STROKE_COLOR = Color3.fromRGB(255, 255, 255)
+local SELECTED_STROKE_THICKNESS = 3
 
 local LOCKED_TEXT_TRANSPARENCY = 0.45
 local LOCKED_BACKGROUND_BONUS = 0.28
@@ -60,6 +71,7 @@ type UnitRowRefs = {
 	Stroke: UIStroke?,
 	DefaultBackgroundTransparency: number,
 	DefaultStrokeColor: Color3?,
+	DefaultStrokeThickness: number,
 	DefaultStrokeTransparency: number,
 	DefaultLevelTextColor: Color3,
 	DefaultLevelTextTransparency: number,
@@ -68,6 +80,28 @@ type UnitRowRefs = {
 	DefaultEnergyTextTransparency: number,
 	DefaultEnergyIconTransparency: number,
 	UnitId: number,
+}
+
+type InfoValueRefs = {
+	TitleLabel: TextLabel,
+	ValueLabel: TextLabel,
+}
+
+type InfoStatRefs = {
+	Frame: Frame,
+	Icon: ImageLabel,
+	TitleLabel: TextLabel,
+	ValueLabel: TextLabel,
+	AddValueLabel: TextLabel?,
+}
+
+type InfoPanelRefs = {
+	Frame: Frame,
+	NameLabel: TextLabel,
+	LevelLabel: TextLabel,
+	Grade: InfoValueRefs,
+	UnitType: InfoValueRefs,
+	Stats: { InfoStatRefs },
 }
 
 type CurrencyInfoRefs = {
@@ -79,6 +113,7 @@ type CurrencyInfoRefs = {
 type DeckSlotRefs = {
 	SlotFrame: Frame,
 	SlotIndex: number,
+	UnitCard: UnitRowRefs?,
 }
 
 type DeckGuiUIRefs = {
@@ -94,14 +129,17 @@ type DeckGuiUIRefs = {
 	UnitRowsById: { [number]: UnitRowRefs },
 	DeckSlots: { DeckSlotRefs },
 	GoldInfo: CurrencyInfoRefs,
+	Info: InfoPanelRefs?,
 }
 
 local DeckGuiUIController = {}
 
 local uiRefs: DeckGuiUIRefs? = nil
 local localPlayer: Player? = nil
+local selectedUnitId: number? = nil
 local isInitialized = false
 local isPlayerDataBound = false
+local listRowSelectionConnections: { RBXScriptConnection } = {}
 
 local function asTextLabel(instance: Instance?, name: string): TextLabel?
 	if instance == nil then
@@ -307,6 +345,396 @@ local function getDeckUnitId(deck: PlayerDataSchema.DeckData, slotIndex: number)
 	return 0
 end
 
+local function formatStatNumber(value: number): string
+	if value == math.floor(value) then
+		return tostring(math.floor(value))
+	end
+
+	return string.format("%.1f", value)
+end
+
+local function formatAddValue(currentValue: number, nextValue: number): string?
+	local delta = nextValue - currentValue
+	if delta <= 0 then
+		return nil
+	end
+
+	return `+{formatStatNumber(delta)}`
+end
+
+local function getOwnedUnitLevel(data: PlayerData, unitId: number): number?
+	local unitRecord = data.Units[PlayerDataSchema.unitKey(unitId)]
+	if unitRecord == nil then
+		return nil
+	end
+
+	return unitRecord.Level
+end
+
+local function getUnitMaxLevel(unitId: number): number?
+	local unitStats = UnitData.getUnit(unitId)
+	if unitStats == nil then
+		return nil
+	end
+
+	local gradeStats = GradeData.getGrade(unitStats.Grade)
+	if gradeStats == nil then
+		return nil
+	end
+
+	return gradeStats.MaxLevel
+end
+
+local function isUnitAtMaxLevel(unitId: number, level: number): boolean
+	local maxLevel = getUnitMaxLevel(unitId)
+	if maxLevel == nil then
+		return false
+	end
+
+	return level >= maxLevel
+end
+
+local function getLocalizedMoveTypeText(moveType: Enums.MoveType, player: Player): string
+	if moveType == Enums.MoveType.Fix then
+		return Localization.getTextAsync(LocalizationKeys.UI.Deck.Building, player)
+	end
+
+	if moveType == Enums.MoveType.Fire then
+		return Localization.getTextAsync(LocalizationKeys.UI.Deck.Skill, player)
+	end
+
+	return Localization.getTextAsync(LocalizationKeys.UI.Deck.Unit, player)
+end
+
+local function getLocalizedAttackTypeText(attackType: Enums.AttackType, player: Player): string
+	if attackType == Enums.AttackType.All then
+		return Localization.getTextAsync(LocalizationKeys.UI.Deck.All, player)
+	end
+
+	if attackType == Enums.AttackType.Tower then
+		return Localization.getTextAsync(LocalizationKeys.UI.Deck.Tower, player)
+	end
+
+	return Localization.getTextAsync(LocalizationKeys.UI.Deck.Ground, player)
+end
+
+local function getLocalizedRangeText(unitStats: UnitData.UnitStats, player: Player): string
+	if unitStats.RangeType == Enums.RangeType.Melee then
+		local meleeText = Localization.getTextAsync(LocalizationKeys.UI.Deck.Melee, player)
+		return `{meleeText}({unitStats.Range})`
+	end
+
+	return tostring(unitStats.Range)
+end
+
+local function resolveInfoValueGroup(frame: Instance, groupName: string): InfoValueRefs?
+	if not frame:IsA("Frame") then
+		warn(`[{CONTEXT_NAME}] {groupName} Frame 형식이 올바르지 않습니다.`)
+		return nil
+	end
+
+	local titleLabel = asTextLabel(frame:FindFirstChild("TitleLabel"), `{groupName}.TitleLabel`)
+	local valueLabel = asTextLabel(frame:FindFirstChild("ValueLabel"), `{groupName}.ValueLabel`)
+	if titleLabel == nil or valueLabel == nil then
+		return nil
+	end
+
+	return {
+		TitleLabel = titleLabel,
+		ValueLabel = valueLabel,
+	}
+end
+
+local function resolveInfoStat(statFrame: Instance, statName: string): InfoStatRefs?
+	if not statFrame:IsA("Frame") then
+		warn(`[{CONTEXT_NAME}] {statName} Frame 형식이 올바르지 않습니다.`)
+		return nil
+	end
+
+	local iconFrame = asFrame(statFrame:FindFirstChild("IconFrame"), `{statName}.IconFrame`)
+	if iconFrame == nil then
+		return nil
+	end
+
+	local icon = asImageLabel(iconFrame:FindFirstChild("ImageLabel"), `{statName}.IconFrame.ImageLabel`)
+	local titleLabel = asTextLabel(statFrame:FindFirstChild("DamageTitleLabel"), `{statName}.DamageTitleLabel`)
+	local valueLabel = asTextLabel(statFrame:FindFirstChild("DamageValueLabel"), `{statName}.DamageValueLabel`)
+	if icon == nil or titleLabel == nil or valueLabel == nil then
+		return nil
+	end
+
+	local addValueLabel = statFrame:FindFirstChild("AddValueLabel")
+	local resolvedAddValueLabel = if addValueLabel ~= nil and addValueLabel:IsA("TextLabel") then addValueLabel else nil
+
+	return {
+		Frame = statFrame,
+		Icon = icon,
+		TitleLabel = titleLabel,
+		ValueLabel = valueLabel,
+		AddValueLabel = resolvedAddValueLabel,
+	}
+end
+
+local function resolveInfoPanel(mainPanel: Frame): InfoPanelRefs?
+	local infoFrame = mainPanel:FindFirstChild(INFO_FRAME_NAME)
+	if infoFrame == nil or not infoFrame:IsA("Frame") then
+		warn(`[{CONTEXT_NAME}] MainPanel.{INFO_FRAME_NAME} Frame 을 찾지 못했습니다.`)
+		return nil
+	end
+
+	local titleFrame = asFrame(infoFrame:FindFirstChild("TitleFrame"), "Info.TitleFrame")
+	local statFrame = asFrame(infoFrame:FindFirstChild("StatFrame"), "Info.StatFrame")
+	if titleFrame == nil or statFrame == nil then
+		return nil
+	end
+
+	local nameLabel = asTextLabel(titleFrame:FindFirstChild("Name"), "Info.TitleFrame.Name")
+	local levelLabel = asTextLabel(titleFrame:FindFirstChild("Level"), "Info.TitleFrame.Level")
+	if nameLabel == nil or levelLabel == nil then
+		return nil
+	end
+
+	local gradeFrame = titleFrame:FindFirstChild("Grade")
+	local unitTypeFrame = titleFrame:FindFirstChild("UnitType")
+	local gradeGroup = if gradeFrame ~= nil then resolveInfoValueGroup(gradeFrame, "Info.TitleFrame.Grade") else nil
+	local unitTypeGroup = if unitTypeFrame ~= nil then resolveInfoValueGroup(unitTypeFrame, "Info.TitleFrame.UnitType") else nil
+	if gradeGroup == nil or unitTypeGroup == nil then
+		return nil
+	end
+
+	local stats: { InfoStatRefs } = {}
+	for statIndex = 1, 6 do
+		local statChild = statFrame:FindFirstChild(`Stat{statIndex}`)
+		if statChild == nil then
+			warn(`[{CONTEXT_NAME}] Info.StatFrame.Stat{statIndex} Frame 을 찾지 못했습니다.`)
+			return nil
+		end
+
+		local statRefs = resolveInfoStat(statChild, `Info.StatFrame.Stat{statIndex}`)
+		if statRefs == nil then
+			return nil
+		end
+
+		table.insert(stats, statRefs)
+	end
+
+	return {
+		Frame = infoFrame,
+		NameLabel = nameLabel,
+		LevelLabel = levelLabel,
+		Grade = gradeGroup,
+		UnitType = unitTypeGroup,
+		Stats = stats,
+	}
+end
+
+local function clearInfoDynamicTexts(info: InfoPanelRefs)
+	info.NameLabel.Text = ""
+	info.LevelLabel.Text = ""
+	info.Grade.ValueLabel.Text = ""
+	info.UnitType.ValueLabel.Text = ""
+
+	for _, stat in info.Stats do
+		stat.ValueLabel.Text = ""
+		if stat.AddValueLabel ~= nil then
+			stat.AddValueLabel.Text = ""
+		end
+	end
+end
+
+local function applyInfoStaticLabels(info: InfoPanelRefs, player: Player)
+	info.Grade.TitleLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.Deck.Grade, player)
+	info.UnitType.TitleLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.Deck.UnitType, player)
+
+	local statItemIds = {
+		ITEM_ID_STAT_DAMAGE,
+		ITEM_ID_STAT_DPS,
+		ITEM_ID_STAT_HP,
+		ITEM_ID_STAT_ATTACK_SPEED,
+		ITEM_ID_STAT_ATTACK_TARGET,
+		ITEM_ID_STAT_RANGE,
+	}
+	local statTitleKeys = {
+		LocalizationKeys.UI.Deck.Damage,
+		LocalizationKeys.UI.Deck.DamagePerSecond,
+		LocalizationKeys.UI.Deck.Hp,
+		LocalizationKeys.UI.Deck.AttackSpeed,
+		LocalizationKeys.UI.Deck.AttackTarget,
+		LocalizationKeys.UI.Deck.Range,
+	}
+
+	for index, stat in info.Stats do
+		stat.TitleLabel.Text = Localization.getTextAsync(statTitleKeys[index], player)
+		applyItemIcon(stat.Icon, statItemIds[index], `Info.StatFrame.Stat{index}.IconFrame.ImageLabel`)
+	end
+end
+
+local function applyInfoPanel(refs: DeckGuiUIRefs, data: PlayerData?)
+	local info = refs.Info
+	if info == nil then
+		return
+	end
+
+	local player = localPlayer
+	if player == nil then
+		clearInfoDynamicTexts(info)
+		return
+	end
+
+	local unitId = selectedUnitId
+	if unitId == nil or data == nil then
+		clearInfoDynamicTexts(info)
+		return
+	end
+
+	local unitStats = UnitData.getUnit(unitId)
+	if unitStats == nil then
+		clearInfoDynamicTexts(info)
+		return
+	end
+
+	local unitName = UnitData.getLocalizedName(unitId, player)
+	info.NameLabel.Text = if unitName ~= nil then unitName else ""
+
+	local ownedLevel = getOwnedUnitLevel(data, unitId)
+	info.LevelLabel.Text = if ownedLevel ~= nil then `Lv.{ownedLevel}` else ""
+
+	local gradeName = GradeData.getLocalizedName(unitStats.Grade, player)
+	info.Grade.ValueLabel.Text = if gradeName ~= nil then gradeName else ""
+	info.UnitType.ValueLabel.Text = getLocalizedMoveTypeText(unitStats.MoveType, player)
+
+	if ownedLevel == nil then
+		for _, stat in info.Stats do
+			stat.ValueLabel.Text = ""
+			if stat.AddValueLabel ~= nil then
+				stat.AddValueLabel.Text = ""
+			end
+		end
+		return
+	end
+
+	local currentStats = StatUtil.getUnitStats(unitId, ownedLevel)
+	local nextStats = StatUtil.getUnitStats(unitId, ownedLevel + 1)
+	if currentStats == nil then
+		clearInfoDynamicTexts(info)
+		return
+	end
+
+	local fireRate = unitStats.FireRate
+	local atMaxLevel = isUnitAtMaxLevel(unitId, ownedLevel)
+
+	local currentDamage = currentStats.Damage
+	local currentHp = currentStats.Hp
+	local currentDps = if fireRate > 0 then currentDamage / fireRate else currentDamage
+
+	info.Stats[1].ValueLabel.Text = formatStatNumber(currentDamage)
+	if info.Stats[1].AddValueLabel ~= nil then
+		if atMaxLevel or nextStats == nil then
+			info.Stats[1].AddValueLabel.Text = ""
+		else
+			local addText = formatAddValue(currentDamage, nextStats.Damage)
+			info.Stats[1].AddValueLabel.Text = if addText ~= nil then addText else ""
+		end
+	end
+
+	info.Stats[2].ValueLabel.Text = formatStatNumber(currentDps)
+	if info.Stats[2].AddValueLabel ~= nil then
+		if atMaxLevel or nextStats == nil or fireRate <= 0 then
+			info.Stats[2].AddValueLabel.Text = ""
+		else
+			local nextDps = nextStats.Damage / fireRate
+			local addText = formatAddValue(currentDps, nextDps)
+			info.Stats[2].AddValueLabel.Text = if addText ~= nil then addText else ""
+		end
+	end
+
+	info.Stats[3].ValueLabel.Text = formatStatNumber(currentHp)
+	if info.Stats[3].AddValueLabel ~= nil then
+		if atMaxLevel or nextStats == nil then
+			info.Stats[3].AddValueLabel.Text = ""
+		else
+			local addText = formatAddValue(currentHp, nextStats.Hp)
+			info.Stats[3].AddValueLabel.Text = if addText ~= nil then addText else ""
+		end
+	end
+
+	local secondText = Localization.getTextAsync(LocalizationKeys.UI.Deck.Second, player)
+	info.Stats[4].ValueLabel.Text = `{formatStatNumber(fireRate)}{secondText}`
+
+	info.Stats[5].ValueLabel.Text = getLocalizedAttackTypeText(unitStats.AttackType, player)
+	info.Stats[6].ValueLabel.Text = getLocalizedRangeText(unitStats, player)
+end
+
+local function applyUnitRowSelectionVisual(row: UnitRowRefs, isSelected: boolean)
+	local stroke = row.Stroke
+	if stroke == nil then
+		return
+	end
+
+	if isSelected then
+		stroke.Color = SELECTED_STROKE_COLOR
+		stroke.Thickness = SELECTED_STROKE_THICKNESS
+		stroke.Transparency = 0
+		stroke.Enabled = true
+		return
+	end
+
+	if row.DefaultStrokeColor ~= nil then
+		stroke.Color = row.DefaultStrokeColor
+	end
+	stroke.Thickness = row.DefaultStrokeThickness
+	stroke.Transparency = row.DefaultStrokeTransparency
+	stroke.Enabled = true
+end
+
+local function applySelectionVisuals(refs: DeckGuiUIRefs)
+	for unitId, row in refs.UnitRowsById do
+		applyUnitRowSelectionVisual(row, unitId == selectedUnitId)
+	end
+
+	for _, slot in refs.DeckSlots do
+		local card = slot.UnitCard
+		if card ~= nil then
+			applyUnitRowSelectionVisual(card, card.UnitId == selectedUnitId)
+		end
+	end
+end
+
+local function setSelectedUnit(refs: DeckGuiUIRefs, unitId: number?)
+	selectedUnitId = unitId
+	applySelectionVisuals(refs)
+
+	local data = PlayerDataController.get()
+	applyInfoPanel(refs, data)
+end
+
+local function bindUnitCardSelection(refs: DeckGuiUIRefs, row: UnitRowRefs)
+	row.Frame.InputBegan:Connect(function(input: InputObject)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+
+		setSelectedUnit(refs, row.UnitId)
+	end)
+end
+
+local function bindListRowSelections(refs: DeckGuiUIRefs)
+	for _, connection in listRowSelectionConnections do
+		connection:Disconnect()
+	end
+	table.clear(listRowSelectionConnections)
+
+	for _, row in refs.UnitRowsById do
+		table.insert(listRowSelectionConnections, row.Frame.InputBegan:Connect(function(input: InputObject)
+			if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+				return
+			end
+
+			setSelectedUnit(refs, row.UnitId)
+		end))
+	end
+end
+
 local function isUnitCardFrame(frame: Instance): boolean
 	if not frame:IsA("Frame") then
 		return false
@@ -349,6 +777,7 @@ local function resolveDeckSlots(deckFrame: Frame): { DeckSlotRefs }?
 		table.insert(deckSlots, {
 			SlotFrame = slotFrame,
 			SlotIndex = slotIndex,
+			UnitCard = nil,
 		})
 	end
 
@@ -384,6 +813,7 @@ local function resolveUnitRow(template: Frame, unitId: number): UnitRowRefs?
 			then gradeColor
 			elseif stroke ~= nil then stroke.Color
 			else nil,
+		DefaultStrokeThickness = if stroke ~= nil then stroke.Thickness else 1,
 		DefaultStrokeTransparency = if stroke ~= nil then stroke.Transparency else 0,
 		DefaultLevelTextColor = levelText.TextColor3,
 		DefaultLevelTextTransparency = levelText.TextTransparency,
@@ -464,6 +894,8 @@ local function resolveDeckGuiUI(root: Instance, unitTemplate: Frame): DeckGuiUIR
 		return nil
 	end
 
+	local infoPanel = resolveInfoPanel(mainPanel)
+
 	local titleLabel = mainPanel:FindFirstChild("TitleLabel")
 	local resolvedTitleLabel = if titleLabel ~= nil and titleLabel:IsA("TextLabel") then titleLabel else nil
 	local closeButton = asTextButton(mainPanel:FindFirstChild("CloseButton"), "CloseButton")
@@ -488,6 +920,7 @@ local function resolveDeckGuiUI(root: Instance, unitTemplate: Frame): DeckGuiUIR
 		UnitRowsById = buildUnitRows(scrollingFrame, unitTemplate),
 		DeckSlots = deckSlots,
 		GoldInfo = goldInfo,
+		Info = infoPanel,
 	}
 end
 
@@ -520,7 +953,7 @@ local function applyLockedUnitRow(row: UnitRowRefs)
 	local frame = row.Frame
 
 	frame.BackgroundTransparency = math.clamp(row.DefaultBackgroundTransparency + LOCKED_BACKGROUND_BONUS, 0, 1)
-	frame.Active = false
+	frame.Active = true
 
 	row.PortraitImage.ImageTransparency = math.max(row.DefaultPortraitTransparency, LOCKED_PORTRAIT_TRANSPARENCY)
 	row.LevelText.Text = ""
@@ -544,6 +977,7 @@ local function applyLockedUnitRow(row: UnitRowRefs)
 end
 
 local function createDeckSlotUnitCard(
+	refs: DeckGuiUIRefs,
 	slotFrame: Frame,
 	template: Frame,
 	unitId: number,
@@ -562,12 +996,14 @@ local function createDeckSlotUnitCard(
 
 	setupUnitCardVisuals(rowRefs, unitId)
 	applyOwnedUnitRow(rowRefs, level)
+	bindUnitCardSelection(refs, rowRefs)
 	return rowRefs
 end
 
 local function applyDeckSlots(refs: DeckGuiUIRefs, data: PlayerData)
 	for _, slot in refs.DeckSlots do
 		clearDeckSlot(slot.SlotFrame)
+		slot.UnitCard = nil
 
 		local unitId = getDeckUnitId(data.Deck, slot.SlotIndex)
 		if unitId <= 0 then
@@ -576,8 +1012,10 @@ local function applyDeckSlots(refs: DeckGuiUIRefs, data: PlayerData)
 
 		local unitRecord = data.Units[PlayerDataSchema.unitKey(unitId)]
 		local unitLevel = if unitRecord ~= nil then unitRecord.Level else 1
-		createDeckSlotUnitCard(slot.SlotFrame, refs.UnitTemplate, unitId, unitLevel)
+		slot.UnitCard = createDeckSlotUnitCard(refs, slot.SlotFrame, refs.UnitTemplate, unitId, unitLevel)
 	end
+
+	applySelectionVisuals(refs)
 end
 
 local function applyUnitList(refs: DeckGuiUIRefs, data: PlayerData)
@@ -605,6 +1043,10 @@ local function applyStaticSection(refs: DeckGuiUIRefs, player: Player)
 	refs.UnitTitle.Text = Localization.getTextAsync(LocalizationKeys.UI.Deck.UnitTitle, player)
 	applyItemIcon(refs.ToggleButton, ITEM_ID_TOGGLE, "List.TitleFrame.ToggleButton")
 	applyItemIcon(refs.GoldInfo.Icon, ITEM_ID_GOLD, "GoldInfoFrame.Icon")
+
+	if refs.Info ~= nil then
+		applyInfoStaticLabels(refs.Info, player)
+	end
 end
 
 local function applyPlayerData(data: PlayerData)
@@ -616,6 +1058,7 @@ local function applyPlayerData(data: PlayerData)
 	applyDeckSlots(refs, data)
 	applyUnitList(refs, data)
 	applyGoldInfo(refs, data)
+	applyInfoPanel(refs, data)
 end
 
 local function setDeckGuiContentVisible(visible: boolean)
@@ -711,6 +1154,7 @@ function DeckGuiUIController.init()
 		uiRefs = refs
 		setDeckGuiContentVisible(false)
 		applyStaticSection(refs, player)
+		bindListRowSelections(refs)
 		bindInteractions(refs)
 		bindGuiVisibility()
 		ensurePlayerDataBinding()
