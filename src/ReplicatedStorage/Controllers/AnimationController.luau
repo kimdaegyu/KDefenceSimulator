@@ -74,6 +74,12 @@ local function trackUnitModel(unitModel: Model)
 			return
 		end
 
+		-- Animator가 확실히 준비되도록 대기
+		local animator = humanoid:FindFirstChildOfClass("Animator")
+		if animator == nil then
+			animator = humanoid:WaitForChild("Animator", 3) :: any
+		end
+
 		UnitFaceUtil.applySmileExpression(unitModel)
 
 		unitModel:GetAttributeChangedSignal("UnitState"):Connect(function()
@@ -84,13 +90,46 @@ local function trackUnitModel(unitModel: Model)
 			onAttackSwingChanged(unitModel)
 		end)
 
+		-- 애니메이션 속성이 네트워크 지연으로 나중에 복제될 경우 즉시 재생 시도
+		for _, animAttr in { "Anim_Walk", "Anim_Idle", "Anim_Attack" } do
+			unitModel:GetAttributeChangedSignal(animAttr):Connect(function()
+				local targetState = unitModel:GetAttribute("UnitState")
+				local activeState = UnitAnimationUtil.getActiveState(unitModel)
+				if targetState ~= activeState or not UnitAnimationUtil.isPlaying(unitModel) then
+					onUnitStateChanged(unitModel)
+				end
+			end)
+		end
+
+		local isDestroyed = false
 		unitModel.Destroying:Connect(function()
+			isDestroyed = true
 			UnitFaceUtil.stopSmileExpression(unitModel)
 			UnitAnimationUtil.stopUnitAnimation(unitModel)
 			trackedModels[unitModel] = nil
 		end)
 
+		-- 최초 1회 재생
 		onUnitStateChanged(unitModel)
+
+		-- 지속적인 자가 치유(Self-Correction) 감시 루프
+		-- 랙, 복제 지연 등으로 애니메이션이 누락되거나 T-포즈로 굳는 현상을 100% 방지합니다.
+		while not isDestroyed and unitModel.Parent ~= nil do
+			task.wait(0.2)
+			if isDestroyed or unitModel.Parent == nil then
+				break
+			end
+
+			local stateValue = unitModel:GetAttribute("UnitState")
+			if typeof(stateValue) == "string" and stateValue ~= "Dead" then
+				local activeState = UnitAnimationUtil.getActiveState(unitModel)
+				local isPlaying = UnitAnimationUtil.isPlaying(unitModel)
+
+				if stateValue ~= activeState or not isPlaying then
+					onUnitStateChanged(unitModel)
+				end
+			end
+		end
 	end)
 end
 

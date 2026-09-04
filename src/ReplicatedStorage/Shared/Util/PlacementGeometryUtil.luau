@@ -26,9 +26,9 @@ type ZoneBox = {
 local FOOTPRINT_RADIUS_PER_SCALE = 2
 local BOUNDARY_EPSILON = 0.05
 local MAX_ABSOLUTE_COORDINATE = 1_000_000
-local CORRECT_SEARCH_STEP = 1.25
-local CORRECT_SEARCH_MAX = 36
-local CORRECT_SEARCH_RAYS = 16
+local CORRECT_SEARCH_STEP = 1.0
+local CORRECT_SEARCH_MAX = 48
+local CORRECT_SEARCH_RAYS = 32
 local CORRECT_CACHE_EPSILON_SQ = 0.25
 local NO_SPAWN_ZONE_NAMES = { "AllTower", "NoLeftTower", "NoRightTower", "NoTower" }
 -- Studio 권장: mode 이름 Folder 아래 Part 여러 개(Union L자 구멍 대신).
@@ -177,6 +177,15 @@ local function getBasePart(parent: Instance?, name: string): BasePart?
 	end
 
 	return nil
+end
+
+local function getRiverPart(): BasePart?
+	local map = getMap()
+	if map == nil then
+		return nil
+	end
+	local environment = map:FindFirstChild("Environment")
+	return getBasePart(environment, "River")
 end
 
 local function areCachedPartsValid(parts: { BasePart }): boolean
@@ -474,15 +483,28 @@ function PlacementGeometryUtil.getGroundSurfaceY(standX: number, standZ: number)
 	return nil
 end
 
-function PlacementGeometryUtil.raycastGround(origin: Vector3, direction: Vector3): RaycastResult?
+local function getRaycastTargets(): { Instance }
+	local targets: { Instance } = {}
 	local groundFolder = getGroundFolder()
-	if groundFolder == nil then
+	if groundFolder ~= nil then
+		table.insert(targets, groundFolder)
+	end
+	local river = getRiverPart()
+	if river ~= nil then
+		table.insert(targets, river)
+	end
+	return targets
+end
+
+function PlacementGeometryUtil.raycastGround(origin: Vector3, direction: Vector3): RaycastResult?
+	local targets = getRaycastTargets()
+	if #targets == 0 then
 		return nil
 	end
 
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = { groundFolder }
+	params.FilterDescendantsInstances = targets
 
 	return Workspace:Raycast(origin, direction, params)
 end
@@ -504,7 +526,13 @@ function PlacementGeometryUtil.getGroundPositionFromScreen(
 		return nil
 	end
 
-	return snapResultToGroundSurface(hit.Position)
+	local groundPos = snapResultToGroundSurface(hit.Position)
+	if groundPos ~= nil then
+		return groundPos
+	end
+
+	-- River 위 등 바로 아래에 Ground 파트가 없더라도 Hit 위치 자체를 반환하여 보정 로직이 적용되게 합니다.
+	return hit.Position
 end
 
 function PlacementGeometryUtil.getPlacementRadius(unitId: number): number?
@@ -783,30 +811,35 @@ local function addOutsideCandidates(candidates: { Vector3 }, position: Vector3, 
 		return Vector3.new(world.X, position.Y, world.Z)
 	end
 
+	-- 변 투영 (Edges)
 	addCandidate(candidates, toWorld(-expandedA, clampedB))
 	addCandidate(candidates, toWorld(expandedA, clampedB))
 	addCandidate(candidates, toWorld(clampedA, -expandedB))
 	addCandidate(candidates, toWorld(clampedA, expandedB))
 
+	-- 4개 모서리 외곽점 (Fixed Corners)
+	-- 커서가 모서리 대각선 바깥/안쪽에 있을 때 모서리 꼭짓점으로 정확히 스냅되도록 항상 후보로 포함합니다.
 	for _, aSign in { -1, 1 } do
 		for _, bSign in { -1, 1 } do
+			addCandidate(candidates, toWorld(aSign * expandedA, bSign * expandedB))
+
 			local cornerA = aSign * halfA
 			local cornerB = bSign * halfB
+			local diagDist = (radius + BOUNDARY_EPSILON) * 0.7071
+			addCandidate(candidates, toWorld(cornerA + aSign * diagDist, cornerB + bSign * diagDist))
+
 			local dA = coordA - cornerA
 			local dB = coordB - cornerB
 			local magnitude = math.sqrt(dA * dA + dB * dB)
-			if magnitude < 0.001 then
-				dA = aSign
-				dB = bSign
-				magnitude = math.sqrt(2)
-			end
-			addCandidate(
-				candidates,
-				toWorld(
-					cornerA + dA / magnitude * (radius + BOUNDARY_EPSILON),
-					cornerB + dB / magnitude * (radius + BOUNDARY_EPSILON)
+			if magnitude > 0.001 then
+				addCandidate(
+					candidates,
+					toWorld(
+						cornerA + dA / magnitude * (radius + BOUNDARY_EPSILON),
+						cornerB + dB / magnitude * (radius + BOUNDARY_EPSILON)
+					)
 				)
-			)
+			end
 		end
 	end
 end
@@ -819,29 +852,53 @@ local function addMeshOutsideCandidates(candidates: { Vector3 }, position: Vecto
 	local dz = position.Z - surface.Z
 	local magnitude = math.sqrt(dx * dx + dz * dz)
 	local push = radius + BOUNDARY_EPSILON
-	if magnitude < 0.001 then
-		for _, direction in {
-			Vector2.new(1, 0),
-			Vector2.new(-1, 0),
-			Vector2.new(0, 1),
-			Vector2.new(0, -1),
-		} do
-			addCandidate(
-				candidates,
-				Vector3.new(
-					surface.X + direction.X * push,
-					position.Y,
-					surface.Z + direction.Y * push
-				)
-			)
-		end
-		return
+	local diagPush = push * 0.7071
+
+	for _, offset in {
+		Vector3.new(push, 0, 0),
+		Vector3.new(-push, 0, 0),
+		Vector3.new(0, 0, push),
+		Vector3.new(0, 0, -push),
+		Vector3.new(diagPush, 0, diagPush),
+		Vector3.new(diagPush, 0, -diagPush),
+		Vector3.new(-diagPush, 0, diagPush),
+		Vector3.new(-diagPush, 0, -diagPush),
+	} do
+		addCandidate(
+			candidates,
+			Vector3.new(surface.X + offset.X, position.Y, surface.Z + offset.Z)
+		)
 	end
 
-	local ux = dx / magnitude
-	local uz = dz / magnitude
-	addCandidate(candidates, Vector3.new(surface.X + ux * push, position.Y, surface.Z + uz * push))
-	addCandidate(candidates, Vector3.new(surface.X - ux * push, position.Y, surface.Z - uz * push))
+	if magnitude >= 0.001 then
+		local ux = dx / magnitude
+		local uz = dz / magnitude
+		addCandidate(candidates, Vector3.new(surface.X + ux * push, position.Y, surface.Z + uz * push))
+		addCandidate(candidates, Vector3.new(surface.X - ux * push, position.Y, surface.Z - uz * push))
+	end
+end
+
+-- 유효한 후보점(validPos)에서 커서(desiredPos) 방향으로 경계선/모서리에 최대한 밀착하도록 이분 탐색(Binary Line Search)으로 정밀화합니다.
+local function refineTowardsDesired(
+	validPos: Vector3,
+	desiredPos: Vector3,
+	isValid: (Vector3) -> boolean,
+	steps: number?
+): Vector3
+	local currentValid = validPos
+	local invalidPos = desiredPos
+	local count = steps or 10
+
+	for _ = 1, count do
+		local mid = (currentValid + invalidPos) * 0.5
+		if isValid(mid) then
+			currentValid = mid
+		else
+			invalidPos = mid
+		end
+	end
+
+	return currentValid
 end
 
 local function findNearbyValidPosition(
@@ -959,6 +1016,11 @@ function PlacementGeometryUtil.findClosestValidPosition(
 		)
 		if nearby ~= nil and nearbyDistanceSquared < bestDistanceSquared then
 			best = nearby
+		end
+
+		if best ~= nil then
+			-- best 위치에서 desiredPosition 방향으로 경계선/모서리에 최대한 밀착하도록 정밀화
+			best = refineTowardsDesired(best, desiredPosition, isValid, 10)
 		end
 		result = best
 	end

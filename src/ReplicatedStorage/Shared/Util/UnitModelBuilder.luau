@@ -943,6 +943,14 @@ function UnitModelBuilder.alignFeetToSurface(
 	model:PivotTo(buildPlacementCFrame(Vector3.new(standX, rootY, standZ), yawDegrees))
 end
 
+local function stripUnitScripts(model: Model)
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("LocalScript") or descendant:IsA("Script") then
+			descendant:Destroy()
+		end
+	end
+end
+
 local function createRawUnitModel(unitId: number, instanceId: number): Model?
 	local modelStats = UnitModelData.getModel(unitId)
 	if modelStats == nil then
@@ -954,6 +962,8 @@ local function createRawUnitModel(unitId: number, instanceId: number): Model?
 	local model = createR15MeshModel(description)
 	model.Name = tostring(instanceId)
 	model:SetAttribute("InstanceId", instanceId)
+
+	stripUnitScripts(model)
 
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 

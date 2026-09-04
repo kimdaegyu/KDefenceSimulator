@@ -8,15 +8,18 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local UnitPortraitUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitPortraitUtil"))
+local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitTemplateUtil"))
 
 local CARD_SLOT_COUNT = 4
 local CARD_ASPECT_RATIO = 1
 local ENERGY_SEGMENT_COUNT = 10
+local ENERGY_CHARGE_FILL_TRANSPARENCY = 0.52
 
 -- 중앙 상단 / 우상단 패널이 같은 값을 씁니다. 0 = 불투명, 1 = 완전 투명
 local PANEL_BACKGROUND_TRANSPARENCY = 0.22
@@ -62,6 +65,7 @@ export type CardView = {
 	Name: string,
 	Cost: number,
 	Affordable: boolean,
+	Level: number,
 }
 
 export type CardWidgets = {
@@ -70,6 +74,7 @@ export type CardWidgets = {
 	CostBadge: Frame,
 	CostLabel: TextLabel,
 	EmptyLabel: TextLabel,
+	UnitCard: UnitTemplateUtil.UnitCardRefs?,
 }
 
 export type BattleHud = {
@@ -85,6 +90,7 @@ export type BattleHud = {
 	setCard: (index: number, card: CardView?) -> (),
 	setNextCard: (card: CardView?) -> (),
 	setSelectedIndex: (index: number?) -> (),
+	setDeckCardsVisible: (boolean) -> (),
 	onCardActivated: ((index: number) -> ()) -> (),
 	onCardPressed: ((index: number, input: InputObject) -> ()) -> (),
 	onCameraResetActivated: (() -> ()) -> (),
@@ -261,14 +267,22 @@ local function createCard(name: string, parent: Instance, isPreview: boolean): C
 		CostBadge = costBadge,
 		CostLabel = costLabel,
 		EmptyLabel = emptyLabel,
+		UnitCard = nil,
 	}
 end
 
-local function applyCardView(widgets: CardWidgets, card: CardView?, emptyText: string)
+local function applyLegacyCardView(widgets: CardWidgets, card: CardView?, emptyText: string)
 	local hasUnit = card ~= nil and card.UnitId ~= nil
 	widgets.EmptyLabel.Visible = not hasUnit and emptyText ~= ""
 	widgets.EmptyLabel.Text = if hasUnit then "" else emptyText
 	widgets.CostBadge.Visible = hasUnit
+	widgets.Portrait.Visible = true
+	widgets.Button.BackgroundTransparency = 0.05
+	widgets.Button.AutoButtonColor = widgets.Button.Name ~= "NextCard"
+	local selectionStroke = widgets.Button:FindFirstChild("SelectionStroke")
+	if selectionStroke ~= nil and selectionStroke:IsA("UIStroke") then
+		selectionStroke.Enabled = true
+	end
 
 	if not hasUnit or card == nil then
 		UnitPortraitUtil.clear(widgets.Portrait)
@@ -287,6 +301,51 @@ local function applyCardView(widgets: CardWidgets, card: CardView?, emptyText: s
 	widgets.Button.BackgroundColor3 = COLOR.Card
 	widgets.CostLabel.Text = tostring(card.Cost)
 	widgets.CostBadge.BackgroundColor3 = if card.Affordable then COLOR.Cost else COLOR.CostLocked
+end
+
+local function applyCardView(widgets: CardWidgets, card: CardView?, emptyText: string, unitTemplate: Frame?)
+	local existingCard = widgets.UnitCard
+	if existingCard ~= nil and card ~= nil and card.UnitId ~= nil and existingCard.UnitId == card.UnitId then
+		UnitTemplateUtil.applyAffordable(existingCard, card.Affordable)
+		return
+	end
+
+	UnitTemplateUtil.clearSlot(widgets.Button)
+	widgets.UnitCard = nil
+
+	if unitTemplate == nil then
+		applyLegacyCardView(widgets, card, emptyText)
+		return
+	end
+
+	widgets.EmptyLabel.Visible = false
+	widgets.CostBadge.Visible = false
+	widgets.Portrait.Visible = false
+	widgets.Button.BackgroundTransparency = 1
+	widgets.Button.ImageTransparency = 1
+	widgets.Button.AutoButtonColor = false
+	local selectionStroke = widgets.Button:FindFirstChild("SelectionStroke")
+	if selectionStroke ~= nil and selectionStroke:IsA("UIStroke") then
+		selectionStroke.Enabled = false
+	end
+
+	local hasUnit = card ~= nil and card.UnitId ~= nil
+	if not hasUnit or card == nil or card.UnitId == nil then
+		return
+	end
+
+	local rowRefs = UnitTemplateUtil.createCard(widgets.Button, unitTemplate, card.UnitId, card.Level, {
+		FillParent = true,
+		Active = false,
+		ShowLevel = false,
+	})
+	if rowRefs == nil then
+		applyLegacyCardView(widgets, card, emptyText)
+		return
+	end
+
+	UnitTemplateUtil.applyAffordable(rowRefs, card.Affordable)
+	widgets.UnitCard = rowRefs
 end
 
 local function createEnergyCurrentColumn(parent: Instance): (Frame, TextLabel)
@@ -313,7 +372,7 @@ local function createEnergyCurrentColumn(parent: Instance): (Frame, TextLabel)
 	return column, currentLabel
 end
 
-local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, TextLabel)
+local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, Frame, TextLabel)
 	local section = Instance.new("Frame")
 	section.Name = "EnergySection"
 	section.BackgroundTransparency = 1
@@ -339,12 +398,22 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, TextLabe
 	track.Parent = row
 	applyCorner(track, 0.5)
 
+	local chargeFill = Instance.new("Frame")
+	chargeFill.Name = "ChargeFill"
+	chargeFill.BackgroundColor3 = COLOR.EnergyFill
+	chargeFill.BackgroundTransparency = ENERGY_CHARGE_FILL_TRANSPARENCY
+	chargeFill.BorderSizePixel = 0
+	chargeFill.Size = UDim2.fromScale(0, 1)
+	chargeFill.ZIndex = 1
+	chargeFill.Parent = track
+	applyCorner(chargeFill, 0.5)
+
 	local fill = Instance.new("Frame")
 	fill.Name = "Fill"
 	fill.BackgroundColor3 = COLOR.EnergyFill
 	fill.BorderSizePixel = 0
 	fill.Size = UDim2.fromScale(0, 1)
-	fill.ZIndex = 1
+	fill.ZIndex = 2
 	fill.Parent = track
 	applyCorner(fill, 0.5)
 
@@ -352,7 +421,7 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, TextLabe
 	ticks.Name = "Ticks"
 	ticks.BackgroundTransparency = 1
 	ticks.Size = UDim2.fromScale(1, 1)
-	ticks.ZIndex = 2
+	ticks.ZIndex = 3
 	ticks.Parent = track
 
 	for index = 1, ENERGY_SEGMENT_COUNT - 1 do
@@ -364,7 +433,7 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, TextLabe
 		tick.BackgroundColor3 = COLOR.TopChip
 		tick.BackgroundTransparency = 0.35
 		tick.BorderSizePixel = 0
-		tick.ZIndex = 2
+		tick.ZIndex = 3
 		tick.Parent = ticks
 	end
 
@@ -402,7 +471,7 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, TextLabe
 	maxLabel.TextYAlignment = Enum.TextYAlignment.Center
 	applyTextSize(maxLabel, 10, 18)
 
-	return section, row, fill, maxLabel
+	return section, row, fill, chargeFill, maxLabel
 end
 
 local function createCameraIcon(parent: Instance)
@@ -481,6 +550,8 @@ local HudBuilder = {}
 HudBuilder.CardSlotCount = CARD_SLOT_COUNT
 
 function HudBuilder.create(playerGui: PlayerGui): BattleHud
+	local unitTemplate = UnitTemplateUtil.waitForTemplate(5)
+
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "BattleHud"
 	screenGui.IgnoreGuiInset = true
@@ -617,8 +688,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		table.insert(cards, card)
 	end
 
-	local energySection, energyRow, energyFill, energyMaxLabel = createEnergyBar(tray)
+	local energySection, energyRow, energyFill, energyChargeFill, energyMaxLabel = createEnergyBar(tray)
 	local energyMaxCaption = ""
+	local displayedMaxEnergy = ENERGY_SEGMENT_COUNT
+	local displayedOwnedEnergy = 0
 	local cameraResetButton = createCameraResetButton(root)
 
 	local kickoffOverlay = Instance.new("Frame")
@@ -901,6 +974,17 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local inputEnabled = true
 	local timerVisibleByMatch = false
 
+	local function refreshEnergyFill()
+		local maxEnergy = math.max(1, displayedMaxEnergy)
+		local ownedRatio = math.clamp(math.floor(displayedOwnedEnergy + 0.001) / maxEnergy, 0, 1)
+		local predicted = UnitTemplateUtil.getPredictedEnergy()
+		local chargeRatio = math.clamp(predicted / maxEnergy, 0, 1)
+		energyFill.Size = UDim2.fromScale(ownedRatio, 1)
+		energyChargeFill.Size = UDim2.fromScale(chargeRatio, 1)
+	end
+
+	local energyFillHeartbeat = RunService.Heartbeat:Connect(refreshEnergyFill)
+
 	local function refreshTopRightUiVisibility()
 		timerChip.Visible = topRightUiVisible and timerVisibleByMatch
 	end
@@ -919,9 +1003,19 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local function refreshSelection()
 		for index, card in cards do
+			if card.UnitCard ~= nil then
+				UnitTemplateUtil.applySelection(card.UnitCard, selectedIndex == index)
+			end
+
 			local stroke = card.Button:FindFirstChild("SelectionStroke")
 			if stroke ~= nil and stroke:IsA("UIStroke") then
+				if card.UnitCard ~= nil then
+					stroke.Enabled = false
+					continue
+				end
+
 				local isSelected = selectedIndex == index
+				stroke.Enabled = true
 				stroke.Color = if isSelected then COLOR.CardSelected else COLOR.CardIdleStroke
 				stroke.Thickness = if isSelected then 2.5 else 2
 				stroke.Transparency = if isSelected then CARD_SELECTED_STROKE_TRANSPARENCY else CARD_IDLE_STROKE_TRANSPARENCY
@@ -1006,9 +1100,11 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		setEnergy = function(current: number, maxEnergy: number)
 			local clampedMax = math.max(1, math.floor(maxEnergy))
 			local clampedCurrent = math.clamp(current, 0, clampedMax)
+			displayedMaxEnergy = clampedMax
+			displayedOwnedEnergy = clampedCurrent
 			energyCurrentLabel.Text = tostring(math.floor(clampedCurrent + 0.001))
 			energyMaxLabel.Text = `{energyMaxCaption}: {clampedMax}`
-			energyFill.Size = UDim2.fromScale(clampedCurrent / clampedMax, 1)
+			refreshEnergyFill()
 		end,
 		setCard = function(index: number, card: CardView?)
 			local widgets = cards[index]
@@ -1016,14 +1112,19 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 				return
 			end
 
-			applyCardView(widgets, card, "")
+			applyCardView(widgets, card, "", unitTemplate)
+			refreshSelection()
 		end,
 		setNextCard = function(card: CardView?)
-			applyCardView(nextCard, card, "")
+			applyCardView(nextCard, card, "", unitTemplate)
 		end,
 		setSelectedIndex = function(index: number?)
 			selectedIndex = index
 			refreshSelection()
+		end,
+		setDeckCardsVisible = function(isVisible: boolean)
+			nextSpacer.Visible = isVisible
+			cardsColumn.Visible = isVisible
 		end,
 		onCardActivated = function(callback: (number) -> ())
 			cardActivated = callback
@@ -1039,6 +1140,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		hideKickoff = hideKickoff,
 		destroy = function()
 			kickoffToken += 1
+			energyFillHeartbeat:Disconnect()
 			screenGui:Destroy()
 		end,
 	}

@@ -20,9 +20,12 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
 local AreaDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("AreaDisplayTextUtil"))
 local IngameDeckUtil = require(Shared:WaitForChild("Util"):WaitForChild("IngameDeckUtil"))
+local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitTemplateUtil"))
+local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local Data = Shared:WaitForChild("Data")
 local UnitData = require(Data:WaitForChild("UnitData"))
 local HudBuilder = require(Controllers:WaitForChild("HudBuilder"))
+local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 
 export type BattleHud = HudBuilder.BattleHud
 
@@ -43,9 +46,39 @@ local isMatchResultPlaying = false
 local isMatchInputLocked = false
 local kickoffGeneration = 0
 local cardPressedListeners: { (index: number, input: InputObject) -> () } = {}
+local matchInputLockedListeners: { () -> () } = {}
+
+export type HudDeckBridge = {
+	setVisible: (visible: boolean) -> (),
+	refresh: () -> (),
+	refreshSelection: (selectedIndex: number?) -> (),
+}
 
 local refreshCards: (player: Player) -> ()
 local refreshMatchChrome: (player: Player) -> ()
+
+local hudDeckBridge: HudDeckBridge? = nil
+
+local function setHudDeckVisible(visible: boolean)
+	local bridge = hudDeckBridge
+	if bridge ~= nil then
+		bridge.setVisible(visible)
+	end
+end
+
+local function refreshHudDeckSlots()
+	local bridge = hudDeckBridge
+	if bridge ~= nil then
+		bridge.refresh()
+	end
+end
+
+local function refreshHudDeckSelection(selectedIndex: number?)
+	local bridge = hudDeckBridge
+	if bridge ~= nil then
+		bridge.refreshSelection(selectedIndex)
+	end
+end
 
 local function readDeckUnitIdAttribute(player: Player, attributeName: string): number?
 	local value = player:GetAttribute(attributeName)
@@ -220,8 +253,9 @@ local function lockMatchInput()
 	isMatchInputLocked = true
 	CameraController.setInputLocked(true)
 
-	local PlacementController = require(Controllers:WaitForChild("PlacementController"))
-	PlacementController.cancelPlacement()
+	for _, listener in matchInputLockedListeners do
+		listener()
+	end
 
 	local currentHud = hud
 	if currentHud ~= nil then
@@ -311,6 +345,7 @@ local function hideMatchHudChrome()
 
 	currentHud.setBottomUiVisible(false)
 	currentHud.setTopRightUiVisible(false)
+	setHudDeckVisible(false)
 end
 
 local function restoreMatchHudChrome(player: Player)
@@ -321,6 +356,7 @@ local function restoreMatchHudChrome(player: Player)
 
 	currentHud.setBottomUiVisible(true)
 	currentHud.setTopRightUiVisible(true)
+	setHudDeckVisible(true)
 	refreshMatchChrome(player)
 end
 
@@ -353,6 +389,20 @@ local function beginMatchResultSequence(player: Player)
 	end)
 end
 
+local function getUnitLevel(unitId: number): number
+	local data = PlayerDataController.get()
+	if data == nil then
+		return 1
+	end
+
+	local unitRecord = data.Units[PlayerDataSchema.unitKey(unitId)]
+	if unitRecord == nil then
+		return 1
+	end
+
+	return unitRecord.Level
+end
+
 local function makeCardView(player: Player, unitId: number?, energy: number): HudBuilder.CardView?
 	if unitId == nil then
 		return nil
@@ -368,6 +418,7 @@ local function makeCardView(player: Player, unitId: number?, energy: number): Hu
 		Name = UnitData.getLocalizedName(unitId, player) or tostring(unitId),
 		Cost = stats.ReqEnergy,
 		Affordable = energy >= stats.ReqEnergy,
+		Level = getUnitLevel(unitId),
 	}
 end
 
@@ -378,12 +429,14 @@ function refreshCards(player: Player)
 	end
 
 	local energy = getCurrentEnergy(player)
+	UnitTemplateUtil.syncEnergy(energy)
 	for index = 1, DECK_SLOT_COUNT do
 		currentHud.setCard(index, makeCardView(player, deckUnitIds[index], energy))
 	end
 
 	currentHud.setNextCard(makeCardView(player, nextDeckUnitId, energy))
 	currentHud.setEnergy(energy, Constants.Energy.Max)
+	refreshHudDeckSlots()
 end
 
 refreshMatchChrome = function(player: Player)
@@ -460,6 +513,14 @@ function UIController.onCardPressed(callback: (index: number, input: InputObject
 	table.insert(cardPressedListeners, callback)
 end
 
+function UIController.onMatchInputLocked(callback: () -> ())
+	table.insert(matchInputLockedListeners, callback)
+end
+
+function UIController.registerHudDeckBridge(bridge: HudDeckBridge)
+	hudDeckBridge = bridge
+end
+
 function UIController.init()
 	local player = Players.LocalPlayer
 	local playerGui = player:WaitForChild("PlayerGui")
@@ -488,17 +549,7 @@ function UIController.init()
 	)
 
 	created.onCardPressed(function(index: number, input: InputObject)
-		if isMatchInputLocked then
-			return
-		end
-
-		if UIController.selectDeckIndex(index) == nil then
-			return
-		end
-
-		for _, listener in table.clone(cardPressedListeners) do
-			listener(index, input)
-		end
+		UIController.pressCard(index, input)
 	end)
 	created.onCameraResetActivated(function()
 		if isMatchInputLocked then
@@ -522,6 +573,10 @@ function UIController.init()
 	refreshTimer()
 
 	player:GetAttributeChangedSignal("CurrentEnergy"):Connect(function()
+		refreshCards(player)
+	end)
+
+	PlayerDataController.onChanged(function(_data)
 		refreshCards(player)
 	end)
 
@@ -598,23 +653,47 @@ function UIController.setSelectedUnit(unitId: number)
 
 	UIController.SelectedUnitId = unitId
 
+	local selectedIndex: number? = nil
+	for index = 1, DECK_SLOT_COUNT do
+		if deckUnitIds[index] == unitId then
+			selectedIndex = index
+			break
+		end
+	end
+
 	local currentHud = hud
 	if currentHud ~= nil then
-		local selectedIndex: number? = nil
-		for index = 1, DECK_SLOT_COUNT do
-			if deckUnitIds[index] == unitId then
-				selectedIndex = index
-				break
-			end
-		end
 		currentHud.setSelectedIndex(selectedIndex)
 	end
+	refreshHudDeckSelection(selectedIndex)
 end
 
 function UIController.clearSelectedUnit()
 	local currentHud = hud
 	if currentHud ~= nil then
 		currentHud.setSelectedIndex(nil)
+	end
+	refreshHudDeckSelection(nil)
+end
+
+function UIController.pressCard(index: number, input: InputObject)
+	if isMatchInputLocked then
+		return
+	end
+
+	if UIController.selectDeckIndex(index) == nil then
+		return
+	end
+
+	for _, listener in table.clone(cardPressedListeners) do
+		listener(index, input)
+	end
+end
+
+function UIController.setGeneratedDeckCardsVisible(isVisible: boolean)
+	local currentHud = hud
+	if currentHud ~= nil then
+		currentHud.setDeckCardsVisible(isVisible)
 	end
 end
 

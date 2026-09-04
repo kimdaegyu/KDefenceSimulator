@@ -107,15 +107,37 @@ local function setNoSpawnZoneVisible(isVisible: boolean)
 	end
 end
 
+local function isHudDeckSlotName(name: string): boolean
+	local lower = string.lower(name)
+	return lower == "slot1"
+		or lower == "slot2"
+		or lower == "slot3"
+		or lower == "slot4"
+		or lower == "slot_1"
+		or lower == "slot_2"
+		or lower == "slot_3"
+		or lower == "slot_4"
+		or lower == "next"
+		or lower == "unittemplate"
+end
+
 local function isUnderDeckTray(instance: Instance): boolean
 	local current: Instance? = instance
+	local sawHudGui = false
+	local sawHudDeckSlot = false
 	while current ~= nil do
 		if current.Name == "DeckTray" then
 			return true
 		end
+		if current.Name == "HudGui" then
+			sawHudGui = true
+		end
+		if isHudDeckSlotName(current.Name) then
+			sawHudDeckSlot = true
+		end
 		current = current.Parent
 	end
-	return false
+	return sawHudGui and sawHudDeckSlot
 end
 
 local function isPlacementGuiObject(guiObject: GuiObject): boolean
@@ -486,6 +508,9 @@ function PlacementController.init()
 	end
 
 	setNoSpawnZoneVisible(false)
+	UIController.onMatchInputLocked(function()
+		PlacementController.cancelPlacement()
+	end)
 	bindMatchState()
 	bindInput()
 end

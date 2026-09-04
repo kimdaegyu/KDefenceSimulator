@@ -11,6 +11,7 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local UnitAnimationUtil = {}
 
 local activeTracks: { [Model]: AnimationTrack } = {}
+local activeTrackStates: { [Model]: Enums.UnitState } = {}
 type PistolPose = {
 	Shoulder: Motor6D,
 	Elbow: Motor6D?,
@@ -36,18 +37,30 @@ local STATE_ANIMATION_ATTRIBUTES: { [Enums.UnitState]: string } = {
 	Stunned = "Anim_Idle",
 }
 
+local failedAnimationIds: { [number]: boolean } = {}
+
 local function getAnimator(unitModel: Model): Animator?
 	local humanoid = unitModel:FindFirstChildOfClass("Humanoid")
 	if humanoid == nil then
 		return nil
 	end
 
-	local animator = humanoid:FindFirstChildOfClass("Animator")
-	if animator == nil then
-		animator = Instance.new("Animator")
-		animator.Parent = humanoid
+	local animators: { Animator } = {}
+	for _, child in humanoid:GetChildren() do
+		if child:IsA("Animator") then
+			table.insert(animators, child)
+		end
 	end
 
+	if #animators > 0 then
+		for i = 2, #animators do
+			animators[i]:Destroy()
+		end
+		return animators[1]
+	end
+
+	local animator = Instance.new("Animator")
+	animator.Parent = humanoid
 	return animator
 end
 
@@ -144,6 +157,16 @@ function UnitAnimationUtil.stopUnitAnimation(unitModel: Model)
 		track:Stop()
 		activeTracks[unitModel] = nil
 	end
+	activeTrackStates[unitModel] = nil
+end
+
+function UnitAnimationUtil.isPlaying(unitModel: Model): boolean
+	local track = activeTracks[unitModel]
+	return track ~= nil and track.IsPlaying
+end
+
+function UnitAnimationUtil.getActiveState(unitModel: Model): Enums.UnitState?
+	return activeTrackStates[unitModel]
 end
 
 function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: Enums.UnitState): AnimationTrack?
@@ -153,8 +176,22 @@ function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: Enums
 	end
 
 	local animationId = unitModel:GetAttribute(attributeName)
-	if typeof(animationId) ~= "number" or animationId <= 0 then
+	if typeof(animationId) ~= "number" or animationId <= 0 or failedAnimationIds[animationId] then
 		return nil
+	end
+
+	local currentTrack = activeTracks[unitModel]
+	local currentState = activeTrackStates[unitModel]
+	-- 같은 Looped 상태(Moving, Idle)이고 이미 재생 중이면 불필요한 재로드를 방지합니다.
+	if currentTrack ~= nil and currentTrack.IsPlaying and currentState == unitState and unitState ~= "Attacking" then
+		if unitState == "Moving" then
+			local moveSpeed = unitModel:GetAttribute("MoveSpeed")
+			if typeof(moveSpeed) == "number" and moveSpeed > 0 then
+				local walkSpeedScale = moveSpeed / REFERENCE_MOVE_SPEED
+				currentTrack:AdjustSpeed(walkSpeedScale)
+			end
+		end
+		return currentTrack
 	end
 
 	local animator = getAnimator(unitModel)
@@ -173,6 +210,7 @@ function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: Enums
 	animation:Destroy()
 
 	if not success or track == nil then
+		failedAnimationIds[animationId] = true
 		warn(`[UnitAnimationUtil] Failed to load '{attributeName}' for '{unitModel.Name}'.`)
 		return nil
 	end
@@ -184,6 +222,7 @@ function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: Enums
 
 	track:Play()
 	activeTracks[unitModel] = track
+	activeTrackStates[unitModel] = unitState
 	if unitState == "Attacking" then
 		playPistolShotPose(unitModel)
 	end

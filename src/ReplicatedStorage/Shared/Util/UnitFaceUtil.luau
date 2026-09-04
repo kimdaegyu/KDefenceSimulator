@@ -12,6 +12,7 @@ local UnitFaceUtil = {}
 local HEAD_WAIT_TIMEOUT = 10
 local activeFaceTracks: { [Model]: AnimationTrack } = {}
 local warnedMissingFaceIds: { [Model]: boolean } = {}
+local failedFaceAnimationIds: { [number]: boolean } = {}
 
 local function getAnimator(unitModel: Model): Animator?
 	local humanoid = unitModel:FindFirstChildOfClass("Humanoid")
@@ -50,6 +51,9 @@ function UnitFaceUtil.applySmileExpression(unitModel: Model)
 	end
 
 	local animationId = faceId
+	if failedFaceAnimationIds[animationId] then
+		return
+	end
 
 	local head = unitModel:WaitForChild("Head", HEAD_WAIT_TIMEOUT)
 	if head == nil or not head:IsA("MeshPart") then
@@ -75,7 +79,8 @@ function UnitFaceUtil.applySmileExpression(unitModel: Model)
 	end)
 	animation:Destroy()
 
-	if not success then
+	if not success or loadedTrack == nil then
+		failedFaceAnimationIds[animationId] = true
 		warn(`[UnitFaceUtil] Failed to load smile face animation ({animationId}): {loadedTrack}`)
 		return
 	end

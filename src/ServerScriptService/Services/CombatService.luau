@@ -150,10 +150,18 @@ end
 
 -- 중심 거리가 아니라 충돌체 표면까지의 거리로 사거리를 판정합니다.
 -- MainTower r=4, Range=3 → 중심거리 7 이내면 공격 가능 (실린더 밖 4.5 에서 정지).
-local function isInAttackRange(attackerPos: Vector3, target: UnitManager.SpawnedUnit, range: number): boolean
+-- 타겟이 이동 중이어도 공격 스윙 중에 캔슬되지 않도록 leeway 버퍼를 지원합니다.
+local ATTACK_FOLLOW_THROUGH_LEEWAY = 3.5
+
+local function isInAttackRange(
+	attackerPos: Vector3,
+	target: UnitManager.SpawnedUnit,
+	range: number,
+	leeway: number?
+): boolean
 	local centerDist = distanceXZ(attackerPos, target.Position)
 	local surfaceDist = centerDist - target.CollisionRadius
-	return surfaceDist <= range
+	return surfaceDist <= (range + (leeway or 0))
 end
 
 -- 이동 후 충돌체 안으로 들어갔으면 바깥으로 밀어냅니다.
@@ -662,9 +670,12 @@ local function stepUnit(
 		end
 	end
 
+	local isSwinging = unit.State == Enums.UnitState.Attacking and not unit.DamageAppliedThisSwing
+	local effectiveLeeway = if isSwinging then ATTACK_FOLLOW_THROUGH_LEEWAY else 0
+
 	local inAttackRange = false
 	if target ~= nil then
-		inAttackRange = isInAttackRange(unit.Position, target, stats.Range)
+		inAttackRange = isInAttackRange(unit.Position, target, stats.Range, effectiveLeeway)
 	end
 
 	-- Base / Fix: 이동 없음, 사거리 안이면 공격
