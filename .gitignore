@@ -6,8 +6,8 @@
 *.rbxlx
 *.rbxm
 *.rbxmx
-!src/ReplicatedStorage/Shared/ui/RewardTemplate.rbxm
-!src/ReplicatedStorage/Shared/ui/UnitTemplate.rbxm
+!src/ReplicatedStorage/Shared/ui/
+!src/ReplicatedStorage/Shared/ui/**
 
 # ------------------------------------------------------------------------------
 # Rojo & Autocomplete Generated Files
