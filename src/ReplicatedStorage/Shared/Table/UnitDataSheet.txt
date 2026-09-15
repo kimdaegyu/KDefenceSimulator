@@ -1,4 +1,3 @@
-# Edit UnitDataSheet.csv (UTF-8), then run: scripts/sync-data.ps1,,,,,,,,,,,,,,,,,,
 Id,NameKey,Concept,Grade,ReqEnergy,SummonUnitCount,Range,AggroRadius,Damage,Hp,FireRate,AttackType,MoveType,Speed,RangeType,ProjectileSpeed,DamageType,ProjectileDamageRange,UnitAcquisitionType,Price
 1,Unit.MainTower.Name,MainTower,Common,0,1,20,20,10,3000,1,All,Base,0,Ranged,60,Single,0,Default,0
 2,Unit.SubTower.Name,SubTower,Common,0,1,18,15,5,2000,1,All,Base,0,Ranged,60,Single,0,Default,0

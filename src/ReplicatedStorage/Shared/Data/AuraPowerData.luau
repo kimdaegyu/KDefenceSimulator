@@ -1,7 +1,7 @@
 --!strict
 --[[
 	AuraPowerData
-	역할: 오오라 파워 단계 Config. AuraPowerDataSheet.csv에서 스탯을 로드합니다.
+	역할: 오오라 파워 단계 Config. AuraPowerDataSheet.xlsx에서 스탯을 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent

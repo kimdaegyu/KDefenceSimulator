@@ -47,6 +47,43 @@ local function getCsvContent(instanceName: string): string
 	return dataInstance.Value
 end
 
+local function trimField(value: string): string
+	return (string.gsub(value, "^[%s]+", ""):gsub("[%s]+$", ""))
+end
+
+-- Excel CSV 보호 형식(id:123, ="123")을 제거해 순수 숫자 문자열로 만듭니다.
+local function normalizeAssetIdText(value: string): string
+	local normalized = trimField(value)
+	local formulaMatch = string.match(normalized, '^="(.*)"$')
+	if formulaMatch ~= nil then
+		normalized = trimField(formulaMatch)
+	elseif string.sub(normalized, 1, 1) == "=" then
+		normalized = trimField(string.sub(normalized, 2))
+		if #normalized >= 2 and string.sub(normalized, 1, 1) == '"' and string.sub(normalized, -1) == '"' then
+			normalized = trimField(string.sub(normalized, 2, -2))
+		end
+	end
+
+	local function stripIdPrefix(token: string): string
+		local trimmed = trimField(token)
+		local lowerPrefix = string.lower(string.sub(trimmed, 1, 3))
+		if lowerPrefix == "id:" then
+			return trimField(string.sub(trimmed, 4))
+		end
+		return trimmed
+	end
+
+	if string.find(normalized, "|", 1, true) ~= nil then
+		local parts = {}
+		for token in string.gmatch(normalized, "[^|]+") do
+			table.insert(parts, stripIdPrefix(token))
+		end
+		return table.concat(parts, "|")
+	end
+
+	return stripIdPrefix(normalized)
+end
+
 local function parseNumber(value: string, fieldName: string, rowId: string): number
 	local numberValue = tonumber(value)
 	if numberValue == nil then
@@ -63,6 +100,28 @@ local function parseId(value: string, fieldName: string, rowId: string): number
 	end
 
 	return id
+end
+
+-- Asset/Anim ID 는 지수표기(1.01787E+14)를 허용하지 않습니다. Excel 정밀도 손실을 숨기지 않기 위함입니다.
+local function parseAssetId(value: string, fieldName: string, rowId: string): number
+	local normalized = normalizeAssetIdText(value)
+	if normalized == "" then
+		error(`[DataLoader] Missing required field '{fieldName}' in row '{rowId}'.`)
+	end
+
+	if string.match(normalized, "^[%+%-]?%d+%.?%d*[eE][%+%-]?%d+$") then
+				error(
+					`[DataLoader] {fieldName} in row '{rowId}' is scientific notation '{value}'. `
+						.. "Excel corrupted this ID. Re-enter the full digits and run scripts/sync-data.ps1 "
+						.. "(CSV stores IDs as id:123... so Excel keeps them as text)."
+				)
+	end
+
+	if string.match(normalized, "^%d+$") == nil then
+		error(`[DataLoader] Invalid asset id for {fieldName} in row '{rowId}': {value}`)
+	end
+
+	return parseId(normalized, fieldName, rowId)
 end
 
 local function parsePositiveInteger(value: string, fieldName: string, rowId: string): number
@@ -210,18 +269,34 @@ local function parseOptionalString(value: string): string?
 	return normalizedValue
 end
 
+-- UnitAssets 기반 유닛은 ShirtID/PantsID 를 비워둘 수 있습니다 (의상은 Asset 원본 유지).
+-- FaceID/AccessoryIDs 는 UnitAssets 여부와 관계없이 데이터시트 값을 사용합니다.
+local function parseOptionalAssetId(value: string?, fieldName: string, rowId: string): number
+	local normalizedValue = if value == nil then "" else normalizeAssetIdText(value)
+	if normalizedValue == "" then
+		return 0
+	end
+
+	local upperValue = string.upper(normalizedValue)
+	if upperValue == "NULL" or upperValue == "NONE" then
+		return 0
+	end
+
+	return parseAssetId(normalizedValue, fieldName, rowId)
+end
+
 local function parsePipeSeparatedNumbers(value: string, fieldName: string, rowId: string): { number }
 	local accessoryIds: { number } = {}
-	local normalizedValue = string.gsub(value, "^[%s]+", ""):gsub("[%s]+$", "")
+	local normalizedValue = normalizeAssetIdText(value)
 
 	if normalizedValue == "" then
 		return accessoryIds
 	end
 
 	for token in string.gmatch(normalizedValue, "[^|]+") do
-		local trimmedToken = string.gsub(token, "^[%s]+", ""):gsub("[%s]+$", "")
+		local trimmedToken = trimField(token)
 		if trimmedToken ~= "" then
-			local assetId = parseNumber(trimmedToken, fieldName, rowId)
+			local assetId = parseAssetId(trimmedToken, fieldName, rowId)
 			table.insert(accessoryIds, assetId)
 		end
 	end
@@ -343,15 +418,15 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 		local rowId = tostring(id)
 
 		models[id] = {
-			ShirtID = parseNumber(requireField(row, "ShirtID", rowId), "ShirtID", rowId),
-			PantsID = parseNumber(requireField(row, "PantsID", rowId), "PantsID", rowId),
-			FaceID = parseNumber(requireField(row, "FaceID", rowId), "FaceID", rowId),
+			ShirtID = parseOptionalAssetId(row.ShirtID, "ShirtID", rowId),
+			PantsID = parseOptionalAssetId(row.PantsID, "PantsID", rowId),
+			FaceID = parseOptionalAssetId(row.FaceID, "FaceID", rowId),
 			AccessoryIDs = parsePipeSeparatedNumbers(row.AccessoryIDs or "", "AccessoryIDs", rowId),
 			Scale = parseNumber(requireField(row, "Scale", rowId), "Scale", rowId),
-			Anim_Idle = parseNumber(requireField(row, "Anim_Idle", rowId), "Anim_Idle", rowId),
-			Anim_Walk = parseNumber(requireField(row, "Anim_Walk", rowId), "Anim_Walk", rowId),
-			Anim_Attack = parseNumber(requireField(row, "Anim_Attack", rowId), "Anim_Attack", rowId),
-			Anim_Death = parseNumber(requireField(row, "Anim_Death", rowId), "Anim_Death", rowId),
+			Anim_Idle = parseAssetId(requireField(row, "Anim_Idle", rowId), "Anim_Idle", rowId),
+			Anim_Walk = parseAssetId(requireField(row, "Anim_Walk", rowId), "Anim_Walk", rowId),
+			Anim_Attack = parseAssetId(requireField(row, "Anim_Attack", rowId), "Anim_Attack", rowId),
+			Anim_Death = parseAssetId(requireField(row, "Anim_Death", rowId), "Anim_Death", rowId),
 			HitTime = parseHitTime(requireField(row, "HitTime", rowId), rowId),
 			ProjectileID = parseOptionalString(row.ProjectileID or ""),
 		}

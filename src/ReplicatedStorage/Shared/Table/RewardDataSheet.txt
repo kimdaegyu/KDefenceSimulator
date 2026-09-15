@@ -1,4 +1,3 @@
-# Edit RewardDataSheet.csv, then run: scripts/sync-data.ps1,,
 Id,RewardType,RewardValue,desc
 1,Gold,1000,일일보상1
 2,Gold,2000,일일보상2

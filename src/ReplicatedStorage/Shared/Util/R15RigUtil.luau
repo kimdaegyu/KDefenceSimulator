@@ -175,7 +175,19 @@ local function configureUnitHumanoid(humanoid: Humanoid)
 	humanoid.BreakJointsOnDeath = false
 	humanoid.PlatformStand = true
 
-	if humanoid:FindFirstChildOfClass("Animator") == nil then
+	local animator: Animator? = nil
+	for _, child in humanoid:GetChildren() do
+		if child:IsA("Animator") then
+			if animator == nil then
+				animator = child
+			else
+				-- Avatar Setup 원본에 중복 Animator가 있어도 클라이언트/서버가 같은 하나만 사용하도록 합니다.
+				child:Destroy()
+			end
+		end
+	end
+
+	if animator == nil then
 		local animator = Instance.new("Animator")
 		animator.Parent = humanoid
 	end

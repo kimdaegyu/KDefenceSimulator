@@ -1,7 +1,7 @@
 --!strict
 --[[
 	UnitData
-	역할: 유닛 Config. UnitDataSheet.csv에서 스탯을 로드합니다.
+	역할: 유닛 Config. UnitDataSheet.xlsx에서 스탯을 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent

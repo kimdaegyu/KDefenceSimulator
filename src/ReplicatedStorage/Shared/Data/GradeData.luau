@@ -1,7 +1,7 @@
 --!strict
 --[[
 	GradeData
-	역할: 유닛 등급 Config. GradeDataSheet.csv에서 스탯을 로드합니다.
+	역할: 유닛 등급 Config. GradeDataSheet.xlsx에서 스탯을 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent

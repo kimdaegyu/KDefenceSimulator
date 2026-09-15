@@ -1,8 +1,8 @@
 --!strict
 --[[
 	LocalizationKeys
-	??븷: LocalizationTable Key ?곸닔 紐⑥쓬.
-	二쇱쓽: scripts/sync-localization.ps1 ???먮룞 ?앹꽦?⑸땲?? ?섎룞 ?몄쭛?섏? 留덉꽭??
+	역할: LocalizationTable Key 상수 모음.
+	주의: scripts/sync-localization.ps1 이 자동 생성합니다. 수동 편집하지 마세요.
 ]]
 
 local LocalizationKeys = {

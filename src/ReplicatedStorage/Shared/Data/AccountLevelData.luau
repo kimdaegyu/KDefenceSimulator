@@ -1,7 +1,7 @@
 --!strict
 --[[
 	AccountLevelData
-	역할: 계정 레벨 Config. TowerTierDataSheet.csv에서 로드합니다.
+	역할: 계정 레벨 Config. TowerTierDataSheet.xlsx에서 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent

@@ -1,7 +1,7 @@
 --!strict
 --[[
 	AchievementData
-	역할: 업적 Config. AchievementDataSheet.csv에서 로드합니다.
+	역할: 업적 Config. AchievementDataSheet.xlsx에서 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent

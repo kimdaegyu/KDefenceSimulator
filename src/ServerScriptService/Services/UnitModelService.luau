@@ -36,6 +36,9 @@ local TEMPLATE_ROOT_NAME = "UnitModelTemplates"
 local POOL_IDLE_ROOT_NAME = "UnitModelPool"
 local TEMPLATE_MODEL_NAME = "Template"
 local POOL_READY_ATTRIBUTE = "PoolReady"
+local UNIT_ASSET_ROOT_NAME = "UnitAssets"
+local UNIT_ASSET_NAME_PREFIX = "Unit"
+local USES_UNIT_ASSET_ATTRIBUTE = "UsesUnitAsset"
 local POOL_WARM_CONCURRENCY = 4
 local POOL_MAX_IDLE_PER_UNIT = 12
 
@@ -184,6 +187,7 @@ end
 local function resetPooledModelRuntime(model: Model)
 	model:SetAttribute("UnitState", Enums.UnitState.Idle)
 	model:SetAttribute("AttackSwing", 0)
+	model:SetAttribute(USES_UNIT_ASSET_ATTRIBUTE, nil)
 	model:SetAttribute("TeamType", nil)
 	model:SetAttribute("Health", nil)
 	model:SetAttribute("MaxHealth", nil)
@@ -272,7 +276,73 @@ local function warmUnitTemplate(unitId: number): boolean
 	return true
 end
 
+local function getImportedUnitAsset(unitId: number): Model?
+	local assetRoot = ServerStorage:FindFirstChild(UNIT_ASSET_ROOT_NAME)
+	if assetRoot == nil then
+		return nil
+	end
+	if not assetRoot:IsA("Folder") then
+		warn(
+			`[UnitModelService] ServerStorage.{UNIT_ASSET_ROOT_NAME} must be a Folder; using legacy model for unit '{unitId}'.`
+		)
+		return nil
+	end
+
+	local assetName = `{UNIT_ASSET_NAME_PREFIX}{unitId}`
+	local asset = assetRoot:FindFirstChild(assetName)
+	if asset == nil then
+		return nil
+	end
+	if not asset:IsA("Model") then
+		warn(
+			`[UnitModelService] Unit asset '{asset:GetFullName()}' is not a Model; using legacy model for unit '{unitId}'.`
+		)
+		return nil
+	end
+
+	local humanoid = asset:FindFirstChildOfClass("Humanoid")
+	local rootPart = asset:FindFirstChild("HumanoidRootPart")
+	if humanoid == nil or humanoid.RigType ~= Enum.HumanoidRigType.R15 or rootPart == nil or not rootPart:IsA("BasePart") then
+		warn(
+			`[UnitModelService] Unit asset '{asset:GetFullName()}' requires an R15 Humanoid and BasePart HumanoidRootPart; using legacy model for unit '{unitId}'.`
+		)
+		return nil
+	end
+
+	return asset
+end
+
+local function createImportedUnitModel(unitId: number, instanceId: number): Model?
+	local asset = getImportedUnitAsset(unitId)
+	if asset == nil then
+		return nil
+	end
+
+	local clonedSuccessfully, clonedAsset = pcall(function()
+		return asset:Clone()
+	end)
+	if not clonedSuccessfully or clonedAsset == nil or not clonedAsset:IsA("Model") then
+		warn(`[UnitModelService] Failed to clone unit asset 'Unit{unitId}'; using legacy model.`)
+		return nil
+	end
+
+	local model = clonedAsset :: Model
+	if not UnitModelBuilder.prepareImportedUnitModel(model, unitId, instanceId) then
+		model:Destroy()
+		warn(`[UnitModelService] Unit asset 'Unit{unitId}' failed R15 preparation; using legacy model.`)
+		return nil
+	end
+
+	return model
+end
+
 function UnitModelService.createUnitModel(unitId: number, instanceId: number): Model?
+	-- Asset 선택은 서버가 이미 검증한 UnitType/Id만 사용하며, 실패 시 기존 풀/생성 경로로 내려갑니다.
+	local imported = createImportedUnitModel(unitId, instanceId)
+	if imported ~= nil then
+		return imported
+	end
+
 	local pooled = acquirePooledModel(unitId, instanceId)
 	if pooled ~= nil then
 		return pooled
@@ -465,7 +535,11 @@ function UnitModelService.destroyUnitModel(model: Model?)
 	end
 
 	local unitType = model:GetAttribute("UnitType")
-	if typeof(unitType) == "number" and unitModelPools[unitType] ~= nil then
+	if
+		model:GetAttribute(USES_UNIT_ASSET_ATTRIBUTE) ~= true
+		and typeof(unitType) == "number"
+		and unitModelPools[unitType] ~= nil
+	then
 		releasePooledModel(model)
 		return
 	end

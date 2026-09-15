@@ -1,4 +1,3 @@
-# Edit AuraPowerDataSheet.csv, then run: scripts/sync-data.ps1,,,,,,
 Id,ReqShard,PowerUpGold,Radius,AttackBonus,AttackSpeedBonus,DamageReduction,HealthRegen
 1,1,5000,5,0,0,0,3
 2,1,5000,5.25,0,0,0,3.2

@@ -170,17 +170,17 @@ local function collectActiveAuras(): { ActiveAura }
 		local auraPower = data.Account.AuraPower
 		local powerStats = AuraPowerData.getAuraPower(auraPower)
 		local teamTypeValue = player:GetAttribute("TeamType")
-		local teamType = if typeof(teamTypeValue) == "string" then Enums.parseTeamType(teamTypeValue) else nil
+		local teamType: Enums.TeamType? = if typeof(teamTypeValue) == "string"
+			then Enums.parseTeamType(teamTypeValue)
+			else nil
 		local character = player.Character
 		local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
 
-		if
-			powerStats == nil
-			or powerStats.Radius <= 0
-			or teamType == nil
-			or root == nil
-			or not root:IsA("BasePart")
-		then
+		if powerStats == nil or powerStats.Radius <= 0 or root == nil or not root:IsA("BasePart") then
+			continue
+		end
+
+		if teamType == nil then
 			continue
 		end
 
@@ -277,13 +277,17 @@ function AuraService.refreshBuffs()
 					aura.TeamType == unit.TeamType
 					and isWithinRadiusXZ(aura.Position, unit.Position, aura.Radius)
 				then
+					local unitBestPowers: BestPowersByType
 					if bestPowers == nil then
-						bestPowers = {}
+						unitBestPowers = {}
+						bestPowers = unitBestPowers
+					else
+						unitBestPowers = bestPowers
 					end
 
-					local currentPower = bestPowers[aura.AuraType]
+					local currentPower = unitBestPowers[aura.AuraType]
 					if currentPower == nil or aura.AuraPower > currentPower then
-						bestPowers[aura.AuraType] = aura.AuraPower
+						unitBestPowers[aura.AuraType] = aura.AuraPower
 					end
 				end
 			end
@@ -305,7 +309,7 @@ local function trySetAuraType(player: Player, auraTypeValue: unknown): boolean
 		return false
 	end
 
-	local auraType = Enums.parseAuraType(auraTypeValue)
+	local auraType: Enums.AuraType? = Enums.parseAuraType(auraTypeValue)
 	if auraType == nil then
 		return false
 	end

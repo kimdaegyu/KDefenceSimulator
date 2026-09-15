@@ -1,4 +1,4 @@
-# Generated item icons keep a dark navy plate. Flood-fill from the
+﻿# Generated item icons keep a dark navy plate. Flood-fill from the
 # corners so only the subject remains on a transparent PNG.
 
 $ErrorActionPreference = "Stop"

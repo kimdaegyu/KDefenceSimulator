@@ -1,7 +1,7 @@
 --!strict
 --[[
 	AuraData
-	역할: 오오라 Config. AuraDataSheet.csv에서 스탯을 로드합니다.
+	역할: 오오라 Config. AuraDataSheet.xlsx에서 스탯을 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent

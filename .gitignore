@@ -24,3 +24,6 @@ sourcemap.json
 .idea/
 .DS_Store
 Thumbs.db
+
+# Excel 잠금 파일 (Table/*.xlsx 를 열어둔 동안 생성됨)
+src/ReplicatedStorage/Shared/Table/~$*.xlsx

@@ -1,7 +1,7 @@
 --!strict
 --[[
 	RewardData
-	역할: 보상 Config. RewardDataSheet.csv에서 로드합니다.
+	역할: 보상 Config. RewardDataSheet.xlsx에서 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent

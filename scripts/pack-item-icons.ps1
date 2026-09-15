@@ -1,4 +1,4 @@
-# ItemDataSheet.Id 순서대로 64x64 아이콘(2px 패딩)을
+﻿# ItemDataSheet.Id 순서대로 64x64 아이콘(2px 패딩)을
 # 1024x1024 아틀라스(16x16 = 256 슬롯)에 패킹합니다.
 # 소스: assets/item-icons/source/{Id}.png
 # 결과: assets/item-icons/atlas/ItemIconAtlas_{N}.png
@@ -15,7 +15,7 @@ $slotsPerAtlas = $grid * $grid
 $contentSize = $cellSize - $padding * 2
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
-$sheetPath = Join-Path $repoRoot "src\ReplicatedStorage\Shared\Table\ItemDataSheet.csv"
+$sheetPath = Join-Path $repoRoot "src\ReplicatedStorage\Shared\Table\ItemDataSheet.txt"
 $sourceDir = Join-Path $repoRoot "assets\item-icons\source"
 $atlasDir = Join-Path $repoRoot "assets\item-icons\atlas"
 
@@ -50,7 +50,7 @@ function Get-ItemIds {
 }
 
 if (-not (Test-Path $sheetPath)) {
-	throw "ItemDataSheet.csv not found: $sheetPath"
+	throw "ItemDataSheet.txt not found: $sheetPath (run scripts/sync-data.ps1 first)"
 }
 
 New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null

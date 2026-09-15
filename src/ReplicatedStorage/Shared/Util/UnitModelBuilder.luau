@@ -364,7 +364,36 @@ local function descriptionHasLayeredAccessories(description: HumanoidDescription
 	return #description:GetAccessories(false) > 0
 end
 
-local function clearOutfitCosmetics(description: HumanoidDescription)
+local function descriptionHasWearableAccessories(description: HumanoidDescription): boolean
+	if description.HatAccessory ~= "" then
+		return true
+	end
+	if description.HairAccessory ~= "" then
+		return true
+	end
+	if description.FaceAccessory ~= "" then
+		return true
+	end
+	if description.NeckAccessory ~= "" then
+		return true
+	end
+	if description.ShouldersAccessory ~= "" then
+		return true
+	end
+	if description.FrontAccessory ~= "" then
+		return true
+	end
+	if description.BackAccessory ~= "" then
+		return true
+	end
+	if description.WaistAccessory ~= "" then
+		return true
+	end
+
+	return descriptionHasLayeredAccessories(description)
+end
+
+local function clearAccessorySlots(description: HumanoidDescription)
 	description.HatAccessory = ""
 	description.HairAccessory = ""
 	description.FaceAccessory = ""
@@ -373,12 +402,37 @@ local function clearOutfitCosmetics(description: HumanoidDescription)
 	description.FrontAccessory = ""
 	description.BackAccessory = ""
 	description.WaistAccessory = ""
-	description.Shirt = 0
-	description.Pants = 0
-	description.GraphicTShirt = 0
 	pcall(function()
 		description:SetAccessories({}, false)
 	end)
+end
+
+local function accessoryIdsHaveWearables(accessoryIds: { number }): boolean
+	for _, assetId in accessoryIds do
+		if isHandToolAsset(assetId) then
+			continue
+		end
+
+		if inspectAccessoryAsset(assetId) ~= nil then
+			return true
+		end
+	end
+
+	return false
+end
+
+local function queueAccessoryDescription(model: Model, description: HumanoidDescription)
+	pendingAccessoryDescriptions[model] = description
+	model.Destroying:Connect(function()
+		pendingAccessoryDescriptions[model] = nil
+	end)
+end
+
+local function clearOutfitCosmetics(description: HumanoidDescription)
+	clearAccessorySlots(description)
+	description.Shirt = 0
+	description.Pants = 0
+	description.GraphicTShirt = 0
 end
 
 local function applyManMeshBodyParts(description: HumanoidDescription)
@@ -943,12 +997,20 @@ function UnitModelBuilder.alignFeetToSurface(
 	model:PivotTo(buildPlacementCFrame(Vector3.new(standX, rootY, standZ), yawDegrees))
 end
 
-local function stripUnitScripts(model: Model)
+local function stripUnitScripts(model: Model, warnOnRemoval: boolean?): number
+	local removedCount = 0
 	for _, descendant in model:GetDescendants() do
 		if descendant:IsA("LocalScript") or descendant:IsA("Script") then
+			if warnOnRemoval then
+				warn(
+					`[UnitModelBuilder] Removed unexpected {descendant.ClassName} '{descendant:GetFullName()}' from imported unit asset '{model.Name}'.`
+				)
+			end
 			descendant:Destroy()
+			removedCount += 1
 		end
 	end
+	return removedCount
 end
 
 local function createRawUnitModel(unitId: number, instanceId: number): Model?
@@ -973,13 +1035,52 @@ local function createRawUnitModel(unitId: number, instanceId: number): Model?
 	applyModelMetadata(model, unitId, modelStats)
 
 	if humanoid and descriptionHasLayeredAccessories(description) then
-		pendingAccessoryDescriptions[model] = description
-		model.Destroying:Connect(function()
-			pendingAccessoryDescriptions[model] = nil
-		end)
+		queueAccessoryDescription(model, description)
 	end
 
 	return model
+end
+
+-- ServerStorage.UnitAssets 에서 복제한 R15 모델의 공통 런타임 설정입니다.
+-- Shirt/Pants 메시 외형은 Asset 원본을 유지하고,
+-- FaceID·AccessoryIDs·애니메이션 등 데이터시트 값은 그대로 적용합니다.
+function UnitModelBuilder.prepareImportedUnitModel(model: Model, unitId: number, instanceId: number): boolean
+	local modelStats = UnitModelData.getModel(unitId)
+	if modelStats == nil then
+		warn(`[UnitModelBuilder] No model data for imported unit asset '{unitId}'.`)
+		return false
+	end
+
+	stripUnitScripts(model, true)
+
+	-- Avatar Setup이 만든 Humanoid/Animator는 유지합니다. ensureR15Rig는 없는 Animator만 생성합니다.
+	if not R15RigUtil.ensureR15Rig(model) then
+		warn(`[UnitModelBuilder] Imported unit asset '{unitId}' is not a valid R15 rig.`)
+		return false
+	end
+
+	model.Name = tostring(instanceId)
+	model:SetAttribute("InstanceId", instanceId)
+	model:SetAttribute("UsesUnitAsset", true)
+	UnitModelBuilder.freezeUnitPhysics(model)
+	applyModelMetadata(model, unitId, modelStats)
+
+	-- 원본 Asset에 남아 있을 수 있는 이전 ProjectileID가 데이터시트와 어긋나지 않게 합니다.
+	if modelStats.ProjectileID == nil then
+		model:SetAttribute("ProjectileID", nil)
+	end
+
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if humanoid ~= nil and accessoryIdsHaveWearables(modelStats.AccessoryIDs) then
+		local description = humanoid:GetAppliedDescription()
+		clearAccessorySlots(description)
+		appendAccessoryPlans(description, modelStats.AccessoryIDs)
+		if descriptionHasWearableAccessories(description) then
+			queueAccessoryDescription(model, description)
+		end
+	end
+
+	return true
 end
 
 function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: PresentOptions?)
@@ -998,6 +1099,7 @@ function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: 
 	local description = pendingAccessoryDescriptions[model]
 	local unitType = model:GetAttribute("UnitType")
 	local modelStats = if typeof(unitType) == "number" then UnitModelData.getModel(unitType) else nil
+	local usesUnitAsset = model:GetAttribute("UsesUnitAsset") == true
 
 	model.Parent = parent
 
@@ -1008,7 +1110,8 @@ function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: 
 		if humanoid ~= nil then
 			applyAccessoryDescription(humanoid, description, model.Name)
 			UnitModelBuilder.freezeUnitPhysics(model)
-			if modelStats ~= nil then
+			-- UnitAssets 는 Shirt/Pants 를 Asset 원본으로 유지합니다.
+			if modelStats ~= nil and not usesUnitAsset then
 				applyClothingFromStats(model, modelStats)
 			end
 		end

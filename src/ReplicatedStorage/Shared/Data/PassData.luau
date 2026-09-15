@@ -1,7 +1,7 @@
 --!strict
 --[[
 	PassData
-	역할: 패스 Config. PassDataSheet.csv에서 로드합니다.
+	역할: 패스 Config. PassDataSheet.xlsx에서 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent

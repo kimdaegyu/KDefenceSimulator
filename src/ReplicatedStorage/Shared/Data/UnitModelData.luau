@@ -1,8 +1,10 @@
 --!strict
 --[[
 	UnitModelData
-	역할: 유닛 R15 Mesh Avatar(2016) 외형·애니메이션 Config. UnitModelDataSheet.csv에서 로드합니다.
+	역할: 유닛 R15 Mesh Avatar(2016) 외형·애니메이션 Config. UnitModelDataSheet.xlsx에서 로드합니다.
 	      FaceID 는 Dynamic Head Face Animation rbxassetid 입니다.
+	      ServerStorage.UnitAssets 가 있는 유닛은 ShirtID/PantsID 를 비워둘 수 있습니다(Asset 원본 유지).
+	      FaceID/AccessoryIDs 는 UnitAssets 여부와 관계없이 데이터시트 값을 사용합니다.
 ]]
 
 local Shared = script.Parent.Parent

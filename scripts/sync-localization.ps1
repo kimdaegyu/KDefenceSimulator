@@ -1,5 +1,5 @@
-# NameKey / DescKey / TitleKey / Localization CSV 키를 동기화합니다.
-# - Table 데이터시트의 *Key 컬럼을 수집
+﻿# NameKey / DescKey / TitleKey / Localization CSV 키를 동기화합니다.
+# - Table 데이터시트(생성된 *Sheet.txt)의 *Key 컬럼을 수집
 # - KDefenceSimulator.csv에 없는 키는 Source, ko-kr = Key 로 추가 (기존 번역은 유지)
 # - LocalizationKeys.luau 를 CSV 키 기준으로 재생성
 # - KDefenceSimulator.csv 는 UTF-8 BOM (Excel 한글 호환)
@@ -51,17 +51,26 @@ function Get-CsvRows($path) {
 		return @()
 	}
 
-	$header = ($lines[0] -split ',') | ForEach-Object { $_.Trim().TrimStart([char]0xFEFF) }
+	$header = @(($lines[0] -split ',') | ForEach-Object { $_.Trim().TrimStart([char]0xFEFF) })
 	$rows = @()
 
 	for ($i = 1; $i -lt $lines.Count; $i++) {
-		$values = $lines[$i] -split ',', -1
-		$row = [ordered]@{}
+		$values = @($lines[$i] -split ',', -1)
+		$props = [ordered]@{}
 		for ($c = 0; $c -lt $header.Count; $c++) {
+			$name = [string]$header[$c]
+			if ([string]::IsNullOrWhiteSpace($name)) {
+				continue
+			}
 			$value = if ($c -lt $values.Count) { $values[$c].Trim() } else { "" }
-			$row[$header[$c]] = $value
+			$props[$name] = $value
 		}
-		$rows += [pscustomobject]$row
+
+		if ($props.Count -eq 0) {
+			continue
+		}
+
+		$rows += [pscustomobject]$props
 	}
 
 	return $rows
@@ -69,7 +78,7 @@ function Get-CsvRows($path) {
 
 function Get-LocalizationKeysFromSheets {
 	$keys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-	$sheetFiles = @(Get-ChildItem -Path $tableDir -Filter "*Sheet.csv")
+	$sheetFiles = @(Get-ChildItem -Path $tableDir -Filter "*Sheet.txt")
 
 	foreach ($sheetFile in $sheetFiles) {
 		foreach ($row in Get-CsvRows $sheetFile.FullName) {
@@ -227,6 +236,12 @@ function Write-LocalizationCsv($header, $rowsByKey) {
 	Write-TextFileWithRetry -Path $localizationRojoCsvPath -Content $csvText
 }
 
+function Test-IsValidLuauKeySegment {
+	param([string]$Segment)
+
+	return $Segment -match '^[A-Za-z_][A-Za-z0-9_]*$'
+}
+
 function ConvertTo-LuauNestedTable($keys) {
 	# key path -> leaf string value
 	$root = @{}
@@ -235,6 +250,12 @@ function ConvertTo-LuauNestedTable($keys) {
 		$parts = $key -split '\.'
 		if ($parts.Count -lt 2) {
 			Write-Warning "Skip invalid localization key (need at least 2 segments): $key"
+			continue
+		}
+
+		$invalidSegment = @($parts | Where-Object { -not (Test-IsValidLuauKeySegment $_) })
+		if ($invalidSegment.Count -gt 0) {
+			Write-Warning "Skip invalid localization key (segment must be a valid Luau identifier, e.g. no spaces/symbols): $key"
 			continue
 		}
 
@@ -309,8 +330,28 @@ foreach ($required in @("Key", "Source", "ko-kr")) {
 	}
 }
 
+function Test-IsValidLocalizationKey {
+	param([string]$Key)
+
+	$parts = @($Key -split '\.')
+	if ($parts.Count -lt 2) {
+		return $false
+	}
+	foreach ($part in $parts) {
+		if (-not (Test-IsValidLuauKeySegment $part)) {
+			return $false
+		}
+	}
+	return $true
+}
+
 $addedKeys = @()
+$skippedKeys = @()
 foreach ($key in ($nameKeys | Sort-Object)) {
+	if (-not (Test-IsValidLocalizationKey $key)) {
+		$skippedKeys += $key
+		continue
+	}
 	if (-not $rowsByKey.Contains($key)) {
 		$rowsByKey[$key] = New-PlaceholderRow $header $key
 		$addedKeys += $key
@@ -339,6 +380,12 @@ if ($addedKeys.Count -gt 0) {
 	Write-Host "  Added placeholders (Source/ko-kr = Key):"
 	foreach ($key in $addedKeys) {
 		Write-Host "    + $key"
+	}
+}
+if ($skippedKeys.Count -gt 0) {
+	Write-Warning "Skipped invalid *Key column values (not a dotted identifier, check the sheet for a mis-split row):"
+	foreach ($key in $skippedKeys) {
+		Write-Warning "    - $key"
 	}
 }
 else {

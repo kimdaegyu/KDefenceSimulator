@@ -1,4 +1,4 @@
-# UnitModelDataSheet.Id 순서대로 128x128 초상화(2px 패딩)를
+﻿# UnitModelDataSheet.Id 순서대로 128x128 초상화(2px 패딩)를
 # 1024x1024 아틀라스(7x7 = 49 슬롯)에 패킹합니다.
 # 소스: assets/unit-portraits/source/{Id}.png
 # 결과: assets/unit-portraits/atlas/UnitPortraitAtlas_{N}.png
@@ -15,7 +15,7 @@ $slotsPerAtlas = $grid * $grid
 $contentSize = $cellSize - $padding * 2
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
-$sheetPath = Join-Path $repoRoot "src\ReplicatedStorage\Shared\Table\UnitModelDataSheet.csv"
+$sheetPath = Join-Path $repoRoot "src\ReplicatedStorage\Shared\Table\UnitModelDataSheet.txt"
 $sourceDir = Join-Path $repoRoot "assets\unit-portraits\source"
 $atlasDir = Join-Path $repoRoot "assets\unit-portraits\atlas"
 
@@ -48,7 +48,7 @@ function Get-UnitModelIds {
 }
 
 if (-not (Test-Path $sheetPath)) {
-	throw "UnitModelDataSheet.csv not found: $sheetPath"
+	throw "UnitModelDataSheet.txt not found: $sheetPath (run scripts/sync-data.ps1 first)"
 }
 
 New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null

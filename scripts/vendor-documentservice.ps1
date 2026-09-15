@@ -1,4 +1,4 @@
-# DocumentService 라이브러리를 src/ServerStorage/Packages 로 내려받아 Roblox 용으로 변환합니다.
+﻿# DocumentService 라이브러리를 src/ServerStorage/Packages 로 내려받아 Roblox 용으로 변환합니다.
 #
 # 업스트림(anthony0br/DocumentService)은 Lune 과 Roblox 를 함께 지원하기 위해
 # Luau 문자열 require 와 `_G.IS_ROBLOX` 플래그를 사용하고, 배포 시 darklua 로

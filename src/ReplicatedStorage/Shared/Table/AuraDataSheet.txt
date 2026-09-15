@@ -1,4 +1,3 @@
-# Edit AuraDataSheet.csv, then run: scripts/sync-data.ps1,,,,
 Id,NameKey,ColorHex,OpenPower,DescKey
 HealthRegen,Aura.HealthRegen.Name,#4CAF50,1,Aura.HealthRegen.Desc
 DamageReduction,Aura.DamageReduction.Name,#2196F3,5,Aura.DamageReduction.Desc

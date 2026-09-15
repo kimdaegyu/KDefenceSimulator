@@ -1,7 +1,7 @@
 --!strict
 --[[
 	AreaData
-	역할: 지역 Config. AreaDataSheet.csv에서 로드합니다.
+	역할: 지역 Config. AreaDataSheet.xlsx에서 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent

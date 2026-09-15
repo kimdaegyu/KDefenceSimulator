@@ -1,7 +1,7 @@
 --!strict
 --[[
 	UnitLevelData
-	역할: 유닛 레벨 Config. UnitLevelDataSheet.csv에서 스탯을 로드합니다.
+	역할: 유닛 레벨 Config. UnitLevelDataSheet.xlsx에서 스탯을 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent

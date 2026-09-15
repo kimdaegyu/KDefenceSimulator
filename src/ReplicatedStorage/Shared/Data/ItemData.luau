@@ -1,7 +1,7 @@
 --!strict
 --[[
 	ItemData
-	역할: 아이템 Config. ItemDataSheet.csv에서 로드합니다.
+	역할: 아이템 Config. ItemDataSheet.xlsx에서 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent

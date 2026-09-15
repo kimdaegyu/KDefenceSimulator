@@ -42,7 +42,11 @@ end
 
 function UnitFaceUtil.applySmileExpression(unitModel: Model)
 	local faceId = unitModel:GetAttribute("FaceID")
-	if typeof(faceId) ~= "number" or faceId <= 0 then
+	-- 0 은 UnitAssets 기반 유닛처럼 FaceID 를 의도적으로 비운 경우입니다.
+	if typeof(faceId) == "number" and faceId <= 0 then
+		return
+	end
+	if typeof(faceId) ~= "number" then
 		if not warnedMissingFaceIds[unitModel] then
 			warnedMissingFaceIds[unitModel] = true
 			warn(`[UnitFaceUtil] FaceID attribute is missing or invalid for '{unitModel.Name}'.`)

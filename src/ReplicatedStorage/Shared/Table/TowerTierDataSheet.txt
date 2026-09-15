@@ -1,4 +1,3 @@
-# Edit TowerTierDataSheet.csv, then run: scripts/sync-data.ps1,
 Id,MinLevel,MaxLevel
 1,8,20
 2,21,40
