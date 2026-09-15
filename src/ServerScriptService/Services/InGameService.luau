@@ -54,6 +54,7 @@ local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local DailyRewardService = require(Services:WaitForChild("DailyRewardService"))
 local AreaRewardService = require(Services:WaitForChild("AreaRewardService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
+local AreaVisualService = require(Services:WaitForChild("AreaVisualService"))
 
 export type TowerRecord = {
 	UnitId: number,
@@ -1095,9 +1096,11 @@ function InGameService.init(areaId: number, stage: number?)
 
 	task.spawn(function()
 		local mapReady = waitForInitialMap()
-		if not mapReady or #immediateSummons == 0 then
+		if not mapReady then
 			return
 		end
+
+		AreaVisualService.apply(areaId)
 
 		for _, summon in immediateSummons do
 			dispatchAreaSummon(areaId, summon.Entry, summon.Index, false)
