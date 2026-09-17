@@ -189,8 +189,7 @@ function PlacementManager.requestPlacement(
 		if model == nil then
 			break
 		end
-		UnitModelService.publishUnitModel(model, spawnPosition.X, spawnPosition.Z, yaw)
-		UnitModelService.placeUnitOnGround(model, spawnPosition.X, spawnPosition.Z, yaw)
+		UnitModelService.publishAndPlaceUnit(model, spawnPosition.X, spawnPosition.Z, yaw, stats.MoveType)
 
 		local spawnedUnit = UnitManager.SpawnUnit({
 			InstanceId = instanceId,

@@ -14,7 +14,11 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
 local Data = Shared:WaitForChild("Data")
 local Enums = require(Shared:WaitForChild("Enums"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
+local UnitData = require(Data:WaitForChild("UnitData"))
+local ProjectileData = require(Data:WaitForChild("ProjectileData"))
+local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
 local UnitModelBuilder = require(Util:WaitForChild("UnitModelBuilder"))
 
 local Services = ServerScriptService:WaitForChild("Services")
@@ -318,6 +322,8 @@ local function createImportedUnitModel(unitId: number, instanceId: number): Mode
 		return nil
 	end
 
+	UnitModelBuilder.makeCloneable(asset)
+
 	local clonedSuccessfully, clonedAsset = pcall(function()
 		return asset:Clone()
 	end)
@@ -429,10 +435,12 @@ function UnitModelService.publishUnitModel(
 	standX: number?,
 	standZ: number?,
 	yawDegrees: number?,
-	surfaceY: number?
+	surfaceY: number?,
+	hoverY: number?,
+	pitchDegrees: number?
 )
 	local resolvedSurfaceY = surfaceY
-	if standX ~= nil and standZ ~= nil and resolvedSurfaceY == nil then
+	if hoverY == nil and standX ~= nil and standZ ~= nil and resolvedSurfaceY == nil then
 		resolvedSurfaceY = getMapGroundSurfaceY(standX, standZ)
 	end
 
@@ -440,7 +448,11 @@ function UnitModelService.publishUnitModel(
 	-- 이미 최종 위치에 정렬된 모델을 먼저 publish하여 원점/공중 깜빡임을 막습니다.
 	if standX ~= nil and standZ ~= nil then
 		UnitModelBuilder.freezeUnitPhysics(model)
-		UnitModelBuilder.alignFeetToSurface(model, standX, standZ, yawDegrees or 0, resolvedSurfaceY or 0)
+		if hoverY ~= nil then
+			UnitModelBuilder.placeAtHover(model, standX, standZ, hoverY, yawDegrees or 0, pitchDegrees or 0)
+		else
+			UnitModelBuilder.alignFeetToSurface(model, standX, standZ, yawDegrees or 0, resolvedSurfaceY or 0)
+		end
 	end
 
 	CollisionService.assignUnitCollision(model)
@@ -450,7 +462,45 @@ function UnitModelService.publishUnitModel(
 		yawDegrees = yawDegrees,
 		standX = standX,
 		standZ = standZ,
+		hoverY = hoverY,
+		pitchDegrees = pitchDegrees,
 	})
+end
+
+function UnitModelService.placeUnitInAir(model: Model, standX: number, standZ: number, yawDegrees: number)
+	UnitModelBuilder.freezeUnitPhysics(model)
+	UnitModelBuilder.placeAtHover(
+		model,
+		standX,
+		standZ,
+		IngameConstants.Fly.Height,
+		yawDegrees,
+		IngameConstants.Fly.MovePitchDegrees
+	)
+end
+
+function UnitModelService.publishAndPlaceUnit(
+	model: Model,
+	standX: number,
+	standZ: number,
+	yawDegrees: number,
+	moveType: Enums.MoveType?
+)
+	if moveType == Enums.MoveType.Fly then
+		UnitModelService.publishUnitModel(
+			model,
+			standX,
+			standZ,
+			yawDegrees,
+			nil,
+			IngameConstants.Fly.Height,
+			IngameConstants.Fly.MovePitchDegrees
+		)
+		return
+	end
+
+	UnitModelService.publishUnitModel(model, standX, standZ, yawDegrees)
+	UnitModelService.placeUnitOnGround(model, standX, standZ, yawDegrees)
 end
 
 function UnitModelService.restoreHandToolGrip(model: Model)
@@ -491,8 +541,10 @@ function UnitModelService.getProjectileOrigin(
 		return fallback
 	end
 
+	local projectileStats = ProjectileData.resolveFromAttribute(model:GetAttribute("ProjectileID"))
 	local _, rightHand = UnitModelBuilder.getHandGrip(model)
-	if model:GetAttribute("ProjectileID") == "Bullet" and rightHand ~= nil then
+	local isBolt = projectileStats ~= nil and projectileStats.ShapeType == ProjectileEnums.ShapeType.Bolt
+	if isBolt and rightHand ~= nil then
 		local direction = model:GetPivot().LookVector
 		if targetPosition ~= nil then
 			local toTarget = targetPosition - rightHand.Position
@@ -503,9 +555,9 @@ function UnitModelService.getProjectileOrigin(
 		return rightHand.Position + direction * PISTOL_MUZZLE_FORWARD_OFFSET
 	end
 
-	local muzzle = UnitModelBuilder.getMuzzleAttachment(model)
-	if muzzle ~= nil then
-		return muzzle.WorldCFrame.Position
+	local fromSpawn = UnitModelBuilder.getProjectileSpawnWorldPosition(model, nil)
+	if fromSpawn ~= nil then
+		return fromSpawn
 	end
 
 	return fallback
@@ -517,14 +569,9 @@ function UnitModelService.spawnUnitModel(unitId: number, position: Vector3, inst
 		return nil
 	end
 
-	local rootPart = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if rootPart then
-		model:PivotTo(CFrame.new(position))
-	else
-		model:MoveTo(position)
-	end
-
-	UnitModelService.publishUnitModel(model, position.X, position.Z)
+	local stats = UnitData.getUnit(unitId)
+	local moveType = if stats ~= nil then stats.MoveType else nil
+	UnitModelService.publishAndPlaceUnit(model, position.X, position.Z, 0, moveType)
 
 	return model
 end

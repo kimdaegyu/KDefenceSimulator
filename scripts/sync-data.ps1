@@ -28,7 +28,7 @@ function Test-IsTextIdHeader {
 	if ($Header -match '^(?i:Id)$') {
 		return $false
 	}
-	if ($Header -match '^(?i:ProjectileID)$') {
+	if ($Header -match '^(?i:ProjectileIDs?)$') {
 		return $false
 	}
 	return $Header -match '(?i:IDs?$)' -or $Header -match '(?i:^Anim_)'
@@ -351,8 +351,9 @@ function Convert-XlsxToTxtContent {
 				}
 
 				$isTextId = Test-IsTextIdHeader $header
-				if ($isTextId -and ($raw -isnot [string]) -and ($text -match '^\d{15,}$')) {
-					Write-Warning "$SheetLabel row $r column '$header': value '$text' was stored as a number, not text. If the real ID has more digits, format the column as Text in Excel and retype it."
+				# Excel 숫자는 2^53-1(15자리대)까지 정수 정확. 16자리 이상은 텍스트로 넣지 않으면 깨집니다.
+				if ($isTextId -and ($raw -isnot [string]) -and ($text -match '^\d{16,}$')) {
+					Write-Warning "$SheetLabel row $r column '$header': value '$text' has 16+ digits stored as a number. Format the column as Text in Excel and retype it or the ID may be rounded."
 				}
 
 				$fields[$c - 1] = Join-TxtField $text -ForceQuote:$isTextId

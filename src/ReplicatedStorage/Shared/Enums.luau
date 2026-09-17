@@ -34,7 +34,7 @@ Enums.MoveType = {
 	Base = "Base" :: MoveType, -- 지정된 본진(BasePoints) 중 한 곳에 배치
 	Fix = "Fix" :: MoveType, -- 소환 위치에 고정 (이동 없음)
 	Walk = "Walk" :: MoveType, -- 경로 노드를 따라 지상 이동
-	Fly = "Fly" :: MoveType, -- 경로 무시, 공중 고도 유지 직선 이동
+	Fly = "Fly" :: MoveType, -- 경로 무시, Y=5 공중 고도 유지 직선 이동
 	Fire = "Fire" :: MoveType, -- 경로 무시, 목표를 향해 포물선 이동
 }
 

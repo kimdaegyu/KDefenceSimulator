@@ -35,6 +35,7 @@ local LobbyTeleportService = require(Services:WaitForChild("LobbyTeleportService
 local AreaTeleportService = require(Services:WaitForChild("AreaTeleportService"))
 local AuraService = require(Services:WaitForChild("AuraService"))
 local StudioCheatService = require(Services:WaitForChild("StudioCheatService"))
+local ProjectileService = require(Services:WaitForChild("ProjectileService"))
 
 local GameManager = {}
 
@@ -48,6 +49,7 @@ function GameManager.init()
 	TeamService.init()
 	CostManager.init()
 	CombatService.init()
+	ProjectileService.init()
 	MovementService.init()
 	TargetingService.init()
 	UnitManager.init()

@@ -1,0 +1,493 @@
+--!strict
+--[[
+	ProjectileVisualController
+	역할: 클라이언트 투사체 렌더. 하나의 RenderStepped 에서 ActiveProjectile 전체를 갱신합니다.
+	      Object Pool(Arrow/Orb/Bolt) 을 사용하고, 종료 시 Destroy 하지 않습니다.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Data = Shared:WaitForChild("Data")
+local Util = Shared:WaitForChild("Util")
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
+local ProjectileData = require(Data:WaitForChild("ProjectileData"))
+local ProjectileRemote = require(Util:WaitForChild("ProjectileRemote"))
+local UnitModelBuilder = require(Util:WaitForChild("UnitModelBuilder"))
+
+type ActiveVisual = {
+	InstanceId: string,
+	Part: BasePart,
+	ShapeType: ProjectileEnums.ProjectileShapeType,
+	Start: Vector3,
+	Goal: Vector3,
+	Position: Vector3,
+	LaunchServerTime: number,
+	FlightTime: number,
+	MoveType: ProjectileEnums.ProjectileMoveType,
+	RotationMode: ProjectileEnums.ProjectileRotationMode,
+	ArcHeight: number,
+	TargetNetId: number?,
+	InitialLook: CFrame,
+	SpinRadians: number,
+	ImpactVfxKey: string?,
+	FacingOffset: CFrame,
+}
+
+local ProjectileVisualController = {}
+
+local FOLDER_NAME = "ClientProjectiles"
+local ASSET_FOLDER_NAME = "ProjectileAssets"
+local SPIN_SPEED = math.rad(540)
+
+local active: { ActiveVisual } = {}
+local activeById: { [string]: ActiveVisual } = {}
+local pools: { [ProjectileEnums.ProjectileShapeType]: { BasePart } } = {
+	Arrow = {},
+	Orb = {},
+	Bolt = {},
+	None = {},
+}
+local renderConnection: RBXScriptConnection? = nil
+local folder: Folder? = nil
+local missingAssetWarned: { [string]: boolean } = {}
+local missingUnitWarned: { [string]: boolean } = {}
+
+local function getFolder(): Folder
+	if folder ~= nil and folder.Parent ~= nil then
+		return folder
+	end
+
+	local existing = Workspace:FindFirstChild(FOLDER_NAME)
+	if existing ~= nil and existing:IsA("Folder") then
+		folder = existing
+		return folder
+	end
+
+	local created = Instance.new("Folder")
+	created.Name = FOLDER_NAME
+	created.Parent = Workspace
+	folder = created
+	return created
+end
+
+local function getAssetsFolder(): Folder?
+	local assets = ReplicatedStorage:FindFirstChild(ASSET_FOLDER_NAME)
+	if assets ~= nil and assets:IsA("Folder") then
+		return assets
+	end
+	return nil
+end
+
+local function configurePart(part: BasePart)
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.Massless = true
+end
+
+local function applyElementStyle(part: BasePart, stats: ProjectileData.ProjectileStats, visualScale: number)
+	local colors = ColorConstants.VFX.Projectile
+	local color = colors.Default
+	local element = stats.ElementType
+	if element == ProjectileEnums.ElementType.Normal then
+		color = colors.Normal
+	elseif element == ProjectileEnums.ElementType.Poison then
+		color = colors.Poison
+	elseif element == ProjectileEnums.ElementType.Fire then
+		color = colors.Fire
+	elseif element == ProjectileEnums.ElementType.Ice then
+		color = colors.Ice
+	elseif element == ProjectileEnums.ElementType.Dark then
+		color = colors.Dark
+	end
+
+	part.Color = color
+	local scale = math.max(0.01, visualScale)
+	if part:GetAttribute("BaseSizeX") == nil then
+		part:SetAttribute("BaseSizeX", part.Size.X)
+		part:SetAttribute("BaseSizeY", part.Size.Y)
+		part:SetAttribute("BaseSizeZ", part.Size.Z)
+	end
+	part.Size = Vector3.new(
+		(part:GetAttribute("BaseSizeX") :: number) * scale,
+		(part:GetAttribute("BaseSizeY") :: number) * scale,
+		(part:GetAttribute("BaseSizeZ") :: number) * scale
+	)
+
+	local trail = part:FindFirstChildWhichIsA("Trail")
+	if trail ~= nil then
+		local enabled = stats.TrailStyle ~= ProjectileEnums.TrailStyle.None
+		trail.Enabled = enabled
+		if enabled then
+			trail.Color = ColorSequence.new(color)
+			trail.LightEmission = if stats.TrailStyle == ProjectileEnums.TrailStyle.Glow then 0.9 else 0.4
+			trail.Lifetime = IngameConstants.Projectile.TrailLifetime
+			trail.MaxLength = IngameConstants.Projectile.TrailMaxLength
+			trail:Clear()
+		end
+	end
+end
+
+local function createFromTemplate(shapeType: ProjectileEnums.ProjectileShapeType): BasePart?
+	local assets = getAssetsFolder()
+	if assets == nil then
+		return nil
+	end
+
+	local template = assets:FindFirstChild(shapeType)
+	if template == nil or not template:IsA("BasePart") then
+		return nil
+	end
+
+	local cloned = template:Clone()
+	configurePart(cloned)
+	cloned.Parent = getFolder()
+	cloned.CFrame = CFrame.new(0, -1000, 0)
+	return cloned
+end
+
+local function acquirePart(shapeType: ProjectileEnums.ProjectileShapeType): BasePart?
+	if shapeType == ProjectileEnums.ShapeType.None then
+		return nil
+	end
+
+	local pool = pools[shapeType]
+	local recycled = table.remove(pool)
+	if recycled ~= nil and recycled.Parent ~= nil then
+		recycled.Transparency = 0
+		return recycled
+	end
+
+	local created = createFromTemplate(shapeType)
+	if created == nil then
+		if not missingAssetWarned[shapeType] then
+			missingAssetWarned[shapeType] = true
+			warn(`[ProjectileVisualController] Visual Asset '{shapeType}' 가 없습니다. 서버 판정은 계속됩니다.`)
+		end
+		return nil
+	end
+
+	return created
+end
+
+local function clearTrail(part: BasePart)
+	local trail = part:FindFirstChildWhichIsA("Trail")
+	if trail == nil then
+		return
+	end
+	trail.Enabled = false
+	trail:Clear()
+end
+
+local function getFacingOffset(part: BasePart, shapeType: ProjectileEnums.ProjectileShapeType): CFrame
+	local degrees = part:GetAttribute("FacingOffsetDegrees")
+	if typeof(degrees) == "Vector3" then
+		return CFrame.Angles(math.rad(degrees.X), math.rad(degrees.Y), math.rad(degrees.Z))
+	end
+
+	-- lookAt 전방은 -Z. 원본 화살 머리는 -Y(아래)라서 +90X 가 진행 방향을 봅니다.
+	-- Y축 180은 화살 축을 돌리지 못해 머리/꼬리가 그대로입니다.
+	if shapeType ~= ProjectileEnums.ShapeType.Arrow and shapeType ~= ProjectileEnums.ShapeType.Bolt then
+		return CFrame.identity
+	end
+
+	return CFrame.Angles(math.pi / 2, 0, 0)
+end
+
+local function releasePart(shapeType: ProjectileEnums.ProjectileShapeType, part: BasePart)
+	clearTrail(part)
+	part.Transparency = 1
+	part.CFrame = CFrame.new(0, -1000, 0)
+	table.insert(pools[shapeType], part)
+end
+
+local function lookAtOrIdentity(origin: Vector3, goal: Vector3): CFrame
+	if (goal - origin).Magnitude < 1e-4 then
+		return CFrame.new(origin)
+	end
+	return CFrame.lookAt(origin, goal)
+end
+
+local function quadraticBezier(startPos: Vector3, control: Vector3, endPos: Vector3, alpha: number): Vector3
+	local inv = 1 - alpha
+	return startPos * (inv * inv) + control * (2 * inv * alpha) + endPos * (alpha * alpha)
+end
+
+local function findUnitModel(netId: number?): Model?
+	if netId == nil then
+		return nil
+	end
+
+	local unitsFolder = Workspace:FindFirstChild("Units")
+	if unitsFolder == nil then
+		return nil
+	end
+
+	local model = unitsFolder:FindFirstChild(tostring(netId))
+	if model ~= nil and model:IsA("Model") then
+		return model
+	end
+
+	return nil
+end
+
+local function resolveLiveGoal(visual: ActiveVisual): Vector3
+	if visual.MoveType ~= ProjectileEnums.MoveType.Homing then
+		return visual.Goal
+	end
+
+	local model = findUnitModel(visual.TargetNetId)
+	if model == nil then
+		return visual.Goal
+	end
+
+	local attachment = model:FindFirstChild("ProjectileTarget", true)
+	if attachment ~= nil and attachment:IsA("Attachment") then
+		return attachment.WorldCFrame.Position
+	end
+	local upperTorso = model:FindFirstChild("UpperTorso")
+	if upperTorso ~= nil and upperTorso:IsA("BasePart") then
+		return upperTorso.Position
+	end
+	local root = model:FindFirstChild("HumanoidRootPart")
+	if root ~= nil and root:IsA("BasePart") then
+		return root.Position
+	end
+
+	return visual.Goal
+end
+
+local function samplePosition(visual: ActiveVisual, alpha: number, goal: Vector3): Vector3
+	if visual.MoveType == ProjectileEnums.MoveType.Arc then
+		local mid = (visual.Start + goal) * 0.5 + Vector3.new(0, visual.ArcHeight, 0)
+		return quadraticBezier(visual.Start, mid, goal, alpha)
+	end
+	if visual.MoveType == ProjectileEnums.MoveType.Homing then
+		local remaining = math.max(visual.FlightTime * (1 - alpha), 1e-4)
+		local toGoal = goal - visual.Position
+		local catchup = math.clamp((1 / 60) / remaining, 0, 1)
+		-- 위치는 update 루프에서 dt 기반으로 보정합니다. 여기서는 목표만 반환합니다.
+		return visual.Position + toGoal * catchup
+	end
+	return visual.Start:Lerp(goal, alpha)
+end
+
+-- BulkMoveTo 교체 지점. 지금은 일반 CFrame 할당입니다.
+local function applyCFrames(parts: { BasePart }, cframes: { CFrame })
+	for index, part in parts do
+		part.CFrame = cframes[index]
+	end
+end
+
+local function retireVisual(index: number)
+	local visual = active[index]
+	if visual == nil then
+		return
+	end
+
+	if visual.ImpactVfxKey ~= nil then
+		local VFXController = require(script.Parent:WaitForChild("VFXController"))
+		VFXController.playAtPosition(visual.ImpactVfxKey, visual.Position)
+	end
+
+	activeById[visual.InstanceId] = nil
+	releasePart(visual.ShapeType, visual.Part)
+	local last = active[#active]
+	active[index] = last
+	active[#active] = nil
+end
+
+local function spawnVisual(payload: { [string]: any })
+	local projectileId = payload.ProjectileId
+	local instanceId = payload.InstanceId
+	local startPosition = payload.StartPosition
+	local launchServerTime = payload.LaunchServerTime
+	local flightTime = payload.FlightTime
+	local fallbackGoal = payload.FallbackTargetPosition
+	if typeof(projectileId) ~= "string" or typeof(instanceId) ~= "string" then
+		return
+	end
+	if typeof(startPosition) ~= "Vector3" or typeof(fallbackGoal) ~= "Vector3" then
+		return
+	end
+	if typeof(launchServerTime) ~= "number" or typeof(flightTime) ~= "number" then
+		return
+	end
+
+	local attackerNetId = payload.AttackerNetId
+	if typeof(attackerNetId) == "number" then
+		local attackerModel = findUnitModel(attackerNetId)
+		if attackerModel ~= nil then
+			local liveStart = UnitModelBuilder.getProjectileSpawnWorldPosition(attackerModel, nil)
+			if liveStart ~= nil then
+				startPosition = liveStart
+			end
+		end
+	end
+
+	local existing = activeById[instanceId]
+	if existing ~= nil then
+		for index, visual in active do
+			if visual.InstanceId == instanceId then
+				retireVisual(index)
+				break
+			end
+		end
+	end
+
+	local stats = ProjectileData.getByKey(projectileId)
+	if stats == nil or stats.ShapeType == ProjectileEnums.ShapeType.None then
+		return
+	end
+
+	local part = acquirePart(stats.ShapeType)
+	if part == nil then
+		return
+	end
+
+	local visualScale = stats.Scale
+	if typeof(payload.Scale) == "number" and payload.Scale > 0 then
+		visualScale = payload.Scale
+	end
+
+	applyElementStyle(part, stats, visualScale)
+	configurePart(part)
+	part.Name = instanceId
+	local facingOffset = getFacingOffset(part, stats.ShapeType)
+	part.CFrame = lookAtOrIdentity(startPosition, fallbackGoal) * facingOffset
+
+	local targetNetId = if typeof(payload.TargetNetId) == "number" then payload.TargetNetId else nil
+	if targetNetId ~= nil and findUnitModel(targetNetId) == nil then
+		local warnKey = `unit:{targetNetId}`
+		if not missingUnitWarned[warnKey] then
+			missingUnitWarned[warnKey] = true
+		end
+	end
+
+	local visual: ActiveVisual = {
+		InstanceId = instanceId,
+		Part = part,
+		ShapeType = stats.ShapeType,
+		Start = startPosition,
+		Goal = fallbackGoal,
+		Position = startPosition,
+		LaunchServerTime = launchServerTime,
+		FlightTime = math.max(flightTime, IngameConstants.Projectile.MinFlightTime),
+		MoveType = stats.MoveType,
+		RotationMode = stats.RotationMode,
+		ArcHeight = stats.ArcHeight,
+		TargetNetId = targetNetId,
+		InitialLook = lookAtOrIdentity(startPosition, fallbackGoal),
+		SpinRadians = 0,
+		ImpactVfxKey = stats.ImpactVfxKey,
+		FacingOffset = facingOffset,
+	}
+	table.insert(active, visual)
+	activeById[instanceId] = visual
+end
+
+local function despawnVisual(instanceId: string)
+	for index, visual in active do
+		if visual.InstanceId == instanceId then
+			retireVisual(index)
+			return
+		end
+	end
+end
+
+local function onRenderStepped(deltaTime: number)
+	if #active == 0 then
+		return
+	end
+
+	local now = Workspace:GetServerTimeNow()
+	local parts: { BasePart } = {}
+	local cframes: { CFrame } = {}
+	local index = 1
+	while index <= #active do
+		local visual = active[index]
+		local elapsed = now - visual.LaunchServerTime
+		local alpha = math.clamp(elapsed / visual.FlightTime, 0, 1)
+		local goal = resolveLiveGoal(visual)
+
+		local position: Vector3
+		if visual.MoveType == ProjectileEnums.MoveType.Homing then
+			local remaining = math.max(visual.FlightTime - elapsed, 1e-4)
+			local toGoal = goal - visual.Position
+			local stepAlpha = math.clamp(deltaTime / remaining, 0, 1)
+			position = visual.Position + toGoal * stepAlpha
+		else
+			position = samplePosition(visual, alpha, goal)
+		end
+		local previous = visual.Position
+		visual.Position = position
+		visual.Goal = goal
+
+		local lookTarget = goal
+		if visual.RotationMode == ProjectileEnums.RotationMode.FaceVelocity then
+			local delta = position - previous
+			if delta.Magnitude > 1e-4 then
+				lookTarget = position + delta
+			end
+		end
+
+		local facing = lookAtOrIdentity(position, lookTarget) * visual.FacingOffset
+		local cf: CFrame
+		if visual.RotationMode == ProjectileEnums.RotationMode.Spin then
+			visual.SpinRadians += SPIN_SPEED * deltaTime
+			cf = facing * CFrame.Angles(0, 0, visual.SpinRadians)
+		elseif visual.RotationMode == ProjectileEnums.RotationMode.Fixed then
+			cf = CFrame.new(position) * (visual.InitialLook - visual.InitialLook.Position) * visual.FacingOffset
+		else
+			cf = facing
+		end
+
+		table.insert(parts, visual.Part)
+		table.insert(cframes, cf)
+
+		if alpha >= 1 then
+			-- 마지막 포즈를 적용한 뒤 풀로 되돌립니다.
+			visual.Part.CFrame = cf
+			table.remove(parts, #parts)
+			table.remove(cframes, #cframes)
+			retireVisual(index)
+		else
+			index += 1
+		end
+	end
+
+	if #parts > 0 then
+		applyCFrames(parts, cframes)
+	end
+end
+
+function ProjectileVisualController.init()
+	getFolder()
+	ProjectileRemote.connectClient(function(payload: any)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		if payload.Action == "Spawn" then
+			spawnVisual(payload)
+		elseif payload.Action == "Despawn" and typeof(payload.InstanceId) == "string" then
+			despawnVisual(payload.InstanceId)
+		end
+	end)
+
+	if renderConnection == nil then
+		renderConnection = RunService.RenderStepped:Connect(onRenderStepped)
+	end
+end
+
+function ProjectileVisualController.getActiveCount(): number
+	return #active
+end
+
+return ProjectileVisualController

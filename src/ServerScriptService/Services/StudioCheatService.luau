@@ -143,6 +143,16 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 			data.Deck = table.clone(DECK_PRESET)
 		end)
 		return result(true, "코드에 지정된 Deck 프리셋을 적용했습니다.")
+	elseif cheatId == "F" then
+		local ProjectileTestService = require(Services:WaitForChild("ProjectileTestService"))
+		local results = ProjectileTestService.runAll()
+		local passed = 0
+		for _, entry in results do
+			if entry.Passed then
+				passed += 1
+			end
+		end
+		return result(true, `Projectile 테스트 {passed}/{#results} 통과. Output 로그를 확인하세요.`)
 	end
 
 	return result(false, "알 수 없는 치트 요청입니다.")

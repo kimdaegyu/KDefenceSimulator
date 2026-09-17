@@ -17,4 +17,44 @@ function AreaSummonData.getAreaSummons(areaId: number): { AreaSummonEntry }?
 	return AreaSummonData.Areas[areaId]
 end
 
+function AreaSummonData.getEarlyUnitIds(areaId: number, maxSummonSec: number): { number }
+	local summons = AreaSummonData.getAreaSummons(areaId)
+	if summons == nil then
+		return {}
+	end
+
+	local unitIds: { number } = {}
+	local seen: { [number]: boolean } = {}
+	for _, entry in summons do
+		if entry.SummonSec <= maxSummonSec then
+			local unitId = entry.UnitId
+			if unitId > 0 and not seen[unitId] then
+				seen[unitId] = true
+				table.insert(unitIds, unitId)
+			end
+		end
+	end
+
+	return unitIds
+end
+
+function AreaSummonData.getAllUnitIds(areaId: number): { number }
+	local summons = AreaSummonData.getAreaSummons(areaId)
+	if summons == nil then
+		return {}
+	end
+
+	local unitIds: { number } = {}
+	local seen: { [number]: boolean } = {}
+	for _, entry in summons do
+		local unitId = entry.UnitId
+		if unitId > 0 and not seen[unitId] then
+			seen[unitId] = true
+			table.insert(unitIds, unitId)
+		end
+	end
+
+	return unitIds
+end
+
 return AreaSummonData

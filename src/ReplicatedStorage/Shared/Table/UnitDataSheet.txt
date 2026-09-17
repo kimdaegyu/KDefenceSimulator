@@ -1,13 +1,13 @@
-Id,NameKey,Concept,Grade,ReqEnergy,SummonUnitCount,Range,AggroRadius,Damage,Hp,FireRate,AttackType,MoveType,Speed,RangeType,ProjectileSpeed,DamageType,ProjectileDamageRange,UnitAcquisitionType,Price
-1,Unit.MainTower.Name,MainTower,Common,0,1,20,20,10,3000,1,All,Base,0,Ranged,60,Single,0,Default,0
-2,Unit.SubTower.Name,SubTower,Common,0,1,18,15,5,2000,1,All,Base,0,Ranged,60,Single,0,Default,0
-101,Tower.Fighter.Name,주먹을 휘둘러 상대방을 공격하는 유닛,Common,3,1,5,15,5,120,2,Ground,Walk,8,Melee,0,Single,0,Default,0
-102,Tower.Sniper.Name,한손에 작은 권총을 들고 방아쇠를 당겨 사격을 하는 유닛. 탄환으로 총알이 발사 된다.,Common,5,1,15,15,5,80,1,All,Walk,5,Ranged,40,Single,0,Default,0
-103,Tower.Knight.Name,Knight,Common,4,1,5,15,12,280,1,Ground,Walk,5,Melee,0,Single,0,Default,0
-104,Tower.Scout.Name,Scout,Common,3,3,5,15,6,45,1,Ground,Walk,10,Melee,0,Single,0,Default,0
-105,Tower.Archer.Name,Archer,Common,3,1,8,15,7,70,2,Ground,Walk,6,Ranged,12,Single,0,Default,0
-106,Tower.Giant.Name,Giant,Rare,6,1,5,15,18,600,2,Tower,Walk,3,Melee,0,Single,0,Default,0
-107,Tower.Wizard.Name,Wizard,Rare,6,1,8,15,10,90,2,All,Walk,5,Ranged,14,Multi,4,Default,0
-108,Tower.Balloon.Name,Balloon,Common,5,1,4,15,22,150,3,Tower,Fly,4,Ranged,8,Single,0,Default,0
-109,Tower.Cannon.Name,Cannon,Common,4,1,9,15,14,350,2,Ground,Fix,0,Ranged,16,Single,0,GoldPurchase,3000
-110,Tower.Rocket.Name,Rocket,Rare,8,1,12,15,25,200,4,Tower,Fire,6,Ranged,12,Multi,5,GoldPurchase,5000
+Id,NameKey,Concept,Grade,ReqEnergy,SummonUnitCount,Range,AggroRadius,Damage,Hp,AttackSpeed,AttackIdleTime,HitTime,AttackType,MoveType,Speed,RangeType,ProjectileID,ProjectileScale,ProjectileSpeed,ProjectileDamageRange,DamageType,UnitAcquisitionType,Price
+1,Unit.MainTower.Name,MainTower,Common,0,1,20,25,10,1000,2,0.3,0.2,All,Base,0,Ranged,1,1,40,0,Single,Default,0
+2,Unit.SubTower.Name,SubTower,Common,0,1,20,25,5,500,2,0.3,0.2,All,Base,0,Ranged,1,1,40,0,Single,Default,0
+101,Tower.Fighter.Name,01_스켈레톤,Common,3,1,5,15,5,120,3,0.3,0.8,Ground,Walk,3,Melee,,1,0,0,Single,Default,0
+102,Tower.Sniper.Name,05_미라,Common,5,1,15,20,5,80,3,0.3,0.55,All,Walk,5,Ranged,8,0.5,40,0,Single,Default,0
+103,Tower.Knight.Name,02_드라큘라,Common,4,1,5,15,12,280,2,0.3,0.7,Ground,Walk,5,Melee,,1,0,0,Single,Default,0
+104,Tower.Scout.Name,07_도플갱어,Common,3,3,5,15,6,45,1,0.3,0.5,Ground,Walk,10,Melee,,1,0,0,Single,Default,0
+105,Tower.Archer.Name,09_리치,Common,3,1,16,15,7,70,4,2.3,0.2,Ground,Walk,3,Ranged,1,1,40,0,Single,Default,0
+106,Tower.Giant.Name,04_무덤 골렘,Rare,6,1,5,15,18,600,4,2.3,0.5,Tower,Walk,3,Melee,,1,0,0,Single,Default,0
+107,Tower.Wizard.Name,08_사신,Rare,4,1,17,20,10,90,2,0.3,0.4,All,Fly,5,Ranged,6,0.5,30,4,Multi,Default,0
+108,Tower.Balloon.Name,10_가고일,Common,5,1,8,15,22,150,3,0.3,0.35,Tower,Fly,4,Ranged,10,0.5,30,0,Single,Default,0
+109,Tower.Cannon.Name,03_늑대인간,Common,5,1,5,15,14,350,1,0.3,0.8,Ground,Walk,0,Melee,,1,0,0,Single,GoldPurchase,3000
+110,Tower.Rocket.Name,06_프랑켄슈타인 몬스터,Rare,8,1,12,15,25,200,4,2,0.35,Tower,Walk,6,Melee,,1,0,5,Multi,GoldPurchase,5000

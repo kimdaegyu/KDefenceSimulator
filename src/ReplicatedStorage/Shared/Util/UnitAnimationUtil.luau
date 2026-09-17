@@ -2,11 +2,17 @@
 --[[
 	UnitAnimationUtil
 	역할: 유닛 모델의 UnitState에 맞는 애니메이션 재생.
+	      매치 시작 전 Anim_Walk/Anim_Attack 을 PreloadAsync 로 받아 첫 재생이 비지 않게 합니다.
 ]]
 
+local ContentProvider = game:GetService("ContentProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Data = Shared:WaitForChild("Data")
 local Enums = require(Shared:WaitForChild("Enums"))
+local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
+local UnitModelData = require(Data:WaitForChild("UnitModelData"))
+local ProjectileData = require(Data:WaitForChild("ProjectileData"))
 
 local UnitAnimationUtil = {}
 
@@ -22,8 +28,7 @@ type PistolPose = {
 local activePistolPoses: { [Model]: PistolPose } = {}
 local nextPoseToken = 0
 
--- Walk 애니 기본 재생 속도 기준 (UnitData.Speed=10 과 MovementService 기본 이동 속도)
-local REFERENCE_MOVE_SPEED = 10
+local DEFAULT_WALK_ANIM_SPEED = 1
 local PISTOL_POSE_DURATION = 0.58
 local PISTOL_RAISE_TIME = 0.25
 local PISTOL_KICK_TIME = 0.42
@@ -38,6 +43,13 @@ local STATE_ANIMATION_ATTRIBUTES: { [Enums.UnitState]: string } = {
 }
 
 local failedAnimationIds: { [number]: boolean } = {}
+local loadingModels: { [Model]: boolean } = {}
+local preloadedAnimationIds: { [number]: boolean } = {}
+local lastAttackSwing: { [Model]: number } = {}
+local attackHoldActive: { [Model]: boolean } = {}
+local TRACK_READY_TIMEOUT_SECONDS = 1.5
+local COMBAT_ANIMATION_ATTRIBUTES = { "Anim_Walk", "Anim_Attack" }
+local DEFAULT_ATTACK_DURATION = 0.7
 
 local function getAnimator(unitModel: Model): Animator?
 	local humanoid = unitModel:FindFirstChildOfClass("Humanoid")
@@ -64,6 +76,147 @@ local function getAnimator(unitModel: Model): Animator?
 	return animator
 end
 
+local function getWalkAnimSpeed(unitModel: Model): number
+	local walkSpeed = unitModel:GetAttribute("Anim_Walk_Speed")
+	if typeof(walkSpeed) == "number" and walkSpeed > 0 then
+		return walkSpeed
+	end
+
+	return DEFAULT_WALK_ANIM_SPEED
+end
+
+local function applyWalkAnimSpeed(track: AnimationTrack, unitModel: Model)
+	track:AdjustSpeed(getWalkAnimSpeed(unitModel))
+end
+
+local function getAttackSwing(unitModel: Model): number
+	local swing = unitModel:GetAttribute("AttackSwing")
+	if typeof(swing) == "number" then
+		return swing
+	end
+
+	return 0
+end
+
+local function getAttackDuration(unitModel: Model): number
+	local duration = unitModel:GetAttribute("AttackDuration")
+	if typeof(duration) == "number" and duration > 0 then
+		return duration
+	end
+
+	return DEFAULT_ATTACK_DURATION
+end
+
+local function applyAttackAnimSpeed(track: AnimationTrack, unitModel: Model)
+	local duration = getAttackDuration(unitModel)
+	if track.Length > 0 and duration > 0 then
+		track:AdjustSpeed(track.Length / duration)
+	end
+end
+
+local function addUniqueAnimationId(animationIds: { number }, seen: { [number]: boolean }, animationId: number)
+	if animationId <= 0 or seen[animationId] then
+		return
+	end
+
+	seen[animationId] = true
+	table.insert(animationIds, animationId)
+end
+
+local function waitForTrackLength(track: AnimationTrack, timeoutSeconds: number): boolean
+	if track.Length > 0 then
+		return true
+	end
+
+	local deadline = os.clock() + timeoutSeconds
+	while track.Length <= 0 and track.Parent ~= nil and os.clock() < deadline do
+		task.wait()
+	end
+
+	return track.Length > 0
+end
+
+function UnitAnimationUtil.collectCombatAnimationIds(unitIds: { number }): { number }
+	local animationIds: { number } = {}
+	local seen: { [number]: boolean } = {}
+
+	for _, unitId in unitIds do
+		local modelStats = UnitModelData.getModel(unitId)
+		if modelStats ~= nil then
+			addUniqueAnimationId(animationIds, seen, modelStats.Anim_Walk)
+			addUniqueAnimationId(animationIds, seen, modelStats.Anim_Attack)
+		end
+	end
+
+	return animationIds
+end
+
+function UnitAnimationUtil.collectModelCombatAnimationIds(unitModel: Model): { number }
+	local animationIds: { number } = {}
+	local seen: { [number]: boolean } = {}
+
+	for _, attributeName in COMBAT_ANIMATION_ATTRIBUTES do
+		local animationId = unitModel:GetAttribute(attributeName)
+		if typeof(animationId) == "number" then
+			addUniqueAnimationId(animationIds, seen, animationId)
+		end
+	end
+
+	return animationIds
+end
+
+function UnitAnimationUtil.preloadAnimationIds(animationIds: { number }, timeoutSeconds: number?): boolean
+	local assets: { Animation } = {}
+	local pendingIds: { number } = {}
+
+	for _, animationId in animationIds do
+		if animationId > 0 and not preloadedAnimationIds[animationId] and not failedAnimationIds[animationId] then
+			local animation = Instance.new("Animation")
+			animation.Name = `Preload_{animationId}`
+			animation.AnimationId = `rbxassetid://{animationId}`
+			table.insert(assets, animation)
+			table.insert(pendingIds, animationId)
+		end
+	end
+
+	if #assets == 0 then
+		return true
+	end
+
+	local completed = false
+	task.spawn(function()
+		pcall(function()
+			ContentProvider:PreloadAsync(assets)
+		end)
+		completed = true
+	end)
+
+	local timeout = timeoutSeconds or 8
+	local deadline = os.clock() + math.max(0.1, timeout)
+	while not completed and os.clock() < deadline do
+		task.wait()
+	end
+
+	for _, animation in assets do
+		animation:Destroy()
+	end
+
+	if completed then
+		for _, animationId in pendingIds do
+			preloadedAnimationIds[animationId] = true
+		end
+	end
+
+	return completed
+end
+
+function UnitAnimationUtil.preloadCombatAnimations(unitIds: { number }, timeoutSeconds: number?): boolean
+	return UnitAnimationUtil.preloadAnimationIds(
+		UnitAnimationUtil.collectCombatAnimationIds(unitIds),
+		timeoutSeconds
+	)
+end
+
 local function restorePistolPose(unitModel: Model)
 	local pose = activePistolPoses[unitModel]
 	if pose == nil then
@@ -80,7 +233,9 @@ local function restorePistolPose(unitModel: Model)
 end
 
 local function playPistolShotPose(unitModel: Model)
-	if unitModel:GetAttribute("ProjectileID") ~= "Bullet" then
+	local projectileStats = ProjectileData.resolveFromAttribute(unitModel:GetAttribute("ProjectileID"))
+	local isBolt = projectileStats ~= nil and projectileStats.ShapeType == ProjectileEnums.ShapeType.Bolt
+	if not isBolt then
 		return
 	end
 
@@ -151,16 +306,116 @@ end
 
 function UnitAnimationUtil.stopUnitAnimation(unitModel: Model)
 	restorePistolPose(unitModel)
+	loadingModels[unitModel] = nil
+	attackHoldActive[unitModel] = nil
+	lastAttackSwing[unitModel] = nil
 
 	local track = activeTracks[unitModel]
+	activeTracks[unitModel] = nil
+	activeTrackStates[unitModel] = nil
 	if track ~= nil then
 		track:Stop()
-		activeTracks[unitModel] = nil
 	end
-	activeTrackStates[unitModel] = nil
+end
+
+local function stopActiveTrackOnly(unitModel: Model)
+	restorePistolPose(unitModel)
+	local track = activeTracks[unitModel]
+	activeTracks[unitModel] = nil
+	if track ~= nil then
+		track:Stop()
+	end
+end
+
+local function loadAnimationTrack(unitModel: Model, animationId: number, attributeName: string): AnimationTrack?
+	if loadingModels[unitModel] then
+		return nil
+	end
+
+	local animator = getAnimator(unitModel)
+	if animator == nil then
+		return nil
+	end
+
+	loadingModels[unitModel] = true
+	local animation = Instance.new("Animation")
+	animation.AnimationId = `rbxassetid://{animationId}`
+
+	local success, loadedTrack = pcall(function()
+		return animator:LoadAnimation(animation)
+	end)
+
+	if not success or loadedTrack == nil then
+		animation:Destroy()
+		loadingModels[unitModel] = nil
+		failedAnimationIds[animationId] = true
+		warn(`[UnitAnimationUtil] Failed to load '{attributeName}' for '{unitModel.Name}'.`)
+		return nil
+	end
+
+	local track = loadedTrack :: AnimationTrack
+	waitForTrackLength(track, TRACK_READY_TIMEOUT_SECONDS)
+	animation:Destroy()
+	loadingModels[unitModel] = nil
+
+	if unitModel.Parent == nil then
+		track:Stop()
+		return nil
+	end
+
+	preloadedAnimationIds[animationId] = true
+	return track
+end
+
+local function playAttackHoldIdle(unitModel: Model, swing: number): AnimationTrack?
+	if unitModel:GetAttribute("UnitState") ~= Enums.UnitState.Attacking then
+		return nil
+	end
+	if getAttackSwing(unitModel) ~= swing then
+		return nil
+	end
+
+	local currentTrack = activeTracks[unitModel]
+	if currentTrack ~= nil and currentTrack.IsPlaying and attackHoldActive[unitModel] then
+		return currentTrack
+	end
+
+	local animationId = unitModel:GetAttribute("Anim_Idle")
+	if typeof(animationId) ~= "number" or animationId <= 0 or failedAnimationIds[animationId] then
+		attackHoldActive[unitModel] = true
+		lastAttackSwing[unitModel] = swing
+		activeTrackStates[unitModel] = "Attacking"
+		return currentTrack
+	end
+
+	stopActiveTrackOnly(unitModel)
+	local track = loadAnimationTrack(unitModel, animationId, "Anim_Idle")
+	if track == nil then
+		attackHoldActive[unitModel] = true
+		lastAttackSwing[unitModel] = swing
+		activeTrackStates[unitModel] = "Attacking"
+		return nil
+	end
+
+	track.Looped = true
+	track.Priority = Enum.AnimationPriority.Idle
+	track:Play()
+	activeTracks[unitModel] = track
+	activeTrackStates[unitModel] = "Attacking"
+	attackHoldActive[unitModel] = true
+	lastAttackSwing[unitModel] = swing
+	return track
 end
 
 function UnitAnimationUtil.isPlaying(unitModel: Model): boolean
+	if attackHoldActive[unitModel] then
+		local holdTrack = activeTracks[unitModel]
+		if holdTrack == nil then
+			return true
+		end
+		return holdTrack.IsPlaying
+	end
+
 	local track = activeTracks[unitModel]
 	return track ~= nil and track.IsPlaying
 end
@@ -182,57 +437,67 @@ function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: Enums
 
 	local currentTrack = activeTracks[unitModel]
 	local currentState = activeTrackStates[unitModel]
-	-- 같은 Looped 상태(Moving, Idle)이고 이미 재생 중이면 불필요한 재로드를 방지합니다.
-	if currentTrack ~= nil and currentTrack.IsPlaying and currentState == unitState and unitState ~= "Attacking" then
+	if unitState == "Attacking" then
+		local swing = getAttackSwing(unitModel)
+		if attackHoldActive[unitModel] and lastAttackSwing[unitModel] == swing then
+			return playAttackHoldIdle(unitModel, swing)
+		end
+		if
+			currentTrack ~= nil
+			and currentTrack.IsPlaying
+			and currentState == "Attacking"
+			and lastAttackSwing[unitModel] == swing
+			and not attackHoldActive[unitModel]
+		then
+			applyAttackAnimSpeed(currentTrack, unitModel)
+			return currentTrack
+		end
+	elseif currentTrack ~= nil and currentTrack.IsPlaying and currentState == unitState then
+		-- 같은 Looped 상태(Moving, Idle)이고 이미 재생 중이면 불필요한 재로드를 방지합니다.
 		if unitState == "Moving" then
-			local moveSpeed = unitModel:GetAttribute("MoveSpeed")
-			if typeof(moveSpeed) == "number" and moveSpeed > 0 then
-				local walkSpeedScale = moveSpeed / REFERENCE_MOVE_SPEED
-				currentTrack:AdjustSpeed(walkSpeedScale)
-			end
+			applyWalkAnimSpeed(currentTrack, unitModel)
 		end
 		return currentTrack
 	end
 
-	local animator = getAnimator(unitModel)
-	if animator == nil then
-		return nil
-	end
-
 	UnitAnimationUtil.stopUnitAnimation(unitModel)
-
-	local animation = Instance.new("Animation")
-	animation.AnimationId = `rbxassetid://{animationId}`
-
-	local success, track = pcall(function()
-		return animator:LoadAnimation(animation)
-	end)
-	animation:Destroy()
-
-	if not success or track == nil then
-		failedAnimationIds[animationId] = true
-		warn(`[UnitAnimationUtil] Failed to load '{attributeName}' for '{unitModel.Name}'.`)
+	local track = loadAnimationTrack(unitModel, animationId, attributeName)
+	if track == nil then
 		return nil
 	end
 
-	-- 공격 클립은 한 번만 재생하고 AttackSwing 때 다시 시작합니다.
+	-- 공격 클립은 한 번만 재생하고, 창이 끝나면 Idle 대기로 전환합니다.
 	-- Lunge 계열 클립을 반복시키면 마지막 키프레임 비중이 커져 고정 포즈처럼 보입니다.
 	track.Looped = unitState ~= "Dead" and unitState ~= "Attacking"
 	track.Priority = if unitState == "Attacking" then Enum.AnimationPriority.Action4 else Enum.AnimationPriority.Idle
 
-	track:Play()
+	-- Play() 기본 speed=1 이라, 배율은 재생 시작 후에 적용합니다.
+	local startSpeed = if unitState == "Moving" then getWalkAnimSpeed(unitModel) else 1
+	track:Play(0.1, 1, startSpeed)
+	if unitState == "Attacking" then
+		applyAttackAnimSpeed(track, unitModel)
+	elseif unitState == "Moving" then
+		applyWalkAnimSpeed(track, unitModel)
+	end
 	activeTracks[unitModel] = track
 	activeTrackStates[unitModel] = unitState
 	if unitState == "Attacking" then
+		local swing = getAttackSwing(unitModel)
+		lastAttackSwing[unitModel] = swing
+		attackHoldActive[unitModel] = false
 		playPistolShotPose(unitModel)
-	end
-
-	if unitState == "Moving" then
-		local moveSpeed = unitModel:GetAttribute("MoveSpeed")
-		if typeof(moveSpeed) == "number" and moveSpeed > 0 then
-			local walkSpeedScale = moveSpeed / REFERENCE_MOVE_SPEED
-			track:AdjustSpeed(walkSpeedScale)
-		end
+		track.Stopped:Connect(function()
+			if activeTracks[unitModel] ~= track then
+				return
+			end
+			if unitModel:GetAttribute("UnitState") ~= Enums.UnitState.Attacking then
+				return
+			end
+			if getAttackSwing(unitModel) ~= swing then
+				return
+			end
+			playAttackHoldIdle(unitModel, swing)
+		end)
 	end
 
 	return track

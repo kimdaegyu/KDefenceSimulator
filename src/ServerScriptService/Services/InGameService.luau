@@ -82,6 +82,10 @@ local MAP_LOAD_FACTION_FOLDERS = { "RedFaction", "BlueFaction" }
 local SUMMON_POSITION_FOLDER_NAME = "SummonPosition"
 local MATCH_STATE_NAME = "MatchState"
 local MATCH_EARNED_STARS_ATTRIBUTE = "MatchEarnedStars"
+local ANIM_PRELOAD_READY_REMOTE_NAME = "AnimationPreloadReady"
+local ANIM_PRELOAD_READY_ATTRIBUTE = "AnimPreloadReady"
+local animationPreloadReadyPlayers: { [Player]: boolean } = {}
+local isAnimPreloadListenerRegistered = false
 
 local function ensureMatchState(): Folder
 	local existing = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
@@ -100,9 +104,70 @@ local function ensureMatchState(): Folder
 	folder:SetAttribute("Winner", "")
 	folder:SetAttribute("MatchResultPhase", "")
 	folder:SetAttribute("MatchPhase", "")
+	folder:SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, false)
 	folder.Parent = ReplicatedStorage
 
 	return folder
+end
+
+local function ensureAnimPreloadReadyRemote(): RemoteEvent
+	local folder = ensureMatchState()
+	local existing = folder:FindFirstChild(ANIM_PRELOAD_READY_REMOTE_NAME)
+	if existing ~= nil then
+		assert(existing:IsA("RemoteEvent"), `{ANIM_PRELOAD_READY_REMOTE_NAME} must be a RemoteEvent`)
+		return existing
+	end
+
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = ANIM_PRELOAD_READY_REMOTE_NAME
+	remote.Parent = folder
+	return remote
+end
+
+local function registerAnimPreloadListener()
+	if isAnimPreloadListenerRegistered then
+		return
+	end
+	isAnimPreloadListenerRegistered = true
+
+	ensureAnimPreloadReadyRemote().OnServerEvent:Connect(function(player: Player)
+		animationPreloadReadyPlayers[player] = true
+	end)
+
+	Players.PlayerRemoving:Connect(function(player: Player)
+		animationPreloadReadyPlayers[player] = nil
+	end)
+end
+
+local function areAllPlayersAnimationPreloadReady(): boolean
+	local players = Players:GetPlayers()
+	if #players == 0 then
+		return false
+	end
+
+	for _, player in players do
+		if animationPreloadReadyPlayers[player] ~= true then
+			return false
+		end
+	end
+
+	return true
+end
+
+local function waitForAnimationPreloadReady()
+	registerAnimPreloadListener()
+	ensureAnimPreloadReadyRemote()
+
+	local timeout = Constants.Match.AnimPreloadTimeoutSeconds
+	local deadline = os.clock() + timeout
+	while os.clock() < deadline do
+		if areAllPlayersAnimationPreloadReady() then
+			break
+		end
+		task.wait()
+	end
+
+	ensureMatchState():SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, true)
 end
 
 local function publishMatchState(areaId: number, isActive: boolean, remainingSeconds: number)
@@ -448,14 +513,6 @@ local function placeUnitOnTower(model: Model?, towerObject: Instance, yawDegrees
 	local surfaceY = getTowerSurfaceY(towerObject, standX, standZ)
 
 	alignUnitFeetToSurface(model, standX, standZ, surfaceY, yawDegrees)
-end
-
-local function placeUnitOnGround(model: Model?, standX: number, standZ: number, yawDegrees: number)
-	if model == nil then
-		return
-	end
-
-	UnitModelService.placeUnitOnGround(model, standX, standZ, yawDegrees)
 end
 
 local function getBluePlayerTowerTier(): number
@@ -923,14 +980,7 @@ local function spawnStageUnit(
 		local yaw = if entry.TeamType == Enums.TeamType.Red
 			then IngameConstants.TeamYawDegrees.Red
 			else IngameConstants.TeamYawDegrees.Blue
-		UnitModelService.publishUnitModel(model, summonPosition.X, summonPosition.Z, yaw)
-
-		placeUnitOnGround(
-			model,
-			summonPosition.X,
-			summonPosition.Z,
-			yaw
-		)
+		UnitModelService.publishAndPlaceUnit(model, summonPosition.X, summonPosition.Z, yaw, getUnitMoveType(entry.UnitId))
 
 		local unitLevel = resolveUnitLevel(entry.UnitId, entry.TeamType)
 
@@ -1023,6 +1073,7 @@ function InGameService.init(areaId: number, stage: number?)
 	InGameService.MatchResult = nil
 	InGameService.IsMatchActive = false
 	table.clear(towerRecords)
+	table.clear(animationPreloadReadyPlayers)
 	ensureMatchState():SetAttribute("RedNoSpawnZoneMode", "AllTower")
 	ensureMatchState():SetAttribute("Winner", "")
 	for _, player in Players:GetPlayers() do
@@ -1033,6 +1084,7 @@ function InGameService.init(areaId: number, stage: number?)
 	ensureMatchState():SetAttribute("MatchResultPhase", "")
 	ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Preparation)
 	ensureMatchState():SetAttribute("MatchPrepStartUnix", TimeUtil.getCurrentUnixTime())
+	ensureMatchState():SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, false)
 	ensureMatchState():SetAttribute("Stage", resolvedStage)
 	publishMatchState(areaId, false, 0)
 	PlacementGeometryUtil.invalidateCaches()
@@ -1107,9 +1159,23 @@ function InGameService.init(areaId: number, stage: number?)
 		end
 	end)
 
-	local prepDuration = Constants.getMatchPreparationDurationSeconds()
 	safeCancelThread(prepCountdownThread)
-	prepCountdownThread = task.delay(prepDuration, function()
+	prepCountdownThread = task.spawn(function()
+		waitForAnimationPreloadReady()
+
+		local prepStartUnix = ensureMatchState():GetAttribute("MatchPrepStartUnix")
+		if typeof(prepStartUnix) ~= "number" or prepStartUnix <= 0 then
+			prepStartUnix = TimeUtil.getCurrentUnixTime()
+		end
+
+		local overlayEndsAt = (prepStartUnix :: number) + Constants.Match.PrepOverlaySeconds
+		while TimeUtil.getCurrentUnixTime() < overlayEndsAt do
+			task.wait()
+		end
+
+		task.wait(Constants.Match.PrepReadySeconds)
+		task.wait(Constants.Match.PrepGoSeconds)
+
 		prepCountdownThread = nil
 		startPlaying(areaId, delayedSummons)
 	end)
@@ -1156,5 +1222,6 @@ function InGameService.getMatchResult(): MatchResult?
 end
 
 ensureMatchState()
+registerAnimPreloadListener()
 
 return InGameService

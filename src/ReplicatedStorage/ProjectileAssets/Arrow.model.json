@@ -1,0 +1,50 @@
+{
+  "ClassName": "Part",
+  "Properties": {
+    "Anchored": true,
+    "CanCollide": false,
+    "CanQuery": false,
+    "CanTouch": false,
+    "CastShadow": false,
+    "Massless": true,
+    "Material": "Neon",
+    "Color": [1, 0.8627, 0.3137],
+    "Size": [0.15, 0.15, 1.2],
+    "Transparency": 0
+  },
+  "Children": [
+    {
+      "Name": "TrailAttachment0",
+      "ClassName": "Attachment",
+      "Id": "ArrowTrailAttachment0",
+      "Properties": {
+        "Position": [0, 0.06, 0.5]
+      }
+    },
+    {
+      "Name": "TrailAttachment1",
+      "ClassName": "Attachment",
+      "Id": "ArrowTrailAttachment1",
+      "Properties": {
+        "Position": [0, -0.06, 0.5]
+      }
+    },
+    {
+      "Name": "Trail",
+      "ClassName": "Trail",
+      "Attributes": {
+        "Rojo_Target_Attachment0": "ArrowTrailAttachment0",
+        "Rojo_Target_Attachment1": "ArrowTrailAttachment1"
+      },
+      "Properties": {
+        "Enabled": true,
+        "FaceCamera": true,
+        "Lifetime": 0.06,
+        "MaxLength": 2,
+        "LightEmission": 0.8,
+        "LightInfluence": 0,
+        "Brightness": 1
+      }
+    }
+  ]
+}

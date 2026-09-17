@@ -79,11 +79,16 @@ function Get-CsvRows($path) {
 function Get-LocalizationKeysFromSheets {
 	$keys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 	$sheetFiles = @(Get-ChildItem -Path $tableDir -Filter "*Sheet.txt")
+	$localizationColumns = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+	foreach ($columnName in @("NameKey", "DescKey", "TitleKey")) {
+		[void]$localizationColumns.Add($columnName)
+	}
 
 	foreach ($sheetFile in $sheetFiles) {
 		foreach ($row in Get-CsvRows $sheetFile.FullName) {
 			foreach ($property in $row.PSObject.Properties) {
-				if ($property.Name -notmatch 'Key$') {
+				# ProjectileDataSheet.Key 같은 식별자 컬럼은 번역 키가 아닙니다.
+				if (-not $localizationColumns.Contains([string]$property.Name)) {
 					continue
 				}
 

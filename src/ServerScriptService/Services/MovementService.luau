@@ -6,7 +6,7 @@
 	MoveType 규칙:
 	  - Base / Fix: 이동 없음
 	  - Walk: Paths Node_* 를 따라 상대 진영으로 이동. River 불가 / Bridge 가능.
-	  - Fly: 경로 무시, 공중 고도 유지 직선 이동
+	  - Fly: 경로 무시, Y=IngameConstants.Fly.Height 공중 고도 유지 직선 이동
 	  - Fire: 경로 무시, 포물선 이동
 
 	Walk Node 규칙:
@@ -21,7 +21,9 @@
 
 	유닛 겹침 방지 (물리 미사용):
 	  - 이동 목표/슬롯을 XZ 수학으로 예약·보정
-	  - 목표에 다른 유닛·예약 슬롯이 있으면 주변 후보로 재배치
+	  - Ground(Walk/Fire) 와 Fly 는 서로 다른 점유 레이어를 사용합니다.
+	  - 같은 레이어끼리만 슬롯·겹침·밀침을 검사합니다. 공중 유닛은 지상 유닛과 XZ 가 겹쳐도 됩니다.
+	  - 목표에 같은 레이어의 다른 유닛·예약 슬롯이 있으면 주변 후보로 재배치
 	  - 직선이 밀 수 없는 유닛에 막히면 군집 옆을 돌아가는 우회 지점을 잡고 목표로 진행
 	  - 접촉한 뒤 유닛이 앞으로 가려 할 때만, 약간 앞+옆으로 각도를 바꿔 가며 밀 수 있는 곳으로 산개합니다.
 	  - 밀침: Scale 이 큰 유닛이 작은 유닛을 밉니다. Scale 이 같은 아군은 나중에 생성된 유닛만 먼저 생성된 유닛을 밉니다.
@@ -33,6 +35,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Enums = require(Shared:WaitForChild("Enums"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 
 export type MovingUnit = {
 	Id: number,
@@ -54,6 +57,8 @@ export type PathNode = {
 }
 
 -- 겹침 검사용 점유 스냅샷 (UnitManager 순환 참조 방지)
+export type OccupancyLayer = "Ground" | "Fly"
+
 export type Occupant = {
 	Id: number,
 	X: number,
@@ -61,6 +66,7 @@ export type Occupant = {
 	TeamType: Enums.TeamType?,
 	Scale: number?,
 	State: Enums.UnitState?,
+	Layer: OccupancyLayer?,
 }
 
 type WalkZone = {
@@ -71,6 +77,7 @@ type WalkZone = {
 type ReservedSlot = {
 	X: number,
 	Z: number,
+	Layer: OccupancyLayer,
 }
 
 type AttackSlot = {
@@ -82,6 +89,7 @@ type AttackSlot = {
 	LastZ: number,
 	BestDistanceSq: number,
 	StuckElapsed: number,
+	Layer: OccupancyLayer,
 }
 
 type AttackSlotCandidate = {
@@ -95,7 +103,7 @@ type AttackSlotCandidate = {
 
 local MovementService = {}
 
-local FLY_HEIGHT = 15
+local FLY_HEIGHT = IngameConstants.Fly.Height
 local FIRE_ARC_HEIGHT = 20
 local ARRIVE_EPSILON = 0.5
 -- separation 슬롯 오프셋(UNIT_SPACING≈2.2) 안에서도 도착으로 인정
@@ -176,11 +184,13 @@ local unitPendingBridgeRoutes: { [number]: { PathNode } } = {}
 local unitLaneX: { [number]: number } = {}
 -- 마지막 Node 에 도착해 더 이상 전진 Node 가 없음 (제자리 Node 재선택 방지)
 local unitLaneEnded: { [number]: boolean } = {}
--- 유닛별 예약된 이동/대기 슬롯 (XZ). 다른 유닛 목표 보정 시 충돌 검사에 사용.
+-- 유닛별 예약된 이동/대기 슬롯 (XZ). 같은 OccupancyLayer 끼리만 충돌 검사에 사용합니다.
 local reservedSlots: { [number]: ReservedSlot } = {}
 -- 유닛별 공격 슬롯과 슬롯 소유자.
 local attackSlots: { [number]: AttackSlot } = {}
 local attackSlotOwners: { [string]: number } = {}
+-- 유닛별 점유 레이어. 미지정이면 Ground.
+local unitOccupancyLayers: { [number]: OccupancyLayer } = {}
 -- 우회 중이면 직진이 약간 열려도 우회를 유지합니다.
 local unitAvoiding: { [number]: boolean } = {}
 local unitSteerSign: { [number]: number } = {}
@@ -739,6 +749,7 @@ function MovementService.clearUnitPath(unitId: number)
 	unitLaneX[unitId] = nil
 	unitLaneEnded[unitId] = nil
 	reservedSlots[unitId] = nil
+	unitOccupancyLayers[unitId] = nil
 	unitAvoiding[unitId] = nil
 	unitSteerSign[unitId] = nil
 	unitPushSide[unitId] = nil
@@ -819,6 +830,29 @@ function MovementService.getDefaultMoveSpeed(): number
 	return DEFAULT_MOVE_SPEED
 end
 
+function MovementService.getOccupancyLayer(moveType: Enums.MoveType?): OccupancyLayer
+	if moveType == Enums.MoveType.Fly then
+		return "Fly"
+	end
+	return "Ground"
+end
+
+function MovementService.setOccupancyLayer(unitId: number, layer: OccupancyLayer)
+	unitOccupancyLayers[unitId] = layer
+end
+
+local function getUnitOccupancyLayer(unitId: number): OccupancyLayer
+	return unitOccupancyLayers[unitId] or "Ground"
+end
+
+local function occupantLayer(occupant: Occupant): OccupancyLayer
+	return occupant.Layer or unitOccupancyLayers[occupant.Id] or "Ground"
+end
+
+local function isSameOccupancyLayer(unitId: number, occupant: Occupant): boolean
+	return occupantLayer(occupant) == getUnitOccupancyLayer(unitId)
+end
+
 local function occupantScale(occupant: Occupant): number
 	if occupant.Scale == nil then
 		return 1
@@ -857,8 +891,12 @@ function MovementService.canPushOccupant(
 end
 
 local function isSlotFree(x: number, z: number, unitId: number, occupants: { Occupant }): boolean
+	local layer = getUnitOccupancyLayer(unitId)
 	for _, occupant in occupants do
 		if occupant.Id == unitId then
+			continue
+		end
+		if not isSameOccupancyLayer(unitId, occupant) then
 			continue
 		end
 
@@ -873,6 +911,9 @@ local function isSlotFree(x: number, z: number, unitId: number, occupants: { Occ
 		if otherId == unitId then
 			continue
 		end
+		if (slot.Layer or "Ground") ~= layer then
+			continue
+		end
 
 		local dx = slot.X - x
 		local dz = slot.Z - z
@@ -885,7 +926,11 @@ local function isSlotFree(x: number, z: number, unitId: number, occupants: { Occ
 end
 
 local function reserveSlot(unitId: number, x: number, z: number)
-	reservedSlots[unitId] = { X = x, Z = z }
+	reservedSlots[unitId] = {
+		X = x,
+		Z = z,
+		Layer = getUnitOccupancyLayer(unitId),
+	}
 end
 
 -- 현재 위치를 슬롯으로 예약 (공격 중 정지 등). 다른 유닛이 같은 좌표로 오지 않게 합니다.
@@ -929,12 +974,16 @@ local function isAttackCandidateFree(
 	occupants: { Occupant },
 	requireWalkable: boolean
 ): boolean
+	local layer = getUnitOccupancyLayer(unitId)
 	if attackSlotOwners[candidate.Key] ~= nil and attackSlotOwners[candidate.Key] ~= unitId then
 		return false
 	end
 
 	for otherUnitId, otherAttackSlot in attackSlots do
 		if otherUnitId == unitId or otherAttackSlot.TargetId ~= targetId then
+			continue
+		end
+		if (otherAttackSlot.Layer or "Ground") ~= layer then
 			continue
 		end
 
@@ -958,6 +1007,9 @@ local function isAttackCandidateFree(
 		if occupant.Id == unitId or occupant.Id == targetId then
 			continue
 		end
+		if not isSameOccupancyLayer(unitId, occupant) then
+			continue
+		end
 
 		local dx = occupant.X - candidate.X
 		local dz = occupant.Z - candidate.Z
@@ -968,6 +1020,9 @@ local function isAttackCandidateFree(
 
 	for otherId, slot in reservedSlots do
 		if otherId == unitId or otherId == targetId then
+			continue
+		end
+		if (slot.Layer or "Ground") ~= layer then
 			continue
 		end
 
@@ -996,6 +1051,7 @@ local function assignAttackCandidate(
 		LastZ = position.Z,
 		BestDistanceSq = candidate.DistanceSq,
 		StuckElapsed = 0,
+		Layer = getUnitOccupancyLayer(unitId),
 	}
 	attackSlots[unitId] = attackSlot
 	attackSlotOwners[candidate.Key] = unitId
@@ -1026,6 +1082,9 @@ local function collectBlockingOccupantIds(
 
 	for _, occupant in occupants do
 		if occupant.Id == unitId or occupant.Id == ignoreUnitId then
+			continue
+		end
+		if not isSameOccupancyLayer(unitId, occupant) then
 			continue
 		end
 		if pusher ~= nil and MovementService.canPushOccupant(pusher.Id, pusher.TeamType, occupantScale(pusher), occupant) then
@@ -1169,7 +1228,7 @@ function MovementService.getAttackPosition(
 			local candidateX = targetPosition.X + math.cos(angle) * radius
 			local candidateZ = targetPosition.Z + math.sin(angle) * radius
 			table.insert(candidates, {
-				Key = `{targetId}:{ringIndex}:{slotIndex}`,
+				Key = `{getUnitOccupancyLayer(unitId)}:{targetId}:{ringIndex}:{slotIndex}`,
 				Radius = radius,
 				Angle = angle,
 				X = candidateX,
@@ -1343,7 +1402,7 @@ function MovementService.getMeleeSurroundGoal(
 		end
 
 		table.insert(candidates, {
-			Key = `{targetId}:melee:{slotIndex}`,
+			Key = `{getUnitOccupancyLayer(unitId)}:{targetId}:melee:{slotIndex}`,
 			Radius = closeRadius,
 			Angle = angle,
 			X = candidateX,
@@ -1464,6 +1523,9 @@ function MovementService.separatePosition(
 
 	for _, occupant in occupants do
 		if occupant.Id == unitId then
+			continue
+		end
+		if not isSameOccupancyLayer(unitId, occupant) then
 			continue
 		end
 		if pusher ~= nil and MovementService.canPushOccupant(pusher.Id, pusher.TeamType, occupantScale(pusher), occupant) then
@@ -1726,6 +1788,9 @@ local function tryApplyContactPushes(
 		if occupant.Id == moverId or occupant.Id == ignoreUnitId or committed[occupant.Id] then
 			continue
 		end
+		if not isSameOccupancyLayer(moverId, occupant) then
+			continue
+		end
 
 		local dx = occupant.X - moverNextX
 		local dz = occupant.Z - moverNextZ
@@ -1824,6 +1889,9 @@ local function tryYieldAroundNewerAllies(
 		if occupant.Id == moverId or occupant.Id == ignoreUnitId then
 			continue
 		end
+		if not isSameOccupancyLayer(moverId, occupant) then
+			continue
+		end
 		if occupant.TeamType == nil or pusher.TeamType == nil or occupant.TeamType ~= pusher.TeamType then
 			continue
 		end
@@ -1862,6 +1930,9 @@ local function tryYieldAroundNewerAllies(
 		end
 		for _, occupant in occupants do
 			if occupant.Id == moverId or occupant.Id == ignoreUnitId then
+				continue
+			end
+			if not isSameOccupancyLayer(moverId, occupant) then
 				continue
 			end
 			local ox = occupant.X - x
@@ -1910,6 +1981,9 @@ local function nearestOccupantSeparationSq(
 	local nearest = math.huge
 	for _, occupant in occupants do
 		if occupant.Id == unitId or occupant.Id == ignoreUnitId then
+			continue
+		end
+		if not isSameOccupancyLayer(unitId, occupant) then
 			continue
 		end
 		if pusher ~= nil and MovementService.canPushOccupant(pusher.Id, pusher.TeamType, occupantScale(pusher), occupant) then
@@ -2010,6 +2084,9 @@ local function collectDetourCluster(
 		changed = false
 		for _, occupant in occupants do
 			if occupant.Id == unitId or occupant.Id == ignoreUnitId or inCluster[occupant.Id] then
+				continue
+			end
+			if not isSameOccupancyLayer(unitId, occupant) then
 				continue
 			end
 			for _, other in occupants do
@@ -2183,6 +2260,9 @@ function MovementService.stepToward(
 	impassableRadius: number?
 ): Vector3
 	local current = position
+	if moveType == Enums.MoveType.Fly then
+		current = MovementService.applyFlyAltitude(current)
+	end
 	local requireWalkable = moveType == Enums.MoveType.Walk
 	if requireWalkable and not MovementService.isWalkablePosition(current) then
 		current = clampToWalkablePosition(current)
@@ -2513,6 +2593,7 @@ function MovementService.init()
 	table.clear(reservedSlots)
 	table.clear(attackSlots)
 	table.clear(attackSlotOwners)
+	table.clear(unitOccupancyLayers)
 	table.clear(unitAvoiding)
 	table.clear(unitSteerSign)
 	table.clear(unitPushSide)
@@ -2576,6 +2657,14 @@ function MovementService.assignBaseTowerPoint(unitId: number, baseTowerType: Enu
 	return point
 end
 
+function MovementService.getFlyHeight(): number
+	return FLY_HEIGHT
+end
+
+function MovementService.applyFlyAltitude(position: Vector3): Vector3
+	return Vector3.new(position.X, FLY_HEIGHT, position.Z)
+end
+
 function MovementService.resolveSpawnPosition(
 	unitId: number,
 	moveType: Enums.MoveType,
@@ -2583,6 +2672,10 @@ function MovementService.resolveSpawnPosition(
 ): Vector3?
 	if moveType == Enums.MoveType.Base then
 		return MovementService.assignBasePoint(unitId)
+	end
+
+	if moveType == Enums.MoveType.Fly then
+		return MovementService.applyFlyAltitude(requestedPosition)
 	end
 
 	return requestedPosition
@@ -2633,7 +2726,7 @@ local function stepFly(unit: MovingUnit, deltaTime: number)
 		return
 	end
 
-	local flyTarget = Vector3.new(goal.X, goal.Y + FLY_HEIGHT, goal.Z)
+	local flyTarget = MovementService.applyFlyAltitude(goal)
 	local toTarget = flyTarget - unit.Position
 	local distance = toTarget.Magnitude
 	local stepDistance = unit.Speed * deltaTime
@@ -2699,15 +2792,20 @@ function MovementService.createMovingUnit(
 		Goal: Vector3?,
 	}?
 ): MovingUnit
+	local position = spawnPosition
+	if moveType == Enums.MoveType.Fly then
+		position = MovementService.applyFlyAltitude(spawnPosition)
+	end
+
 	return {
 		Id = unitId,
 		MoveType = moveType,
-		Position = spawnPosition,
+		Position = position,
 		Speed = speed,
 		Waypoints = config and config.Waypoints,
 		WaypointIndex = 1,
 		Goal = config and config.Goal,
-		Origin = spawnPosition,
+		Origin = position,
 		Progress = 0,
 		IsArrived = false,
 	}

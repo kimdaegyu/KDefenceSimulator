@@ -23,6 +23,10 @@
       },
       "Controllers": {
         "$path": "../../src/ReplicatedStorage/Controllers"
+      },
+      "ProjectileAssets": {
+        "$className": "Folder",
+        "$path": "../../src/ReplicatedStorage/ProjectileAssets"
       }
     },
 

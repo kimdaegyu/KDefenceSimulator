@@ -482,13 +482,13 @@ end
 
 local function applyInfoFixedStats(info: InfoPanelRefs, unitStats: UnitData.UnitStats, player: Player)
 	local secondText = Localization.getTextAsync(LocalizationKeys.UI.Deck.Second, player)
-	info.Stats[4].ValueLabel.Text = `{formatStatNumber(unitStats.FireRate)} {secondText}`
+	info.Stats[4].ValueLabel.Text = `{formatStatNumber(unitStats.AttackSpeed)} {secondText}`
 	info.Stats[5].ValueLabel.Text = getLocalizedAttackTypeText(unitStats.AttackType, player)
 	info.Stats[6].ValueLabel.Text = getLocalizedRangeText(unitStats, player)
 end
 
 local function applyInfoBaseStats(info: InfoPanelRefs, unitStats: UnitData.UnitStats)
-	local fireRate = unitStats.FireRate
+	local fireRate = unitStats.AttackSpeed
 	local baseDamage = unitStats.Damage
 	local baseHp = unitStats.Hp
 	local baseDps = if fireRate > 0 then baseDamage / fireRate else baseDamage
@@ -718,7 +718,7 @@ local function applyInfoPanel(refs: DeckGuiUIRefs, data: PlayerData?)
 		return
 	end
 
-	local fireRate = unitStats.FireRate
+	local fireRate = unitStats.AttackSpeed
 	local atMaxLevel = isUnitAtMaxLevel(unitId, ownedLevel)
 
 	local currentDamage = currentStats.Damage

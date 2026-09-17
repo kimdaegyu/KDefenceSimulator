@@ -14,6 +14,13 @@ export type TeamYawDegrees = {
 	Red: number,
 }
 
+export type FlyConstants = {
+	-- Fly 유닛 월드 Y. 지형 높이와 무관하게 고정합니다.
+	Height: number,
+	-- 이동/대기 시 Orientation.X. 하늘에서 약간 아래를 내려 봅니다.
+	MovePitchDegrees: number,
+}
+
 export type VFXConstants = {
 	TowerDestroy: string,
 	UnitDestroy: string,
@@ -23,6 +30,17 @@ export type StudioTestConstants = {
 	Enabled: boolean,
 	AreaId: number,
 	Stage: number,
+}
+
+export type ProjectileConstants = {
+	FallbackSpeed: number,
+	UseUnreliableRemote: boolean,
+	RemoteName: string,
+	MinFlightTime: number,
+	TargetHeightOffset: number,
+	-- Trail 길이 ≈ Lifetime * 속도. 짧게 하려면 이 값을 줄입니다.
+	TrailLifetime: number,
+	TrailMaxLength: number,
 }
 
 local IngameConstants = {}
@@ -36,6 +54,11 @@ IngameConstants.TeamYawDegrees = {
 	Red = 180,
 } :: TeamYawDegrees
 
+IngameConstants.Fly = {
+	Height = 5,
+	MovePitchDegrees = -30,
+} :: FlyConstants
+
 IngameConstants.VFX = {
 	TowerDestroy = "TowerDestroy",
 	UnitDestroy = "UnitDestroy",
@@ -47,5 +70,15 @@ IngameConstants.StudioTest = {
 	AreaId = 1,
 	Stage = 1,
 } :: StudioTestConstants
+
+IngameConstants.Projectile = {
+	FallbackSpeed = 20,
+	UseUnreliableRemote = false,
+	RemoteName = "ProjectileVisualEvent",
+	MinFlightTime = 0.05,
+	TargetHeightOffset = 2,
+	TrailLifetime = 0.03,
+	TrailMaxLength = 2,
+} :: ProjectileConstants
 
 return IngameConstants

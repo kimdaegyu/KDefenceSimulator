@@ -6,6 +6,7 @@
 
 local CsvParser = require(script.Parent:WaitForChild("CsvParser"))
 local Enums = require(script.Parent:WaitForChild("Enums"))
+local ProjectileEnums = require(script.Parent:WaitForChild("ProjectileEnums"))
 
 local DataLoader = {}
 
@@ -26,6 +27,7 @@ local DATA_INSTANCES = {
 	Reward = "RewardDataSheet",
 	Aura = "AuraDataSheet",
 	AuraPower = "AuraPowerDataSheet",
+	Projectile = "ProjectileDataSheet",
 }
 
 local LOAD_TIMEOUT = 10
@@ -133,6 +135,15 @@ local function parsePositiveInteger(value: string, fieldName: string, rowId: str
 	return numberValue
 end
 
+local function parsePositiveNumber(value: string, fieldName: string, rowId: string): number
+	local numberValue = parseNumber(value, fieldName, rowId)
+	if numberValue <= 0 then
+		error(`[DataLoader] Invalid {fieldName} in row '{rowId}': {value} (expected > 0)`)
+	end
+
+	return numberValue
+end
+
 local function parseNonNegative(value: string, fieldName: string, rowId: string): number
 	local numberValue = parseNumber(value, fieldName, rowId)
 	if numberValue < 0 then
@@ -185,6 +196,24 @@ local function parseHitTime(value: string, rowId: string): number
 	end
 
 	return hitTime
+end
+
+local function parseAnimWalkSpeed(value: string, rowId: string): number
+	local walkSpeed = parseNumber(value, "Anim_Walk_Speed", rowId)
+	if walkSpeed <= 0 then
+		error(`[DataLoader] Invalid Anim_Walk_Speed in row '{rowId}': {value} (expected > 0)`)
+	end
+
+	return walkSpeed
+end
+
+local function parseAttackIdleTime(value: string, rowId: string): number
+	local idleTime = parseNumber(value, "AttackIdleTime", rowId)
+	if idleTime < 0 then
+		error(`[DataLoader] Invalid AttackIdleTime in row '{rowId}': {value} (expected >= 0)`)
+	end
+
+	return idleTime
 end
 
 local function parseDamageType(value: string, rowId: string): Enums.DamageType
@@ -255,6 +284,85 @@ local function parseProjectileDamageRange(
 	return projectileDamageRange
 end
 
+local function parseShapeType(value: string, rowId: string): ProjectileEnums.ProjectileShapeType
+	local shapeType = ProjectileEnums.parseShapeType(value)
+	if shapeType == nil then
+		error(`[DataLoader] Invalid ShapeType in row '{rowId}': {value} (expected None | Arrow | Orb | Bolt)`)
+	end
+
+	return shapeType
+end
+
+local function parseElementType(value: string, rowId: string): ProjectileEnums.ProjectileElementType
+	local elementType = ProjectileEnums.parseElementType(value)
+	if elementType == nil then
+		error(`[DataLoader] Invalid ElementType in row '{rowId}': {value} (expected Normal | Poison | Fire | Ice | Dark)`)
+	end
+
+	return elementType
+end
+
+local function parseProjectileMoveType(value: string, rowId: string): ProjectileEnums.ProjectileMoveType
+	local moveType = ProjectileEnums.parseMoveType(value)
+	if moveType == nil then
+		error(`[DataLoader] Invalid Projectile MoveType in row '{rowId}': {value} (expected Linear | Arc | Homing)`)
+	end
+
+	return moveType
+end
+
+local function parseImpactMode(value: string, rowId: string): ProjectileEnums.ProjectileImpactMode
+	local impactMode = ProjectileEnums.parseImpactMode(value)
+	if impactMode == nil then
+		error(`[DataLoader] Invalid ImpactMode in row '{rowId}': {value} (expected Target | Position | Raycast)`)
+	end
+
+	return impactMode
+end
+
+local function parseRotationMode(value: string, rowId: string): ProjectileEnums.ProjectileRotationMode
+	local rotationMode = ProjectileEnums.parseRotationMode(value)
+	if rotationMode == nil then
+		error(
+			`[DataLoader] Invalid RotationMode in row '{rowId}': {value} (expected FaceVelocity | FaceTarget | Fixed | Spin)`
+		)
+	end
+
+	return rotationMode
+end
+
+local function parseTrailStyle(value: string, rowId: string): ProjectileEnums.ProjectileTrailStyle
+	local trailStyle = ProjectileEnums.parseTrailStyle(value)
+	if trailStyle == nil then
+		error(`[DataLoader] Invalid TrailStyle in row '{rowId}': {value} (expected None | Line | Glow)`)
+	end
+
+	return trailStyle
+end
+
+local function parseDamageElement(value: string, rowId: string): ProjectileEnums.DamageElement
+	local damageElement = ProjectileEnums.parseDamageElement(value)
+	if damageElement == nil then
+		error(`[DataLoader] Invalid DamageElement in row '{rowId}': {value} (expected Normal | Poison | Fire | Ice | Dark)`)
+	end
+
+	return damageElement
+end
+
+local function parseOptionalDamageElement(value: string, rowId: string): ProjectileEnums.DamageElement
+	local normalizedValue = string.gsub(value, "^[%s]+", ""):gsub("[%s]+$", "")
+	if normalizedValue == "" then
+		return ProjectileEnums.DamageElement.Normal
+	end
+
+	local upperValue = string.upper(normalizedValue)
+	if upperValue == "NULL" or upperValue == "NONE" then
+		return ProjectileEnums.DamageElement.Normal
+	end
+
+	return parseDamageElement(normalizedValue, rowId)
+end
+
 local function parseOptionalString(value: string): string?
 	local normalizedValue = string.gsub(value, "^[%s]+", ""):gsub("[%s]+$", "")
 	if normalizedValue == "" then
@@ -267,6 +375,21 @@ local function parseOptionalString(value: string): string?
 	end
 
 	return normalizedValue
+end
+
+-- UnitDataSheet.ProjectileID -> ProjectileDataSheet.Id. 0/None/빈 값이면 발사체 없음.
+local function parseOptionalProjectileSheetId(value: string, rowId: string): number?
+	local optional = parseOptionalString(value)
+	if optional == nil then
+		return nil
+	end
+
+	local projectileId = parseId(optional, "ProjectileID", rowId)
+	if projectileId < 1 then
+		return nil
+	end
+
+	return projectileId
 end
 
 -- UnitAssets 기반 유닛은 ShirtID/PantsID 를 비워둘 수 있습니다 (의상은 Asset 원본 유지).
@@ -346,7 +469,8 @@ function DataLoader.loadUnitRows(): { [number]: {
 	AggroRadius: number,
 	Damage: number,
 	Hp: number,
-	FireRate: number,
+	AttackSpeed: number,
+	AttackIdleTime: number,
 	AttackType: Enums.AttackType,
 	MoveType: Enums.MoveType,
 	Speed: number,
@@ -354,8 +478,15 @@ function DataLoader.loadUnitRows(): { [number]: {
 	ProjectileSpeed: number,
 	DamageType: Enums.DamageType,
 	ProjectileDamageRange: number,
+	HitTime: number,
+	ProjectileID: number?,
+	ProjectileScale: number,
 	UnitAcquisitionType: Enums.UnitAcquisitionType,
 	Price: number,
+	ProjectileSpawnAttachment: string?,
+	ProjectileFireDelay: number,
+	DamageElement: ProjectileEnums.DamageElement,
+	StatusEffectId: string?,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Unit)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -376,7 +507,8 @@ function DataLoader.loadUnitRows(): { [number]: {
 			AggroRadius = parseNumber(requireField(row, "AggroRadius", rowId), "AggroRadius", rowId),
 			Damage = parseNumber(requireField(row, "Damage", rowId), "Damage", rowId),
 			Hp = parseNumber(requireField(row, "Hp", rowId), "Hp", rowId),
-			FireRate = parseNumber(requireField(row, "FireRate", rowId), "FireRate", rowId),
+			AttackSpeed = parseNumber(requireField(row, "AttackSpeed", rowId), "AttackSpeed", rowId),
+			AttackIdleTime = parseAttackIdleTime(requireField(row, "AttackIdleTime", rowId), rowId),
 			AttackType = parseAttackType(requireField(row, "AttackType", rowId), rowId),
 			MoveType = parseMoveType(requireField(row, "MoveType", rowId), rowId),
 			Speed = parseNumber(requireField(row, "Speed", rowId), "Speed", rowId),
@@ -388,8 +520,15 @@ function DataLoader.loadUnitRows(): { [number]: {
 				rowId,
 				damageType
 			),
+			HitTime = parseHitTime(requireField(row, "HitTime", rowId), rowId),
+			ProjectileID = parseOptionalProjectileSheetId(row.ProjectileID or "", rowId),
+			ProjectileScale = parsePositiveNumber(row.ProjectileScale or "1", "ProjectileScale", rowId),
 			UnitAcquisitionType = parseUnitAcquisitionType(requireField(row, "UnitAcquisitionType", rowId), rowId),
 			Price = parseNonNegative(requireField(row, "Price", rowId), "Price", rowId),
+			ProjectileSpawnAttachment = parseOptionalString(row.ProjectileSpawnAttachment or ""),
+			ProjectileFireDelay = parseNonNegative(row.ProjectileFireDelay or "0", "ProjectileFireDelay", rowId),
+			DamageElement = parseOptionalDamageElement(row.DamageElement or "", rowId),
+			StatusEffectId = parseOptionalString(row.StatusEffectId or ""),
 		}
 	end
 
@@ -404,10 +543,9 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 	Scale: number,
 	Anim_Idle: number,
 	Anim_Walk: number,
+	Anim_Walk_Speed: number,
 	Anim_Attack: number,
 	Anim_Death: number,
-	HitTime: number,
-	ProjectileID: string?,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.UnitModel)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -425,10 +563,9 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 			Scale = parseNumber(requireField(row, "Scale", rowId), "Scale", rowId),
 			Anim_Idle = parseAssetId(requireField(row, "Anim_Idle", rowId), "Anim_Idle", rowId),
 			Anim_Walk = parseAssetId(requireField(row, "Anim_Walk", rowId), "Anim_Walk", rowId),
+			Anim_Walk_Speed = parseAnimWalkSpeed(requireField(row, "Anim_Walk_Speed", rowId), rowId),
 			Anim_Attack = parseAssetId(requireField(row, "Anim_Attack", rowId), "Anim_Attack", rowId),
 			Anim_Death = parseAssetId(requireField(row, "Anim_Death", rowId), "Anim_Death", rowId),
-			HitTime = parseHitTime(requireField(row, "HitTime", rowId), rowId),
-			ProjectileID = parseOptionalString(row.ProjectileID or ""),
 		}
 	end
 
@@ -812,6 +949,57 @@ function DataLoader.loadAuraPowerRows(): { [number]: {
 	end
 
 	return auraPowers
+end
+
+function DataLoader.loadProjectileRows(): { [number]: {
+	Key: string,
+	ShapeType: ProjectileEnums.ProjectileShapeType,
+	ElementType: ProjectileEnums.ProjectileElementType,
+	MoveType: ProjectileEnums.ProjectileMoveType,
+	ImpactMode: ProjectileEnums.ProjectileImpactMode,
+	DefaultSpeed: number,
+	ArcHeight: number,
+	Scale: number,
+	RotationMode: ProjectileEnums.ProjectileRotationMode,
+	TrailStyle: ProjectileEnums.ProjectileTrailStyle,
+	ImpactVfxKey: string?,
+	MaxLifeTime: number,
+} }
+	local csvContent = getCsvContent(DATA_INSTANCES.Projectile)
+	local parsedRows = CsvParser.parse(csvContent)
+	local projectiles = {}
+
+	for _, row in parsedRows do
+		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		local key = requireField(row, "Key", rowId)
+		local defaultSpeed = parseNumber(requireField(row, "DefaultSpeed", rowId), "DefaultSpeed", rowId)
+		if defaultSpeed <= 0 then
+			error(`[DataLoader] Invalid DefaultSpeed in row '{rowId}': {defaultSpeed} (expected > 0)`)
+		end
+
+		local maxLifeTime = parseNumber(requireField(row, "MaxLifeTime", rowId), "MaxLifeTime", rowId)
+		if maxLifeTime <= 0 then
+			error(`[DataLoader] Invalid MaxLifeTime in row '{rowId}': {maxLifeTime} (expected > 0)`)
+		end
+
+		projectiles[id] = {
+			Key = key,
+			ShapeType = parseShapeType(requireField(row, "ShapeType", rowId), rowId),
+			ElementType = parseElementType(requireField(row, "ElementType", rowId), rowId),
+			MoveType = parseProjectileMoveType(requireField(row, "MoveType", rowId), rowId),
+			ImpactMode = parseImpactMode(requireField(row, "ImpactMode", rowId), rowId),
+			DefaultSpeed = defaultSpeed,
+			ArcHeight = parseNonNegative(requireField(row, "ArcHeight", rowId), "ArcHeight", rowId),
+			Scale = parseNumber(requireField(row, "Scale", rowId), "Scale", rowId),
+			RotationMode = parseRotationMode(requireField(row, "RotationMode", rowId), rowId),
+			TrailStyle = parseTrailStyle(requireField(row, "TrailStyle", rowId), rowId),
+			ImpactVfxKey = parseOptionalString(row.ImpactVfxKey or ""),
+			MaxLifeTime = maxLifeTime,
+		}
+	end
+
+	return projectiles
 end
 
 return DataLoader

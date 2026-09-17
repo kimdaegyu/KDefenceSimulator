@@ -224,6 +224,15 @@ local function getPrepStartUnix(): number?
 	return startUnix
 end
 
+local function isAnimPreloadReady(): boolean
+	local matchState = getMatchState()
+	if matchState == nil then
+		return false
+	end
+
+	return matchState:GetAttribute("AnimPreloadReady") == true
+end
+
 local function waitUntilUnix(generation: number, unixTime: number): boolean
 	while TimeUtil.getCurrentUnixTime() < unixTime do
 		if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
@@ -297,25 +306,29 @@ local function beginKickoffSequence(player: Player)
 
 	task.spawn(function()
 		local startUnix = getPrepStartUnix() or TimeUtil.getCurrentUnixTime()
-		local readyAt = startUnix + Constants.Match.PrepOverlaySeconds
-		local goAt = readyAt + Constants.Match.PrepReadySeconds
-		local endAt = goAt + Constants.Match.PrepGoSeconds
+		local overlayEndsAt = startUnix + Constants.Match.PrepOverlaySeconds
+		local preloadDeadline = startUnix + Constants.Match.AnimPreloadTimeoutSeconds
 		local now = TimeUtil.getCurrentUnixTime()
 
-		if now < goAt then
-			if now < readyAt and not waitUntilUnix(generation, readyAt) then
-				return
-			end
+		while now < overlayEndsAt or (not isAnimPreloadReady() and now < preloadDeadline) do
 			if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
 				return
 			end
-			currentHud.playKickoffCue(
-				"Ready",
-				Localization.getTextAsync(LocalizationKeys.UI.HUD.Ready, player)
-			)
-			if not waitUntilUnix(generation, goAt) then
-				return
-			end
+			task.wait()
+			now = TimeUtil.getCurrentUnixTime()
+		end
+
+		if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
+			return
+		end
+
+		local readyPlayedAt = TimeUtil.getCurrentUnixTime()
+		currentHud.playKickoffCue(
+			"Ready",
+			Localization.getTextAsync(LocalizationKeys.UI.HUD.Ready, player)
+		)
+		if not waitUntilUnix(generation, readyPlayedAt + Constants.Match.PrepReadySeconds) then
+			return
 		end
 
 		if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
@@ -327,7 +340,7 @@ local function beginKickoffSequence(player: Player)
 			Localization.getTextAsync(LocalizationKeys.UI.HUD.Go, player)
 		)
 
-		if not waitUntilUnix(generation, endAt) then
+		if not waitUntilUnix(generation, readyPlayedAt + Constants.Match.PrepReadySeconds + Constants.Match.PrepGoSeconds) then
 			return
 		end
 

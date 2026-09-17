@@ -12,6 +12,7 @@ local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
 
@@ -54,14 +55,17 @@ export type SpawnedUnit = {
 	State: Enums.UnitState,
 	Model: Model?,
 	TargetId: number?,
-	-- 런타임 FireRate (버프 적용 가능). 초 단위 공격 주기.
+	-- 런타임 FireRate (버프 적용 가능). 초 단위 공격 주기(AttackSpeed).
 	FireRate: number,
+	-- 공격 애니 종료 후 다음 공격까지 가만히 대기하는 시간(초)
+	AttackIdleTime: number,
 	AttackElapsed: number,
 	DamageAppliedThisSwing: boolean,
+	AttackTargetId: number?,
 	IsAirborne: boolean?,
 	IsLanded: boolean,
 	MoveSpeed: number,
-	-- 모델이 바라보는 XZ 단위 방향
+	-- 모델이 바라보는 XZ 단위 방향. Fly 의 pitch 는 sync 시점에 적용합니다.
 	FacingDirection: Vector3,
 	-- XZ 충돌 반지름. 공격 사거리는 (중심거리 - CollisionRadius) 기준.
 	CollisionRadius: number,
@@ -95,7 +99,10 @@ end
 local function notifyUnitRemoved(unit: SpawnedUnit)
 	for _, callback in unitRemovedCallbacks do
 		-- 타겟/전투 상태 정리는 다음 프레임으로 미루지 않고 제거와 같은 흐름에서 완료합니다.
-		local success, err = pcall(callback, unit)
+		local success, err = pcall(function(): nil
+			callback(unit)
+			return nil
+		end)
 		if not success then
 			warn(`[UnitManager] Unit removal callback failed for '{unit.Id}': {err}`)
 		end
@@ -104,6 +111,15 @@ end
 
 function UnitManager.getUnit(instanceId: number): SpawnedUnit?
 	return unitsById[instanceId]
+end
+
+local function syncAttackDuration(unit: SpawnedUnit)
+	local model = unit.Model
+	if model == nil then
+		return
+	end
+
+	model:SetAttribute("AttackDuration", UnitData.getAttackAnimDuration(unit.FireRate, unit.AttackIdleTime))
 end
 
 function UnitManager.setState(unit: SpawnedUnit, state: Enums.UnitState)
@@ -125,7 +141,7 @@ function UnitManager.setState(unit: SpawnedUnit, state: Enums.UnitState)
 	local model = unit.Model
 	if model ~= nil then
 		if state == Enums.UnitState.Attacking then
-			model:SetAttribute("AttackDuration", unit.FireRate)
+			syncAttackDuration(unit)
 		elseif previousState == Enums.UnitState.Attacking then
 			UnitModelService.restoreHandToolGrip(model)
 		end
@@ -140,7 +156,7 @@ function UnitManager.forceState(unit: SpawnedUnit, state: Enums.UnitState)
 	local model = unit.Model
 	if model ~= nil then
 		if state == Enums.UnitState.Attacking then
-			model:SetAttribute("AttackDuration", unit.FireRate)
+			syncAttackDuration(unit)
 		elseif previousState == Enums.UnitState.Attacking then
 			UnitModelService.restoreHandToolGrip(model)
 		end
@@ -152,7 +168,7 @@ function UnitManager.setStateUpdatesFrozen(frozen: boolean)
 	stateUpdatesFrozen = frozen
 end
 
--- FireRate 주기마다 공격 애니를 1회 다시 재생합니다.
+-- AttackSpeed 주기마다 공격 애니를 1회 다시 재생합니다.
 -- Idle↔Attacking 토글은 복제 합쳐짐으로 클라이언트가 변화를 못 볼 수 있어 AttackSwing 카운터를 사용합니다.
 function UnitManager.replayAttackAnimation(unit: SpawnedUnit)
 	if stateUpdatesFrozen then
@@ -165,7 +181,7 @@ function UnitManager.replayAttackAnimation(unit: SpawnedUnit)
 	end
 
 	unit.State = Enums.UnitState.Attacking
-	model:SetAttribute("AttackDuration", unit.FireRate)
+	syncAttackDuration(unit)
 
 	if model:GetAttribute("UnitState") ~= Enums.UnitState.Attacking then
 		model:SetAttribute("UnitState", Enums.UnitState.Attacking)
@@ -181,8 +197,8 @@ function UnitManager.setFireRate(unit: SpawnedUnit, fireRate: number)
 	if unit.Model ~= nil then
 		unit.Model:SetAttribute("FireRate", unit.FireRate)
 	end
-	if unit.State == Enums.UnitState.Attacking and unit.Model ~= nil then
-		unit.Model:SetAttribute("AttackDuration", unit.FireRate)
+	if unit.State == Enums.UnitState.Attacking then
+		syncAttackDuration(unit)
 	end
 end
 
@@ -200,20 +216,100 @@ function UnitManager.setDamageReduction(unit: SpawnedUnit, percent: number)
 	end
 end
 
+local function getFlatFacing(direction: Vector3): Vector3
+	local flat = Vector3.new(direction.X, 0, direction.Z)
+	if flat.Magnitude > 1e-4 then
+		return flat.Unit
+	end
+	return Vector3.new(0, 0, -1)
+end
+
+local function buildFlyMoveCFrame(position: Vector3, facingDirection: Vector3): CFrame
+	local lookTarget = position + getFlatFacing(facingDirection)
+	return CFrame.lookAt(position, lookTarget)
+		* CFrame.Angles(math.rad(IngameConstants.Fly.MovePitchDegrees), 0, 0)
+end
+
+local function buildFlyAttackCFrame(
+	position: Vector3,
+	targetPosition: Vector3,
+	facingDirection: Vector3,
+	lookDownAtGround: boolean
+): CFrame
+	local lookPoint = targetPosition
+	if lookDownAtGround then
+		-- 지상 유닛/타워는 하늘에서 아래를 내려 봅니다. 타워가 더 높아 위를 보지 않게 Y 를 제한합니다.
+		lookPoint = Vector3.new(
+			targetPosition.X,
+			math.min(targetPosition.Y, position.Y - 1),
+			targetPosition.Z
+		)
+	end
+
+	local delta = lookPoint - position
+	local flat = Vector3.new(delta.X, 0, delta.Z)
+	if flat.Magnitude < 0.05 then
+		return buildFlyMoveCFrame(position, facingDirection)
+	end
+
+	return CFrame.lookAt(position, lookPoint)
+end
+
+local function getFlyLookTarget(unit: SpawnedUnit): (Vector3?, boolean)
+	if unit.State ~= Enums.UnitState.Attacking then
+		return nil, false
+	end
+
+	local targetId = unit.AttackTargetId or unit.TargetId
+	if targetId == nil then
+		return nil, false
+	end
+
+	local target = unitsById[targetId]
+	if target == nil or target.Health <= 0 then
+		return nil, false
+	end
+
+	return target.Position, target.MoveType ~= Enums.MoveType.Fly
+end
+
+local function buildUnitModelCFrame(unit: SpawnedUnit, position: Vector3): CFrame
+	if unit.MoveType == Enums.MoveType.Fly then
+		local hoverPosition = MovementService.applyFlyAltitude(position)
+		local targetPosition, lookDownAtGround = getFlyLookTarget(unit)
+		if targetPosition ~= nil then
+			return buildFlyAttackCFrame(hoverPosition, targetPosition, unit.FacingDirection, lookDownAtGround)
+		end
+		return buildFlyMoveCFrame(hoverPosition, unit.FacingDirection)
+	end
+
+	local facingDirection = unit.FacingDirection
+	if facingDirection.Magnitude > 1e-4 then
+		return CFrame.lookAt(position, position + facingDirection)
+	end
+
+	local model = unit.Model
+	if model ~= nil then
+		local pivot = model:GetPivot()
+		return CFrame.new(position) * (pivot - pivot.Position)
+	end
+
+	return CFrame.new(position)
+end
+
 function UnitManager.syncModelPosition(unit: SpawnedUnit)
 	local model = unit.Model
 	if model == nil then
 		return
 	end
 
-	local position = unit.Position
-	local facingDirection = unit.FacingDirection
-	if facingDirection.Magnitude > 1e-4 then
-		model:PivotTo(CFrame.lookAt(position, position + facingDirection))
-	else
-		local pivot = model:GetPivot()
-		model:PivotTo(CFrame.new(position) * (pivot - pivot.Position))
+	-- Base/Fix 는 배치 시 맞춘 높이를 유지합니다. unit.Position.Y(타워 스탠드 Y 등)로 Pivot 하면 공중으로 뜹니다.
+	if unit.MoveType == Enums.MoveType.Base or unit.MoveType == Enums.MoveType.Fix then
+		UnitManager.syncModelFacing(unit)
+		return
 	end
+
+	model:PivotTo(buildUnitModelCFrame(unit, unit.Position))
 end
 
 function UnitManager.syncModelFacing(unit: SpawnedUnit)
@@ -223,12 +319,19 @@ function UnitManager.syncModelFacing(unit: SpawnedUnit)
 	end
 
 	local facingDirection = unit.FacingDirection
-	if facingDirection.Magnitude <= 1e-4 then
+	if facingDirection.Magnitude <= 1e-4 and unit.MoveType ~= Enums.MoveType.Fly then
 		return
 	end
 
 	local pivotPosition = model:GetPivot().Position
-	model:PivotTo(CFrame.lookAt(pivotPosition, pivotPosition + facingDirection))
+	-- 지상/타워는 비행 고도(Y=5)로 올리지 않습니다. 한 번 들리면 GetPivot 이 그 높이를 유지합니다.
+	if unit.MoveType ~= Enums.MoveType.Fly then
+		local flyHeight = IngameConstants.Fly.Height
+		if math.abs(pivotPosition.Y - flyHeight) <= 0.25 and math.abs(unit.Position.Y - flyHeight) > 0.5 then
+			pivotPosition = Vector3.new(pivotPosition.X, unit.Position.Y, pivotPosition.Z)
+		end
+	end
+	model:PivotTo(buildUnitModelCFrame(unit, pivotPosition))
 end
 
 function UnitManager.setFacingPosition(unit: SpawnedUnit, targetPosition: Vector3)
@@ -262,7 +365,7 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		model = UnitModelService.spawnUnitModel(params.UnitType, params.Position, params.InstanceId)
 	end
 
-	local moveType = params.MoveType
+	local moveType: Enums.MoveType? = params.MoveType
 	if moveType == nil and unitStats ~= nil then
 		moveType = unitStats.MoveType
 	end
@@ -270,18 +373,16 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 	local level = params.Level or Constants.Unit.DefaultLevel
 	local levelStats = StatUtil.getUnitStats(params.UnitType, level)
 
-	local maxHealth = params.MaxHealth
+	local maxHealth: number
 	local damage = 0
 	if levelStats ~= nil then
 		maxHealth = levelStats.Hp
 		damage = levelStats.Damage
-	elseif maxHealth == nil and unitStats ~= nil then
-		maxHealth = unitStats.Hp
-		damage = unitStats.Damage
-	elseif maxHealth == nil then
-		maxHealth = 1
 	elseif unitStats ~= nil then
+		maxHealth = params.MaxHealth or unitStats.Hp
 		damage = unitStats.Damage
+	else
+		maxHealth = params.MaxHealth or 1
 	end
 
 	local moveSpeed = MovementService.getDefaultMoveSpeed()
@@ -298,14 +399,24 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		end
 	end
 
+	local isFly = moveType == Enums.MoveType.Fly
+	local spawnPosition = params.Position
+	if isFly then
+		spawnPosition = MovementService.applyFlyAltitude(params.Position)
+		if model ~= nil then
+			local yawDegrees = math.deg(math.atan2(-facingDirection.X, -facingDirection.Z))
+			UnitModelService.placeUnitInAir(model, spawnPosition.X, spawnPosition.Z, yawDegrees)
+		end
+	end
+
 	local spawnedUnit: SpawnedUnit = {
 		Id = params.InstanceId,
 		UnitType = params.UnitType,
-		Position = params.Position,
+		Position = spawnPosition,
 		Health = maxHealth,
 		MaxHealth = maxHealth,
 		BaseDamage = damage,
-		BaseFireRate = if unitStats ~= nil then unitStats.FireRate else 1,
+		BaseFireRate = if unitStats ~= nil then unitStats.AttackSpeed else 1,
 		Damage = damage,
 		DamageReduction = 0,
 		Level = level,
@@ -314,11 +425,13 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		State = Enums.UnitState.Idle,
 		Model = model,
 		TargetId = nil,
-		FireRate = if unitStats ~= nil then unitStats.FireRate else 1,
+		FireRate = if unitStats ~= nil then unitStats.AttackSpeed else 1,
+		AttackIdleTime = if unitStats ~= nil then unitStats.AttackIdleTime else 0.3,
 		AttackElapsed = 0,
 		DamageAppliedThisSwing = false,
-		IsAirborne = false,
-		IsLanded = params.WaitForLanding ~= true,
+		AttackTargetId = nil,
+		IsAirborne = isFly,
+		IsLanded = isFly or params.WaitForLanding ~= true,
 		MoveSpeed = moveSpeed,
 		FacingDirection = facingDirection,
 		CollisionRadius = params.CollisionRadius or 0,
@@ -353,11 +466,22 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 
 	unitsById[spawnedUnit.Id] = spawnedUnit
 	table.insert(UnitManager.AliveUnits, spawnedUnit)
+	MovementService.setOccupancyLayer(spawnedUnit.Id, MovementService.getOccupancyLayer(moveType))
 	return spawnedUnit
 end
 
 function UnitManager.updateLanding(unit: SpawnedUnit): boolean
 	if unit.IsLanded then
+		return true
+	end
+
+	if unit.MoveType == Enums.MoveType.Fly then
+		unit.Position = MovementService.applyFlyAltitude(unit.Position)
+		unit.IsLanded = true
+		unit.IsAirborne = true
+		if unit.Model ~= nil then
+			unit.Model:SetAttribute("IsLanded", true)
+		end
 		return true
 	end
 

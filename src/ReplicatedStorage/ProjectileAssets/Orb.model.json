@@ -1,0 +1,25 @@
+{
+  "ClassName": "Part",
+  "Properties": {
+    "Anchored": true,
+    "CanCollide": false,
+    "CanQuery": false,
+    "CanTouch": false,
+    "CastShadow": false,
+    "Massless": true,
+    "Material": "Neon",
+    "Shape": "Ball",
+    "Color": [0.45, 0.75, 1],
+    "Size": [0.7, 0.7, 0.7],
+    "Transparency": 0
+  },
+  "Children": [
+    {
+      "Name": "Center",
+      "ClassName": "Attachment",
+      "Properties": {
+        "Position": [0, 0, 0]
+      }
+    }
+  ]
+}

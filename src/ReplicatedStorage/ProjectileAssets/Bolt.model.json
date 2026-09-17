@@ -1,0 +1,15 @@
+{
+  "ClassName": "Part",
+  "Properties": {
+    "Anchored": true,
+    "CanCollide": false,
+    "CanQuery": false,
+    "CanTouch": false,
+    "CastShadow": false,
+    "Massless": true,
+    "Material": "Neon",
+    "Color": [1, 1, 0.35],
+    "Size": [0.18, 0.18, 1.6],
+    "Transparency": 0
+  }
+}

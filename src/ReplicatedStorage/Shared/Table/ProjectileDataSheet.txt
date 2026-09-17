@@ -1,0 +1,11 @@
+Id,Key,ShapeType,ElementType,MoveType,ImpactMode,DefaultSpeed,ArcHeight,Scale,RotationMode,TrailStyle,ImpactVfxKey,MaxLifeTime
+1,Arrow_Normal,Arrow,Normal,Linear,Target,40,0,1,FaceVelocity,Line,,4
+2,Arrow_Poison,Arrow,Poison,Linear,Target,40,0,1,FaceVelocity,Line,,4
+3,Arrow_Fire,Arrow,Fire,Linear,Target,40,0,1,FaceVelocity,Line,,4
+4,Arrow_Ice,Arrow,Ice,Linear,Target,40,0,1,FaceVelocity,Line,,4
+5,Orb_Normal,Orb,Normal,Linear,Position,20,0,1,Fixed,Glow,,4
+6,Orb_Fire,Orb,Fire,Linear,Target,20,0,1.2,Fixed,Glow,,4
+7,Orb_Ice,Orb,Ice,Linear,Target,20,0,1.2,Fixed,Glow,,4
+8,Orb_Dark,Orb,Dark,Linear,Target,18,0,1.2,Fixed,Glow,,4
+9,Bolt_Normal,Bolt,Normal,Linear,Target,60,0,1,FaceVelocity,Line,,3
+10,Orb_AoE,Orb,Fire,Arc,Position,16,6,1.4,Fixed,Glow,,5

@@ -107,6 +107,11 @@ export type PlayerPlasmaVFXColors = {
 export type ProjectileVFXColors = {
 	Bullet: Color3,
 	Default: Color3,
+	Normal: Color3,
+	Poison: Color3,
+	Fire: Color3,
+	Ice: Color3,
+	Dark: Color3,
 }
 
 export type UnitModelColors = {
@@ -222,6 +227,11 @@ ColorConstants.VFX = {
 	Projectile = {
 		Bullet = rgb(218, 186, 88),
 		Default = rgb(255, 220, 80),
+		Normal = rgb(255, 220, 80),
+		Poison = rgb(120, 220, 70),
+		Fire = rgb(255, 110, 40),
+		Ice = rgb(140, 220, 255),
+		Dark = rgb(120, 70, 180),
 	},
 } :: VFXColors
 

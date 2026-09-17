@@ -62,6 +62,13 @@ local CHEATS: { CheatDefinition } = {
 		Parameter2Placeholder = "사용 안 함",
 		ParameterCount = 0,
 	},
+	{
+		Id = "F",
+		Description = "F. Projectile 시스템 테스트 10종",
+		Parameter1Placeholder = "사용 안 함",
+		Parameter2Placeholder = "사용 안 함",
+		ParameterCount = 0,
+	},
 }
 
 local COLORS = {

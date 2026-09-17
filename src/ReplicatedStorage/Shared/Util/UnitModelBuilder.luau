@@ -18,12 +18,16 @@ local Data = Shared:WaitForChild("Data")
 local Enums = require(Shared:WaitForChild("Enums"))
 local R15RigUtil = require(Util:WaitForChild("R15RigUtil"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
+local UnitData = require(Data:WaitForChild("UnitData"))
 
 export type PresentOptions = {
 	surfaceY: number?,
 	yawDegrees: number?,
 	standX: number?,
 	standZ: number?,
+	-- 지정 시 지면 정렬 대신 이 높이에 띄웁니다 (MoveType=Fly).
+	hoverY: number?,
+	pitchDegrees: number?,
 }
 
 local UnitModelBuilder = {}
@@ -97,11 +101,40 @@ local R15_MESH_MAN_BUNDLE = {
 local R15_MESH_MAN_OUTFIT_ID = 131929496
 
 local REST_GRIP_VALUE_NAME = "RestGripC0"
+local RIGHT_GRIP_MOTOR_NAME = "RightGrip"
 local MUZZLE_NAMES: { [string]: boolean } = {
 	Muzzle = true,
 	MuzzleAttachment = true,
 	FirePoint = true,
 	BarrelAttachment = true,
+	ProjectileOrigin = true,
+}
+
+local R15_BODY_PART_NAMES: { [string]: boolean } = {
+	HumanoidRootPart = true,
+	Head = true,
+	UpperTorso = true,
+	LowerTorso = true,
+	LeftUpperArm = true,
+	LeftLowerArm = true,
+	LeftHand = true,
+	RightUpperArm = true,
+	RightLowerArm = true,
+	RightHand = true,
+	LeftUpperLeg = true,
+	LeftLowerLeg = true,
+	LeftFoot = true,
+	RightUpperLeg = true,
+	RightLowerLeg = true,
+	RightFoot = true,
+}
+
+type HandWeaponSnapshot = {
+	Weapon: Instance,
+	Handle: BasePart,
+	HandName: string,
+	C0: CFrame,
+	C1: CFrame,
 }
 
 type AccessoryPlan = {
@@ -727,26 +760,128 @@ function UnitModelBuilder.getRestGripC0(motor: Motor6D): CFrame
 	return motor.C0
 end
 
+local function isR15BodyPart(instance: Instance): boolean
+	return instance:IsA("BasePart") and R15_BODY_PART_NAMES[instance.Name] == true
+end
+
+local function isWeaponGripMotor(motor: Motor6D, hand: BasePart): boolean
+	local handle = motor.Part1
+	if handle == nil or not handle:IsA("BasePart") or handle == hand then
+		return false
+	end
+
+	return not isR15BodyPart(handle)
+end
+
+local function getWeaponRoot(model: Model, handle: BasePart): Instance
+	local current: Instance = handle
+	while current.Parent ~= nil and current.Parent ~= model do
+		current = current.Parent
+	end
+	return current
+end
+
+local function findWeaponHandle(weapon: Instance): BasePart?
+	local handle = weapon:FindFirstChild("Handle")
+	if handle ~= nil and handle:IsA("BasePart") then
+		return handle
+	end
+
+	handle = weapon:FindFirstChild("Handle", true)
+	if handle ~= nil and handle:IsA("BasePart") then
+		return handle
+	end
+
+	return nil
+end
+
+function UnitModelBuilder.makeCloneable(instance: Instance)
+	instance.Archivable = true
+	for _, descendant in instance:GetDescendants() do
+		descendant.Archivable = true
+	end
+end
+
 function UnitModelBuilder.getHandGrip(model: Model): (Motor6D?, BasePart?, BasePart?)
 	local rightHand = model:FindFirstChild("RightHand")
 	if rightHand == nil or not rightHand:IsA("BasePart") then
 		return nil, nil, nil
 	end
 
-	local motor = rightHand:FindFirstChild("RightGrip")
-	if motor == nil or not motor:IsA("Motor6D") then
-		return nil, nil, nil
+	local named = rightHand:FindFirstChild(RIGHT_GRIP_MOTOR_NAME)
+	if named ~= nil and named:IsA("Motor6D") and isWeaponGripMotor(named, rightHand) then
+		local handle = named.Part1
+		if handle ~= nil and handle:IsA("BasePart") then
+			return named, rightHand, handle
+		end
 	end
 
-	local handle = motor.Part1
-	if handle == nil or not handle:IsA("BasePart") then
-		return nil, nil, nil
+	for _, child in rightHand:GetChildren() do
+		if child:IsA("Motor6D") and isWeaponGripMotor(child, rightHand) then
+			child.Name = RIGHT_GRIP_MOTOR_NAME
+			local handle = child.Part1
+			if handle ~= nil and handle:IsA("BasePart") then
+				return child, rightHand, handle
+			end
+		end
 	end
 
-	return motor, rightHand, handle
+	return nil, nil, nil
+end
+
+local function getInstanceWorldPosition(inst: Instance?): Vector3?
+	if inst == nil then
+		return nil
+	end
+	if inst:IsA("Attachment") then
+		return inst.WorldCFrame.Position
+	end
+	if inst:IsA("BasePart") then
+		return inst.Position
+	end
+	return nil
+end
+
+local function findChildPath(root: Instance, path: string): Instance?
+	local current: Instance? = root
+	for _, segment in string.split(path, ".") do
+		if current == nil or segment == "" then
+			return nil
+		end
+		current = current:FindFirstChild(segment)
+	end
+	return current
+end
+
+local function findNamedWorldPoint(root: Instance, name: string): Vector3?
+	if string.find(name, ".", 1, true) ~= nil then
+		local fromPath = getInstanceWorldPosition(findChildPath(root, name))
+		if fromPath ~= nil then
+			return fromPath
+		end
+	end
+
+	for _, descendant in root:GetDescendants() do
+		if descendant.Name == name then
+			local position = getInstanceWorldPosition(descendant)
+			if position ~= nil then
+				return position
+			end
+		end
+	end
+
+	return nil
 end
 
 function UnitModelBuilder.getMuzzleAttachment(model: Model): Attachment?
+	local head = model:FindFirstChild("Head")
+	if head ~= nil then
+		local onHead = head:FindFirstChild("ProjectileOrigin")
+		if onHead ~= nil and onHead:IsA("Attachment") then
+			return onHead
+		end
+	end
+
 	for _, descendant in model:GetDescendants() do
 		if descendant:IsA("Attachment") and MUZZLE_NAMES[descendant.Name] then
 			return descendant
@@ -755,6 +890,52 @@ function UnitModelBuilder.getMuzzleAttachment(model: Model): Attachment?
 
 	return nil
 end
+
+-- Head.ProjectileOrigin 을 최우선으로 씁니다. Attachment/Bone/BasePart 모두 허용합니다.
+function UnitModelBuilder.getProjectileSpawnWorldPosition(model: Model, preferredName: string?): Vector3?
+	local function findHeadOrigin(root: Instance): Vector3?
+		if root.Name == "Head" then
+			local fromThisHead = findNamedWorldPoint(root, "ProjectileOrigin")
+			if fromThisHead ~= nil then
+				return fromThisHead
+			end
+		end
+		for _, descendant in root:GetDescendants() do
+			if descendant.Name == "Head" then
+				local fromHead = findNamedWorldPoint(descendant, "ProjectileOrigin")
+				if fromHead ~= nil then
+					return fromHead
+				end
+			end
+		end
+		return nil
+	end
+
+	if preferredName ~= nil and preferredName ~= "" then
+		local preferred = findNamedWorldPoint(model, preferredName)
+		if preferred ~= nil then
+			return preferred
+		end
+	end
+
+	local fromHead = findHeadOrigin(model)
+	if fromHead ~= nil then
+		return fromHead
+	end
+
+	local fromOrigin = findNamedWorldPoint(model, "ProjectileOrigin")
+	if fromOrigin ~= nil then
+		return fromOrigin
+	end
+
+	local muzzle = UnitModelBuilder.getMuzzleAttachment(model)
+	if muzzle ~= nil then
+		return muzzle.WorldCFrame.Position
+	end
+
+	return nil
+end
+
 
 local function weldLoosePartsToHandle(tool: Tool, handle: BasePart)
 	for _, descendant in tool:GetDescendants() do
@@ -832,7 +1013,7 @@ local function weldToolToRightHand(model: Model, tool: Tool)
 	prepareToolParts(tool)
 	weldLoosePartsToHandle(tool, handle)
 
-	local existingGrip = rightHand:FindFirstChild("RightGrip")
+	local existingGrip = rightHand:FindFirstChild(RIGHT_GRIP_MOTOR_NAME)
 	if existingGrip ~= nil then
 		existingGrip:Destroy()
 	end
@@ -840,7 +1021,7 @@ local function weldToolToRightHand(model: Model, tool: Tool)
 	tool.Parent = model
 
 	local motor = Instance.new("Motor6D")
-	motor.Name = "RightGrip"
+	motor.Name = RIGHT_GRIP_MOTOR_NAME
 	motor.Part0 = rightHand
 	motor.Part1 = handle
 	motor.C0 = CFrame.new()
@@ -869,6 +1050,146 @@ local function attachHandTools(model: Model, accessoryIds: { number })
 
 		weldToolToRightHand(model, tool)
 		return
+	end
+end
+
+local function prepareWeaponParts(weapon: Instance)
+	if weapon:IsA("Tool") then
+		stripToolScripts(weapon)
+		prepareToolParts(weapon)
+		local handle = findWeaponHandle(weapon)
+		if handle ~= nil then
+			weldLoosePartsToHandle(weapon, handle)
+		end
+		return
+	end
+
+	for _, descendant in weapon:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			descendant.Anchored = false
+			descendant.Massless = true
+			descendant.CanCollide = false
+			descendant.CanTouch = false
+			descendant.CanQuery = false
+		end
+	end
+	if weapon:IsA("BasePart") then
+		weapon.Anchored = false
+		weapon.Massless = true
+		weapon.CanCollide = false
+		weapon.CanTouch = false
+		weapon.CanQuery = false
+	end
+end
+
+local function collectImportedHandWeapons(model: Model): { HandWeaponSnapshot }
+	local snapshots: { HandWeaponSnapshot } = {}
+	local seenWeapons: { [Instance]: boolean } = {}
+
+	local function addSnapshot(weapon: Instance, handle: BasePart, handName: string, c0: CFrame, c1: CFrame)
+		if seenWeapons[weapon] then
+			return
+		end
+		seenWeapons[weapon] = true
+		table.insert(snapshots, {
+			Weapon = weapon,
+			Handle = handle,
+			HandName = handName,
+			C0 = c0,
+			C1 = c1,
+		})
+	end
+
+	for _, handName in { "RightHand", "LeftHand" } do
+		local hand = model:FindFirstChild(handName)
+		if hand ~= nil and hand:IsA("BasePart") then
+			for _, child in hand:GetChildren() do
+				if child:IsA("Motor6D") and isWeaponGripMotor(child, hand) then
+					local handle = child.Part1
+					if handle ~= nil and handle:IsA("BasePart") then
+						addSnapshot(getWeaponRoot(model, handle), handle, handName, child.C0, child.C1)
+					end
+				end
+			end
+		end
+	end
+
+	for _, child in model:GetChildren() do
+		if child:IsA("Tool") then
+			local handle = findWeaponHandle(child)
+			if handle ~= nil then
+				addSnapshot(child, handle, "RightHand", CFrame.new(), child.Grip)
+			end
+		elseif child:IsA("Model") then
+			local handle = findWeaponHandle(child)
+			if handle ~= nil then
+				addSnapshot(child, handle, "RightHand", CFrame.new(), CFrame.new())
+			end
+		end
+	end
+
+	return snapshots
+end
+
+local function detachImportedHandWeapons(model: Model): { HandWeaponSnapshot }
+	local snapshots = collectImportedHandWeapons(model)
+
+	for _, snapshot in snapshots do
+		for _, handName in { "RightHand", "LeftHand" } do
+			local hand = model:FindFirstChild(handName)
+			if hand ~= nil and hand:IsA("BasePart") then
+				for _, child in table.clone(hand:GetChildren()) do
+					if child:IsA("Motor6D") and isWeaponGripMotor(child, hand) then
+						local handle = child.Part1
+						if handle == snapshot.Handle then
+							child:Destroy()
+						end
+					end
+				end
+			end
+		end
+
+		snapshot.Weapon.Parent = nil
+	end
+
+	return snapshots
+end
+
+local function restoreImportedHandWeapons(model: Model, snapshots: { HandWeaponSnapshot })
+	for _, snapshot in snapshots do
+		if snapshot.Weapon.Parent ~= nil and snapshot.Weapon.Parent ~= model then
+			continue
+		end
+
+		local hand = model:FindFirstChild(snapshot.HandName)
+		if hand == nil or not hand:IsA("BasePart") then
+			hand = model:FindFirstChild("RightHand")
+		end
+		if hand == nil or not hand:IsA("BasePart") then
+			snapshot.Weapon.Parent = model
+			continue
+		end
+
+		prepareWeaponParts(snapshot.Weapon)
+		snapshot.Weapon.Parent = model
+
+		local motor = Instance.new("Motor6D")
+		motor.Name = RIGHT_GRIP_MOTOR_NAME
+		motor.Part0 = hand
+		motor.Part1 = snapshot.Handle
+		motor.C0 = snapshot.C0
+		motor.C1 = snapshot.C1
+		motor.Parent = hand
+
+		-- Humanoid 가 Tool 장착 시 같은 이름의 Weld 를 만들 수 있어 Motor6D 만 남깁니다.
+		for _, child in table.clone(hand:GetChildren()) do
+			if child.Name == RIGHT_GRIP_MOTOR_NAME and child ~= motor then
+				child:Destroy()
+			end
+		end
+
+		snapshot.Handle.CFrame = hand.CFrame * motor.C0 * motor.C1:Inverse()
+		saveRestGripC0(motor)
 	end
 end
 
@@ -921,11 +1242,13 @@ local function applyModelMetadata(model: Model, unitId: number, modelStats: Unit
 	model:SetAttribute("FaceID", pickPlayableClip(model, modelStats.FaceID, "mood"))
 	model:SetAttribute("Anim_Idle", pickPlayableClip(model, modelStats.Anim_Idle, "idle"))
 	model:SetAttribute("Anim_Walk", pickPlayableClip(model, modelStats.Anim_Walk, "walk"))
+	model:SetAttribute("Anim_Walk_Speed", modelStats.Anim_Walk_Speed)
 	model:SetAttribute("Anim_Attack", pickPlayableClip(model, modelStats.Anim_Attack, nil))
 	model:SetAttribute("Anim_Death", pickPlayableClip(model, modelStats.Anim_Death, nil))
 
-	if modelStats.ProjectileID ~= nil then
-		model:SetAttribute("ProjectileID", modelStats.ProjectileID)
+	local unitStats = UnitData.getUnit(unitId)
+	if unitStats ~= nil and unitStats.ProjectileID ~= nil then
+		model:SetAttribute("ProjectileID", unitStats.ProjectileID)
 	end
 
 	model:SetAttribute("UnitState", Enums.UnitState.Idle)
@@ -933,8 +1256,8 @@ local function applyModelMetadata(model: Model, unitId: number, modelStats: Unit
 	model:SetAttribute("RigReady", true)
 end
 
-local function buildPlacementCFrame(position: Vector3, yawDegrees: number): CFrame
-	return CFrame.new(position) * CFrame.fromEulerAnglesYXZ(0, math.rad(yawDegrees), 0)
+local function buildPlacementCFrame(position: Vector3, yawDegrees: number, pitchDegrees: number?): CFrame
+	return CFrame.new(position) * CFrame.fromEulerAnglesYXZ(math.rad(pitchDegrees or 0), math.rad(yawDegrees), 0)
 end
 
 local function getUnitFeetBottomY(model: Model): number?
@@ -963,6 +1286,30 @@ function UnitModelBuilder.freezeUnitPhysics(model: Model)
 	if humanoid ~= nil then
 		humanoid.PlatformStand = true
 	end
+end
+
+local function applySheetScaleToImportedModel(model: Model, scale: number)
+	if scale <= 0 then
+		return
+	end
+
+	local currentScale = model:GetScale()
+	if math.abs(currentScale - scale) <= 1e-4 then
+		return
+	end
+
+	model:ScaleTo(scale)
+end
+
+function UnitModelBuilder.placeAtHover(
+	model: Model,
+	standX: number,
+	standZ: number,
+	hoverY: number,
+	yawDegrees: number,
+	pitchDegrees: number
+)
+	model:PivotTo(buildPlacementCFrame(Vector3.new(standX, hoverY, standZ), yawDegrees, pitchDegrees))
 end
 
 function UnitModelBuilder.alignFeetToSurface(
@@ -997,15 +1344,12 @@ function UnitModelBuilder.alignFeetToSurface(
 	model:PivotTo(buildPlacementCFrame(Vector3.new(standX, rootY, standZ), yawDegrees))
 end
 
-local function stripUnitScripts(model: Model, warnOnRemoval: boolean?): number
+-- Avatar Setup 이 넣는 Animate LocalScript 는 게임의 AnimationController 와 충돌하므로 제거합니다.
+-- 원본 UnitAsset 에 항상 들어 있어 유닛 생성마다 발생하므로 경고하지 않습니다.
+local function stripUnitScripts(model: Model): number
 	local removedCount = 0
 	for _, descendant in model:GetDescendants() do
 		if descendant:IsA("LocalScript") or descendant:IsA("Script") then
-			if warnOnRemoval then
-				warn(
-					`[UnitModelBuilder] Removed unexpected {descendant.ClassName} '{descendant:GetFullName()}' from imported unit asset '{model.Name}'.`
-				)
-			end
 			descendant:Destroy()
 			removedCount += 1
 		end
@@ -1043,7 +1387,7 @@ end
 
 -- ServerStorage.UnitAssets 에서 복제한 R15 모델의 공통 런타임 설정입니다.
 -- Shirt/Pants 메시 외형은 Asset 원본을 유지하고,
--- FaceID·AccessoryIDs·애니메이션 등 데이터시트 값은 그대로 적용합니다.
+-- FaceID·AccessoryIDs·Scale·애니메이션 등 데이터시트 값은 그대로 적용합니다.
 function UnitModelBuilder.prepareImportedUnitModel(model: Model, unitId: number, instanceId: number): boolean
 	local modelStats = UnitModelData.getModel(unitId)
 	if modelStats == nil then
@@ -1051,7 +1395,7 @@ function UnitModelBuilder.prepareImportedUnitModel(model: Model, unitId: number,
 		return false
 	end
 
-	stripUnitScripts(model, true)
+	stripUnitScripts(model)
 
 	-- Avatar Setup이 만든 Humanoid/Animator는 유지합니다. ensureR15Rig는 없는 Animator만 생성합니다.
 	if not R15RigUtil.ensureR15Rig(model) then
@@ -1066,9 +1410,13 @@ function UnitModelBuilder.prepareImportedUnitModel(model: Model, unitId: number,
 	applyModelMetadata(model, unitId, modelStats)
 
 	-- 원본 Asset에 남아 있을 수 있는 이전 ProjectileID가 데이터시트와 어긋나지 않게 합니다.
-	if modelStats.ProjectileID == nil then
+	local unitStats = UnitData.getUnit(unitId)
+	if unitStats == nil or unitStats.ProjectileID == nil then
 		model:SetAttribute("ProjectileID", nil)
 	end
+
+	-- 이름 없는 손 무기 Motor6D 를 RightGrip 으로 맞춰 이후 보존·재생이 동작하게 합니다.
+	UnitModelBuilder.getHandGrip(model)
 
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if humanoid ~= nil and accessoryIdsHaveWearables(modelStats.AccessoryIDs) then
@@ -1083,23 +1431,46 @@ function UnitModelBuilder.prepareImportedUnitModel(model: Model, unitId: number,
 	return true
 end
 
-function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: PresentOptions?)
-	local opts = options or {}
-	local yawDegrees = opts.yawDegrees or 0
-	local surfaceY = opts.surfaceY or 0
+local function applyPresentPlacement(model: Model, opts: PresentOptions)
 	local standX = opts.standX
 	local standZ = opts.standZ
-	local hasPlacement = standX ~= nil and standZ ~= nil
+	if standX == nil or standZ == nil then
+		return
+	end
+
+	local yawDegrees = opts.yawDegrees or 0
+	if opts.hoverY ~= nil then
+		UnitModelBuilder.placeAtHover(
+			model,
+			standX,
+			standZ,
+			opts.hoverY,
+			yawDegrees,
+			opts.pitchDegrees or 0
+		)
+		return
+	end
+
+	UnitModelBuilder.alignFeetToSurface(model, standX, standZ, yawDegrees, opts.surfaceY or 0)
+end
+
+function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: PresentOptions?)
+	local opts = options or {}
+	local hasPlacement = opts.standX ~= nil and opts.standZ ~= nil
 
 	UnitModelBuilder.freezeUnitPhysics(model)
 	if hasPlacement then
-		UnitModelBuilder.alignFeetToSurface(model, standX :: number, standZ :: number, yawDegrees, surfaceY)
+		applyPresentPlacement(model, opts)
 	end
 
 	local description = pendingAccessoryDescriptions[model]
 	local unitType = model:GetAttribute("UnitType")
 	local modelStats = if typeof(unitType) == "number" then UnitModelData.getModel(unitType) else nil
 	local usesUnitAsset = model:GetAttribute("UsesUnitAsset") == true
+	local preservedWeapons: { HandWeaponSnapshot }? = nil
+	if usesUnitAsset then
+		preservedWeapons = detachImportedHandWeapons(model)
+	end
 
 	model.Parent = parent
 
@@ -1117,12 +1488,25 @@ function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: 
 		end
 	end
 
+	if preservedWeapons ~= nil then
+		restoreImportedHandWeapons(model, preservedWeapons)
+	end
+
 	if modelStats ~= nil and UnitModelBuilder.getHandGrip(model) == nil then
 		attachHandTools(model, modelStats.AccessoryIDs)
 	end
 
+	-- UnitAssets 는 HumanoidDescription 스케일을 쓰지 않으므로 시트 Scale 을 Model:ScaleTo 로 적용합니다.
+	if usesUnitAsset and modelStats ~= nil then
+		applySheetScaleToImportedModel(model, modelStats.Scale)
+		local gripMotor = UnitModelBuilder.getHandGrip(model)
+		if gripMotor ~= nil then
+			saveRestGripC0(gripMotor)
+		end
+	end
+
 	if hasPlacement then
-		UnitModelBuilder.alignFeetToSurface(model, standX :: number, standZ :: number, yawDegrees, surfaceY)
+		applyPresentPlacement(model, opts)
 	end
 end
 
