@@ -1,11 +1,11 @@
 --!strict
 --[[
 	MovementService
-	역할: MoveType별 배치·이동 및 경로 Node 기반 진영 이동을 담당합니다.
+	역할: MoveType별 배치·이동 및 상대 타워 좌표 기준 진영 이동을 담당합니다.
 
 	MoveType 규칙:
 	  - Base / Fix: 이동 없음
-	  - Walk: Paths Node_* 를 따라 상대 진영으로 이동. River 불가 / Bridge 가능.
+	  - Walk: 상대편 MainTower 좌표를 향해 지상 이동. Bridge 가능.
 	  - Fly: 경로 무시, Y=IngameConstants.Fly.Height 공중 고도 유지 직선 이동
 	  - Fire: 경로 무시, 포물선 이동
 
@@ -34,8 +34,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
 
 export type MovingUnit = {
 	Id: number,
@@ -151,11 +153,9 @@ local RED_BRIDGE_ENTRY_NODE_NAME = "Node_RedBridgeEntry"
 local ENVIRONMENT_FOLDER_NAME = "Environment"
 local GROUND_FOLDER_NAME = "Ground"
 local SIDE_FOLDER_NAME = "Side"
-local PATHS_FOLDER_NAME = "Paths"
-local RIVER_PART_NAME = "River"
+local GROUND_PART_NAME = "Ground"
+local BRIDGE_PART_NAME = "Bridge"
 local WALL_PART_NAME = "Wall"
-local GROUND_PART_NAMES = { "BlueGround", "RedGround" }
-local BRIDGE_PART_NAMES = { "LeftBridge", "RightBridge" }
 local NODE_NAME_PREFIX = "Node_"
 local LANE_ENTRY_NODE_NAME = "Node_C"
 local WALKABLE_CLAMP_INSET = 0.15
@@ -184,6 +184,8 @@ local unitPendingBridgeRoutes: { [number]: { PathNode } } = {}
 local unitLaneX: { [number]: number } = {}
 -- 마지막 Node 에 도착해 더 이상 전진 Node 가 없음 (제자리 Node 재선택 방지)
 local unitLaneEnded: { [number]: boolean } = {}
+-- 소환 후 상대 타워로 진군할 목표
+local unitMarchGoals: { [number]: Vector3 } = {}
 -- 유닛별 예약된 이동/대기 슬롯 (XZ). 같은 OccupancyLayer 끼리만 충돌 검사에 사용합니다.
 local reservedSlots: { [number]: ReservedSlot } = {}
 -- 유닛별 공격 슬롯과 슬롯 소유자.
@@ -206,8 +208,6 @@ local unitDetours: { [number]: DetourWaypoint } = {}
 
 local BASE_TOWER_INDICES: { [Enums.BaseTowerType]: number } = {
 	MainTower = 1,
-	LeftTower = 2,
-	RightTower = 3,
 }
 
 local function toWalkZone(part: BasePart): WalkZone
@@ -265,45 +265,35 @@ function MovementService.bindWalkEnvironment(shouldWait: boolean?): boolean
 		return false
 	end
 
-	local groundFolder = map:FindFirstChild(GROUND_FOLDER_NAME)
-	if groundFolder == nil and shouldWait then
-		groundFolder = map:WaitForChild(GROUND_FOLDER_NAME, 30)
-	end
-	if groundFolder ~= nil then
-		for _, groundName in GROUND_PART_NAMES do
-			local groundPart = groundFolder:FindFirstChild(groundName)
-			if groundPart ~= nil and groundPart:IsA("BasePart") then
-				table.insert(groundZones, toWalkZone(groundPart))
+	for _, phaseFolder in MapLayoutUtil.getPhaseFolders(map) do
+		local groundFolder = phaseFolder:FindFirstChild(GROUND_FOLDER_NAME)
+		local groundPart = if groundFolder ~= nil then groundFolder:FindFirstChild(GROUND_PART_NAME) else nil
+		if groundPart ~= nil and groundPart:IsA("BasePart") then
+			table.insert(groundZones, toWalkZone(groundPart))
+		end
+
+		local side = phaseFolder:FindFirstChild(SIDE_FOLDER_NAME)
+		if side ~= nil then
+			for _, descendant in side:GetDescendants() do
+				if descendant:IsA("BasePart") then
+					table.insert(wallZones, toWalkZone(descendant))
+				end
 			end
 		end
-	end
 
-	collectNamedParts(map:FindFirstChild(SIDE_FOLDER_NAME), WALL_PART_NAME, wallZones)
-
-	local environment = map:FindFirstChild(ENVIRONMENT_FOLDER_NAME)
-	if environment == nil and shouldWait then
-		environment = map:WaitForChild(ENVIRONMENT_FOLDER_NAME, 30)
-	end
-	if environment ~= nil then
-		local riverPart = findEnvironmentPart(environment, RIVER_PART_NAME)
-		if riverPart ~= nil then
-			riverZone = toWalkZone(riverPart)
-		end
-
-		for _, bridgeName in BRIDGE_PART_NAMES do
-			local bridgePart = findEnvironmentPart(environment, bridgeName)
-			if bridgePart ~= nil then
-				table.insert(bridgeZones, toWalkZone(bridgePart))
-			else
-				warn(`[MovementService] Bridge part '{bridgeName}' not found under Environment.`)
-			end
+		local environment = phaseFolder:FindFirstChild(ENVIRONMENT_FOLDER_NAME)
+		local bridgePart = if environment ~= nil then environment:FindFirstChild(BRIDGE_PART_NAME) else nil
+		if bridgePart ~= nil and bridgePart:IsA("BasePart") then
+			table.insert(bridgeZones, toWalkZone(bridgePart))
 		end
 	end
+
+	collectNamedParts(map:FindFirstChild("OutGround"), WALL_PART_NAME, wallZones)
 
 	if #groundZones == 0 then
 		if not walkZonesBindWarned then
 			walkZonesBindWarned = true
-			warn("[MovementService] Map.Ground.BlueGround/RedGround not found. Walk movement is blocked.")
+			warn("[MovementService] Map.Phase*.Ground.Ground not found. Walk movement is blocked.")
 		end
 		return false
 	end
@@ -556,11 +546,6 @@ function MovementService.isWalkablePosition(position: Vector3): boolean
 		return true
 	end
 
-	local river = riverZone
-	if river ~= nil and containsPointXZ(river, position) then
-		return false
-	end
-
 	return isInsideGround(position)
 end
 
@@ -748,6 +733,7 @@ function MovementService.clearUnitPath(unitId: number)
 	unitPendingBridgeRoutes[unitId] = nil
 	unitLaneX[unitId] = nil
 	unitLaneEnded[unitId] = nil
+	unitMarchGoals[unitId] = nil
 	reservedSlots[unitId] = nil
 	unitOccupancyLayers[unitId] = nil
 	unitAvoiding[unitId] = nil
@@ -763,41 +749,76 @@ function MovementService.clearUnitPath(unitId: number)
 	end
 end
 
+function MovementService.setUnitMarchGoal(unitId: number, goal: Vector3)
+	unitMarchGoals[unitId] = goal
+	unitLaneEnded[unitId] = nil
+end
+
+function MovementService.getMarchGoalPosition(unitId: number, position: Vector3): Vector3?
+	local goal = unitMarchGoals[unitId]
+	if goal == nil then
+		return nil
+	end
+	return Vector3.new(goal.X, position.Y, goal.Z)
+end
+
+local function nearestBridgePoint(position: Vector3): Vector3?
+	ensureWalkZonesBound()
+	local best: Vector3? = nil
+	local bestDistanceSquared = math.huge
+	for _, bridge in bridgeZones do
+		local localPosition = bridge.CFrame:PointToObjectSpace(position)
+		local clamped = Vector3.new(
+			math.clamp(localPosition.X, -bridge.HalfSize.X, bridge.HalfSize.X),
+			0,
+			math.clamp(localPosition.Z, -bridge.HalfSize.Z, bridge.HalfSize.Z)
+		)
+		local world = bridge.CFrame:PointToWorldSpace(clamped)
+		local dist = distanceSquaredXZ(position.X, position.Z, world.X, world.Z)
+		if dist < bestDistanceSquared then
+			best = Vector3.new(world.X, position.Y, world.Z)
+			bestDistanceSquared = dist
+		end
+	end
+	return best
+end
+
+local function resolveMarchWaypoint(position: Vector3, marchGoal: Vector3): Vector3
+	local goal = Vector3.new(marchGoal.X, position.Y, marchGoal.Z)
+	if isSegmentWalkable(position, goal) then
+		return goal
+	end
+	if isOnBridge(position) then
+		return goal
+	end
+	local bridgePoint = nearestBridgePoint(position)
+	if bridgePoint ~= nil then
+		return bridgePoint
+	end
+	return goal
+end
+
 function MovementService.registerUnitPathOrigin(
 	unitId: number,
 	position: Vector3,
 	_unitType: number?,
-	teamType: Enums.TeamType?
+	_teamType: Enums.TeamType?
 )
-	if unitNodeGoals[unitId] ~= nil or unitLaneEnded[unitId] then
+	if unitMarchGoals[unitId] ~= nil or unitLaneEnded[unitId] then
 		return
 	end
-	if teamType == nil then
-		return
-	end
-
-	local nearestNode = selectNextPathNodeInfo(teamType, position.X, position.Z, nil)
-	if nearestNode ~= nil then
-		unitNodeGoals[unitId] = nearestNode
-		unitLaneX[unitId] = nearestNode.X
-	end
+	local _ = position
 end
 
 function MovementService.retargetNearestNode(
 	unitId: number,
-	teamType: Enums.TeamType,
-	position: Vector3
+	_teamType: Enums.TeamType,
+	_position: Vector3
 )
 	unitPendingLaneEntries[unitId] = nil
 	unitPendingBridgeRoutes[unitId] = nil
 	unitLaneEnded[unitId] = nil
 	unitNodeGoals[unitId] = nil
-
-	local nearestNode = selectNextPathNodeInfo(teamType, position.X, position.Z, nil)
-	if nearestNode ~= nil then
-		unitNodeGoals[unitId] = nearestNode
-		unitLaneX[unitId] = nearestNode.X
-	end
 end
 
 function MovementService.isFollowingBridgeRoute(unitId: number): boolean
@@ -808,18 +829,15 @@ function MovementService.hasReachedLaneEnd(unitId: number): boolean
 	return unitLaneEnded[unitId] == true
 end
 
--- 현재 Node 목표. 레인 끝이면 진영 전방 한 칸을 반환합니다.
+-- 현재 진군 목표. 없으면 팀 전방 한 칸을 반환합니다.
 function MovementService.getPathGoalPosition(
 	unitId: number,
 	teamType: Enums.TeamType,
 	position: Vector3
 ): Vector3
-	local node = unitNodeGoals[unitId]
-	if node == nil and unitLaneEnded[unitId] ~= true then
-		node = selectNextPathNodeInfo(teamType, position.X, position.Z, nil)
-	end
-	if node ~= nil then
-		return Vector3.new(node.X, position.Y, node.Z)
+	local marchGoal = MovementService.getMarchGoalPosition(unitId, position)
+	if marchGoal ~= nil then
+		return marchGoal
 	end
 
 	local forwardZ = if teamType == Enums.TeamType.Blue then -1 else 1
@@ -2436,12 +2454,12 @@ local function stepWalkToward(
 	)
 end
 
--- 전투 AI용 Walk 이동: 타겟이 있으면 타겟으로, 없으면 Node 진영 이동.
+-- 전투 AI용 Walk 이동: 타겟이 있으면 타겟으로, 없으면 상대 타워로 진군.
 -- inAttackRange 이면 정지. 새 위치를 반환합니다.
 -- occupants 가 있으면 목표 좌표를 겹치지 않게 보정합니다.
 function MovementService.stepCombatWalk(
 	unitId: number,
-	teamType: Enums.TeamType,
+	_teamType: Enums.TeamType,
 	position: Vector3,
 	speed: number,
 	deltaTime: number,
@@ -2462,120 +2480,30 @@ function MovementService.stepCombatWalk(
 	local separationOccupants = occupants or {}
 
 	if targetPosition ~= nil then
-		-- 타겟 추적 중에는 Node 목표를 비웁니다. 타겟 소실 후 현재 위치에서 가장 가까운 Node를 다시 고릅니다.
-		unitNodeGoals[unitId] = nil
-		unitPendingLaneEntries[unitId] = nil
-		unitPendingBridgeRoutes[unitId] = nil
 		unitLaneEnded[unitId] = nil
 		local separatedGoal =
 			MovementService.resolveSeparationGoal(unitId, targetPosition, separationOccupants, true)
 		return stepWalkToward(unitId, position, separatedGoal, speed, deltaTime, separationOccupants, contactPushes)
 	end
 
-	MovementService.registerUnitPathOrigin(unitId, position, nil, teamType)
-
-	-- 레인 끝(단말 Node)에 도달한 뒤 타겟이 없으면 정지 → 타워 등 재탐색/공격 대기
-	if unitLaneEnded[unitId] then
+	local marchGoal = unitMarchGoals[unitId]
+	if marchGoal == nil then
+		unitLaneEnded[unitId] = true
 		MovementService.reserveCurrentSlot(unitId, position)
 		return position
 	end
 
-	local nodeGoal: PathNode? = unitNodeGoals[unitId]
-	if nodeGoal ~= nil and not isNodeForward(teamType, nodeGoal.Z, position.Z) then
-		-- 타겟 추적 후 복귀 시 뒤에 남은 Node로 되돌아가지 않고 현재 위치에서 다시 고릅니다.
-		if not hasArrivedAtNode(teamType, position, nodeGoal, nil) then
-			unitNodeGoals[unitId] = nil
-			nodeGoal = nil
-		end
-	end
-	if nodeGoal == nil then
-		nodeGoal = selectNextPathNodeInfo(teamType, position.X, position.Z, nil)
-		if nodeGoal ~= nil then
-			unitNodeGoals[unitId] = nodeGoal
-			unitLaneX[unitId] = nodeGoal.X
-		else
-			-- 전진 Node 가 하나도 없으면 레인 끝으로 간주
-			unitLaneEnded[unitId] = true
-			MovementService.reserveCurrentSlot(unitId, position)
-			return position
-		end
-	end
-
-	if nodeGoal == nil then
+	local distanceSq = distanceSquaredXZ(position.X, position.Z, marchGoal.X, marchGoal.Z)
+	if distanceSq <= NODE_ARRIVE_EPSILON * NODE_ARRIVE_EPSILON then
+		unitLaneEnded[unitId] = true
+		MovementService.reserveCurrentSlot(unitId, position)
 		return position
 	end
 
-	local nodeGoalPosition = Vector3.new(nodeGoal.X, position.Y, nodeGoal.Z)
-	local separatedNodeGoal = if nodeGoal.Name == BRIDGE_APPROACH_NODE_NAME
-			or isExplicitBridgeRouteNode(nodeGoal)
-		then nodeGoalPosition
-		else MovementService.resolveSeparationGoal(unitId, nodeGoalPosition, separationOccupants, true)
-
-	if hasArrivedAtNode(teamType, position, nodeGoal, separatedNodeGoal) then
-		local bridgeRoute = unitPendingBridgeRoutes[unitId]
-		if bridgeRoute ~= nil and #bridgeRoute > 0 then
-			local nextBridgeNode = table.remove(bridgeRoute, 1) :: PathNode
-			unitNodeGoals[unitId] = nextBridgeNode
-			unitLaneX[unitId] = nextBridgeNode.X
-			return stepWalkToward(
-				unitId,
-				position,
-				Vector3.new(nextBridgeNode.X, position.Y, nextBridgeNode.Z),
-				speed,
-				deltaTime,
-				separationOccupants,
-				contactPushes
-			)
-		elseif bridgeRoute ~= nil then
-			unitPendingBridgeRoutes[unitId] = nil
-		end
-
-		local pendingLaneEntry = unitPendingLaneEntries[unitId]
-		if nodeGoal.Name == BRIDGE_APPROACH_NODE_NAME and pendingLaneEntry ~= nil then
-			unitPendingLaneEntries[unitId] = nil
-			unitNodeGoals[unitId] = pendingLaneEntry
-			nodeGoal = pendingLaneEntry
-			nodeGoalPosition = Vector3.new(nodeGoal.X, position.Y, nodeGoal.Z)
-			separatedNodeGoal =
-				MovementService.resolveSeparationGoal(unitId, nodeGoalPosition, separationOccupants, true)
-			return stepWalkToward(
-				unitId,
-				position,
-				separatedNodeGoal,
-				speed,
-				deltaTime,
-				separationOccupants,
-				contactPushes
-			)
-		end
-
-		-- 모든 레인의 전진 Node 중 현재 위치에서 가장 가까운 것을 다음 목표로 사용
-		local arrivedZ = nodeGoal.Z
-		unitNodeGoals[unitId] = nil
-		local nextNode = selectNextPathNodeInfo(teamType, position.X, position.Z, arrivedZ)
-		if nextNode == nil then
-			unitLaneEnded[unitId] = true
-			MovementService.reserveCurrentSlot(unitId, position)
-			return position
-		end
-
-		unitNodeGoals[unitId] = nextNode
-		unitLaneX[unitId] = nextNode.X
-		nodeGoal = nextNode
-		nodeGoalPosition = Vector3.new(nodeGoal.X, position.Y, nodeGoal.Z)
-		separatedNodeGoal =
-			MovementService.resolveSeparationGoal(unitId, nodeGoalPosition, separationOccupants, true)
-	end
-
-	return stepWalkToward(
-		unitId,
-		position,
-		separatedNodeGoal,
-		speed,
-		deltaTime,
-		separationOccupants,
-		contactPushes
-	)
+	unitLaneEnded[unitId] = nil
+	local waypoint = resolveMarchWaypoint(position, marchGoal)
+	local separatedGoal = MovementService.resolveSeparationGoal(unitId, waypoint, separationOccupants, true)
+	return stepWalkToward(unitId, position, separatedGoal, speed, deltaTime, separationOccupants, contactPushes)
 end
 
 function MovementService.init()
@@ -2590,6 +2518,7 @@ function MovementService.init()
 	table.clear(unitPendingBridgeRoutes)
 	table.clear(unitLaneX)
 	table.clear(unitLaneEnded)
+	table.clear(unitMarchGoals)
 	table.clear(reservedSlots)
 	table.clear(attackSlots)
 	table.clear(attackSlotOwners)
@@ -2605,7 +2534,6 @@ function MovementService.init()
 	pathNodesBindWarned = false
 
 	MovementService.bindWalkEnvironment(false)
-	MovementService.bindPathNodes(false)
 end
 
 function MovementService.setBasePoints(basePoints: { Vector3 })

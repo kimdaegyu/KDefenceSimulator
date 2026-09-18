@@ -49,6 +49,13 @@ local CHEATS: { CheatDefinition } = {
 		ParameterCount = 1,
 	},
 	{
+		Id = "G",
+		Description = "G. Orb 값 변경",
+		Parameter1Placeholder = "새 Orb",
+		Parameter2Placeholder = "사용 안 함",
+		ParameterCount = 1,
+	},
+	{
 		Id = "D",
 		Description = "D. 보유 유닛 Level 변경",
 		Parameter1Placeholder = "Unit ID",

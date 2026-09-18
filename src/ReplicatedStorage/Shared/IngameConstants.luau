@@ -7,6 +7,16 @@
 export type EnergyConstants = {
 	-- 인게임 시작 시 유저에게 최초 지급하는 에너지
 	Starting: number,
+	-- AreaType=Normal 스테이지: 해당 초마다 에너지 1 충전
+	NormalPhase1EnergyGetSec: number,
+	NormalPhase2EnergyGetSec: number,
+	NormalPhase3EnergyGetSec: number,
+}
+
+export type MapPhaseConstants = {
+	Count: number,
+	UnitBlockerSpeedStudsPerSec: number,
+	UnitBlockerMaxTravelZ: number,
 }
 
 export type TeamYawDegrees = {
@@ -43,11 +53,25 @@ export type ProjectileConstants = {
 	TrailMaxLength: number,
 }
 
+export type OrbConstants = {
+	-- StageClear 시 구슬 1개 소모 시 AreaStageDataSheet.RewardGold 에 곱하는 배율
+	ClearGoldMultiplier: number,
+}
+
 local IngameConstants = {}
 
 IngameConstants.Energy = {
 	Starting = 1,
+	NormalPhase1EnergyGetSec = 3,
+	NormalPhase2EnergyGetSec = 2,
+	NormalPhase3EnergyGetSec = 1,
 } :: EnergyConstants
+
+IngameConstants.MapPhase = {
+	Count = 3,
+	UnitBlockerSpeedStudsPerSec = 1,
+	UnitBlockerMaxTravelZ = 85,
+} :: MapPhaseConstants
 
 IngameConstants.TeamYawDegrees = {
 	Blue = 0,
@@ -80,5 +104,9 @@ IngameConstants.Projectile = {
 	TrailLifetime = 0.03,
 	TrailMaxLength = 2,
 } :: ProjectileConstants
+
+IngameConstants.Orb = {
+	ClearGoldMultiplier = 10,
+} :: OrbConstants
 
 return IngameConstants

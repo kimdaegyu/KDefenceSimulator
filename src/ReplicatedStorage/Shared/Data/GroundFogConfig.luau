@@ -25,10 +25,10 @@ export type GroundFogLayer = {
 local GroundFogConfig = {}
 
 -- Studio에 512x512 seamless toxic fog PNG를 업로드한 뒤 AssetId만 교체하세요.
-GroundFogConfig.TextureAssetId = "rbxassetid://140217106246388"
+GroundFogConfig.TextureAssetId = "rbxassetid://115478917026489"
 
 -- GamePlace 가 약 600x600 이므로 가장자리까지 덮도록 여유를 둡니다.
-GroundFogConfig.PlaneSize = Vector3.new(800, 0.1, 800)
+GroundFogConfig.PlaneSize = Vector3.new(800, 0.5, 1200)
 GroundFogConfig.PlaneHeight = -3.5 -- 바닥 기준 Y 오프셋 (Z-fighting 방지)
 
 GroundFogConfig.LayerA = {

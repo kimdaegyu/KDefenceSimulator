@@ -162,31 +162,25 @@ local function requireField(row: { [string]: string }, fieldName: string, rowId:
 	return value
 end
 
-local function parseAttackType(value: string, rowId: string): Enums.AttackType
-	local attackType = Enums.parseAttackType(value)
-	if attackType == nil then
-		error(`[DataLoader] Invalid AttackType in row '{rowId}': {value} (expected All | Ground | Tower)`)
+-- Enums.parse* 반환값은 모듈 경계에서 string? 으로 넓어지므로, 호출부에서 유니온으로 되돌립니다.
+local function requireParsedEnum<T>(parsed: any, message: string): T
+	if parsed == nil then
+		error(message)
 	end
 
-	return attackType
+	return parsed
+end
+
+local function parseAttackType(value: string, rowId: string): Enums.AttackType
+	return requireParsedEnum(Enums.parseAttackType(value), `[DataLoader] Invalid AttackType in row '{rowId}': {value} (expected All | Ground | Tower)`) :: Enums.AttackType
 end
 
 local function parseMoveType(value: string, rowId: string): Enums.MoveType
-	local moveType = Enums.parseMoveType(value)
-	if moveType == nil then
-		error(`[DataLoader] Invalid MoveType in row '{rowId}': {value} (expected Base | Fix | Walk | Fly | Fire)`)
-	end
-
-	return moveType
+	return requireParsedEnum(Enums.parseMoveType(value), `[DataLoader] Invalid MoveType in row '{rowId}': {value} (expected Base | Fix | Walk | Fly | Fire)`) :: Enums.MoveType
 end
 
 local function parseRangeType(value: string, rowId: string): Enums.RangeType
-	local rangeType = Enums.parseRangeType(value)
-	if rangeType == nil then
-		error(`[DataLoader] Invalid RangeType in row '{rowId}': {value} (expected Melee | Ranged)`)
-	end
-
-	return rangeType
+	return requireParsedEnum(Enums.parseRangeType(value), `[DataLoader] Invalid RangeType in row '{rowId}': {value} (expected Melee | Ranged)`) :: Enums.RangeType
 end
 
 local function parseHitTime(value: string, rowId: string): number
@@ -216,9 +210,9 @@ local function parseAttackIdleTime(value: string, rowId: string): number
 	return idleTime
 end
 
-local function parseDamageType(value: string, rowId: string): Enums.DamageType
-	local damageType = Enums.parseDamageType(value)
-	if damageType == nil then
+local function parseDamageType(value: string, rowId: string): string
+	local damageType: any = Enums.parseDamageType(value)
+	if damageType ~= "Single" and damageType ~= "Multi" then
 		error(`[DataLoader] Invalid DamageType in row '{rowId}': {value} (expected Single | Multi)`)
 	end
 
@@ -226,49 +220,25 @@ local function parseDamageType(value: string, rowId: string): Enums.DamageType
 end
 
 local function parseGrade(value: string, rowId: string): Enums.Grade
-	local grade = Enums.parseGrade(value)
-	if grade == nil then
-		error(
-			`[DataLoader] Invalid Grade in row '{rowId}': {value} (expected Common | Rare | Epic | Legendary | Champion)`
-		)
-	end
-
-	return grade
+	return requireParsedEnum(Enums.parseGrade(value), `[DataLoader] Invalid Grade in row '{rowId}': {value} (expected Common | Rare | Epic | Legendary | Champion)`) :: Enums.Grade
 end
 
 local function parseAreaType(value: string, rowId: string): Enums.AreaType
-	local areaType = Enums.parseAreaType(value)
-	if areaType == nil then
-		error(`[DataLoader] Invalid AreaType in row '{rowId}': {value} (expected Normal | Event)`)
-	end
-
-	return areaType
+	return requireParsedEnum(Enums.parseAreaType(value), `[DataLoader] Invalid AreaType in row '{rowId}': {value} (expected Normal | Event)`) :: Enums.AreaType
 end
 
 local function parseRewardType(value: string, rowId: string): Enums.RewardType
-	local rewardType = Enums.parseRewardType(value)
-	if rewardType == nil then
-		error(`[DataLoader] Invalid RewardType in row '{rowId}': {value} (expected Gold | Unit | AuraPower)`)
-	end
-
-	return rewardType
+	return requireParsedEnum(Enums.parseRewardType(value), `[DataLoader] Invalid RewardType in row '{rowId}': {value} (expected Gold | Unit | AuraPower)`) :: Enums.RewardType
 end
 
 local function parseUnitAcquisitionType(value: string, rowId: string): Enums.UnitAcquisitionType
-	local unitAcquisitionType = Enums.parseUnitAcquisitionType(value)
-	if unitAcquisitionType == nil then
-		error(
-			`[DataLoader] Invalid UnitAcquisitionType in row '{rowId}': {value} (expected Default | StageReward | GoldPurchase | RobuxPurchase)`
-		)
-	end
-
-	return unitAcquisitionType
+	return requireParsedEnum(Enums.parseUnitAcquisitionType(value), `[DataLoader] Invalid UnitAcquisitionType in row '{rowId}': {value} (expected Default | StageReward | GoldPurchase | RobuxPurchase)`) :: Enums.UnitAcquisitionType
 end
 
 local function parseProjectileDamageRange(
 	value: string,
 	rowId: string,
-	damageType: Enums.DamageType
+	damageType: string
 ): number
 	local projectileDamageRange = parseNumber(value, "ProjectileDamageRange", rowId)
 	if projectileDamageRange < 0 then
@@ -285,68 +255,31 @@ local function parseProjectileDamageRange(
 end
 
 local function parseShapeType(value: string, rowId: string): ProjectileEnums.ProjectileShapeType
-	local shapeType = ProjectileEnums.parseShapeType(value)
-	if shapeType == nil then
-		error(`[DataLoader] Invalid ShapeType in row '{rowId}': {value} (expected None | Arrow | Orb | Bolt)`)
-	end
-
-	return shapeType
+	return requireParsedEnum(ProjectileEnums.parseShapeType(value), `[DataLoader] Invalid ShapeType in row '{rowId}': {value} (expected None | Arrow | Orb | Bolt)`) :: ProjectileEnums.ProjectileShapeType
 end
 
 local function parseElementType(value: string, rowId: string): ProjectileEnums.ProjectileElementType
-	local elementType = ProjectileEnums.parseElementType(value)
-	if elementType == nil then
-		error(`[DataLoader] Invalid ElementType in row '{rowId}': {value} (expected Normal | Poison | Fire | Ice | Dark)`)
-	end
-
-	return elementType
+	return requireParsedEnum(ProjectileEnums.parseElementType(value), `[DataLoader] Invalid ElementType in row '{rowId}': {value} (expected Normal | Poison | Fire | Ice | Dark)`) :: ProjectileEnums.ProjectileElementType
 end
 
 local function parseProjectileMoveType(value: string, rowId: string): ProjectileEnums.ProjectileMoveType
-	local moveType = ProjectileEnums.parseMoveType(value)
-	if moveType == nil then
-		error(`[DataLoader] Invalid Projectile MoveType in row '{rowId}': {value} (expected Linear | Arc | Homing)`)
-	end
-
-	return moveType
+	return requireParsedEnum(ProjectileEnums.parseMoveType(value), `[DataLoader] Invalid Projectile MoveType in row '{rowId}': {value} (expected Linear | Arc | Homing)`) :: ProjectileEnums.ProjectileMoveType
 end
 
 local function parseImpactMode(value: string, rowId: string): ProjectileEnums.ProjectileImpactMode
-	local impactMode = ProjectileEnums.parseImpactMode(value)
-	if impactMode == nil then
-		error(`[DataLoader] Invalid ImpactMode in row '{rowId}': {value} (expected Target | Position | Raycast)`)
-	end
-
-	return impactMode
+	return requireParsedEnum(ProjectileEnums.parseImpactMode(value), `[DataLoader] Invalid ImpactMode in row '{rowId}': {value} (expected Target | Position | Raycast)`) :: ProjectileEnums.ProjectileImpactMode
 end
 
 local function parseRotationMode(value: string, rowId: string): ProjectileEnums.ProjectileRotationMode
-	local rotationMode = ProjectileEnums.parseRotationMode(value)
-	if rotationMode == nil then
-		error(
-			`[DataLoader] Invalid RotationMode in row '{rowId}': {value} (expected FaceVelocity | FaceTarget | Fixed | Spin)`
-		)
-	end
-
-	return rotationMode
+	return requireParsedEnum(ProjectileEnums.parseRotationMode(value), `[DataLoader] Invalid RotationMode in row '{rowId}': {value} (expected FaceVelocity | FaceTarget | Fixed | Spin)`) :: ProjectileEnums.ProjectileRotationMode
 end
 
 local function parseTrailStyle(value: string, rowId: string): ProjectileEnums.ProjectileTrailStyle
-	local trailStyle = ProjectileEnums.parseTrailStyle(value)
-	if trailStyle == nil then
-		error(`[DataLoader] Invalid TrailStyle in row '{rowId}': {value} (expected None | Line | Glow)`)
-	end
-
-	return trailStyle
+	return requireParsedEnum(ProjectileEnums.parseTrailStyle(value), `[DataLoader] Invalid TrailStyle in row '{rowId}': {value} (expected None | Line | Glow)`) :: ProjectileEnums.ProjectileTrailStyle
 end
 
 local function parseDamageElement(value: string, rowId: string): ProjectileEnums.DamageElement
-	local damageElement = ProjectileEnums.parseDamageElement(value)
-	if damageElement == nil then
-		error(`[DataLoader] Invalid DamageElement in row '{rowId}': {value} (expected Normal | Poison | Fire | Ice | Dark)`)
-	end
-
-	return damageElement
+	return requireParsedEnum(ProjectileEnums.parseDamageElement(value), `[DataLoader] Invalid DamageElement in row '{rowId}': {value} (expected Normal | Poison | Fire | Ice | Dark)`) :: ProjectileEnums.DamageElement
 end
 
 local function parseOptionalDamageElement(value: string, rowId: string): ProjectileEnums.DamageElement
@@ -428,21 +361,11 @@ local function parsePipeSeparatedNumbers(value: string, fieldName: string, rowId
 end
 
 local function parseTeamType(value: string, rowId: string): Enums.TeamType
-	local teamType = Enums.parseTeamType(value)
-	if teamType == nil then
-		error(`[DataLoader] Invalid TeamType in row '{rowId}': {value} (expected Blue | Red)`)
-	end
-
-	return teamType
+	return requireParsedEnum(Enums.parseTeamType(value), `[DataLoader] Invalid TeamType in row '{rowId}': {value} (expected Blue | Red)`) :: Enums.TeamType
 end
 
 local function parseBaseTowerType(value: string, rowId: string): Enums.BaseTowerType
-	local baseTowerType = Enums.parseBaseTowerType(value)
-	if baseTowerType == nil then
-		error(`[DataLoader] Invalid BaseTowerType in row '{rowId}': {value} (expected MainTower | LeftTower | RightTower | Unit | NormalTower)`)
-	end
-
-	return baseTowerType
+	return requireParsedEnum(Enums.parseBaseTowerType(value), `[DataLoader] Invalid BaseTowerType in row '{rowId}': {value} (expected MainTower | Unit | NormalTower)`) :: Enums.BaseTowerType
 end
 
 local function parseOptionalSummonPositionType(value: string, rowId: string): Enums.SummonPositionType?
@@ -451,12 +374,7 @@ local function parseOptionalSummonPositionType(value: string, rowId: string): En
 		return nil
 	end
 
-	local summonPositionType = Enums.parseSummonPositionType(trimmed)
-	if summonPositionType == nil then
-		error(`[DataLoader] Invalid SummonPositionType in row '{rowId}': {value} (expected Left | Right)`)
-	end
-
-	return summonPositionType
+	return requireParsedEnum(Enums.parseSummonPositionType(trimmed), `[DataLoader] Invalid SummonPositionType in row '{rowId}': {value} (expected Position1 | Position2 | Position3 | Position4 | Position5)`) :: Enums.SummonPositionType
 end
 
 function DataLoader.loadUnitRows(): { [number]: {
@@ -476,7 +394,7 @@ function DataLoader.loadUnitRows(): { [number]: {
 	Speed: number,
 	RangeType: Enums.RangeType,
 	ProjectileSpeed: number,
-	DamageType: Enums.DamageType,
+	DamageType: string,
 	ProjectileDamageRange: number,
 	HitTime: number,
 	ProjectileID: number?,
@@ -667,6 +585,7 @@ export type AreaStageEntry = {
 	StageId: number,
 	TowerTier: number,
 	UnitLevel: number,
+	RewardGold: number,
 }
 
 function DataLoader.loadAreaStageRows(): { [number]: AreaStageEntry }
@@ -694,6 +613,7 @@ function DataLoader.loadAreaStageRows(): { [number]: AreaStageEntry }
 			StageId = stageId,
 			TowerTier = parsePositiveInteger(requireField(row, "TowerTier", rowId), "TowerTier", rowId),
 			UnitLevel = parsePositiveInteger(requireField(row, "UnitLevel", rowId), "UnitLevel", rowId),
+			RewardGold = parseNonNegative(requireField(row, "RewardGold", rowId), "RewardGold", rowId),
 		}
 	end
 

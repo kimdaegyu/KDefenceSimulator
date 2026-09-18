@@ -20,8 +20,9 @@ local GROUND_FOLDER_NAME = "Ground"
 local OUT_GROUND_FOLDER_NAME = "OutGround"
 local ENVIRONMENT_FOLDER_NAME = "Environment"
 local OUT_GROUND_UNION_NAME = "Union"
-local GROUND_PART_NAMES = { "BlueGround", "RedGround" }
-local BRIDGE_PART_NAMES = { "LeftBridge", "RightBridge" }
+local GROUND_PART_NAME = "Ground"
+local BRIDGE_PART_NAME = "Bridge"
+local PHASE_FOLDER_NAMES = { "Phase1", "Phase2", "Phase3" }
 local ALL_FACES: { Enum.NormalId } = {
 	Enum.NormalId.Top,
 	Enum.NormalId.Bottom,
@@ -149,13 +150,11 @@ local function applyOrClear(
 	applyTextures(part, textureUrl, studsPerTile, color, faces)
 end
 
-local function applyOrClearOutGround(outGround: Instance?, textureUrl: string?)
+local function applyOrClearOutGround(outGround: Instance?, textureUrl: string?, missingLabel: string)
 	local parts = collectOutGroundParts(outGround)
 	if #parts == 0 then
 		if textureUrl ~= nil then
-			warn(
-				`[MapTilingTextureUtil] Workspace.Map.{OUT_GROUND_FOLDER_NAME}.{OUT_GROUND_UNION_NAME} 를 찾지 못해 타일링 텍스처를 건너뜁니다.`
-			)
+			warn(`[MapTilingTextureUtil] {missingLabel} 를 찾지 못해 타일링 텍스처를 건너뜁니다.`)
 		end
 		return
 	end
@@ -184,32 +183,34 @@ function MapTilingTextureUtil.apply(areaId: number, map: Instance?)
 
 	local groundUrl = toTextureUrl(textures.Ground)
 	local bridgeUrl = toTextureUrl(textures.Bridge)
-	local groundFolder = targetMap:FindFirstChild(GROUND_FOLDER_NAME)
-	local outGroundFolder = targetMap:FindFirstChild(OUT_GROUND_FOLDER_NAME)
-	local environment = targetMap:FindFirstChild(ENVIRONMENT_FOLDER_NAME)
 	local topFace = { Enum.NormalId.Top }
 
-	for _, partName in GROUND_PART_NAMES do
+	for _, phaseName in PHASE_FOLDER_NAMES do
+		local phaseFolder = targetMap:FindFirstChild(phaseName)
+		local groundFolder = if phaseFolder ~= nil then phaseFolder:FindFirstChild(GROUND_FOLDER_NAME) else nil
+		local environment = if phaseFolder ~= nil then phaseFolder:FindFirstChild(ENVIRONMENT_FOLDER_NAME) else nil
+		local outGroundFolder = if phaseFolder ~= nil then phaseFolder:FindFirstChild(OUT_GROUND_FOLDER_NAME) else nil
+
 		applyOrClear(
-			findNamedPart(groundFolder, partName),
+			findNamedPart(groundFolder, GROUND_PART_NAME),
 			groundUrl,
 			GROUND_STUDS_PER_TILE,
 			Color3.new(1, 1, 1),
 			topFace,
-			`Workspace.Map.{GROUND_FOLDER_NAME}.{partName}`
+			`Workspace.Map.{phaseName}.{GROUND_FOLDER_NAME}.{GROUND_PART_NAME}`
 		)
-	end
-
-	applyOrClearOutGround(outGroundFolder, groundUrl)
-
-	for _, partName in BRIDGE_PART_NAMES do
 		applyOrClear(
-			findNamedPart(environment, partName),
+			findNamedPart(environment, BRIDGE_PART_NAME),
 			bridgeUrl,
 			BRIDGE_STUDS_PER_TILE,
 			Color3.new(1, 1, 1),
 			topFace,
-			`Workspace.Map.{ENVIRONMENT_FOLDER_NAME}.{partName}`
+			`Workspace.Map.{phaseName}.{ENVIRONMENT_FOLDER_NAME}.{BRIDGE_PART_NAME}`
+		)
+		applyOrClearOutGround(
+			outGroundFolder,
+			groundUrl,
+			`Workspace.Map.{phaseName}.{OUT_GROUND_FOLDER_NAME}.{OUT_GROUND_UNION_NAME}`
 		)
 	end
 end

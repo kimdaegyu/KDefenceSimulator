@@ -114,6 +114,16 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 			data.Items.AuraShard = auraShard
 		end)
 		return result(true, `AuraShard를 {auraShard}(으)로 변경했습니다.`)
+	elseif cheatId == "G" then
+		local orb, parseError = parseInteger(parameter1, "파라미터 1", 0)
+		if orb == nil then
+			return parseError :: CheatResult
+		end
+
+		PlayerDataService.update(player, function(data)
+			data.Items.Orb = orb
+		end)
+		return result(true, `Orb를 {orb}(으)로 변경했습니다.`)
 	elseif cheatId == "D" then
 		local unitId, unitIdError = parseInteger(parameter1, "파라미터 1 (Unit ID)", 1)
 		if unitId == nil then

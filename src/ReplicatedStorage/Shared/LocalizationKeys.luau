@@ -82,6 +82,10 @@ local LocalizationKeys = {
 				Desc = "Item.Gold.Desc",
 				Name = "Item.Gold.Name",
 			},
+			Orb = {
+				Desc = "Item.Orb.Desc",
+				Name = "Item.Orb.Name",
+			},
 			Ruby = {
 				Desc = "Item.Ruby.Desc",
 				Name = "Item.Ruby.Name",

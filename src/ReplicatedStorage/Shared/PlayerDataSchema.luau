@@ -43,6 +43,7 @@ export type ItemsData = {
 	EpicShardTicket: number,
 	LegendaryShardTicket: number,
 	ChampionShardTicket: number,
+	Orb: number,
 }
 
 export type AchievementsData = {
@@ -431,6 +432,7 @@ function PlayerDataSchema.createDefault(): PlayerData
 			EpicShardTicket = 0,
 			LegendaryShardTicket = 0,
 			ChampionShardTicket = 0,
+			Orb = 0,
 		},
 		Achievements = {
 			ClearIds = {},
@@ -711,6 +713,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 				toInteger(items.ChampionShardTicket, defaults.Items.ChampionShardTicket),
 				0
 			),
+			Orb = math.max(toInteger(items.Orb, defaults.Items.Orb), 0),
 		},
 		Achievements = {
 			ClearIds = toCountMap(achievements.ClearIds),

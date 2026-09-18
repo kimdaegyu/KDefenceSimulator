@@ -19,7 +19,7 @@ export type MatchConstants = {
 	PrepOverlaySeconds: number,
 	-- Ready 큐 표시 시간 (초)
 	PrepReadySeconds: number,
-	-- GO! 큐 표시 시간 (초). 종료 직후 3분 타이머가 시작됩니다.
+	-- GO! 큐 표시 시간 (초). 종료 직후 7분 타이머가 시작됩니다.
 	PrepGoSeconds: number,
 	-- 초반 등장 유닛 Walk/Attack 프리로드를 기다리는 최대 시간 (초)
 	AnimPreloadTimeoutSeconds: number,
@@ -60,6 +60,8 @@ export type ItemIdConstants = {
 	EpicShardTicket: number,
 	LegendaryShardTicket: number,
 	ChampionShardTicket: number,
+	AuraShard: number,
+	Orb: number,
 }
 
 export type PlaceIdConstants = {
@@ -76,7 +78,7 @@ Constants.Energy = {
 } :: EnergyConstants
 
 Constants.Match = {
-	DurationSeconds = 180,
+	DurationSeconds = 420,
 	FeverStartSeconds = 120,
 	MapLoadTimeoutSeconds = 10,
 	PrepOverlaySeconds = 3,
@@ -123,6 +125,8 @@ Constants.ItemId = {
 	EpicShardTicket = 13,
 	LegendaryShardTicket = 14,
 	ChampionShardTicket = 15,
+	AuraShard = 16,
+	Orb = 17,
 } :: ItemIdConstants
 
 -- Play 버튼·결과창 OK 가 오가는 Place ID.

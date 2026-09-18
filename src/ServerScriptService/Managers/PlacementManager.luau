@@ -128,7 +128,7 @@ function PlacementManager.canPlace(player: Player, unitId: number, position: Vec
 		return false
 	end
 
-	if not PlacementGeometryUtil.isPlacementValid(unitId, position, InGameService.getRedNoSpawnZoneMode()) then
+	if not PlacementGeometryUtil.isPlacementValid(unitId, position) then
 		return false
 	end
 
@@ -205,6 +205,7 @@ function PlacementManager.requestPlacement(
 			UnitModelService.destroyUnitModel(model)
 			break
 		end
+		InGameService.assignUnitMarchGoal(spawnedUnit.Id, resolvedTeamType)
 		table.insert(spawnedUnits, spawnedUnit)
 	end
 

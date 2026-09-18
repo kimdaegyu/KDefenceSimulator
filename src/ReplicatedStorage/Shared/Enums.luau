@@ -9,8 +9,8 @@ export type AttackType = "All" | "Ground" | "Tower"
 export type MoveType = "Base" | "Fix" | "Walk" | "Fly" | "Fire"
 export type TeamType = "Blue" | "Red"
 export type UnitState = "Idle" | "Moving" | "Attacking" | "Dead" | "Stunned"
-export type BaseTowerType = "MainTower" | "LeftTower" | "RightTower" | "Unit" | "NormalTower"
-export type SummonPositionType = "Left" | "Right"
+export type BaseTowerType = "MainTower" | "Unit" | "NormalTower"
+export type SummonPositionType = "Position1" | "Position2" | "Position3" | "Position4" | "Position5"
 export type RangeType = "Melee" | "Ranged"
 export type DamageType = "Single" | "Multi"
 export type Grade = "Common" | "Rare" | "Epic" | "Legendary" | "Champion"
@@ -33,7 +33,7 @@ Enums.AttackType = {
 Enums.MoveType = {
 	Base = "Base" :: MoveType, -- 지정된 본진(BasePoints) 중 한 곳에 배치
 	Fix = "Fix" :: MoveType, -- 소환 위치에 고정 (이동 없음)
-	Walk = "Walk" :: MoveType, -- 경로 노드를 따라 지상 이동
+	Walk = "Walk" :: MoveType, -- 상대 MainTower 좌표를 향해 지상 이동
 	Fly = "Fly" :: MoveType, -- 경로 무시, Y=5 공중 고도 유지 직선 이동
 	Fire = "Fire" :: MoveType, -- 경로 무시, 목표를 향해 포물선 이동
 }
@@ -55,17 +55,18 @@ Enums.UnitState = {
 
 -- 타워/소환 배치 타입
 Enums.BaseTowerType = {
-	MainTower = "MainTower" :: BaseTowerType, -- 시작 시 Main 타워 위치
-	LeftTower = "LeftTower" :: BaseTowerType, -- 시작 시 Left 타워 위치
-	RightTower = "RightTower" :: BaseTowerType, -- 시작 시 Right 타워 위치
+	MainTower = "MainTower" :: BaseTowerType, -- Phase 별 Main 타워 위치
 	Unit = "Unit" :: BaseTowerType, -- SummonPosition 기준 유닛 소환
 	NormalTower = "NormalTower" :: BaseTowerType, -- 인게임 시작 후 배치되는 타워
 }
 
--- 소환 위치 타입: 좌/우 레인
+-- 소환 위치 타입: Phase 별 Position1~5
 Enums.SummonPositionType = {
-	Left = "Left" :: SummonPositionType,
-	Right = "Right" :: SummonPositionType,
+	Position1 = "Position1" :: SummonPositionType,
+	Position2 = "Position2" :: SummonPositionType,
+	Position3 = "Position3" :: SummonPositionType,
+	Position4 = "Position4" :: SummonPositionType,
+	Position5 = "Position5" :: SummonPositionType,
 }
 
 -- 사거리 타입: 근거리 / 원거리
@@ -154,15 +155,16 @@ local VALID_UNIT_STATES: { [string]: UnitState } = {
 
 local VALID_BASE_TOWER_TYPES: { [string]: BaseTowerType } = {
 	MainTower = "MainTower",
-	LeftTower = "LeftTower",
-	RightTower = "RightTower",
 	Unit = "Unit",
 	NormalTower = "NormalTower",
 }
 
 local VALID_SUMMON_POSITION_TYPES: { [string]: SummonPositionType } = {
-	Left = "Left",
-	Right = "Right",
+	Position1 = "Position1",
+	Position2 = "Position2",
+	Position3 = "Position3",
+	Position4 = "Position4",
+	Position5 = "Position5",
 }
 
 local VALID_RANGE_TYPES: { [string]: RangeType } = {

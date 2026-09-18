@@ -92,7 +92,21 @@ local function isEnergyRegenActive(): boolean
 		return false
 	end
 
-	return matchState:GetAttribute("IsMatchActive") == true
+	return matchState:GetAttribute("EnergyRegenActive") == true
+end
+
+local function getEnergyGetSec(): number
+	local matchState = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
+	if matchState == nil or not matchState:IsA("Folder") then
+		return 0
+	end
+
+	local interval = matchState:GetAttribute("EnergyGetSec")
+	if typeof(interval) ~= "number" or interval <= 0 then
+		return 0
+	end
+
+	return interval
 end
 
 local function getPredictedEnergy(): number
@@ -106,11 +120,12 @@ local function getPredictedEnergy(): number
 		return syncedEnergy
 	end
 
-	local regenPerSecond = Constants.Energy.RegenPerSecond
-	if regenPerSecond <= 0 then
+	local interval = getEnergyGetSec()
+	if interval <= 0 then
 		return syncedEnergy
 	end
 
+	local regenPerSecond = 1 / interval
 	return math.clamp(
 		syncedEnergy + (os.clock() - energySyncClock) * regenPerSecond,
 		Constants.Energy.Min,
@@ -136,7 +151,12 @@ function UnitTemplateUtil.getRegenPerSecond(): number
 		return 0
 	end
 
-	return math.max(Constants.Energy.RegenPerSecond, 0)
+	local interval = getEnergyGetSec()
+	if interval <= 0 then
+		return 0
+	end
+
+	return 1 / interval
 end
 
 function UnitTemplateUtil.getSecondsUntilAffordable(reqEnergy: number, currentEnergy: number?): number

@@ -11,8 +11,13 @@
 	    Prop       (Model)
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Util = Shared:WaitForChild("Util")
+local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
 
 local AREA_ASSETS_ROOT_NAME = "AreaAssets"
 local AREA_FOLDER_PREFIX = "Area"
@@ -28,11 +33,7 @@ local LEFT_FOLDER_NAME = "Left"
 local RIGHT_FOLDER_NAME = "Right"
 local PROP_MARKER_NAMES = { "Prob1", "Prob2", "Prob3" }
 
-local RED_FACTION_NAME = "RedFaction"
-local BLUE_FACTION_NAME = "BlueFaction"
 local MAIN_TOWER_NAME = "MainTower"
-local LEFT_TOWER_NAME = "LeftTower"
-local RIGHT_TOWER_NAME = "RightTower"
 
 local LANDMARK_ORIENTATION = Vector3.new(0, 180, 0)
 local LEFT_PROP_ORIENTATION = Vector3.new(0, 90, 0)
@@ -41,7 +42,6 @@ local RED_TOWER_ORIENTATION = Vector3.new(0, 180, 0)
 local BLUE_TOWER_ORIENTATION = Vector3.new(0, 0, 0)
 
 local MAIN_TOWER_SCALE = 8.6
-local SIDE_TOWER_SCALE = 6.45
 local TOWER_PLACEMENT_Y = -0.5
 
 local AreaVisualService = {}
@@ -192,26 +192,25 @@ end
 
 local function placeTowerVisual(
 	towerTemplate: Model?,
-	map: Instance,
+	phaseFolder: Instance,
+	phaseName: string,
 	factionName: string,
-	towerName: string,
 	orientationDegrees: Vector3,
-	scale: number,
 	parent: Instance
 )
 	if towerTemplate == nil then
 		return
 	end
 
-	local faction = map:FindFirstChild(factionName)
+	local faction = phaseFolder:FindFirstChild(factionName)
 	if faction == nil then
-		warn(`[AreaVisualService] Workspace.Map.{factionName} 을 찾지 못했습니다.`)
+		warn(`[AreaVisualService] Workspace.Map.{phaseName}.{factionName} 을 찾지 못했습니다.`)
 		return
 	end
 
-	local towerMarker = faction:FindFirstChild(towerName)
+	local towerMarker = faction:FindFirstChild(MAIN_TOWER_NAME)
 	if towerMarker == nil then
-		warn(`[AreaVisualService] Workspace.Map.{factionName}.{towerName} 을 찾지 못했습니다.`)
+		warn(`[AreaVisualService] Workspace.Map.{phaseName}.{factionName}.{MAIN_TOWER_NAME} 을 찾지 못했습니다.`)
 		return
 	end
 
@@ -219,7 +218,7 @@ local function placeTowerVisual(
 
 	local position = getAnchorPosition(towerMarker)
 	if position == nil then
-		warn(`[AreaVisualService] Workspace.Map.{factionName}.{towerName} 에서 위치를 읽지 못했습니다.`)
+		warn(`[AreaVisualService] Workspace.Map.{phaseName}.{factionName}.{MAIN_TOWER_NAME} 에서 위치를 읽지 못했습니다.`)
 		return
 	end
 
@@ -228,9 +227,49 @@ local function placeTowerVisual(
 		parent,
 		Vector3.new(position.X, TOWER_PLACEMENT_Y, position.Z),
 		orientationDegrees,
-		scale,
-		`{factionName}_{towerName}`
+		MAIN_TOWER_SCALE,
+		`{phaseName}_{factionName}_{MAIN_TOWER_NAME}`
 	)
+end
+
+local function placePhaseProps(
+	propTemplate: Model?,
+	visualPhaseFolder: Instance?,
+	phaseName: string,
+	parent: Instance
+)
+	if visualPhaseFolder == nil then
+		warn(`[AreaVisualService] Workspace.Map.{VISUAL_FOLDER_NAME}.{phaseName} 을 찾지 못했습니다.`)
+		return
+	end
+
+	local leftFolder = visualPhaseFolder:FindFirstChild(LEFT_FOLDER_NAME)
+	for _, markerName in PROP_MARKER_NAMES do
+		local marker = if leftFolder ~= nil then leftFolder:FindFirstChild(markerName) else nil
+		placeAtMarker(
+			propTemplate,
+			marker,
+			parent,
+			LEFT_PROP_ORIENTATION,
+			nil,
+			`{phaseName}_Left_{markerName}`,
+			`Workspace.Map.{VISUAL_FOLDER_NAME}.{phaseName}.{LEFT_FOLDER_NAME}.{markerName}`
+		)
+	end
+
+	local rightFolder = visualPhaseFolder:FindFirstChild(RIGHT_FOLDER_NAME)
+	for _, markerName in PROP_MARKER_NAMES do
+		local marker = if rightFolder ~= nil then rightFolder:FindFirstChild(markerName) else nil
+		placeAtMarker(
+			propTemplate,
+			marker,
+			parent,
+			RIGHT_PROP_ORIENTATION,
+			nil,
+			`{phaseName}_Right_{markerName}`,
+			`Workspace.Map.{VISUAL_FOLDER_NAME}.{phaseName}.{RIGHT_FOLDER_NAME}.{markerName}`
+		)
+	end
 end
 
 function AreaVisualService.clear()
@@ -271,41 +310,37 @@ function AreaVisualService.apply(areaId: number)
 		`Workspace.Map.{VISUAL_FOLDER_NAME}.{LANDMARK_MARKER_NAME}`
 	)
 
-	local leftFolder = if visual ~= nil then visual:FindFirstChild(LEFT_FOLDER_NAME) else nil
-	for _, markerName in PROP_MARKER_NAMES do
-		local marker = if leftFolder ~= nil then leftFolder:FindFirstChild(markerName) else nil
-		placeAtMarker(
-			propTemplate,
-			marker,
-			parent,
-			LEFT_PROP_ORIENTATION,
-			nil,
-			`Left_{markerName}`,
-			`Workspace.Map.{VISUAL_FOLDER_NAME}.{LEFT_FOLDER_NAME}.{markerName}`
+	for phase = 1, MapLayoutUtil.PHASE_COUNT do
+		local phaseName = MapLayoutUtil.getPhaseFolderName(phase)
+		if phaseName == nil then
+			continue
+		end
+
+		placePhaseProps(propTemplate, MapLayoutUtil.getVisualPhaseFolder(phase, map), phaseName, parent)
+
+		local phaseFolder = MapLayoutUtil.getPhaseFolder(phase, map)
+		if phaseFolder == nil then
+			warn(`[AreaVisualService] Workspace.Map.{phaseName} 을 찾지 못했습니다.`)
+			continue
+		end
+
+		placeTowerVisual(
+			towerTemplate,
+			phaseFolder,
+			phaseName,
+			"RedFaction",
+			RED_TOWER_ORIENTATION,
+			parent
+		)
+		placeTowerVisual(
+			towerTemplate,
+			phaseFolder,
+			phaseName,
+			"BlueFaction",
+			BLUE_TOWER_ORIENTATION,
+			parent
 		)
 	end
-
-	local rightFolder = if visual ~= nil then visual:FindFirstChild(RIGHT_FOLDER_NAME) else nil
-	for _, markerName in PROP_MARKER_NAMES do
-		local marker = if rightFolder ~= nil then rightFolder:FindFirstChild(markerName) else nil
-		placeAtMarker(
-			propTemplate,
-			marker,
-			parent,
-			RIGHT_PROP_ORIENTATION,
-			nil,
-			`Right_{markerName}`,
-			`Workspace.Map.{VISUAL_FOLDER_NAME}.{RIGHT_FOLDER_NAME}.{markerName}`
-		)
-	end
-
-	placeTowerVisual(towerTemplate, map, RED_FACTION_NAME, MAIN_TOWER_NAME, RED_TOWER_ORIENTATION, MAIN_TOWER_SCALE, parent)
-	placeTowerVisual(towerTemplate, map, RED_FACTION_NAME, LEFT_TOWER_NAME, RED_TOWER_ORIENTATION, SIDE_TOWER_SCALE, parent)
-	placeTowerVisual(towerTemplate, map, RED_FACTION_NAME, RIGHT_TOWER_NAME, RED_TOWER_ORIENTATION, SIDE_TOWER_SCALE, parent)
-
-	placeTowerVisual(towerTemplate, map, BLUE_FACTION_NAME, MAIN_TOWER_NAME, BLUE_TOWER_ORIENTATION, MAIN_TOWER_SCALE, parent)
-	placeTowerVisual(towerTemplate, map, BLUE_FACTION_NAME, LEFT_TOWER_NAME, BLUE_TOWER_ORIENTATION, SIDE_TOWER_SCALE, parent)
-	placeTowerVisual(towerTemplate, map, BLUE_FACTION_NAME, RIGHT_TOWER_NAME, BLUE_TOWER_ORIENTATION, SIDE_TOWER_SCALE, parent)
 
 	print(`[AreaVisualService] Area {areaId} 비주얼 배치 완료.`)
 end

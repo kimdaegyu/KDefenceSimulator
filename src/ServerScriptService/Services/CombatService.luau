@@ -572,7 +572,7 @@ local function stepUnit(
 		and MovementService.isFollowingBridgeRoute(unit.Id)
 		and not MovementService.canWalkDirectly(unit.Position, target.Position)
 	then
-		-- 다리 위에서도 탐색 잠금은 유지하되, River를 가로지르는 직선 추적 대신 다리 경로를 먼저 진행합니다.
+		-- 다리 위에서도 탐색 잠금은 유지하되, 직선 추적이 막히면 다리 경로를 먼저 진행합니다.
 		target = nil
 	end
 
@@ -752,7 +752,7 @@ local function stepUnit(
 		elseif MovementService.hasReachedLaneEnd(unit.Id) then
 			UnitManager.setState(unit, Enums.UnitState.Idle)
 		else
-			-- River/점유 충돌로 실제 좌표가 변하지 않으면 제자리 Walk 애니메이션을 재생하지 않습니다.
+			-- 점유 충돌로 실제 좌표가 변하지 않으면 제자리 Walk 애니메이션을 재생하지 않습니다.
 			UnitManager.setState(unit, Enums.UnitState.Idle)
 		end
 	elseif moveType == Enums.MoveType.Fly then
@@ -761,9 +761,9 @@ local function stepUnit(
 			goal = target.Position
 		end
 		if goal == nil then
-			local node = MovementService.selectNextPathNode(unit.TeamType, unit.Position)
-			if node ~= nil then
-				goal = MovementService.resolveSeparationGoal(unit.Id, node, occupants, false)
+			goal = MovementService.getMarchGoalPosition(unit.Id, unit.Position)
+			if goal ~= nil then
+				goal = MovementService.resolveSeparationGoal(unit.Id, goal, occupants, false)
 			end
 		end
 		if goal ~= nil then

@@ -81,32 +81,6 @@ local function isPlacementAllowed(): boolean
 	return phase == "Preparation" or phase == "Playing"
 end
 
-local function getNoSpawnZoneMode(): PlacementGeometryUtil.NoSpawnZoneMode?
-	local matchState = getMatchState()
-	if matchState == nil then
-		return nil
-	end
-	return PlacementGeometryUtil.parseNoSpawnZoneMode(
-		matchState:GetAttribute("RedNoSpawnZoneMode")
-	) :: PlacementGeometryUtil.NoSpawnZoneMode?
-end
-
-local function setNoSpawnZoneVisible(isVisible: boolean)
-	if isVisible then
-		PlacementGeometryUtil.prepareNoSpawnZoneCollision()
-	end
-	local activeMode = getNoSpawnZoneMode()
-	local activeParts: { [BasePart]: boolean } = {}
-	if activeMode ~= nil then
-		for _, part in PlacementGeometryUtil.getNoSpawnZoneModeParts(activeMode) do
-			activeParts[part] = true
-		end
-	end
-	for _, part in PlacementGeometryUtil.getNoSpawnZoneParts() do
-		part.LocalTransparencyModifier = if isVisible and activeParts[part] then 0 else 1
-	end
-end
-
 local function isHudDeckSlotName(name: string): boolean
 	local lower = string.lower(name)
 	return lower == "slot1"
@@ -234,8 +208,7 @@ local function updatePreviewAt(position: Vector2): Vector3?
 		return nil
 	end
 
-	local mode = getNoSpawnZoneMode()
-	local adjusted = PlacementGeometryUtil.findClosestValidPosition(unitId, desired, mode)
+	local adjusted = PlacementGeometryUtil.findClosestValidPosition(unitId, desired)
 	local preview = ensurePreviewPart(unitId)
 	if preview == nil then
 		return nil
@@ -253,7 +226,6 @@ local function setState(nextState: PlacementState)
 	state = nextState
 	PlacementController.IsPlacing = nextState ~= "Idle"
 	CameraController.setPlacementInputActive(PlacementController.IsPlacing)
-	setNoSpawnZoneVisible(PlacementController.IsPlacing)
 end
 
 function PlacementController.cancelPlacement()
@@ -458,7 +430,6 @@ local function refreshPlacementAfterZoneModeChanged()
 	PlacementGeometryUtil.invalidateCaches()
 	lastPreviewScreen = nil
 	if PlacementController.IsPlacing then
-		setNoSpawnZoneVisible(true)
 		local currentPosition = pointerPosition
 		if currentPosition == nil and not UserInputService.TouchEnabled then
 			currentPosition = getScreenMouseLocation()
@@ -484,7 +455,8 @@ local function bindMatchState()
 		return
 	end
 
-	matchState:GetAttributeChangedSignal("RedNoSpawnZoneMode"):Connect(refreshPlacementAfterZoneModeChanged)
+	matchState:GetAttributeChangedSignal("StartedMapPhases"):Connect(refreshPlacementAfterZoneModeChanged)
+	matchState:GetAttributeChangedSignal("CurrentMapPhase"):Connect(refreshPlacementAfterZoneModeChanged)
 	matchState:GetAttributeChangedSignal("IsMatchActive"):Connect(onMatchInputGateChanged)
 	matchState:GetAttributeChangedSignal("MatchPhase"):Connect(onMatchInputGateChanged)
 	matchState:GetAttributeChangedSignal("MatchResultPhase"):Connect(onMatchInputGateChanged)
@@ -507,7 +479,6 @@ function PlacementController.init()
 		end
 	end
 
-	setNoSpawnZoneVisible(false)
 	UIController.onMatchInputLocked(function()
 		PlacementController.cancelPlacement()
 	end)

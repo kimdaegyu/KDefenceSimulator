@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
+local Constants = require(Shared:WaitForChild("Constants"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
@@ -27,6 +28,8 @@ local REWARD_TEMPLATE_NAME = "RewardTemplate"
 local MATCH_STATE_NAME = "MatchState"
 local STAGE_CLEAR_REWARD_ATTRIBUTE = "StageClearDailyRewardId"
 local STAGE_CLEAR_AREA_REWARD_ATTRIBUTE = "StageClearAreaRewardIds"
+local STAGE_CLEAR_GOLD_ATTRIBUTE = "StageClearRewardGold"
+local STAGE_CLEAR_ORB_CONSUMED_ATTRIBUTE = "StageClearOrbConsumed"
 local MATCH_EARNED_STARS_ATTRIBUTE = "MatchEarnedStars"
 local STAR_COUNT = AreaStageStars.StarCount
 local ITEM_ID_STAR_EARNED = 10011
@@ -276,6 +279,58 @@ local function clearRewardDisplay()
 	table.clear(rewardCells)
 end
 
+local function populateGoldReward(amount: number, layoutOrder: number)
+	local refs = uiRefs
+	local template = rewardTemplate
+	if refs == nil or template == nil then
+		return
+	end
+
+	local frame = template:Clone()
+	frame.Name = "StageClearReward_Gold"
+	frame.Visible = true
+	frame.LayoutOrder = layoutOrder
+	frame.Parent = refs.RewardFrame
+
+	local count = frame:FindFirstChild("Count")
+	local icon = frame:FindFirstChild("Icon")
+	if count == nil or not count:IsA("TextLabel") or icon == nil or not icon:IsA("ImageLabel") then
+		frame:Destroy()
+		return
+	end
+
+	count.Visible = true
+	count.Text = `x{amount}`
+	applyItemIcon(icon, Constants.ItemId.Gold, "StageClearGold")
+	table.insert(rewardCells, frame)
+end
+
+local function populateOrbConsumed(layoutOrder: number)
+	local refs = uiRefs
+	local template = rewardTemplate
+	if refs == nil or template == nil then
+		return
+	end
+
+	local frame = template:Clone()
+	frame.Name = "StageClearReward_Orb"
+	frame.Visible = true
+	frame.LayoutOrder = layoutOrder
+	frame.Parent = refs.RewardFrame
+
+	local count = frame:FindFirstChild("Count")
+	local icon = frame:FindFirstChild("Icon")
+	if count == nil or not count:IsA("TextLabel") or icon == nil or not icon:IsA("ImageLabel") then
+		frame:Destroy()
+		return
+	end
+
+	count.Visible = true
+	count.Text = "-1"
+	applyItemIcon(icon, Constants.ItemId.Orb, "StageClearOrb")
+	table.insert(rewardCells, frame)
+end
+
 local function populateClearReward(rewardId: number, layoutOrder: number)
 	local refs = uiRefs
 	local template = rewardTemplate
@@ -326,6 +381,18 @@ local function applyClearRewardFrame(isVictory: boolean, player: Player)
 
 	local rewardIdValue = player:GetAttribute(STAGE_CLEAR_REWARD_ATTRIBUTE)
 	local layoutOrder = 1
+	local goldAmount = player:GetAttribute(STAGE_CLEAR_GOLD_ATTRIBUTE)
+	if typeof(goldAmount) == "number" and goldAmount > 0 then
+		populateGoldReward(math.floor(goldAmount), layoutOrder)
+		layoutOrder += 1
+	end
+
+	local orbConsumed = player:GetAttribute(STAGE_CLEAR_ORB_CONSUMED_ATTRIBUTE)
+	if typeof(orbConsumed) == "number" and orbConsumed > 0 then
+		populateOrbConsumed(layoutOrder)
+		layoutOrder += 1
+	end
+
 	if typeof(rewardIdValue) == "number" and rewardIdValue > 0 then
 		populateClearReward(math.floor(rewardIdValue), layoutOrder)
 		layoutOrder += 1

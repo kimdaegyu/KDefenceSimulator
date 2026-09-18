@@ -34,7 +34,6 @@ local POOL_STAGING_SURFACE_Y = -2048
 local POOL_STAGING_GRID_SPACING = 8
 local SUMMON_POSITION_FOLDER_NAME = "SummonPosition"
 local GROUND_FOLDER_NAME = "Ground"
-local NO_SPAWN_ZONE_FOLDER_NAME = "NoSpawnZone"
 local PLACEMENT_QUERY_FOLDER_NAME = "PlacementQuery"
 local TEMPLATE_ROOT_NAME = "UnitModelTemplates"
 local POOL_IDLE_ROOT_NAME = "UnitModelPool"
@@ -137,22 +136,41 @@ end
 
 local function getMapGroundSurfaceY(standX: number, standZ: number): number
 	local map = Workspace:FindFirstChild("Map")
-	local groundFolder = if map ~= nil then map:FindFirstChild(GROUND_FOLDER_NAME) else nil
+	local include: { Instance } = {}
+	if map ~= nil then
+		for _, phaseName in { "Phase1", "Phase2", "Phase3" } do
+			local phaseFolder = map:FindFirstChild(phaseName)
+			if phaseFolder ~= nil then
+				local groundFolder = phaseFolder:FindFirstChild(GROUND_FOLDER_NAME)
+				if groundFolder ~= nil then
+					table.insert(include, groundFolder)
+				end
+				local environment = phaseFolder:FindFirstChild("Environment")
+				if environment ~= nil then
+					local bridge = environment:FindFirstChild("Bridge")
+					if bridge ~= nil then
+						table.insert(include, bridge)
+					end
+				end
+			end
+		end
+	end
 
 	local params = RaycastParams.new()
-	if groundFolder ~= nil then
+	if #include > 0 then
 		params.FilterType = Enum.RaycastFilterType.Include
-		params.FilterDescendantsInstances = { groundFolder }
+		params.FilterDescendantsInstances = include
 	else
 		local excluded: { Instance } = {}
 		if map ~= nil then
-			local summonFolder = map:FindFirstChild(SUMMON_POSITION_FOLDER_NAME)
-			if summonFolder ~= nil then
-				table.insert(excluded, summonFolder)
-			end
-			local noSpawnFolder = map:FindFirstChild(NO_SPAWN_ZONE_FOLDER_NAME)
-			if noSpawnFolder ~= nil then
-				table.insert(excluded, noSpawnFolder)
+			for _, phaseName in { "Phase1", "Phase2", "Phase3" } do
+				local phaseFolder = map:FindFirstChild(phaseName)
+				if phaseFolder ~= nil then
+					local summonFolder = phaseFolder:FindFirstChild(SUMMON_POSITION_FOLDER_NAME)
+					if summonFolder ~= nil then
+						table.insert(excluded, summonFolder)
+					end
+				end
 			end
 		end
 		local currentUnitsFolder = Workspace:FindFirstChild("Units")

@@ -1,23 +1,23 @@
 --!strict
 --[[
 	InGameService
-	역할: 3분 이내로 진행되는 인게임 전체 흐름을 통제합니다.
+	역할: 7분 이내로 진행되는 인게임 전체 흐름을 통제합니다.
 
 	흐름:
 	  1. init(areaId, step?)로 초기화. AreaSummonData에서 해당 스테이지의 소환 목록을 읽습니다.
-	  2. SummonSec == 0 인 항목은 즉시, 그 외에는 SummonSec 후에 배치합니다.
-	  3. BaseTowerType 이 타워(Main/Left/Right)면 해당 타워 Part 위에 배치합니다.
-	  4. BaseTowerType 이 Unit 이면 Workspace.Map.SummonPosition.{Left|Right} 에 배치합니다.
-	  5. Red 유닛은 Orientation.Y = 180 (Blue 방향), Blue 유닛은 Orientation.Y = 0 (Red 방향).
+	  2. MainTower 는 Phase1~3 에 즉시 배치합니다.
+	  3. PhaseStart 를 밟으면 해당 Phase 가 1회 시작되고, SummonSec 이후 Red 유닛이
+	     현재 Phase 의 SummonPosition.Position1~5 에 배치됩니다.
+	  4. Red 유닛은 Orientation.Y = 180 (Blue 방향), Blue 유닛은 Orientation.Y = 0 (Red 방향).
 
 	승패 규칙:
-	  - 상대 팀 MainTower를 먼저 제거하면 즉시 승리
-	  - 제한 시간(3분) 종료 시 남은 타워 수가 많은 팀 승리
-	  - 타워 수가 같으면 가장 HP가 낮은 타워를 가진 팀이 패배
+	  - 현재 Phase 의 Blue MainTower 가 파괴되거나 7분 타이머가 소진되면 Blue 패배
+	  - Phase3 Red MainTower 를 파괴하면 Blue 승리
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 
@@ -29,9 +29,9 @@ local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
+local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
-local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 type TeamType = Enums.TeamType
 type BaseTowerType = Enums.BaseTowerType
@@ -39,6 +39,7 @@ type SummonPositionType = Enums.SummonPositionType
 type MatchPhase = Enums.MatchPhase
 local AreaSummonData = require(Data:WaitForChild("AreaSummonData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
+local AreaData = require(Data:WaitForChild("AreaData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
@@ -53,6 +54,7 @@ local MovementService = require(Services:WaitForChild("MovementService"))
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local DailyRewardService = require(Services:WaitForChild("DailyRewardService"))
 local AreaRewardService = require(Services:WaitForChild("AreaRewardService"))
+local StageClearGoldService = require(Services:WaitForChild("StageClearGoldService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 local AreaVisualService = require(Services:WaitForChild("AreaVisualService"))
 
@@ -61,6 +63,7 @@ export type TowerRecord = {
 	TeamType: TeamType,
 	BaseTowerType: BaseTowerType,
 	TowerObject: Instance,
+	Phase: number,
 }
 
 export type MatchResult = {
@@ -79,7 +82,6 @@ local CAMERA_RESET_SECONDS = 0.5
 local TOWER_STAND_SURFACE_Y = 5
 
 local MAP_LOAD_FACTION_FOLDERS = { "RedFaction", "BlueFaction" }
-local SUMMON_POSITION_FOLDER_NAME = "SummonPosition"
 local MATCH_STATE_NAME = "MatchState"
 local MATCH_EARNED_STARS_ATTRIBUTE = "MatchEarnedStars"
 local ANIM_PRELOAD_READY_REMOTE_NAME = "AnimationPreloadReady"
@@ -100,10 +102,13 @@ local function ensureMatchState(): Folder
 	folder:SetAttribute("MatchEndUnix", 0)
 	folder:SetAttribute("MatchStartUnix", 0)
 	folder:SetAttribute("MatchPrepStartUnix", 0)
-	folder:SetAttribute("RedNoSpawnZoneMode", "AllTower")
 	folder:SetAttribute("Winner", "")
 	folder:SetAttribute("MatchResultPhase", "")
 	folder:SetAttribute("MatchPhase", "")
+	folder:SetAttribute("CurrentMapPhase", 0)
+	folder:SetAttribute("StartedMapPhases", "")
+	folder:SetAttribute("EnergyRegenActive", false)
+	folder:SetAttribute("EnergyGetSec", 1)
 	folder:SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, false)
 	folder.Parent = ReplicatedStorage
 
@@ -202,32 +207,29 @@ local statusLogThread: thread? = nil
 local scheduledThreads: { thread } = {}
 local isCallbackRegistered = false
 local currentAreaStageEntry: AreaStageData.AreaStageEntry? = nil
+local currentMapPhase = 0
+local startedPhases: { [number]: boolean } = {}
+local delayedSummonEntries: { { Entry: AreaSummonData.AreaSummonEntry, Index: number } } = {}
+local phaseStartConnections: { RBXScriptConnection } = {}
+local phaseSummonThreads: { [number]: { thread } } = {}
+local unitSpawnPhases: { [number]: number } = {}
 
-local function publishRedNoSpawnZoneMode()
-	local isLeftAlive = false
-	local isRightAlive = false
+type BlockerMotion = {
+	Root: Instance,
+	StartCFrames: { [BasePart]: CFrame },
+	Traveled: number,
+	Connection: RBXScriptConnection?,
+}
 
-	for _, record in towerRecords do
-		if record.TeamType == Enums.TeamType.Red then
-			if record.BaseTowerType == Enums.BaseTowerType.LeftTower then
-				isLeftAlive = true
-			elseif record.BaseTowerType == Enums.BaseTowerType.RightTower then
-				isRightAlive = true
-			end
-		end
-	end
+local blockerMotions: { [number]: BlockerMotion } = {}
 
-	local mode = if isLeftAlive and isRightAlive
-		then "AllTower"
-		elseif isRightAlive
-		then "NoLeftTower"
-		elseif isLeftAlive
-		then "NoRightTower"
-		else "NoTower"
-
-	ensureMatchState():SetAttribute("RedNoSpawnZoneMode", mode)
-	PlacementGeometryUtil.invalidateCaches()
-end
+local dispatchAreaSummon: (
+	number,
+	AreaSummonData.AreaSummonEntry,
+	number,
+	boolean?,
+	number?
+) -> ()
 
 local function safeCancelThread(thread: thread?)
 	if thread == nil then
@@ -249,7 +251,7 @@ local function getMapLoadTimeout(): number
 	return Constants.Match.MapLoadTimeoutSeconds
 end
 
-local function getTowerObject(teamType: TeamType, baseTowerType: BaseTowerType, shouldWait: boolean?): Instance?
+local function getTowerObject(teamType: TeamType, phase: number, shouldWait: boolean?): Instance?
 	local map = Workspace:FindFirstChild("Map")
 	if map == nil then
 		if shouldWait then
@@ -261,22 +263,37 @@ local function getTowerObject(teamType: TeamType, baseTowerType: BaseTowerType, 
 		end
 	end
 
-	local factionName = FACTION_FOLDER_NAMES[teamType]
-	local factionFolder = map:FindFirstChild(factionName)
-	if factionFolder == nil and shouldWait then
-		factionFolder = map:WaitForChild(factionName, getMapLoadTimeout())
-	end
-	if factionFolder == nil then
-		warn(`[InGameService] Workspace.Map.{factionName} not found.`)
+	local phaseName = MapLayoutUtil.getPhaseFolderName(phase)
+	if phaseName == nil then
+		warn(`[InGameService] Invalid map phase '{phase}'.`)
 		return nil
 	end
 
-	local towerObject = factionFolder:FindFirstChild(baseTowerType)
+	local phaseFolder = map:FindFirstChild(phaseName)
+	if phaseFolder == nil and shouldWait then
+		phaseFolder = map:WaitForChild(phaseName, getMapLoadTimeout())
+	end
+	if phaseFolder == nil then
+		warn(`[InGameService] Workspace.Map.{phaseName} not found.`)
+		return nil
+	end
+
+	local factionName = FACTION_FOLDER_NAMES[teamType]
+	local factionFolder = phaseFolder:FindFirstChild(factionName)
+	if factionFolder == nil and shouldWait then
+		factionFolder = phaseFolder:WaitForChild(factionName, getMapLoadTimeout())
+	end
+	if factionFolder == nil then
+		warn(`[InGameService] Workspace.Map.{phaseName}.{factionName} not found.`)
+		return nil
+	end
+
+	local towerObject = factionFolder:FindFirstChild(Enums.BaseTowerType.MainTower)
 	if towerObject == nil and shouldWait then
-		towerObject = factionFolder:WaitForChild(baseTowerType, getMapLoadTimeout())
+		towerObject = factionFolder:WaitForChild(Enums.BaseTowerType.MainTower, getMapLoadTimeout())
 	end
 	if not isTowerObject(towerObject) then
-		warn(`[InGameService] Tower object '{baseTowerType}' not found under {factionFolder:GetFullName()}.`)
+		warn(`[InGameService] Tower object 'MainTower' not found under {factionFolder:GetFullName()}.`)
 		return nil
 	end
 
@@ -284,6 +301,7 @@ local function getTowerObject(teamType: TeamType, baseTowerType: BaseTowerType, 
 end
 
 local function getSummonPositionPart(
+	phase: number,
 	summonPositionType: SummonPositionType,
 	shouldWait: boolean?
 ): BasePart?
@@ -298,12 +316,26 @@ local function getSummonPositionPart(
 		end
 	end
 
-	local summonFolder = map:FindFirstChild(SUMMON_POSITION_FOLDER_NAME)
+	local phaseName = MapLayoutUtil.getPhaseFolderName(phase)
+	if phaseName == nil then
+		return nil
+	end
+
+	local phaseFolder = map:FindFirstChild(phaseName)
+	if phaseFolder == nil and shouldWait then
+		phaseFolder = map:WaitForChild(phaseName, getMapLoadTimeout())
+	end
+	if phaseFolder == nil then
+		warn(`[InGameService] Workspace.Map.{phaseName} not found.`)
+		return nil
+	end
+
+	local summonFolder = phaseFolder:FindFirstChild("SummonPosition")
 	if summonFolder == nil and shouldWait then
-		summonFolder = map:WaitForChild(SUMMON_POSITION_FOLDER_NAME, getMapLoadTimeout())
+		summonFolder = phaseFolder:WaitForChild("SummonPosition", getMapLoadTimeout())
 	end
 	if summonFolder == nil then
-		warn(`[InGameService] Workspace.Map.{SUMMON_POSITION_FOLDER_NAME} not found.`)
+		warn(`[InGameService] Workspace.Map.{phaseName}.SummonPosition not found.`)
 		return nil
 	end
 
@@ -321,32 +353,40 @@ local function getSummonPositionPart(
 	return summonPart
 end
 
-local function isInitialMapReady(map: Instance): boolean
+local function isPhaseMapReady(phaseFolder: Instance): boolean
 	for _, factionName in MAP_LOAD_FACTION_FOLDERS do
-		local factionFolder = map:FindFirstChild(factionName)
+		local factionFolder = phaseFolder:FindFirstChild(factionName)
 		if factionFolder == nil then
 			return false
 		end
-
-		for _, baseTowerType in {
-			Enums.BaseTowerType.MainTower,
-			Enums.BaseTowerType.LeftTower,
-			Enums.BaseTowerType.RightTower,
-		} do
-			if not isTowerObject(factionFolder:FindFirstChild(baseTowerType)) then
-				return false
-			end
+		if not isTowerObject(factionFolder:FindFirstChild(Enums.BaseTowerType.MainTower)) then
+			return false
 		end
 	end
 
-	local summonFolder = map:FindFirstChild(SUMMON_POSITION_FOLDER_NAME)
+	local summonFolder = phaseFolder:FindFirstChild("SummonPosition")
 	if summonFolder == nil then
 		return false
 	end
 
-	for _, summonName in { Enums.SummonPositionType.Left, Enums.SummonPositionType.Right } do
+	for _, summonName in MapLayoutUtil.SUMMON_POSITION_NAMES do
 		local summonPart = summonFolder:FindFirstChild(summonName)
 		if summonPart == nil or not summonPart:IsA("BasePart") then
+			return false
+		end
+	end
+
+	return true
+end
+
+local function isInitialMapReady(map: Instance): boolean
+	for phase = 1, MapLayoutUtil.PHASE_COUNT do
+		local phaseName = MapLayoutUtil.getPhaseFolderName(phase)
+		if phaseName == nil then
+			return false
+		end
+		local phaseFolder = map:FindFirstChild(phaseName)
+		if phaseFolder == nil or not isPhaseMapReady(phaseFolder) then
 			return false
 		end
 	end
@@ -370,18 +410,274 @@ local function waitForInitialMap(): boolean
 	if map == nil or not isInitialMapReady(map) then
 		warn(
 			`[InGameService] Workspace.Map not ready within {timeout}s. `
-				.. "Place 파일에 Map/RedFaction/BlueFaction/MainTower 등이 있는지 확인하세요."
+				.. "Place 파일에 Map/Phase1~3/RedFaction/BlueFaction/MainTower 등이 있는지 확인하세요."
 		)
 		return false
 	end
 
-	-- Walk 유닛용 River/Bridge footprint 캐시 (맵 로드 후 1회)
 	MovementService.bindWalkEnvironment(false)
-	MovementService.bindPathNodes(false)
-	PlacementGeometryUtil.prepareNoSpawnZoneCollision()
+	PlacementGeometryUtil.invalidateCaches()
 
 	return true
 end
+
+local function getActiveMapPhase(): number
+	if MapLayoutUtil.isValidPhase(currentMapPhase) then
+		return currentMapPhase
+	end
+	return 1
+end
+
+local function publishMapPhaseState()
+	local startedList: { string } = {}
+	for phase = 1, MapLayoutUtil.PHASE_COUNT do
+		if startedPhases[phase] then
+			table.insert(startedList, tostring(phase))
+		end
+	end
+
+	local matchState = ensureMatchState()
+	matchState:SetAttribute("CurrentMapPhase", currentMapPhase)
+	matchState:SetAttribute("StartedMapPhases", table.concat(startedList, ","))
+	PlacementGeometryUtil.invalidateCaches()
+end
+
+local function getEnergyGetSecForPhase(phase: number): number
+	local area = AreaData.getArea(InGameService.CurrentAreaId)
+	if area ~= nil and area.AreaType == Enums.AreaType.Normal then
+		if phase == 1 then
+			return IngameConstants.Energy.NormalPhase1EnergyGetSec
+		elseif phase == 2 then
+			return IngameConstants.Energy.NormalPhase2EnergyGetSec
+		elseif phase == 3 then
+			return IngameConstants.Energy.NormalPhase3EnergyGetSec
+		end
+	end
+	return 1
+end
+
+local function assignMarchGoal(unitId: number, teamType: TeamType, phase: number)
+	unitSpawnPhases[unitId] = phase
+	local opponent = Enums.getOpposingTeamType(teamType)
+	local goal = MapLayoutUtil.getTowerPosition(phase, opponent)
+	if goal == nil then
+		return
+	end
+	MovementService.setUnitMarchGoal(unitId, goal)
+end
+
+local function removeSummonedUnitsForPhase(phase: number)
+	local ids: { number } = {}
+	for unitId, spawnPhase in unitSpawnPhases do
+		if spawnPhase == phase and towerRecords[unitId] == nil then
+			table.insert(ids, unitId)
+		end
+	end
+
+	for _, unitId in ids do
+		UnitManager.RemoveUnit(unitId)
+		unitSpawnPhases[unitId] = nil
+	end
+end
+
+local function revealUnitBlockerPart(phase: number)
+	local blocker = MapLayoutUtil.getUnitBlocker(phase)
+	if blocker == nil then
+		return
+	end
+
+	local visualPart = blocker:FindFirstChild("Part")
+	if visualPart ~= nil and visualPart:IsA("BasePart") then
+		visualPart.Transparency = 0
+	end
+end
+
+local function stopBlockerMotion(phase: number, shouldDestroy: boolean)
+	local motion = blockerMotions[phase]
+	if motion ~= nil then
+		if motion.Connection ~= nil then
+			motion.Connection:Disconnect()
+			motion.Connection = nil
+		end
+		blockerMotions[phase] = nil
+		if shouldDestroy and motion.Root.Parent ~= nil then
+			motion.Root:Destroy()
+		end
+	elseif shouldDestroy then
+		local blocker = MapLayoutUtil.getUnitBlocker(phase)
+		if blocker ~= nil then
+			blocker:Destroy()
+		end
+	end
+end
+
+local function startBlockerMotion(phase: number)
+	stopBlockerMotion(phase, false)
+	local blocker = MapLayoutUtil.getUnitBlocker(phase)
+	if blocker == nil then
+		return
+	end
+
+	local startCFrames: { [BasePart]: CFrame } = {}
+	if blocker:IsA("BasePart") then
+		blocker.Anchored = true
+		startCFrames[blocker] = blocker.CFrame
+	end
+	for _, descendant in blocker:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			descendant.Anchored = true
+			startCFrames[descendant] = descendant.CFrame
+		end
+	end
+
+	local motion: BlockerMotion = {
+		Root = blocker,
+		StartCFrames = startCFrames,
+		Traveled = 0,
+		Connection = nil,
+	}
+	blockerMotions[phase] = motion
+
+	local speed = IngameConstants.MapPhase.UnitBlockerSpeedStudsPerSec
+	local maxTravel = IngameConstants.MapPhase.UnitBlockerMaxTravelZ
+	motion.Connection = RunService.Heartbeat:Connect(function(deltaTime)
+		local current = blockerMotions[phase]
+		if current == nil or current.Root.Parent == nil then
+			stopBlockerMotion(phase, false)
+			return
+		end
+
+		current.Traveled += speed * deltaTime
+		if current.Traveled >= maxTravel then
+			stopBlockerMotion(phase, true)
+			PlacementGeometryUtil.invalidateCaches()
+			return
+		end
+
+		local offset = Vector3.new(0, 0, -current.Traveled)
+		for part, startCFrame in current.StartCFrames do
+			if part.Parent ~= nil then
+				part.CFrame = startCFrame + offset
+			end
+		end
+	end)
+end
+
+local function cancelPhaseSummonThreads(phase: number)
+	local threads = phaseSummonThreads[phase]
+	if threads == nil then
+		return
+	end
+	for _, thread in threads do
+		safeCancelThread(thread)
+	end
+	phaseSummonThreads[phase] = nil
+end
+
+local function clearPhase(phase: number)
+	cancelPhaseSummonThreads(phase)
+	removeSummonedUnitsForPhase(phase)
+	stopBlockerMotion(phase, true)
+	local frontWall = MapLayoutUtil.getFrontCenterWall(phase)
+	if frontWall ~= nil then
+		frontWall:Destroy()
+	end
+	CostManager.setRegen(false)
+	MovementService.bindWalkEnvironment(false)
+	PlacementGeometryUtil.invalidateCaches()
+	print(`[InGameService] Phase {phase} cleared.`)
+end
+
+local function schedulePhaseSummons(phase: number)
+	cancelPhaseSummonThreads(phase)
+	local threads: { thread } = {}
+	phaseSummonThreads[phase] = threads
+
+	for _, summon in delayedSummonEntries do
+		local summonEntry = summon.Entry
+		if summonEntry.BaseTowerType ~= Enums.BaseTowerType.Unit then
+			continue
+		end
+		local thread = task.delay(summonEntry.SummonSec, function()
+			if InGameService.IsMatchActive and currentMapPhase == phase then
+				dispatchAreaSummon(InGameService.CurrentAreaId, summonEntry, summon.Index, true, phase)
+			end
+		end)
+		table.insert(threads, thread)
+		table.insert(scheduledThreads, thread)
+	end
+end
+
+local function startMapPhase(phase: number)
+	if not MapLayoutUtil.isValidPhase(phase) then
+		return
+	end
+	if startedPhases[phase] then
+		return
+	end
+	if phase > 1 then
+		if not startedPhases[phase - 1] then
+			return
+		end
+		for _, record in towerRecords do
+			if record.Phase == phase - 1
+				and record.TeamType == Enums.TeamType.Red
+				and record.BaseTowerType == Enums.BaseTowerType.MainTower
+			then
+				return
+			end
+		end
+	end
+	if not InGameService.IsMatchActive then
+		return
+	end
+
+	startedPhases[phase] = true
+	currentMapPhase = phase
+	publishMapPhaseState()
+	if phase > 1 then
+		for previousPhase = 1, phase - 1 do
+			removeSummonedUnitsForPhase(previousPhase)
+		end
+	end
+	CostManager.setRegen(true, getEnergyGetSecForPhase(phase))
+	revealUnitBlockerPart(phase)
+	startBlockerMotion(phase)
+	schedulePhaseSummons(phase)
+	print(`[InGameService] Phase {phase} started.`)
+end
+
+local function bindPhaseStartTriggers()
+	for _, connection in phaseStartConnections do
+		connection:Disconnect()
+	end
+	table.clear(phaseStartConnections)
+
+	for phase = 1, MapLayoutUtil.PHASE_COUNT do
+		local part = MapLayoutUtil.getPhaseStartPart(phase)
+		if part == nil then
+			continue
+		end
+		part.CanTouch = true
+		local connection = part.Touched:Connect(function(hit)
+			if not InGameService.IsMatchActive then
+				return
+			end
+			local character = hit:FindFirstAncestorOfClass("Model")
+			if character == nil then
+				return
+			end
+			if Players:GetPlayerFromCharacter(character) == nil then
+				return
+			end
+			local value = MapLayoutUtil.getPhaseStartValue(part)
+			local targetPhase = if value ~= nil and MapLayoutUtil.isValidPhase(value) then value else phase
+			startMapPhase(targetPhase)
+		end)
+		table.insert(phaseStartConnections, connection)
+	end
+end
+
 
 -- 타워 중심 X/Z + 고정 Y(서는 바닥) 위치를 반환합니다.
 local function getTowerStandPosition(towerObject: Instance): Vector3
@@ -609,34 +905,17 @@ local function countAliveTowers(teamType: TeamType): number
 	return count
 end
 
-local function getMatchElapsedSeconds(): number
+local function getMatchRemainingSeconds(): number
 	if matchStartClock <= 0 then
-		return math.huge
+		return 0
 	end
 
-	return math.max(0, os.clock() - matchStartClock)
-end
-
-local function areBlueTowersAtFullHealth(): boolean
-	for _, record in towerRecords do
-		if record.TeamType ~= Enums.TeamType.Blue then
-			continue
-		end
-
-		local unit = UnitManager.getUnit(record.UnitId)
-		if unit == nil or unit.Health < unit.MaxHealth then
-			return false
-		end
-	end
-
-	return true
+	return math.max(0, Constants.Match.DurationSeconds - (os.clock() - matchStartClock))
 end
 
 local function buildStarSnapshot(): AreaStageStars.MatchStarSnapshot
 	return {
-		ElapsedSeconds = getMatchElapsedSeconds(),
-		RedTowersRemaining = countAliveTowers(Enums.TeamType.Red),
-		BlueTowersAtFullHealth = areBlueTowersAtFullHealth(),
+		RemainingSeconds = getMatchRemainingSeconds(),
 	}
 end
 
@@ -713,6 +992,7 @@ local function endMatch(winner: TeamType?, reason: string)
 		return
 	end
 
+	local starSnapshot = buildStarSnapshot()
 	InGameService.IsMatchActive = false
 	InGameService.MatchResult = {
 		Winner = winner,
@@ -732,6 +1012,15 @@ local function endMatch(winner: TeamType?, reason: string)
 		safeCancelThread(thread)
 	end
 	table.clear(scheduledThreads)
+
+	for phase = 1, MapLayoutUtil.PHASE_COUNT do
+		cancelPhaseSummonThreads(phase)
+		stopBlockerMotion(phase, false)
+	end
+	for _, connection in phaseStartConnections do
+		connection:Disconnect()
+	end
+	table.clear(phaseStartConnections)
 
 	CostManager.stopMatch()
 	DeckManager.clearMatch()
@@ -759,7 +1048,6 @@ local function endMatch(winner: TeamType?, reason: string)
 
 		local areaId = InGameService.CurrentAreaId
 		local stage = InGameService.CurrentStage
-		local starSnapshot = buildStarSnapshot()
 		local earnedStars = AreaStageStars.evaluateEarnedStars(starSnapshot)
 
 		for _, player in Players:GetPlayers() do
@@ -769,6 +1057,7 @@ local function endMatch(winner: TeamType?, reason: string)
 
 			player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, AreaStageStars.formatEarnedStarsAttribute(earnedStars))
 			AreaRewardService.grantAfterStageClear(player, areaId, stage, earnedStars)
+			StageClearGoldService.grantAfterStageClear(player, areaId, stage)
 		end
 
 		print(
@@ -777,7 +1066,7 @@ local function endMatch(winner: TeamType?, reason: string)
 					earnedStars,
 					", "
 				)
-				.. ` (elapsed={string.format("%.1f", starSnapshot.ElapsedSeconds)}s, redTowers={starSnapshot.RedTowersRemaining}, blueFullHp={starSnapshot.BlueTowersAtFullHealth})`
+				.. ` (remaining={string.format("%.1f", starSnapshot.RemainingSeconds)}s)`
 		)
 	end
 
@@ -792,20 +1081,7 @@ local function endMatch(winner: TeamType?, reason: string)
 end
 
 local function evaluateTimeUp()
-	local winner: TeamType? = getCurrentWinningTeam()
-	if winner == nil then
-		endMatch(nil, "TimeUp: draw")
-		return
-	end
-
-	local blueTowerCount = countAliveTowers(Enums.TeamType.Blue)
-	local redTowerCount = countAliveTowers(Enums.TeamType.Red)
-	print(`[InGameService] TimeUp: blueTowerCount: {blueTowerCount}, redTowerCount: {redTowerCount}`)
-	if blueTowerCount ~= redTowerCount then
-		endMatch(winner, "TimeUp: more towers remaining")
-	else
-		endMatch(winner, "TimeUp: opponent has the lowest HP tower")
-	end
+	endMatch(Enums.TeamType.Red, "TimeUp: Blue defeated")
 end
 
 local function getInstanceWorldPosition(instance: Instance): Vector3
@@ -827,19 +1103,13 @@ local function getUnitModelScale(unitType: number): number
 end
 
 local function handleUnitRemoved(unit: UnitManager.SpawnedUnit)
+	unitSpawnPhases[unit.Id] = nil
 	local record = towerRecords[unit.Id]
 	if record == nil then
 		return
 	end
 
 	towerRecords[unit.Id] = nil
-
-	if record.TeamType == Enums.TeamType.Red
-		and (record.BaseTowerType == Enums.BaseTowerType.LeftTower
-			or record.BaseTowerType == Enums.BaseTowerType.RightTower)
-	then
-		publishRedNoSpawnZoneMode()
-	end
 
 	-- 타워 구조물 위치에서 공용 폭발 이펙트를 재생한 뒤 오브젝트를 제거합니다.
 	local effectPosition = unit.Position
@@ -859,25 +1129,39 @@ local function handleUnitRemoved(unit: UnitManager.SpawnedUnit)
 		return
 	end
 
-	-- 상대 팀의 MainTower를 먼저 제거하면 승리
-	if record.BaseTowerType == Enums.BaseTowerType.MainTower then
-		local winner: TeamType = if record.TeamType == "Blue" then "Red" else "Blue"
-		endMatch(winner, "MainTower destroyed")
+	if record.BaseTowerType ~= Enums.BaseTowerType.MainTower then
+		return
 	end
+
+	if record.TeamType == Enums.TeamType.Blue then
+		local activePhase = getActiveMapPhase()
+		if record.Phase == activePhase then
+			endMatch(Enums.TeamType.Red, `Phase {record.Phase} Blue MainTower destroyed`)
+		end
+		return
+	end
+
+	if record.Phase == MapLayoutUtil.PHASE_COUNT then
+		endMatch(Enums.TeamType.Blue, "Phase3 Red MainTower destroyed")
+		return
+	end
+
+	clearPhase(record.Phase)
 end
 
 local function spawnTowerUnit(
 	areaId: number,
 	entry: AreaSummonData.AreaSummonEntry,
 	index: number,
+	phase: number,
 	shouldWaitForMap: boolean?
 )
 	-- 타워 배치 흐름:
-	--   1. Workspace.Map 에 이미 배치된 타워 Part 참조
+	--   1. Workspace.Map.PhaseN 에 이미 배치된 타워 Part 참조
 	--   2. createUnitModel (Workspace 미부착)
 	--   3. publishUnitModel (Workspace 부착 + Layered Accessory 적용)
 	--   4. placeUnitOnTower → Scale 반영 후 Raycast/발 Part 로 Y 정렬
-	local towerObject = getTowerObject(entry.TeamType, entry.BaseTowerType, shouldWaitForMap)
+	local towerObject = getTowerObject(entry.TeamType, phase, shouldWaitForMap)
 	if towerObject == nil then
 		return
 	end
@@ -926,14 +1210,8 @@ local function spawnTowerUnit(
 		TeamType = entry.TeamType,
 		BaseTowerType = entry.BaseTowerType,
 		TowerObject = towerObject,
+		Phase = phase,
 	}
-
-	if entry.TeamType == Enums.TeamType.Red
-		and (entry.BaseTowerType == Enums.BaseTowerType.LeftTower
-			or entry.BaseTowerType == Enums.BaseTowerType.RightTower)
-	then
-		publishRedNoSpawnZoneMode()
-	end
 end
 
 local function getSummonCount(unitId: number): number
@@ -949,6 +1227,7 @@ local function spawnStageUnit(
 	areaId: number,
 	entry: AreaSummonData.AreaSummonEntry,
 	index: number,
+	phase: number,
 	shouldWaitForMap: boolean?
 )
 	local summonPositionType = entry.SummonPositionType
@@ -957,7 +1236,7 @@ local function spawnStageUnit(
 		return
 	end
 
-	local summonPart = getSummonPositionPart(summonPositionType :: SummonPositionType, shouldWaitForMap)
+	local summonPart = getSummonPositionPart(phase, summonPositionType :: SummonPositionType, shouldWaitForMap)
 	if summonPart == nil then
 		return
 	end
@@ -998,31 +1277,40 @@ local function spawnStageUnit(
 		if spawnedUnit == nil then
 			warn(`[InGameService] Failed to spawn stage unit '{instanceId}'.`)
 			UnitModelService.destroyUnitModel(model)
+		else
+			assignMarchGoal(spawnedUnit.Id, entry.TeamType, phase)
 		end
 	end
 end
 
-local function dispatchAreaSummon(
+function dispatchAreaSummon(
 	areaId: number,
 	entry: AreaSummonData.AreaSummonEntry,
 	index: number,
-	shouldWaitForMap: boolean?
+	shouldWaitForMap: boolean?,
+	phase: number?
 )
 	if entry.BaseTowerType == Enums.BaseTowerType.Unit then
-		spawnStageUnit(areaId, entry, index, shouldWaitForMap)
+		local summonPhase = phase or getActiveMapPhase()
+		spawnStageUnit(areaId, entry, index, summonPhase, shouldWaitForMap)
 	elseif entry.BaseTowerType == Enums.BaseTowerType.NormalTower then
 		warn(
 			`[InGameService] Stage summon #{index} in '{areaId}' uses NormalTower; that type is for mid-match placement only.`
 		)
+	elseif entry.BaseTowerType == Enums.BaseTowerType.MainTower then
+		if phase ~= nil then
+			spawnTowerUnit(areaId, entry, index, phase, shouldWaitForMap)
+		else
+			for mapPhase = 1, MapLayoutUtil.PHASE_COUNT do
+				spawnTowerUnit(areaId, entry, index, mapPhase, shouldWaitForMap)
+			end
+		end
 	else
-		spawnTowerUnit(areaId, entry, index, shouldWaitForMap)
+		warn(`[InGameService] Stage summon #{index} in '{areaId}' uses unsupported BaseTowerType.`)
 	end
 end
 
-local function startPlaying(
-	areaId: number,
-	delayedSummons: { { Entry: AreaSummonData.AreaSummonEntry, Index: number } }
-)
+local function startPlaying(areaId: number)
 	if InGameService.IsMatchActive then
 		return
 	end
@@ -1037,17 +1325,7 @@ local function startPlaying(
 
 	matchStartClock = os.clock()
 	CostManager.startMatch()
-
-	for _, summon in delayedSummons do
-		local summonEntry = summon.Entry
-		local summonIndex = summon.Index
-		local thread = task.delay(summonEntry.SummonSec, function()
-			if InGameService.IsMatchActive then
-				dispatchAreaSummon(areaId, summonEntry, summonIndex, true)
-			end
-		end)
-		table.insert(scheduledThreads, thread)
-	end
+	CostManager.setRegen(false)
 
 	matchTimerThread = task.delay(Constants.Match.DurationSeconds, evaluateTimeUp)
 	publishMatchState(areaId, true, Constants.Match.DurationSeconds)
@@ -1074,11 +1352,22 @@ function InGameService.init(areaId: number, stage: number?)
 	InGameService.IsMatchActive = false
 	table.clear(towerRecords)
 	table.clear(animationPreloadReadyPlayers)
-	ensureMatchState():SetAttribute("RedNoSpawnZoneMode", "AllTower")
+	table.clear(startedPhases)
+	table.clear(delayedSummonEntries)
+	table.clear(unitSpawnPhases)
+	currentMapPhase = 0
+	for phase = 1, MapLayoutUtil.PHASE_COUNT do
+		cancelPhaseSummonThreads(phase)
+		stopBlockerMotion(phase, false)
+	end
+	publishMapPhaseState()
+	CostManager.setRegen(false)
 	ensureMatchState():SetAttribute("Winner", "")
 	for _, player in Players:GetPlayers() do
 		player:SetAttribute("StageClearDailyRewardId", nil)
 		player:SetAttribute("StageClearAreaRewardIds", "")
+		player:SetAttribute(StageClearGoldService.AttributeName, nil)
+		player:SetAttribute(StageClearGoldService.OrbConsumedAttributeName, nil)
 		player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, "")
 	end
 	ensureMatchState():SetAttribute("MatchResultPhase", "")
@@ -1105,13 +1394,15 @@ function InGameService.init(areaId: number, stage: number?)
 	CombatService.setEnabled(false)
 
 	local immediateSummons: { { Entry: AreaSummonData.AreaSummonEntry, Index: number } } = {}
-	local delayedSummons: { { Entry: AreaSummonData.AreaSummonEntry, Index: number } } = {}
+	table.clear(delayedSummonEntries)
 
 	for index, entry in summons do
-		if entry.SummonSec <= 0 then
+		if entry.BaseTowerType == Enums.BaseTowerType.MainTower then
+			table.insert(immediateSummons, { Entry = entry, Index = index })
+		elseif entry.SummonSec <= 0 then
 			table.insert(immediateSummons, { Entry = entry, Index = index })
 		else
-			table.insert(delayedSummons, { Entry = entry, Index = index })
+			table.insert(delayedSummonEntries, { Entry = entry, Index = index })
 		end
 	end
 
@@ -1153,6 +1444,7 @@ function InGameService.init(areaId: number, stage: number?)
 		end
 
 		AreaVisualService.apply(areaId)
+		bindPhaseStartTriggers()
 
 		for _, summon in immediateSummons do
 			dispatchAreaSummon(areaId, summon.Entry, summon.Index, false)
@@ -1177,7 +1469,7 @@ function InGameService.init(areaId: number, stage: number?)
 		task.wait(Constants.Match.PrepGoSeconds)
 
 		prepCountdownThread = nil
-		startPlaying(areaId, delayedSummons)
+		startPlaying(areaId)
 	end)
 end
 
@@ -1211,10 +1503,12 @@ function InGameService.isPlacementAllowed(): boolean
 	return phase == Enums.MatchPhase.Preparation or phase == Enums.MatchPhase.Playing
 end
 
-function InGameService.getRedNoSpawnZoneMode(): PlacementGeometryUtil.NoSpawnZoneMode?
-	return PlacementGeometryUtil.parseNoSpawnZoneMode(
-		ensureMatchState():GetAttribute("RedNoSpawnZoneMode")
-	)
+function InGameService.getActiveMapPhase(): number
+	return getActiveMapPhase()
+end
+
+function InGameService.assignUnitMarchGoal(unitId: number, teamType: TeamType, phase: number?)
+	assignMarchGoal(unitId, teamType, phase or getActiveMapPhase())
 end
 
 function InGameService.getMatchResult(): MatchResult?

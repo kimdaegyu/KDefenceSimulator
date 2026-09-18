@@ -67,9 +67,9 @@ function MapTilingTextureController.init()
 			return
 		end
 
-		map:WaitForChild("Ground", mapTimeout)
-		map:WaitForChild("Environment", mapTimeout)
-		map:WaitForChild("OutGround", mapTimeout)
+		map:WaitForChild("Phase1", mapTimeout)
+		map:WaitForChild("Phase2", mapTimeout)
+		map:WaitForChild("Phase3", mapTimeout)
 
 		local matchState = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
 		if matchState == nil then

@@ -11,6 +11,7 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local Data = Shared:WaitForChild("Data")
 local UnitData = require(Data:WaitForChild("UnitData"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
+local MapLayoutUtil = require(script.Parent:WaitForChild("MapLayoutUtil"))
 
 export type NoSpawnZoneMode = "AllTower" | "NoLeftTower" | "NoRightTower" | "NoTower"
 
@@ -30,13 +31,8 @@ local CORRECT_SEARCH_STEP = 1.0
 local CORRECT_SEARCH_MAX = 48
 local CORRECT_SEARCH_RAYS = 32
 local CORRECT_CACHE_EPSILON_SQ = 0.25
-local NO_SPAWN_ZONE_NAMES = { "AllTower", "NoLeftTower", "NoRightTower", "NoTower" }
--- Studio 권장: mode 이름 Folder 아래 Part 여러 개(Union L자 구멍 대신).
--- 예) NoRightTower/ForbiddenMain, NoRightTower/ForbiddenLeft → 두 박스 사이가 확장 소환 구역.
-local GROUND_NAMES = { "BlueGround", "RedGround" }
-local TOWER_NAMES = { "MainTower", "LeftTower", "RightTower" }
-local SIDE_FOLDER_NAME = "Side"
-local WALL_PART_NAME = "Wall"
+local UNIT_BLOCKER_FORBIDDEN_EXTENT_Z = 200
+local UNIT_BLOCKER_FORBIDDEN_WIDTH = 120
 local MESH_PROBE_VERTICAL_SIZE = 24
 local MESH_RAY_SAMPLES = 16
 local GROUND_RAY_ORIGIN_Y = 200
@@ -132,14 +128,6 @@ local function getMap(): Instance?
 	return Workspace:FindFirstChild("Map")
 end
 
-local function getGroundFolder(): Instance?
-	local map = getMap()
-	if map == nil then
-		return nil
-	end
-	return map:FindFirstChild("Ground")
-end
-
 local function snapResultToGroundSurface(position: Vector3?): Vector3?
 	if position == nil then
 		return nil
@@ -154,38 +142,18 @@ local function snapResultToGroundSurface(position: Vector3?): Vector3?
 end
 
 local function addWallZones(result: { ZoneBox }, map: Instance)
-	local side = map:FindFirstChild(SIDE_FOLDER_NAME)
-	if side == nil then
+	for _, part in MapLayoutUtil.collectSideParts(map) do
+		table.insert(result, toZoneBox(part))
+	end
+
+	local outGround = map:FindFirstChild("OutGround")
+	if outGround == nil then
 		return
 	end
-
-	for _, descendant in side:GetDescendants() do
-		if descendant:IsA("BasePart") and descendant.Name == WALL_PART_NAME then
-			table.insert(result, toZoneBox(descendant))
-		end
+	local wall = outGround:FindFirstChild("Wall")
+	if wall ~= nil and wall:IsA("BasePart") then
+		table.insert(result, toZoneBox(wall))
 	end
-end
-
-local function getBasePart(parent: Instance?, name: string): BasePart?
-	if parent == nil then
-		return nil
-	end
-
-	local child = parent:FindFirstChild(name)
-	if child ~= nil and child:IsA("BasePart") then
-		return child
-	end
-
-	return nil
-end
-
-local function getRiverPart(): BasePart?
-	local map = getMap()
-	if map == nil then
-		return nil
-	end
-	local environment = map:FindFirstChild("Environment")
-	return getBasePart(environment, "River")
 end
 
 local function areCachedPartsValid(parts: { BasePart }): boolean
@@ -213,26 +181,13 @@ local function getAllowedZones(): { BasePart }
 		return cached
 	end
 
-	local result = {}
 	local map = getMap()
 	if map == nil then
 		cachedAllowedZones = nil
-		return result
+		return {}
 	end
 
-	local ground = map:FindFirstChild("Ground")
-	if ground == nil then
-		cachedAllowedZones = nil
-		return result
-	end
-
-	for _, name in GROUND_NAMES do
-		local part = getBasePart(ground, name)
-		if part ~= nil then
-			table.insert(result, part)
-		end
-	end
-
+	local result = MapLayoutUtil.collectGroundParts(map, MapLayoutUtil.getPlacementPhases())
 	cachedAllowedZones = if #result > 0 then result else nil
 	return result
 end
@@ -295,92 +250,70 @@ local function getTowerZone(instance: Instance?): ZoneBox?
 end
 
 local function addTowerZones(result: { ZoneBox }, map: Instance)
-	-- Blue 타워: 직접 금지. Red 타워: 활성 NoSpawnZone 이 RedGround 를 막습니다.
-	local faction = map:FindFirstChild("BlueFaction")
-	if faction == nil then
-		return
-	end
-
-	for _, towerName in TOWER_NAMES do
-		local zone = getTowerZone(faction:FindFirstChild(towerName))
+	for phase = 1, MapLayoutUtil.PHASE_COUNT do
+		local zone = getTowerZone(MapLayoutUtil.getTower(phase, Enums.TeamType.Blue, map))
 		if zone ~= nil then
 			table.insert(result, zone)
 		end
 	end
 end
 
-local function collectNoSpawnZoneModeParts(mode: string?): { BasePart }
-	local result: { BasePart } = {}
-	if mode == nil then
-		return result
-	end
-
-	local map = getMap()
-	local folder = if map ~= nil then map:FindFirstChild("NoSpawnZone") else nil
-	if folder == nil then
-		return result
-	end
-
-	local named = folder:FindFirstChild(mode)
-	if named == nil then
-		return result
-	end
-
-	if named:IsA("BasePart") then
-		table.insert(result, named)
-		return result
-	end
-
-	for _, descendant in named:GetDescendants() do
-		if descendant:IsA("BasePart") then
-			table.insert(result, descendant)
+local function appendUnitBlockerZones(result: { ZoneBox }, map: Instance)
+	for phase = 1, MapLayoutUtil.PHASE_COUNT do
+		local blocker = MapLayoutUtil.getUnitBlocker(phase, map)
+		if blocker == nil then
+			continue
 		end
-	end
 
-	return result
-end
-
-local function appendNoSpawnZoneMode(result: { ZoneBox }, mode: string?)
-	for _, part in collectNoSpawnZoneModeParts(mode) do
-		if usesMeshCollision(part) then
-			ensureAccurateUnionCollision(part)
+		local sourcePart: BasePart? = nil
+		if blocker:IsA("BasePart") then
+			sourcePart = blocker
+		else
+			sourcePart = blocker:FindFirstChildWhichIsA("BasePart", true)
 		end
-		table.insert(result, toZoneBox(part))
+		if sourcePart == nil then
+			continue
+		end
+
+		-- UnitBlocker 의 -Z 쪽(Red 진영) 소환을 막습니다. 벽이 뒤로 이동하면 금지 영역도 같이 줄어듭니다.
+		local extentZ = UNIT_BLOCKER_FORBIDDEN_EXTENT_Z
+		local width = math.max(sourcePart.Size.X, UNIT_BLOCKER_FORBIDDEN_WIDTH)
+		table.insert(result, {
+			CFrame = CFrame.new(sourcePart.Position.X, sourcePart.Position.Y, sourcePart.Position.Z - extentZ * 0.5),
+			Size = Vector3.new(width, math.max(sourcePart.Size.Y, 40), extentZ),
+			Radius = nil,
+			Part = nil,
+		})
 	end
 end
 
-local function getForbiddenZones(mode: string?, moveType: Enums.MoveType): { ZoneBox }
-	local cacheKey = `{mode or ""}:{moveType}`
+local function getForbiddenZones(_mode: string?, _moveType: Enums.MoveType): { ZoneBox }
+	local cacheKey = "static"
 	local cached = cachedForbiddenZones
 	if cachedForbiddenKey == cacheKey and cached ~= nil and areCachedZonesValid(cached) then
-		return cached
+		local live = table.clone(cached)
+		local map = getMap()
+		if map ~= nil then
+			appendUnitBlockerZones(live, map)
+		end
+		return live
 	end
 
 	local result: { ZoneBox } = {}
 	local map = getMap()
-
-	if mode ~= nil then
-		appendNoSpawnZoneMode(result, mode)
-	end
-
-	if (moveType == Enums.MoveType.Fix or moveType == Enums.MoveType.Walk) and map ~= nil then
-		local environment = map:FindFirstChild("Environment")
-		local river = getBasePart(environment, "River")
-		if river ~= nil then
-			table.insert(result, toZoneBox(river))
-		end
-	end
-
-	if map ~= nil then
-		addTowerZones(result, map)
-		addWallZones(result, map)
-	else
+	if map == nil then
 		return result
 	end
 
+	addTowerZones(result, map)
+	addWallZones(result, map)
+
 	cachedForbiddenKey = cacheKey
 	cachedForbiddenZones = result
-	return result
+
+	local live = table.clone(result)
+	appendUnitBlockerZones(live, map)
+	return live
 end
 
 local function componentOnAxis(position: Vector3, axis: string): number
@@ -462,15 +395,27 @@ function PlacementGeometryUtil.isFinitePosition(position: Vector3): boolean
 		and math.abs(position.Z) <= MAX_ABSOLUTE_COORDINATE
 end
 
+local function getRaycastTargets(): { Instance }
+	local map = getMap()
+	local targets: { Instance } = {}
+	for _, part in MapLayoutUtil.collectGroundParts(map) do
+		table.insert(targets, part)
+	end
+	for _, part in MapLayoutUtil.collectBridgeParts(map) do
+		table.insert(targets, part)
+	end
+	return targets
+end
+
 function PlacementGeometryUtil.getGroundSurfaceY(standX: number, standZ: number): number?
-	local groundFolder = getGroundFolder()
-	if groundFolder == nil then
+	local targets = getRaycastTargets()
+	if #targets == 0 then
 		return nil
 	end
 
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = { groundFolder }
+	params.FilterDescendantsInstances = targets
 
 	local hit = Workspace:Raycast(
 		Vector3.new(standX, GROUND_RAY_ORIGIN_Y, standZ),
@@ -481,19 +426,6 @@ function PlacementGeometryUtil.getGroundSurfaceY(standX: number, standZ: number)
 		return hit.Position.Y
 	end
 	return nil
-end
-
-local function getRaycastTargets(): { Instance }
-	local targets: { Instance } = {}
-	local groundFolder = getGroundFolder()
-	if groundFolder ~= nil then
-		table.insert(targets, groundFolder)
-	end
-	local river = getRiverPart()
-	if river ~= nil then
-		table.insert(targets, river)
-	end
-	return targets
 end
 
 function PlacementGeometryUtil.raycastGround(origin: Vector3, direction: Vector3): RaycastResult?
@@ -531,7 +463,7 @@ function PlacementGeometryUtil.getGroundPositionFromScreen(
 		return groundPos
 	end
 
-	-- River 위 등 바로 아래에 Ground 파트가 없더라도 Hit 위치 자체를 반환하여 보정 로직이 적용되게 합니다.
+	-- Ground 가 없어도 Hit 위치 자체를 반환하여 보정 로직이 적용되게 합니다.
 	return hit.Position
 end
 
@@ -645,7 +577,7 @@ local function isInsideAllowedZones(center: Vector3, radius: number, allowedZone
 		end
 	end
 
-	-- BlueGround ∪ RedGround. 두 Ground 경계에 걸쳐 있어도 합집합 안이면 허용합니다.
+	-- Ground 합집합. 여러 Phase Ground 경계에 걸쳐 있어도 허용합니다.
 	if not isPointInsideAllowedUnion(center, allowedZones) then
 		return false
 	end
@@ -1036,23 +968,16 @@ function PlacementGeometryUtil.findClosestValidPosition(
 	return result
 end
 
-function PlacementGeometryUtil.getNoSpawnZonePart(mode: string?): BasePart?
-	local parts = collectNoSpawnZoneModeParts(mode)
-	return if #parts > 0 then parts[1] else nil
+function PlacementGeometryUtil.getNoSpawnZonePart(_mode: string?): BasePart?
+	return nil
 end
 
-function PlacementGeometryUtil.getNoSpawnZoneModeParts(mode: string?): { BasePart }
-	return collectNoSpawnZoneModeParts(mode)
+function PlacementGeometryUtil.getNoSpawnZoneModeParts(_mode: string?): { BasePart }
+	return {}
 end
 
 function PlacementGeometryUtil.getNoSpawnZoneParts(): { BasePart }
-	local result: { BasePart } = {}
-	for _, name in NO_SPAWN_ZONE_NAMES do
-		for _, part in collectNoSpawnZoneModeParts(name) do
-			table.insert(result, part)
-		end
-	end
-	return result
+	return {}
 end
 
 function PlacementGeometryUtil.invalidateCaches()
@@ -1066,25 +991,9 @@ function PlacementGeometryUtil.invalidateCaches()
 end
 
 function PlacementGeometryUtil.prepareNoSpawnZoneCollision()
-	local map = getMap()
-	local folder = if map ~= nil then map:FindFirstChild("NoSpawnZone") else nil
-	if folder == nil then
-		return
-	end
-
-	for _, name in NO_SPAWN_ZONE_NAMES do
-		for _, part in collectNoSpawnZoneModeParts(name) do
-			if usesMeshCollision(part) then
-				ensureAccurateUnionCollision(part)
-			end
-		end
-	end
 end
 
-function PlacementGeometryUtil.parseNoSpawnZoneMode(value: unknown): NoSpawnZoneMode?
-	if value == "AllTower" or value == "NoLeftTower" or value == "NoRightTower" or value == "NoTower" then
-		return value :: NoSpawnZoneMode
-	end
+function PlacementGeometryUtil.parseNoSpawnZoneMode(_value: unknown): NoSpawnZoneMode?
 	return nil
 end
 

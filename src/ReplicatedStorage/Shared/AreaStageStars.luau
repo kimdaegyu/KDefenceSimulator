@@ -2,6 +2,12 @@
 --[[
 	AreaStageStars
 	역할: Area 스테이지 클리어 시 별(1~5) 획득 조건을 평가하고 PlayerData 에 반영합니다.
+
+	별1: 스테이지 클리어
+	별2: 2분 이상 남기고 클리어
+	별3: 2분 30초 이상 남기고 클리어
+	별4: 3분 이상 남기고 클리어
+	별5: 4분 이상 남기고 클리어
 ]]
 
 local PlayerDataSchema = require(script.Parent:WaitForChild("PlayerDataSchema"))
@@ -9,9 +15,7 @@ local PlayerDataSchema = require(script.Parent:WaitForChild("PlayerDataSchema"))
 export type PlayerData = PlayerDataSchema.PlayerData
 
 export type MatchStarSnapshot = {
-	ElapsedSeconds: number,
-	RedTowersRemaining: number,
-	BlueTowersAtFullHealth: boolean,
+	RemainingSeconds: number,
 }
 
 local AreaStageStars = {}
@@ -20,22 +24,26 @@ AreaStageStars.StarCount = 5
 
 AreaStageStars.StarIndex = {
 	Clear = 1,
-	DestroyAllRedTowers = 2,
-	BlueTowersFullHealth = 3,
-	WinWithin150Seconds = 4,
-	WinWithin120Seconds = 5,
+	Remaining120Seconds = 2,
+	Remaining150Seconds = 3,
+	Remaining180Seconds = 4,
+	Remaining240Seconds = 5,
 } :: {
 	Clear: number,
-	DestroyAllRedTowers: number,
-	BlueTowersFullHealth: number,
-	WinWithin150Seconds: number,
-	WinWithin120Seconds: number,
+	Remaining120Seconds: number,
+	Remaining150Seconds: number,
+	Remaining180Seconds: number,
+	Remaining240Seconds: number,
 }
 
-AreaStageStars.TimeLimitSeconds = {
-	Star4 = 150,
-	Star5 = 120,
+AreaStageStars.RemainingSeconds = {
+	Star2 = 120,
+	Star3 = 150,
+	Star4 = 180,
+	Star5 = 240,
 } :: {
+	Star2: number,
+	Star3: number,
 	Star4: number,
 	Star5: number,
 }
@@ -43,24 +51,24 @@ AreaStageStars.TimeLimitSeconds = {
 function AreaStageStars.evaluateEarnedStars(snapshot: MatchStarSnapshot): { number }
 	local earned: { number } = {}
 	local star = AreaStageStars.StarIndex
-	local limits = AreaStageStars.TimeLimitSeconds
+	local required = AreaStageStars.RemainingSeconds
 
 	table.insert(earned, star.Clear)
 
-	if snapshot.RedTowersRemaining <= 0 then
-		table.insert(earned, star.DestroyAllRedTowers)
+	if snapshot.RemainingSeconds >= required.Star2 then
+		table.insert(earned, star.Remaining120Seconds)
 	end
 
-	if snapshot.BlueTowersAtFullHealth then
-		table.insert(earned, star.BlueTowersFullHealth)
+	if snapshot.RemainingSeconds >= required.Star3 then
+		table.insert(earned, star.Remaining150Seconds)
 	end
 
-	if snapshot.ElapsedSeconds <= limits.Star4 then
-		table.insert(earned, star.WinWithin150Seconds)
+	if snapshot.RemainingSeconds >= required.Star4 then
+		table.insert(earned, star.Remaining180Seconds)
 	end
 
-	if snapshot.ElapsedSeconds <= limits.Star5 then
-		table.insert(earned, star.WinWithin120Seconds)
+	if snapshot.RemainingSeconds >= required.Star5 then
+		table.insert(earned, star.Remaining240Seconds)
 	end
 
 	return earned

@@ -1,7 +1,7 @@
 --!strict
 --[[
 	AreaStageData
-	역할: 지역·스테이지별 Tower Tier / 유닛 레벨 Config. AreaStageDataSheet.xlsx에서 로드합니다.
+	역할: 지역·스테이지별 Tower Tier / 유닛 레벨 / 클리어 골드 보상 Config. AreaStageDataSheet.xlsx에서 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent
