@@ -2,12 +2,13 @@
 --[[
 	InGameService
 	역할: 7분 이내로 진행되는 인게임 전체 흐름을 통제합니다.
+	      7분 타이머는 Phase1 시작 시점부터 감소합니다.
 
 	흐름:
 	  1. init(areaId, step?)로 초기화. AreaSummonData에서 해당 스테이지의 소환 목록을 읽습니다.
 	  2. MainTower 는 Phase1~3 에 즉시 배치합니다.
-	  3. PhaseStart 를 밟으면 해당 Phase 가 1회 시작되고, SummonSec 이후 Red 유닛이
-	     현재 Phase 의 SummonPosition.Position1~5 에 배치됩니다.
+	  3. Blue 플레이어(1~4명)가 모두 해당 PhaseStart 에 참가하면 Phase 가 1회 시작되고,
+	     SummonSec 이후 Red 유닛이 현재 Phase 의 SummonPosition.RedPosition 에 배치됩니다.
 	  4. Red 유닛은 Orientation.Y = 180 (Blue 방향), Blue 유닛은 Orientation.Y = 0 (Red 방향).
 
 	승패 규칙:
@@ -35,7 +36,6 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 type TeamType = Enums.TeamType
 type BaseTowerType = Enums.BaseTowerType
-type SummonPositionType = Enums.SummonPositionType
 type MatchPhase = Enums.MatchPhase
 local AreaSummonData = require(Data:WaitForChild("AreaSummonData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
@@ -107,6 +107,7 @@ local function ensureMatchState(): Folder
 	folder:SetAttribute("MatchPhase", "")
 	folder:SetAttribute("CurrentMapPhase", 0)
 	folder:SetAttribute("StartedMapPhases", "")
+	folder:SetAttribute("IsMapPhaseActive", false)
 	folder:SetAttribute("EnergyRegenActive", false)
 	folder:SetAttribute("EnergyGetSec", 1)
 	folder:SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, false)
@@ -175,18 +176,23 @@ local function waitForAnimationPreloadReady()
 	ensureMatchState():SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, true)
 end
 
-local function publishMatchState(areaId: number, isActive: boolean, remainingSeconds: number)
+local function publishMatchState(areaId: number, isActive: boolean, remainingSeconds: number?)
 	local folder = ensureMatchState()
-	local nowUnix = TimeUtil.getCurrentUnixTime()
 	folder:SetAttribute("AreaId", areaId)
 	folder:SetAttribute("IsMatchActive", isActive)
-	if isActive then
-		folder:SetAttribute("MatchStartUnix", nowUnix)
-		folder:SetAttribute("MatchEndUnix", nowUnix + math.max(0, remainingSeconds))
-	else
+	if not isActive then
 		folder:SetAttribute("MatchStartUnix", 0)
 		folder:SetAttribute("MatchEndUnix", 0)
+		return
 	end
+
+	if remainingSeconds == nil then
+		return
+	end
+
+	local nowUnix = TimeUtil.getCurrentUnixTime()
+	folder:SetAttribute("MatchStartUnix", nowUnix)
+	folder:SetAttribute("MatchEndUnix", nowUnix + math.max(0, remainingSeconds))
 end
 
 local FACTION_FOLDER_NAMES: { [TeamType]: string } = {
@@ -201,6 +207,7 @@ InGameService.MatchResult = nil :: MatchResult?
 
 local towerRecords: { [number]: TowerRecord } = {}
 local matchStartClock = 0
+local isMatchTimerStarted = false
 local matchTimerThread: thread? = nil
 local prepCountdownThread: thread? = nil
 local statusLogThread: thread? = nil
@@ -209,19 +216,13 @@ local isCallbackRegistered = false
 local currentAreaStageEntry: AreaStageData.AreaStageEntry? = nil
 local currentMapPhase = 0
 local startedPhases: { [number]: boolean } = {}
+local isMapPhaseActive = false
 local delayedSummonEntries: { { Entry: AreaSummonData.AreaSummonEntry, Index: number } } = {}
 local phaseStartConnections: { RBXScriptConnection } = {}
+local phaseJoinPlayers: { [number]: { [Player]: boolean } } = {}
+local isPhaseJoinListenerRegistered = false
 local phaseSummonThreads: { [number]: { thread } } = {}
 local unitSpawnPhases: { [number]: number } = {}
-
-type BlockerMotion = {
-	Root: Instance,
-	StartCFrames: { [BasePart]: CFrame },
-	Traveled: number,
-	Connection: RBXScriptConnection?,
-}
-
-local blockerMotions: { [number]: BlockerMotion } = {}
 
 local dispatchAreaSummon: (
 	number,
@@ -302,7 +303,7 @@ end
 
 local function getSummonPositionPart(
 	phase: number,
-	summonPositionType: SummonPositionType,
+	teamType: TeamType,
 	shouldWait: boolean?
 ): BasePart?
 	local map = Workspace:FindFirstChild("Map")
@@ -339,13 +340,14 @@ local function getSummonPositionPart(
 		return nil
 	end
 
-	local summonPart = summonFolder:FindFirstChild(summonPositionType)
+	local summonName = MapLayoutUtil.getSummonPositionName(teamType)
+	local summonPart = summonFolder:FindFirstChild(summonName)
 	if summonPart == nil and shouldWait then
-		summonPart = summonFolder:WaitForChild(summonPositionType, getMapLoadTimeout())
+		summonPart = summonFolder:WaitForChild(summonName, getMapLoadTimeout())
 	end
 	if summonPart == nil or not summonPart:IsA("BasePart") then
 		warn(
-			`[InGameService] Summon position part '{summonPositionType}' not found under {summonFolder:GetFullName()}.`
+			`[InGameService] Summon position part '{summonName}' not found under {summonFolder:GetFullName()}.`
 		)
 		return nil
 	end
@@ -410,7 +412,7 @@ local function waitForInitialMap(): boolean
 	if map == nil or not isInitialMapReady(map) then
 		warn(
 			`[InGameService] Workspace.Map not ready within {timeout}s. `
-				.. "Place 파일에 Map/Phase1~3/RedFaction/BlueFaction/MainTower 등이 있는지 확인하세요."
+				.. "Place 파일에 Map/Phase1~3/RedFaction/BlueFaction/MainTower/SummonPosition.RedPosition·BluePosition 등이 있는지 확인하세요."
 		)
 		return false
 	end
@@ -439,7 +441,52 @@ local function publishMapPhaseState()
 	local matchState = ensureMatchState()
 	matchState:SetAttribute("CurrentMapPhase", currentMapPhase)
 	matchState:SetAttribute("StartedMapPhases", table.concat(startedList, ","))
+	matchState:SetAttribute("IsMapPhaseActive", isMapPhaseActive)
 	PlacementGeometryUtil.invalidateCaches()
+end
+
+local function getPhaseJoinPlayers(): { Player }
+	local result: { Player } = {}
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
+			table.insert(result, player)
+		end
+	end
+	if #result > 0 then
+		return result
+	end
+	return Players:GetPlayers()
+end
+
+local function clearPhaseJoinPlayers(phase: number?)
+	if phase ~= nil then
+		phaseJoinPlayers[phase] = nil
+		return
+	end
+	table.clear(phaseJoinPlayers)
+end
+
+local function countJoinedPlayers(phase: number, players: { Player }): number
+	local joined = phaseJoinPlayers[phase]
+	if joined == nil then
+		return 0
+	end
+
+	local count = 0
+	for _, player in players do
+		if joined[player] then
+			count += 1
+		end
+	end
+	return count
+end
+
+local function haveAllPlayersJoinedPhase(phase: number): boolean
+	local players = getPhaseJoinPlayers()
+	if #players == 0 then
+		return false
+	end
+	return countJoinedPlayers(phase, players) >= #players
 end
 
 local function getEnergyGetSecForPhase(phase: number): number
@@ -480,89 +527,6 @@ local function removeSummonedUnitsForPhase(phase: number)
 	end
 end
 
-local function revealUnitBlockerPart(phase: number)
-	local blocker = MapLayoutUtil.getUnitBlocker(phase)
-	if blocker == nil then
-		return
-	end
-
-	local visualPart = blocker:FindFirstChild("Part")
-	if visualPart ~= nil and visualPart:IsA("BasePart") then
-		visualPart.Transparency = 0
-	end
-end
-
-local function stopBlockerMotion(phase: number, shouldDestroy: boolean)
-	local motion = blockerMotions[phase]
-	if motion ~= nil then
-		if motion.Connection ~= nil then
-			motion.Connection:Disconnect()
-			motion.Connection = nil
-		end
-		blockerMotions[phase] = nil
-		if shouldDestroy and motion.Root.Parent ~= nil then
-			motion.Root:Destroy()
-		end
-	elseif shouldDestroy then
-		local blocker = MapLayoutUtil.getUnitBlocker(phase)
-		if blocker ~= nil then
-			blocker:Destroy()
-		end
-	end
-end
-
-local function startBlockerMotion(phase: number)
-	stopBlockerMotion(phase, false)
-	local blocker = MapLayoutUtil.getUnitBlocker(phase)
-	if blocker == nil then
-		return
-	end
-
-	local startCFrames: { [BasePart]: CFrame } = {}
-	if blocker:IsA("BasePart") then
-		blocker.Anchored = true
-		startCFrames[blocker] = blocker.CFrame
-	end
-	for _, descendant in blocker:GetDescendants() do
-		if descendant:IsA("BasePart") then
-			descendant.Anchored = true
-			startCFrames[descendant] = descendant.CFrame
-		end
-	end
-
-	local motion: BlockerMotion = {
-		Root = blocker,
-		StartCFrames = startCFrames,
-		Traveled = 0,
-		Connection = nil,
-	}
-	blockerMotions[phase] = motion
-
-	local speed = IngameConstants.MapPhase.UnitBlockerSpeedStudsPerSec
-	local maxTravel = IngameConstants.MapPhase.UnitBlockerMaxTravelZ
-	motion.Connection = RunService.Heartbeat:Connect(function(deltaTime)
-		local current = blockerMotions[phase]
-		if current == nil or current.Root.Parent == nil then
-			stopBlockerMotion(phase, false)
-			return
-		end
-
-		current.Traveled += speed * deltaTime
-		if current.Traveled >= maxTravel then
-			stopBlockerMotion(phase, true)
-			PlacementGeometryUtil.invalidateCaches()
-			return
-		end
-
-		local offset = Vector3.new(0, 0, -current.Traveled)
-		for part, startCFrame in current.StartCFrames do
-			if part.Parent ~= nil then
-				part.CFrame = startCFrame + offset
-			end
-		end
-	end)
-end
-
 local function cancelPhaseSummonThreads(phase: number)
 	local threads = phaseSummonThreads[phase]
 	if threads == nil then
@@ -574,18 +538,23 @@ local function cancelPhaseSummonThreads(phase: number)
 	phaseSummonThreads[phase] = nil
 end
 
+local tryStartMapPhaseIfReady: (number) -> ()
+local registerOverlappingPhaseJoinPlayers: () -> ()
+local startMatchTimer: () -> ()
+
 local function clearPhase(phase: number)
 	cancelPhaseSummonThreads(phase)
 	removeSummonedUnitsForPhase(phase)
-	stopBlockerMotion(phase, true)
 	local frontWall = MapLayoutUtil.getFrontCenterWall(phase)
 	if frontWall ~= nil then
 		frontWall:Destroy()
 	end
 	CostManager.setRegen(false)
 	MovementService.bindWalkEnvironment(false)
-	PlacementGeometryUtil.invalidateCaches()
+	isMapPhaseActive = false
+	publishMapPhaseState()
 	print(`[InGameService] Phase {phase} cleared.`)
+	registerOverlappingPhaseJoinPlayers()
 end
 
 local function schedulePhaseSummons(phase: number)
@@ -608,32 +577,41 @@ local function schedulePhaseSummons(phase: number)
 	end
 end
 
-local function startMapPhase(phase: number)
+local function canStartMapPhase(phase: number): boolean
 	if not MapLayoutUtil.isValidPhase(phase) then
-		return
+		return false
 	end
 	if startedPhases[phase] then
-		return
+		return false
+	end
+	if not InGameService.IsMatchActive then
+		return false
 	end
 	if phase > 1 then
 		if not startedPhases[phase - 1] then
-			return
+			return false
 		end
 		for _, record in towerRecords do
 			if record.Phase == phase - 1
 				and record.TeamType == Enums.TeamType.Red
 				and record.BaseTowerType == Enums.BaseTowerType.MainTower
 			then
-				return
+				return false
 			end
 		end
 	end
-	if not InGameService.IsMatchActive then
+	return true
+end
+
+local function startMapPhase(phase: number)
+	if not canStartMapPhase(phase) then
 		return
 	end
 
 	startedPhases[phase] = true
 	currentMapPhase = phase
+	isMapPhaseActive = true
+	clearPhaseJoinPlayers(phase)
 	publishMapPhaseState()
 	if phase > 1 then
 		for previousPhase = 1, phase - 1 do
@@ -641,10 +619,74 @@ local function startMapPhase(phase: number)
 		end
 	end
 	CostManager.setRegen(true, getEnergyGetSecForPhase(phase))
-	revealUnitBlockerPart(phase)
-	startBlockerMotion(phase)
 	schedulePhaseSummons(phase)
+	if phase == 1 then
+		startMatchTimer()
+	end
 	print(`[InGameService] Phase {phase} started.`)
+end
+
+tryStartMapPhaseIfReady = function(phase: number)
+	if not canStartMapPhase(phase) then
+		return
+	end
+	if not haveAllPlayersJoinedPhase(phase) then
+		return
+	end
+	startMapPhase(phase)
+end
+
+local function registerPlayerForPhaseJoin(phase: number, player: Player)
+	if not MapLayoutUtil.isValidPhase(phase) then
+		return
+	end
+	local matchPhase = ensureMatchState():GetAttribute("MatchPhase")
+	if matchPhase ~= Enums.MatchPhase.Preparation and matchPhase ~= Enums.MatchPhase.Playing then
+		return
+	end
+	if startedPhases[phase] then
+		return
+	end
+	if player:GetAttribute("TeamType") ~= nil and player:GetAttribute("TeamType") ~= Enums.TeamType.Blue then
+		return
+	end
+
+	local joined = phaseJoinPlayers[phase]
+	if joined == nil then
+		joined = {}
+		phaseJoinPlayers[phase] = joined
+	end
+	if joined[player] then
+		return
+	end
+
+	joined[player] = true
+	local players = getPhaseJoinPlayers()
+	print(
+		`[InGameService] Phase {phase} join {countJoinedPlayers(phase, players)}/{#players} ({player.Name}).`
+	)
+	tryStartMapPhaseIfReady(phase)
+end
+
+registerOverlappingPhaseJoinPlayers = function()
+	for phase = 1, MapLayoutUtil.PHASE_COUNT do
+		local part = MapLayoutUtil.getPhaseStartPart(phase)
+		if part == nil then
+			continue
+		end
+		local value = MapLayoutUtil.getPhaseStartValue(part)
+		local targetPhase = if value ~= nil and MapLayoutUtil.isValidPhase(value) then value else phase
+		for _, other in Workspace:GetPartsInPart(part) do
+			local character = other:FindFirstAncestorOfClass("Model")
+			if character == nil then
+				continue
+			end
+			local player = Players:GetPlayerFromCharacter(character)
+			if player ~= nil then
+				registerPlayerForPhaseJoin(targetPhase, player)
+			end
+		end
+	end
 end
 
 local function bindPhaseStartTriggers()
@@ -653,29 +695,47 @@ local function bindPhaseStartTriggers()
 	end
 	table.clear(phaseStartConnections)
 
+	if not isPhaseJoinListenerRegistered then
+		isPhaseJoinListenerRegistered = true
+		Players.PlayerRemoving:Connect(function(player: Player)
+			for waitingPhase = 1, MapLayoutUtil.PHASE_COUNT do
+				local joined = phaseJoinPlayers[waitingPhase]
+				if joined ~= nil then
+					joined[player] = nil
+				end
+				tryStartMapPhaseIfReady(waitingPhase)
+			end
+		end)
+	end
+
 	for phase = 1, MapLayoutUtil.PHASE_COUNT do
 		local part = MapLayoutUtil.getPhaseStartPart(phase)
 		if part == nil then
 			continue
 		end
 		part.CanTouch = true
+		part.CanQuery = true
 		local connection = part.Touched:Connect(function(hit)
-			if not InGameService.IsMatchActive then
+			local matchPhase = ensureMatchState():GetAttribute("MatchPhase")
+			if matchPhase ~= Enums.MatchPhase.Preparation and matchPhase ~= Enums.MatchPhase.Playing then
 				return
 			end
 			local character = hit:FindFirstAncestorOfClass("Model")
 			if character == nil then
 				return
 			end
-			if Players:GetPlayerFromCharacter(character) == nil then
+			local player = Players:GetPlayerFromCharacter(character)
+			if player == nil then
 				return
 			end
 			local value = MapLayoutUtil.getPhaseStartValue(part)
 			local targetPhase = if value ~= nil and MapLayoutUtil.isValidPhase(value) then value else phase
-			startMapPhase(targetPhase)
+			registerPlayerForPhaseJoin(targetPhase, player)
 		end)
 		table.insert(phaseStartConnections, connection)
 	end
+
+	registerOverlappingPhaseJoinPlayers()
 end
 
 
@@ -906,8 +966,11 @@ local function countAliveTowers(teamType: TeamType): number
 end
 
 local function getMatchRemainingSeconds(): number
-	if matchStartClock <= 0 then
+	if not InGameService.IsMatchActive then
 		return 0
+	end
+	if matchStartClock <= 0 then
+		return Constants.Match.DurationSeconds
 	end
 
 	return math.max(0, Constants.Match.DurationSeconds - (os.clock() - matchStartClock))
@@ -1001,6 +1064,8 @@ local function endMatch(winner: TeamType?, reason: string)
 
 	safeCancelThread(matchTimerThread)
 	matchTimerThread = nil
+	isMatchTimerStarted = false
+	matchStartClock = 0
 
 	safeCancelThread(prepCountdownThread)
 	prepCountdownThread = nil
@@ -1015,7 +1080,6 @@ local function endMatch(winner: TeamType?, reason: string)
 
 	for phase = 1, MapLayoutUtil.PHASE_COUNT do
 		cancelPhaseSummonThreads(phase)
-		stopBlockerMotion(phase, false)
 	end
 	for _, connection in phaseStartConnections do
 		connection:Disconnect()
@@ -1024,6 +1088,8 @@ local function endMatch(winner: TeamType?, reason: string)
 
 	CostManager.stopMatch()
 	DeckManager.clearMatch()
+	isMapPhaseActive = false
+	publishMapPhaseState()
 	local matchState = ensureMatchState()
 	matchState:SetAttribute("MatchPhase", Enums.MatchPhase.Ended)
 	matchState:SetAttribute("Winner", winner or "")
@@ -1084,6 +1150,19 @@ local function evaluateTimeUp()
 	endMatch(Enums.TeamType.Red, "TimeUp: Blue defeated")
 end
 
+startMatchTimer = function()
+	if isMatchTimerStarted or not InGameService.IsMatchActive then
+		return
+	end
+
+	isMatchTimerStarted = true
+	matchStartClock = os.clock()
+	safeCancelThread(matchTimerThread)
+	matchTimerThread = task.delay(Constants.Match.DurationSeconds, evaluateTimeUp)
+	publishMatchState(InGameService.CurrentAreaId, true, Constants.Match.DurationSeconds)
+	print(`[InGameService] Match timer started. ({Constants.Match.DurationSeconds}s)`)
+end
+
 local function getInstanceWorldPosition(instance: Instance): Vector3
 	if instance:IsA("BasePart") then
 		return instance.Position
@@ -1102,6 +1181,105 @@ local function getUnitModelScale(unitType: number): number
 	return math.max(0.25, modelStats.Scale)
 end
 
+local function getTowerCFrame(towerObject: Instance): CFrame?
+	if towerObject:IsA("BasePart") then
+		return towerObject.CFrame
+	end
+	if towerObject:IsA("Model") then
+		return towerObject:GetPivot()
+	end
+	return nil
+end
+
+local function setTowerCFrame(towerObject: Instance, cframe: CFrame)
+	if towerObject:IsA("BasePart") then
+		towerObject.CFrame = cframe
+		return
+	end
+	if towerObject:IsA("Model") then
+		towerObject:PivotTo(cframe)
+	end
+end
+
+local function disableTowerCollision(towerObject: Instance)
+	local function disablePart(part: BasePart)
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanTouch = false
+		part.CanQuery = false
+	end
+
+	if towerObject:IsA("BasePart") then
+		disablePart(towerObject)
+		return
+	end
+
+	for _, descendant in towerObject:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			disablePart(descendant)
+		end
+	end
+end
+
+local function collapseDestroyedTower(towerObject: Instance)
+	if towerObject.Parent == nil then
+		return
+	end
+
+	local startCFrame = getTowerCFrame(towerObject)
+	if startCFrame == nil then
+		return
+	end
+
+	disableTowerCollision(towerObject)
+	local collapse = IngameConstants.TowerCollapse
+	local startY = startCFrame.Position.Y
+	local rotation = startCFrame - startCFrame.Position
+	local startClock = os.clock()
+
+	local connection: RBXScriptConnection? = nil
+	connection = RunService.Heartbeat:Connect(function()
+		if towerObject.Parent == nil then
+			if connection ~= nil then
+				connection:Disconnect()
+			end
+			return
+		end
+
+		local alpha = math.clamp((os.clock() - startClock) / collapse.DurationSeconds, 0, 1)
+		local eased = 1 - (1 - alpha) * (1 - alpha) * (1 - alpha)
+		local y = startY + (collapse.TargetY - startY) * eased
+		local fade = 1 - alpha
+		local wobble = alpha * collapse.ShakeCycles * math.pi * 2
+		local shake = collapse.ShakeStuds * fade
+		local shakeX = math.sin(wobble * 1.7) * shake
+		local shakeZ = math.cos(wobble * 1.25) * shake
+		local tilt = math.rad(8) * fade
+		local tiltCFrame = CFrame.Angles(
+			math.sin(wobble * 1.15) * tilt,
+			math.sin(wobble * 0.65) * tilt * 0.35,
+			math.cos(wobble * 1.4) * tilt
+		)
+
+		setTowerCFrame(
+			towerObject,
+			CFrame.new(startCFrame.Position.X + shakeX, y, startCFrame.Position.Z + shakeZ)
+				* rotation
+				* tiltCFrame
+		)
+
+		if alpha >= 1 then
+			if connection ~= nil then
+				connection:Disconnect()
+			end
+			setTowerCFrame(
+				towerObject,
+				CFrame.new(startCFrame.Position.X, collapse.TargetY, startCFrame.Position.Z) * rotation
+			)
+		end
+	end)
+end
+
 local function handleUnitRemoved(unit: UnitManager.SpawnedUnit)
 	unitSpawnPhases[unit.Id] = nil
 	local record = towerRecords[unit.Id]
@@ -1111,7 +1289,7 @@ local function handleUnitRemoved(unit: UnitManager.SpawnedUnit)
 
 	towerRecords[unit.Id] = nil
 
-	-- 타워 구조물 위치에서 공용 폭발 이펙트를 재생한 뒤 오브젝트를 제거합니다.
+	-- 타워 구조물 위치에서 공용 폭발 이펙트를 재생한 뒤, MainTower 는 무너져 내립니다.
 	local effectPosition = unit.Position
 	if record.TowerObject.Parent ~= nil then
 		effectPosition = getInstanceWorldPosition(record.TowerObject)
@@ -1122,7 +1300,18 @@ local function handleUnitRemoved(unit: UnitManager.SpawnedUnit)
 		getUnitModelScale(unit.UnitType)
 	)
 	if record.TowerObject.Parent ~= nil then
-		record.TowerObject:Destroy()
+		if record.BaseTowerType == Enums.BaseTowerType.MainTower then
+			disableTowerCollision(record.TowerObject)
+			local factionName = FACTION_FOLDER_NAMES[record.TeamType]
+			local visualTower = AreaVisualService.getPlacedTowerVisual(record.Phase, factionName)
+			if visualTower ~= nil then
+				collapseDestroyedTower(visualTower)
+			else
+				collapseDestroyedTower(record.TowerObject)
+			end
+		else
+			record.TowerObject:Destroy()
+		end
 	end
 
 	if not InGameService.IsMatchActive then
@@ -1224,19 +1413,13 @@ local function getSummonCount(unitId: number): number
 end
 
 local function spawnStageUnit(
-	areaId: number,
+	_areaId: number,
 	entry: AreaSummonData.AreaSummonEntry,
-	index: number,
+	_index: number,
 	phase: number,
 	shouldWaitForMap: boolean?
 )
-	local summonPositionType = entry.SummonPositionType
-	if summonPositionType == nil then
-		warn(`[InGameService] Stage unit summon #{index} in '{areaId}' is missing SummonPositionType.`)
-		return
-	end
-
-	local summonPart = getSummonPositionPart(phase, summonPositionType :: SummonPositionType, shouldWaitForMap)
+	local summonPart = getSummonPositionPart(phase, entry.TeamType, shouldWaitForMap)
 	if summonPart == nil then
 		return
 	end
@@ -1323,13 +1506,12 @@ local function startPlaying(areaId: number)
 	CombatService.setEnabled(true)
 	CombatService.start()
 
-	matchStartClock = os.clock()
 	CostManager.startMatch()
 	CostManager.setRegen(false)
 
-	matchTimerThread = task.delay(Constants.Match.DurationSeconds, evaluateTimeUp)
-	publishMatchState(areaId, true, Constants.Match.DurationSeconds)
+	publishMatchState(areaId, true)
 	startStatusLogging()
+	registerOverlappingPhaseJoinPlayers()
 
 	print(`[InGameService] Match playing. Stage: {areaId} ({Constants.Match.DurationSeconds}s)`)
 end
@@ -1353,12 +1535,15 @@ function InGameService.init(areaId: number, stage: number?)
 	table.clear(towerRecords)
 	table.clear(animationPreloadReadyPlayers)
 	table.clear(startedPhases)
+	clearPhaseJoinPlayers()
 	table.clear(delayedSummonEntries)
 	table.clear(unitSpawnPhases)
 	currentMapPhase = 0
+	isMapPhaseActive = false
+	isMatchTimerStarted = false
+	matchStartClock = 0
 	for phase = 1, MapLayoutUtil.PHASE_COUNT do
 		cancelPhaseSummonThreads(phase)
-		stopBlockerMotion(phase, false)
 	end
 	publishMapPhaseState()
 	CostManager.setRegen(false)
@@ -1474,11 +1659,7 @@ function InGameService.init(areaId: number, stage: number?)
 end
 
 function InGameService.getRemainingSeconds(): number
-	if not InGameService.IsMatchActive then
-		return 0
-	end
-
-	return math.max(0, Constants.Match.DurationSeconds - (os.clock() - matchStartClock))
+	return getMatchRemainingSeconds()
 end
 
 function InGameService.isMatchActive(): boolean

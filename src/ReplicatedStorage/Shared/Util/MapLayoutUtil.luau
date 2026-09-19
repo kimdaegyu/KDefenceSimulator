@@ -17,7 +17,10 @@ local MapLayoutUtil = {}
 MapLayoutUtil.MAP_NAME = "Map"
 MapLayoutUtil.PHASE_COUNT = 3
 MapLayoutUtil.PHASE_FOLDER_NAMES = { "Phase1", "Phase2", "Phase3" }
-MapLayoutUtil.SUMMON_POSITION_NAMES = { "Position1", "Position2", "Position3", "Position4", "Position5" }
+MapLayoutUtil.SUMMON_POSITION_NAMES = {
+	Enums.SummonPositionType.RedPosition,
+	Enums.SummonPositionType.BluePosition,
+}
 
 local VISUAL_FOLDER_NAME = "Visual"
 local GROUND_FOLDER_NAME = "Ground"
@@ -27,7 +30,6 @@ local BRIDGE_PART_NAME = "Bridge"
 local SIDE_FOLDER_NAME = "Side"
 local SUMMON_FOLDER_NAME = "SummonPosition"
 local PHASE_START_NAME = "PhaseStart"
-local UNIT_BLOCKER_NAME = "UnitBlocker"
 local FWALL_C_NAME = "FWall_C"
 local MATCH_STATE_NAME = "MatchState"
 
@@ -137,6 +139,13 @@ function MapLayoutUtil.getSummonFolder(phase: number, map: Instance?): Instance?
 	return phaseFolder:FindFirstChild(SUMMON_FOLDER_NAME)
 end
 
+function MapLayoutUtil.getSummonPositionName(teamType: Enums.TeamType): Enums.SummonPositionType
+	if teamType == Enums.TeamType.Red then
+		return Enums.SummonPositionType.RedPosition
+	end
+	return Enums.SummonPositionType.BluePosition
+end
+
 function MapLayoutUtil.getSummonPositionPart(
 	phase: number,
 	summonPositionType: Enums.SummonPositionType,
@@ -151,6 +160,14 @@ function MapLayoutUtil.getSummonPositionPart(
 		return part
 	end
 	return nil
+end
+
+function MapLayoutUtil.getTeamSummonPositionPart(
+	phase: number,
+	teamType: Enums.TeamType,
+	map: Instance?
+): BasePart?
+	return MapLayoutUtil.getSummonPositionPart(phase, MapLayoutUtil.getSummonPositionName(teamType), map)
 end
 
 function MapLayoutUtil.getGroundPart(phase: number, map: Instance?): BasePart?
@@ -239,37 +256,6 @@ function MapLayoutUtil.getPhaseStartValue(phaseStart: Instance): number?
 	return nil
 end
 
-function MapLayoutUtil.getUnitBlocker(phase: number, map: Instance?): Instance?
-	local phaseFolder = MapLayoutUtil.getPhaseFolder(phase, map)
-	if phaseFolder == nil then
-		return nil
-	end
-	local environment = phaseFolder:FindFirstChild(ENVIRONMENT_FOLDER_NAME)
-	if environment == nil then
-		return nil
-	end
-	return environment:FindFirstChild(UNIT_BLOCKER_NAME)
-end
-
-function MapLayoutUtil.collectUnitBlockerParts(map: Instance?): { BasePart }
-	local result: { BasePart } = {}
-	for phase = 1, MapLayoutUtil.PHASE_COUNT do
-		local blocker = MapLayoutUtil.getUnitBlocker(phase, map)
-		if blocker == nil then
-			continue
-		end
-		if blocker:IsA("BasePart") then
-			table.insert(result, blocker)
-		end
-		for _, descendant in blocker:GetDescendants() do
-			if descendant:IsA("BasePart") then
-				table.insert(result, descendant)
-			end
-		end
-	end
-	return result
-end
-
 function MapLayoutUtil.getFrontCenterWall(phase: number, map: Instance?): BasePart?
 	local phaseFolder = MapLayoutUtil.getPhaseFolder(phase, map)
 	if phaseFolder == nil then
@@ -326,6 +312,27 @@ function MapLayoutUtil.getCurrentMapPhase(): number
 		return math.floor(phase)
 	end
 	return 0
+end
+
+function MapLayoutUtil.isMapPhaseActive(): boolean
+	local matchState = MapLayoutUtil.getMatchState()
+	if matchState == nil then
+		return false
+	end
+	return matchState:GetAttribute("IsMapPhaseActive") == true
+end
+
+function MapLayoutUtil.getCameraLockPhase(): number?
+	if not MapLayoutUtil.isMapPhaseActive() then
+		return nil
+	end
+
+	local phase = MapLayoutUtil.getCurrentMapPhase()
+	if not MapLayoutUtil.isValidPhase(phase) then
+		return nil
+	end
+
+	return phase
 end
 
 function MapLayoutUtil.getPlacementPhases(): { number }

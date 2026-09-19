@@ -279,6 +279,34 @@ function AreaVisualService.clear()
 	end
 end
 
+function AreaVisualService.getPlacedTowerVisual(phase: number, factionName: string): Model?
+	local phaseName = MapLayoutUtil.getPhaseFolderName(phase)
+	if phaseName == nil then
+		return nil
+	end
+
+	local map = MapLayoutUtil.getMap()
+	if map == nil then
+		return nil
+	end
+
+	local visual = map:FindFirstChild(VISUAL_FOLDER_NAME)
+	if visual == nil then
+		return nil
+	end
+
+	local placed = visual:FindFirstChild(PLACED_FOLDER_NAME)
+	if placed == nil then
+		return nil
+	end
+
+	local instance = placed:FindFirstChild(`{phaseName}_{factionName}_{MAIN_TOWER_NAME}`)
+	if instance ~= nil and instance:IsA("Model") then
+		return instance
+	end
+	return nil
+end
+
 function AreaVisualService.apply(areaId: number)
 	local map = Workspace:FindFirstChild(MAP_NAME)
 	if map == nil then

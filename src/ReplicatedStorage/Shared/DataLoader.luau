@@ -374,7 +374,7 @@ local function parseOptionalSummonPositionType(value: string, rowId: string): En
 		return nil
 	end
 
-	return requireParsedEnum(Enums.parseSummonPositionType(trimmed), `[DataLoader] Invalid SummonPositionType in row '{rowId}': {value} (expected Position1 | Position2 | Position3 | Position4 | Position5)`) :: Enums.SummonPositionType
+	return requireParsedEnum(Enums.parseSummonPositionType(trimmed), `[DataLoader] Invalid SummonPositionType in row '{rowId}': {value} (expected RedPosition | BluePosition)`) :: Enums.SummonPositionType
 end
 
 function DataLoader.loadUnitRows(): { [number]: {

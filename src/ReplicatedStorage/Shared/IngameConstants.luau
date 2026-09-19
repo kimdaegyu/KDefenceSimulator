@@ -15,8 +15,20 @@ export type EnergyConstants = {
 
 export type MapPhaseConstants = {
 	Count: number,
-	UnitBlockerSpeedStudsPerSec: number,
-	UnitBlockerMaxTravelZ: number,
+}
+
+export type PhaseCameraConstants = {
+	FieldOfView: number,
+	CameraX: number,
+	CameraY: number,
+	FocusX: number,
+	FocusY: number,
+	-- Phase 가운데 X. 캐릭터 자동 이동 목표와 동일합니다.
+	CenterX: number,
+	-- Phase1, Phase2, Phase3 의 기준 Camera/Focus Z 이자 가운데 Z.
+	PhaseZ: { number },
+	-- 기준 Z 에서 이 거리 안에서는 카메라를 따라가지 않습니다.
+	DeadZone: number,
 }
 
 export type TeamYawDegrees = {
@@ -29,6 +41,13 @@ export type FlyConstants = {
 	Height: number,
 	-- 이동/대기 시 Orientation.X. 하늘에서 약간 아래를 내려 봅니다.
 	MovePitchDegrees: number,
+}
+
+export type TowerCollapseConstants = {
+	DurationSeconds: number,
+	TargetY: number,
+	ShakeStuds: number,
+	ShakeCycles: number,
 }
 
 export type VFXConstants = {
@@ -69,9 +88,18 @@ IngameConstants.Energy = {
 
 IngameConstants.MapPhase = {
 	Count = 3,
-	UnitBlockerSpeedStudsPerSec = 1,
-	UnitBlockerMaxTravelZ = 85,
 } :: MapPhaseConstants
+
+IngameConstants.PhaseCamera = {
+	FieldOfView = 72,
+	CameraX = -28,
+	CameraY = 25,
+	FocusX = -13,
+	FocusY = 15,
+	CenterX = 0,
+	PhaseZ = { 15, -187, -389 },
+	DeadZone = 15,
+} :: PhaseCameraConstants
 
 IngameConstants.TeamYawDegrees = {
 	Blue = 0,
@@ -87,6 +115,13 @@ IngameConstants.VFX = {
 	TowerDestroy = "TowerDestroy",
 	UnitDestroy = "UnitDestroy",
 } :: VFXConstants
+
+IngameConstants.TowerCollapse = {
+	DurationSeconds = 1,
+	TargetY = -4.0,
+	ShakeStuds = 1.25,
+	ShakeCycles = 12,
+} :: TowerCollapseConstants
 
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {

@@ -3,13 +3,19 @@
 	PlayerCharacterController (Client)
 	역할: 인게임에서 로컬 플레이어 캐릭터를 반투명하게 표시하고,
 	      강화된 느낌의 플라즈마 오라를 은은하게 흐르게 합니다.
+	      Phase 시작 시 가운데 위치까지 자동 이동합니다.
 ]]
 
 local Players = game:GetService("Players")
+local PathfindingService = game:GetService("PathfindingService")
+local ContextActionService = game:GetService("ContextActionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
+local Enums = require(Shared:WaitForChild("Enums"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local MapLayoutUtil = require(Shared:WaitForChild("Util"):WaitForChild("MapLayoutUtil"))
 local PLASMA_COLORS = ColorConstants.VFX.PlayerPlasma
 
 local PlayerCharacterController = {}
@@ -26,6 +32,20 @@ local isInitialized = false
 local isMatchActive = false
 local activeCharacter: Model? = nil
 local descendantConnection: RBXScriptConnection? = nil
+local phaseMoveToken = 0
+local lastPhaseMovePhase: number? = nil
+local savedJumpPower: number? = nil
+local savedJumpHeight: number? = nil
+local savedAutoJump: boolean? = nil
+local cancelPhaseMove = function() end
+
+local PHASE_MOVE_AGENT_RADIUS = 2
+local PHASE_MOVE_AGENT_HEIGHT = 5
+local PHASE_MOVE_ARRIVE_DISTANCE = 2.5
+local PHASE_MOVE_WAYPOINT_TIMEOUT = 8
+local PHASE_MOVE_TOTAL_TIMEOUT = 20
+local PHASE_MOVE_TOWER_PADDING = 2
+local PHASE_MOVE_SINK_ACTION = "PhaseEnterIgnoreMoveInput"
 
 local function getMatchState(): Folder?
 	local matchState = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
@@ -249,6 +269,7 @@ local function refreshCharacterAppearance()
 end
 
 local function onCharacterAdded(character: Model)
+	cancelPhaseMove()
 	clearCharacterBindings()
 	activeCharacter = character
 	refreshCharacterAppearance()
@@ -261,7 +282,316 @@ local function onCharacterAdded(character: Model)
 end
 
 local function onCharacterRemoving()
+	cancelPhaseMove()
 	clearCharacterBindings()
+end
+
+local function xzDistance(a: Vector3, b: Vector3): number
+	local dx = a.X - b.X
+	local dz = a.Z - b.Z
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+local function getHumanoid(character: Model): Humanoid?
+	return character:FindFirstChildOfClass("Humanoid")
+end
+
+local function getRootPart(character: Model): BasePart?
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root ~= nil and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function setDefaultControlsEnabled(isEnabled: boolean)
+	local playerScripts = player:FindFirstChild("PlayerScripts")
+	if playerScripts == nil then
+		return
+	end
+
+	local moduleScript = playerScripts:FindFirstChild("PlayerModule")
+	if moduleScript == nil or not moduleScript:IsA("ModuleScript") then
+		return
+	end
+
+	pcall(function()
+		local playerModule = require(moduleScript)
+		local controls = playerModule:GetControls()
+		if isEnabled then
+			controls:Enable()
+		else
+			controls:Disable()
+		end
+	end)
+end
+
+local function sinkMoveInput(_actionName: string, _inputState: Enum.UserInputState, _inputObject: InputObject): Enum.ContextActionResult
+	return Enum.ContextActionResult.Sink
+end
+
+local function setMoveInputIgnored(isIgnored: boolean)
+	ContextActionService:UnbindAction(PHASE_MOVE_SINK_ACTION)
+	if not isIgnored then
+		return
+	end
+
+	ContextActionService:BindActionAtPriority(
+		PHASE_MOVE_SINK_ACTION,
+		sinkMoveInput,
+		false,
+		Enum.ContextActionPriority.High.Value,
+		Enum.PlayerActions.CharacterForward,
+		Enum.PlayerActions.CharacterBackward,
+		Enum.PlayerActions.CharacterLeft,
+		Enum.PlayerActions.CharacterRight,
+		Enum.PlayerActions.CharacterJump
+	)
+end
+
+local function restoreMovementInput()
+	setMoveInputIgnored(false)
+	setDefaultControlsEnabled(true)
+
+	local character = activeCharacter
+	local humanoid = if character ~= nil then getHumanoid(character) else nil
+	if humanoid ~= nil then
+		if savedJumpPower ~= nil then
+			humanoid.JumpPower = savedJumpPower
+		end
+		if savedJumpHeight ~= nil then
+			humanoid.JumpHeight = savedJumpHeight
+		end
+		if savedAutoJump ~= nil then
+			humanoid.AutoJumpEnabled = savedAutoJump
+		end
+	end
+	savedJumpPower = nil
+	savedJumpHeight = nil
+	savedAutoJump = nil
+end
+
+local function lockMovementInput(humanoid: Humanoid)
+	if savedJumpPower == nil then
+		savedJumpPower = humanoid.JumpPower
+		humanoid.JumpPower = 0
+	end
+	if savedJumpHeight == nil then
+		savedJumpHeight = humanoid.JumpHeight
+		humanoid.JumpHeight = 0
+	end
+	if savedAutoJump == nil then
+		savedAutoJump = humanoid.AutoJumpEnabled
+		humanoid.AutoJumpEnabled = false
+	end
+	humanoid.Jump = false
+	setDefaultControlsEnabled(false)
+	setMoveInputIgnored(true)
+end
+
+cancelPhaseMove = function()
+	phaseMoveToken += 1
+	local character = activeCharacter
+	local humanoid = if character ~= nil then getHumanoid(character) else nil
+	if humanoid ~= nil then
+		humanoid:Move(Vector3.zero, true)
+	end
+	restoreMovementInput()
+end
+
+local function getBlueTowerClearance(phase: number): (Vector3?, number)
+	local tower = MapLayoutUtil.getTower(phase, Enums.TeamType.Blue)
+	if tower == nil then
+		return nil, 0
+	end
+
+	local position: Vector3
+	local size: Vector3
+	if tower:IsA("BasePart") then
+		position = tower.Position
+		size = tower.Size
+	else
+		local boundsCFrame, boundsSize = (tower :: Model):GetBoundingBox()
+		position = boundsCFrame.Position
+		size = boundsSize
+	end
+
+	local radius = math.max(size.X, size.Z) * 0.5
+	return position, radius + PHASE_MOVE_AGENT_RADIUS + PHASE_MOVE_TOWER_PADDING
+end
+
+local function segmentPassesNearPoint(from: Vector3, to: Vector3, point: Vector3, radius: number): boolean
+	local ab = Vector3.new(to.X - from.X, 0, to.Z - from.Z)
+	local ap = Vector3.new(point.X - from.X, 0, point.Z - from.Z)
+	local lengthSq = ab.X * ab.X + ab.Z * ab.Z
+	if lengthSq < 1e-4 then
+		return xzDistance(from, point) < radius
+	end
+
+	local t = math.clamp((ap.X * ab.X + ap.Z * ab.Z) / lengthSq, 0, 1)
+	local closest = Vector3.new(from.X + ab.X * t, 0, from.Z + ab.Z * t)
+	return xzDistance(closest, Vector3.new(point.X, 0, point.Z)) < radius
+end
+
+local function computePathPoints(from: Vector3, to: Vector3): { Vector3 }?
+	local path = PathfindingService:CreatePath({
+		AgentRadius = PHASE_MOVE_AGENT_RADIUS,
+		AgentHeight = PHASE_MOVE_AGENT_HEIGHT,
+		AgentCanJump = false,
+		WaypointSpacing = 4,
+	})
+	local ok = pcall(function()
+		path:ComputeAsync(from, to)
+	end)
+	if not ok or path.Status ~= Enum.PathStatus.Success then
+		return nil
+	end
+
+	local points: { Vector3 } = {}
+	for _, waypoint in path:GetWaypoints() do
+		table.insert(points, waypoint.Position)
+	end
+	if #points == 0 then
+		return nil
+	end
+	return points
+end
+
+local function appendPoints(target: { Vector3 }, source: { Vector3 })
+	for _, point in source do
+		table.insert(target, point)
+	end
+end
+
+local function buildPhaseMoveWaypoints(start: Vector3, destination: Vector3, phase: number): { Vector3 }
+	local towerPosition, clearance = getBlueTowerClearance(phase)
+	local needsDetour = false
+	if towerPosition ~= nil and clearance > 0 then
+		needsDetour = segmentPassesNearPoint(start, destination, towerPosition, clearance)
+	end
+
+	if not needsDetour then
+		local direct = computePathPoints(start, destination)
+		if direct ~= nil then
+			return direct
+		end
+		return { destination }
+	end
+
+	local tower = towerPosition :: Vector3
+	local side = if start.X >= tower.X then 1 else -1
+	local around = Vector3.new(tower.X + side * clearance, start.Y, tower.Z)
+	local waypoints: { Vector3 } = {}
+	local first = computePathPoints(start, around)
+	if first ~= nil then
+		appendPoints(waypoints, first)
+	else
+		table.insert(waypoints, around)
+	end
+
+	local secondFrom = if #waypoints > 0 then waypoints[#waypoints] else around
+	local second = computePathPoints(secondFrom, destination)
+	if second ~= nil then
+		appendPoints(waypoints, second)
+	else
+		table.insert(waypoints, destination)
+	end
+
+	if #waypoints == 0 then
+		return { destination }
+	end
+	return waypoints
+end
+
+local function waitForMoveTo(humanoid: Humanoid, token: number): boolean
+	local finished = false
+	local connection = humanoid.MoveToFinished:Connect(function()
+		finished = true
+	end)
+	local deadline = os.clock() + PHASE_MOVE_WAYPOINT_TIMEOUT
+	while not finished and os.clock() < deadline and token == phaseMoveToken do
+		task.wait()
+	end
+	connection:Disconnect()
+	return token == phaseMoveToken
+end
+
+local function walkToPhaseCenter(phase: number)
+	local character = activeCharacter
+	if character == nil then
+		character = player.Character
+	end
+	if character == nil then
+		return
+	end
+
+	local humanoid = getHumanoid(character)
+	local root = getRootPart(character)
+	local destZ = IngameConstants.PhaseCamera.PhaseZ[phase]
+	if humanoid == nil or root == nil or destZ == nil then
+		return
+	end
+
+	local destination = Vector3.new(IngameConstants.PhaseCamera.CenterX, root.Position.Y, destZ)
+	if xzDistance(root.Position, destination) <= PHASE_MOVE_ARRIVE_DISTANCE then
+		return
+	end
+
+	phaseMoveToken += 1
+	local token = phaseMoveToken
+	lockMovementInput(humanoid)
+
+	local waypoints = buildPhaseMoveWaypoints(root.Position, destination, phase)
+	local startedAt = os.clock()
+	for _, waypoint in waypoints do
+		if token ~= phaseMoveToken then
+			return
+		end
+		if os.clock() - startedAt >= PHASE_MOVE_TOTAL_TIMEOUT then
+			break
+		end
+		if xzDistance(root.Position, destination) <= PHASE_MOVE_ARRIVE_DISTANCE then
+			break
+		end
+
+		humanoid:MoveTo(Vector3.new(waypoint.X, root.Position.Y, waypoint.Z))
+		if not waitForMoveTo(humanoid, token) then
+			return
+		end
+	end
+
+	if token ~= phaseMoveToken then
+		return
+	end
+
+	if xzDistance(root.Position, destination) > PHASE_MOVE_ARRIVE_DISTANCE then
+		humanoid:MoveTo(destination)
+		if not waitForMoveTo(humanoid, token) then
+			return
+		end
+	end
+
+	if token == phaseMoveToken then
+		humanoid:Move(Vector3.zero, true)
+		restoreMovementInput()
+	end
+end
+
+local function syncPhaseEnterMove()
+	local phase = MapLayoutUtil.getCameraLockPhase()
+	if phase == nil then
+		lastPhaseMovePhase = nil
+		cancelPhaseMove()
+		return
+	end
+	if lastPhaseMovePhase == phase then
+		return
+	end
+
+	lastPhaseMovePhase = phase
+	task.spawn(function()
+		walkToPhaseCenter(phase)
+	end)
 end
 
 local function bindMatchState()
@@ -275,11 +605,18 @@ local function bindMatchState()
 
 	isMatchActive = readInGame()
 	refreshCharacterAppearance()
+	syncPhaseEnterMove()
 
 	matchState:GetAttributeChangedSignal("MatchPhase"):Connect(function()
 		isMatchActive = readInGame()
 		refreshCharacterAppearance()
+		if not isMatchActive then
+			lastPhaseMovePhase = nil
+			cancelPhaseMove()
+		end
 	end)
+	matchState:GetAttributeChangedSignal("CurrentMapPhase"):Connect(syncPhaseEnterMove)
+	matchState:GetAttributeChangedSignal("IsMapPhaseActive"):Connect(syncPhaseEnterMove)
 end
 
 function PlayerCharacterController.init()

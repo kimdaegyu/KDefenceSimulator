@@ -17,6 +17,7 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
+local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
@@ -81,14 +82,16 @@ function PlacementManager.init()
 	requestRemote.OnServerEvent:Connect(function(
 		player: Player,
 		unitIdValue: unknown,
-		positionValue: unknown,
-		deckIndexValue: unknown
+		secondValue: unknown,
+		thirdValue: unknown
 	)
-		if typeof(unitIdValue) ~= "number" or typeof(positionValue) ~= "Vector3" then
+		if typeof(unitIdValue) ~= "number" or unitIdValue ~= math.floor(unitIdValue) then
 			return
 		end
-		if unitIdValue ~= math.floor(unitIdValue) then
-			return
+
+		local deckIndexValue = secondValue
+		if typeof(secondValue) == "Vector3" then
+			deckIndexValue = thirdValue
 		end
 		if typeof(deckIndexValue) ~= "number" or deckIndexValue ~= math.floor(deckIndexValue) then
 			return
@@ -101,7 +104,7 @@ function PlacementManager.init()
 		end
 		lastRequestAt[player] = now
 
-		PlacementManager.requestPlacement(player, unitIdValue, positionValue, nil, math.floor(deckIndexValue))
+		PlacementManager.requestPlacement(player, unitIdValue, math.floor(deckIndexValue))
 	end)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
@@ -109,7 +112,7 @@ function PlacementManager.init()
 	end)
 end
 
-function PlacementManager.canPlace(player: Player, unitId: number, position: Vector3): boolean
+function PlacementManager.canPlace(player: Player, unitId: number): boolean
 	local stats = UnitData.getUnit(unitId)
 	if stats == nil then
 		return false
@@ -120,38 +123,39 @@ function PlacementManager.canPlace(player: Player, unitId: number, position: Vec
 	if not InGameService.isPlacementAllowed() or player:GetAttribute("TeamType") ~= Enums.TeamType.Blue then
 		return false
 	end
-	if not PlacementGeometryUtil.isFinitePosition(position) then
-		return false
-	end
 
 	if not CostManager.canAfford(player, stats.ReqEnergy) then
-		return false
-	end
-
-	if not PlacementGeometryUtil.isPlacementValid(unitId, position) then
 		return false
 	end
 
 	return true
 end
 
+local function getBlueSummonPosition(): Vector3?
+	local phase = InGameService.getActiveMapPhase()
+	local summonPart = MapLayoutUtil.getTeamSummonPositionPart(phase, Enums.TeamType.Blue)
+	if summonPart == nil then
+		return nil
+	end
+	return Vector3.new(summonPart.Position.X, SUMMON_HEIGHT, summonPart.Position.Z)
+end
+
 function PlacementManager.requestPlacement(
 	player: Player,
 	unitId: number,
-	position: Vector3,
-	teamType: Enums.TeamType?,
-	deckIndex: number?
+	deckIndex: number,
+	teamType: Enums.TeamType?
 ): PlacementRequestResult?
-	if not PlacementGeometryUtil.isFinitePosition(position) then
+	if not DeckManager.validateHandUnit(player, deckIndex, unitId) then
 		return nil
 	end
 
-	if deckIndex == nil or not DeckManager.validateHandUnit(player, deckIndex, unitId) then
+	if not PlacementManager.canPlace(player, unitId) then
 		return nil
 	end
 
-	local placementPosition = Vector3.new(position.X, SUMMON_HEIGHT, position.Z)
-	if not PlacementManager.canPlace(player, unitId, placementPosition) then
+	local placementPosition = getBlueSummonPosition()
+	if placementPosition == nil or not PlacementGeometryUtil.isFinitePosition(placementPosition) then
 		return nil
 	end
 

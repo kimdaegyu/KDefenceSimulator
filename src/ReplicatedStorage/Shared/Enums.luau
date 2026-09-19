@@ -10,7 +10,7 @@ export type MoveType = "Base" | "Fix" | "Walk" | "Fly" | "Fire"
 export type TeamType = "Blue" | "Red"
 export type UnitState = "Idle" | "Moving" | "Attacking" | "Dead" | "Stunned"
 export type BaseTowerType = "MainTower" | "Unit" | "NormalTower"
-export type SummonPositionType = "Position1" | "Position2" | "Position3" | "Position4" | "Position5"
+export type SummonPositionType = "RedPosition" | "BluePosition"
 export type RangeType = "Melee" | "Ranged"
 export type DamageType = "Single" | "Multi"
 export type Grade = "Common" | "Rare" | "Epic" | "Legendary" | "Champion"
@@ -60,13 +60,10 @@ Enums.BaseTowerType = {
 	NormalTower = "NormalTower" :: BaseTowerType, -- 인게임 시작 후 배치되는 타워
 }
 
--- 소환 위치 타입: Phase 별 Position1~5
+-- 소환 위치 타입: Phase 별 팀 Position
 Enums.SummonPositionType = {
-	Position1 = "Position1" :: SummonPositionType,
-	Position2 = "Position2" :: SummonPositionType,
-	Position3 = "Position3" :: SummonPositionType,
-	Position4 = "Position4" :: SummonPositionType,
-	Position5 = "Position5" :: SummonPositionType,
+	RedPosition = "RedPosition" :: SummonPositionType,
+	BluePosition = "BluePosition" :: SummonPositionType,
 }
 
 -- 사거리 타입: 근거리 / 원거리
@@ -160,11 +157,8 @@ local VALID_BASE_TOWER_TYPES: { [string]: BaseTowerType } = {
 }
 
 local VALID_SUMMON_POSITION_TYPES: { [string]: SummonPositionType } = {
-	Position1 = "Position1",
-	Position2 = "Position2",
-	Position3 = "Position3",
-	Position4 = "Position4",
-	Position5 = "Position5",
+	RedPosition = "RedPosition",
+	BluePosition = "BluePosition",
 }
 
 local VALID_RANGE_TYPES: { [string]: RangeType } = {

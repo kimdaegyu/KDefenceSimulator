@@ -44,6 +44,7 @@ local lastDisplayedSecond: number? = nil
 local hasShownMatchHud = false
 local isMatchResultPlaying = false
 local isMatchInputLocked = false
+local lastCameraResetEnabled: boolean? = nil
 local kickoffGeneration = 0
 local cardPressedListeners: { (index: number, input: InputObject) -> () } = {}
 local matchInputLockedListeners: { () -> () } = {}
@@ -147,7 +148,10 @@ local function getRemainingSeconds(): number?
 	end
 
 	local matchEndUnix = matchState:GetAttribute("MatchEndUnix")
-	if typeof(matchEndUnix) ~= "number" then
+	if typeof(matchEndUnix) ~= "number" or matchEndUnix <= 0 then
+		if matchState:GetAttribute("IsMatchActive") == true then
+			return Constants.Match.DurationSeconds
+		end
 		return nil
 	end
 
@@ -222,6 +226,20 @@ local function getPrepStartUnix(): number?
 	end
 
 	return startUnix
+end
+
+local function syncPhaseCameraResetButton()
+	local currentHud = hud
+	if currentHud == nil then
+		return
+	end
+
+	local isEnabled = not CameraController.isPhaseLocked()
+	if lastCameraResetEnabled == isEnabled then
+		return
+	end
+	lastCameraResetEnabled = isEnabled
+	currentHud.setCameraResetEnabled(isEnabled)
 end
 
 local function isAnimPreloadReady(): boolean
@@ -553,6 +571,8 @@ function UIController.init()
 
 	local created = HudBuilder.create(playerGui)
 	hud = created
+	lastCameraResetEnabled = nil
+	syncPhaseCameraResetButton()
 	syncDeckFromAttributes(player)
 	bindDeckAttributes(player)
 
@@ -565,7 +585,7 @@ function UIController.init()
 		UIController.pressCard(index, input)
 	end)
 	created.onCameraResetActivated(function()
-		if isMatchInputLocked then
+		if isMatchInputLocked or CameraController.isPhaseLocked() then
 			return
 		end
 
@@ -601,6 +621,7 @@ function UIController.init()
 
 		refreshStage(player)
 		refreshTimer()
+		syncPhaseCameraResetButton()
 		if getMatchPhase() == Enums.MatchPhase.Preparation then
 			beginKickoffSequence(player)
 		end
@@ -653,9 +674,14 @@ function UIController.init()
 			lastDisplayedSecond = nil
 			refreshTimer()
 		end)
+		matchState:GetAttributeChangedSignal("CurrentMapPhase"):Connect(syncPhaseCameraResetButton)
+		matchState:GetAttributeChangedSignal("IsMapPhaseActive"):Connect(syncPhaseCameraResetButton)
 	end)
 
-	RunService.Heartbeat:Connect(refreshTimer)
+	RunService.Heartbeat:Connect(function()
+		refreshTimer()
+		syncPhaseCameraResetButton()
+	end)
 end
 
 function UIController.setSelectedUnit(unitId: number)

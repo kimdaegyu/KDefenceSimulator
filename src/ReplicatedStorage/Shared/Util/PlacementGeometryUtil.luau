@@ -31,8 +31,6 @@ local CORRECT_SEARCH_STEP = 1.0
 local CORRECT_SEARCH_MAX = 48
 local CORRECT_SEARCH_RAYS = 32
 local CORRECT_CACHE_EPSILON_SQ = 0.25
-local UNIT_BLOCKER_FORBIDDEN_EXTENT_Z = 200
-local UNIT_BLOCKER_FORBIDDEN_WIDTH = 120
 local MESH_PROBE_VERTICAL_SIZE = 24
 local MESH_RAY_SAMPLES = 16
 local GROUND_RAY_ORIGIN_Y = 200
@@ -258,45 +256,11 @@ local function addTowerZones(result: { ZoneBox }, map: Instance)
 	end
 end
 
-local function appendUnitBlockerZones(result: { ZoneBox }, map: Instance)
-	for phase = 1, MapLayoutUtil.PHASE_COUNT do
-		local blocker = MapLayoutUtil.getUnitBlocker(phase, map)
-		if blocker == nil then
-			continue
-		end
-
-		local sourcePart: BasePart? = nil
-		if blocker:IsA("BasePart") then
-			sourcePart = blocker
-		else
-			sourcePart = blocker:FindFirstChildWhichIsA("BasePart", true)
-		end
-		if sourcePart == nil then
-			continue
-		end
-
-		-- UnitBlocker 의 -Z 쪽(Red 진영) 소환을 막습니다. 벽이 뒤로 이동하면 금지 영역도 같이 줄어듭니다.
-		local extentZ = UNIT_BLOCKER_FORBIDDEN_EXTENT_Z
-		local width = math.max(sourcePart.Size.X, UNIT_BLOCKER_FORBIDDEN_WIDTH)
-		table.insert(result, {
-			CFrame = CFrame.new(sourcePart.Position.X, sourcePart.Position.Y, sourcePart.Position.Z - extentZ * 0.5),
-			Size = Vector3.new(width, math.max(sourcePart.Size.Y, 40), extentZ),
-			Radius = nil,
-			Part = nil,
-		})
-	end
-end
-
 local function getForbiddenZones(_mode: string?, _moveType: Enums.MoveType): { ZoneBox }
 	local cacheKey = "static"
 	local cached = cachedForbiddenZones
 	if cachedForbiddenKey == cacheKey and cached ~= nil and areCachedZonesValid(cached) then
-		local live = table.clone(cached)
-		local map = getMap()
-		if map ~= nil then
-			appendUnitBlockerZones(live, map)
-		end
-		return live
+		return cached
 	end
 
 	local result: { ZoneBox } = {}
@@ -310,10 +274,7 @@ local function getForbiddenZones(_mode: string?, _moveType: Enums.MoveType): { Z
 
 	cachedForbiddenKey = cacheKey
 	cachedForbiddenZones = result
-
-	local live = table.clone(result)
-	appendUnitBlockerZones(live, map)
-	return live
+	return result
 end
 
 local function componentOnAxis(position: Vector3, axis: string): number

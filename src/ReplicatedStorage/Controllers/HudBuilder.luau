@@ -84,6 +84,7 @@ export type BattleHud = {
 	setBottomUiVisible: (boolean) -> (),
 	setTopRightUiVisible: (boolean) -> (),
 	setInputEnabled: (boolean) -> (),
+	setCameraResetEnabled: (boolean) -> (),
 	setStageName: (string) -> (),
 	setRemainingSeconds: (number) -> (),
 	setEnergy: (current: number, maxEnergy: number) -> (),
@@ -972,6 +973,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local bottomUiVisible = true
 	local topRightUiVisible = true
 	local inputEnabled = true
+	local cameraResetEnabled = true
 	local timerVisibleByMatch = false
 
 	local function refreshEnergyFill()
@@ -994,11 +996,32 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		cameraResetButton.Visible = bottomUiVisible
 	end
 
+	local function refreshCameraResetAppearance()
+		local isEnabled = inputEnabled and cameraResetEnabled
+		cameraResetButton.Active = isEnabled
+		cameraResetButton.AutoButtonColor = isEnabled
+		cameraResetButton.BackgroundTransparency = if isEnabled then PANEL_BACKGROUND_TRANSPARENCY else 0.62
+		local iconTransparency = if isEnabled then 0 else 0.45
+		local cameraIcon = cameraResetButton:FindFirstChild("CameraIcon")
+		if cameraIcon == nil then
+			return
+		end
+		for _, descendant in cameraIcon:GetDescendants() do
+			if descendant:IsA("GuiObject") then
+				if descendant.Name == "Lens" then
+					descendant.BackgroundTransparency = if isEnabled then 0 else 0.45
+				else
+					descendant.BackgroundTransparency = iconTransparency
+				end
+			end
+		end
+	end
+
 	local function refreshInputEnabled()
 		for _, card in cards do
 			card.Button.Active = inputEnabled
 		end
-		cameraResetButton.Active = inputEnabled
+		refreshCameraResetAppearance()
 	end
 
 	local function refreshSelection()
@@ -1054,7 +1077,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	end
 
 	cameraResetButton.Activated:Connect(function()
-		if not inputEnabled then
+		if not inputEnabled or not cameraResetEnabled then
 			return
 		end
 
@@ -1085,6 +1108,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		setInputEnabled = function(isEnabled: boolean)
 			inputEnabled = isEnabled
 			refreshInputEnabled()
+		end,
+		setCameraResetEnabled = function(isEnabled: boolean)
+			cameraResetEnabled = isEnabled
+			refreshCameraResetAppearance()
 		end,
 		setStageName = function(name: string)
 			timerStageTitle = string.gsub(name, "[\r\n]+", " ")
