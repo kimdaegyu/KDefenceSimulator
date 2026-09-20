@@ -12,7 +12,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
-local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
+local CombatVFXUtil = require(Util:WaitForChild("CombatVFXUtil"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
 local ProjectileData = require(Data:WaitForChild("ProjectileData"))
@@ -34,7 +34,6 @@ type ActiveVisual = {
 	TargetNetId: number?,
 	InitialLook: CFrame,
 	SpinRadians: number,
-	ImpactVfxKey: string?,
 	FacingOffset: CFrame,
 }
 
@@ -53,6 +52,8 @@ local pools: { [ProjectileEnums.ProjectileShapeType]: { BasePart } } = {
 	None = {},
 }
 local renderConnection: RBXScriptConnection? = nil
+local remoteConnection: RBXScriptConnection? = nil
+local fading: { { Part: BasePart, ShapeType: ProjectileEnums.ProjectileShapeType, EndTime: number } } = {}
 local folder: Folder? = nil
 local missingAssetWarned: { [string]: boolean } = {}
 local missingUnitWarned: { [string]: boolean } = {}
@@ -93,22 +94,6 @@ local function configurePart(part: BasePart)
 end
 
 local function applyElementStyle(part: BasePart, stats: ProjectileData.ProjectileStats, visualScale: number)
-	local colors = ColorConstants.VFX.Projectile
-	local color = colors.Default
-	local element = stats.ElementType
-	if element == ProjectileEnums.ElementType.Normal then
-		color = colors.Normal
-	elseif element == ProjectileEnums.ElementType.Poison then
-		color = colors.Poison
-	elseif element == ProjectileEnums.ElementType.Fire then
-		color = colors.Fire
-	elseif element == ProjectileEnums.ElementType.Ice then
-		color = colors.Ice
-	elseif element == ProjectileEnums.ElementType.Dark then
-		color = colors.Dark
-	end
-
-	part.Color = color
 	local scale = math.max(0.01, visualScale)
 	if part:GetAttribute("BaseSizeX") == nil then
 		part:SetAttribute("BaseSizeX", part.Size.X)
@@ -121,18 +106,7 @@ local function applyElementStyle(part: BasePart, stats: ProjectileData.Projectil
 		(part:GetAttribute("BaseSizeZ") :: number) * scale
 	)
 
-	local trail = part:FindFirstChildWhichIsA("Trail")
-	if trail ~= nil then
-		local enabled = stats.TrailStyle ~= ProjectileEnums.TrailStyle.None
-		trail.Enabled = enabled
-		if enabled then
-			trail.Color = ColorSequence.new(color)
-			trail.LightEmission = if stats.TrailStyle == ProjectileEnums.TrailStyle.Glow then 0.9 else 0.4
-			trail.Lifetime = IngameConstants.Projectile.TrailLifetime
-			trail.MaxLength = IngameConstants.Projectile.TrailMaxLength
-			trail:Clear()
-		end
-	end
+	CombatVFXUtil.applyProjectile(part, stats.ElementType, scale)
 end
 
 local function createFromTemplate(shapeType: ProjectileEnums.ProjectileShapeType): BasePart?
@@ -202,10 +176,11 @@ local function getFacingOffset(part: BasePart, shapeType: ProjectileEnums.Projec
 end
 
 local function releasePart(shapeType: ProjectileEnums.ProjectileShapeType, part: BasePart)
+	CombatVFXUtil.stopProjectile(part, true)
 	clearTrail(part)
 	part.Transparency = 1
 	part.CFrame = CFrame.new(0, -1000, 0)
-	table.insert(pools[shapeType], part)
+	if #pools[shapeType] < 128 then table.insert(pools[shapeType], part) else part:Destroy() end
 end
 
 local function lookAtOrIdentity(origin: Vector3, goal: Vector3): CFrame
@@ -292,13 +267,10 @@ local function retireVisual(index: number)
 		return
 	end
 
-	if visual.ImpactVfxKey ~= nil then
-		local VFXController = require(script.Parent:WaitForChild("VFXController"))
-		VFXController.playAtPosition(visual.ImpactVfxKey, visual.Position)
-	end
-
 	activeById[visual.InstanceId] = nil
-	releasePart(visual.ShapeType, visual.Part)
+	local lifetime = CombatVFXUtil.stopProjectile(visual.Part)
+	table.insert(fading, { Part = visual.Part, ShapeType = visual.ShapeType,
+		EndTime = Workspace:GetServerTimeNow() + lifetime })
 	local last = active[#active]
 	active[index] = last
 	active[#active] = nil
@@ -357,11 +329,11 @@ local function spawnVisual(payload: { [string]: any })
 		visualScale = payload.Scale
 	end
 
-	applyElementStyle(part, stats, visualScale)
 	configurePart(part)
 	part.Name = instanceId
 	local facingOffset = getFacingOffset(part, stats.ShapeType)
 	part.CFrame = lookAtOrIdentity(startPosition, fallbackGoal) * facingOffset
+	applyElementStyle(part, stats, visualScale)
 
 	local targetNetId = if typeof(payload.TargetNetId) == "number" then payload.TargetNetId else nil
 	if targetNetId ~= nil and findUnitModel(targetNetId) == nil then
@@ -386,7 +358,6 @@ local function spawnVisual(payload: { [string]: any })
 		TargetNetId = targetNetId,
 		InitialLook = lookAtOrIdentity(startPosition, fallbackGoal),
 		SpinRadians = 0,
-		ImpactVfxKey = stats.ImpactVfxKey,
 		FacingOffset = facingOffset,
 	}
 	table.insert(active, visual)
@@ -403,11 +374,18 @@ local function despawnVisual(instanceId: string)
 end
 
 local function onRenderStepped(deltaTime: number)
+	local now = Workspace:GetServerTimeNow()
+	for i = #fading, 1, -1 do
+		local visual = fading[i]
+		if now >= visual.EndTime then
+			releasePart(visual.ShapeType, visual.Part)
+			table.remove(fading, i)
+		end
+	end
 	if #active == 0 then
 		return
 	end
 
-	local now = Workspace:GetServerTimeNow()
 	local parts: { BasePart } = {}
 	local cframes: { CFrame } = {}
 	local index = 1
@@ -469,8 +447,9 @@ local function onRenderStepped(deltaTime: number)
 end
 
 function ProjectileVisualController.init()
+	if remoteConnection ~= nil then return end
 	getFolder()
-	ProjectileRemote.connectClient(function(payload: any)
+	remoteConnection = ProjectileRemote.connectClient(function(payload: any)
 		if typeof(payload) ~= "table" then
 			return
 		end
@@ -478,12 +457,40 @@ function ProjectileVisualController.init()
 			spawnVisual(payload)
 		elseif payload.Action == "Despawn" and typeof(payload.InstanceId) == "string" then
 			despawnVisual(payload.InstanceId)
+		elseif payload.Action == "Clear" then
+			ProjectileVisualController.clear()
 		end
 	end)
 
 	if renderConnection == nil then
 		renderConnection = RunService.RenderStepped:Connect(onRenderStepped)
 	end
+end
+
+function ProjectileVisualController.clear()
+	for _, visual in active do
+		CombatVFXUtil.stopProjectile(visual.Part, true)
+		visual.Part:Destroy()
+	end
+	for _, visual in fading do
+		CombatVFXUtil.stopProjectile(visual.Part, true)
+		visual.Part:Destroy()
+	end
+	for _, pool in pools do
+		for _, part in pool do part:Destroy() end
+		table.clear(pool)
+	end
+	table.clear(active)
+	table.clear(activeById)
+	table.clear(fading)
+	table.clear(missingUnitWarned)
+end
+
+function ProjectileVisualController.destroy()
+	ProjectileVisualController.clear()
+	if remoteConnection ~= nil then remoteConnection:Disconnect(); remoteConnection = nil end
+	if renderConnection ~= nil then renderConnection:Disconnect(); renderConnection = nil end
+	if folder ~= nil then folder:Destroy(); folder = nil end
 end
 
 function ProjectileVisualController.getActiveCount(): number

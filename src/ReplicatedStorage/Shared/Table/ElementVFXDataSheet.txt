@@ -1,0 +1,9 @@
+Id,ColorHex,AccentColorHex
+None,#D9D9D9,#FFFFFF
+Fire,#FF6B28,#FFD27A
+Water,#45CFFF,#B8F4FF
+Lightning,#FFF08A,#DFF7FF
+Nature,#88CD49,#D5EF86
+Earth,#B68B52,#DEC394
+Light,#FFE8A3,#FFFFFF
+Dark,#A979DB,#DBB8F4

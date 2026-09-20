@@ -8,7 +8,6 @@ local Shared = script.Parent.Parent
 local Localization = require(Shared:WaitForChild("Localization"))
 local DataLoader = require(Shared:WaitForChild("DataLoader"))
 local Enums = require(Shared:WaitForChild("Enums"))
-local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
 local ProjectileData = require(script.Parent:WaitForChild("ProjectileData"))
 
 export type UnitStats = {
@@ -47,7 +46,7 @@ export type UnitStats = {
 	ProjectileSpawnAttachment: string?,
 	-- 공격 시작 후 발사까지 대기(초). 0 이면 HitTime 사용
 	ProjectileFireDelay: number,
-	DamageElement: ProjectileEnums.DamageElement,
+	ElementType: Enums.ElementType,
 	StatusEffectId: string?,
 }
 

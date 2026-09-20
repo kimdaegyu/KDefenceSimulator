@@ -1,0 +1,9 @@
+Id,"ParticlePresetId",Rate,OffsetY
+None,"None_Aura",2,1.2
+Fire,"Fire_Aura",2,1.2
+Water,"Water_Aura",2,1.2
+Lightning,"Lightning_Aura",2,1.2
+Nature,"Nature_Aura",2,1.2
+Earth,"Earth_Aura",2,1.2
+Light,"Light_Aura",2,1.2
+Dark,"Dark_Aura",2,1.2

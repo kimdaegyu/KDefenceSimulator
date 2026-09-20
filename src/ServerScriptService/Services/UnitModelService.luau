@@ -217,6 +217,9 @@ local function resetPooledModelRuntime(model: Model)
 	model:SetAttribute("UnitLevel", nil)
 	model:SetAttribute("MoveType", nil)
 	model:SetAttribute("IsLanded", nil)
+	model:SetAttribute("AuraTypes", nil)
+	model:SetAttribute("DebuffVFX", nil)
+	model:SetAttribute("ElementType", nil)
 	recoilUntilClock[model] = nil
 	UnitModelBuilder.freezeUnitPhysics(model)
 

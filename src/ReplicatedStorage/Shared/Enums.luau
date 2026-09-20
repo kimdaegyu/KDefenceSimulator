@@ -19,6 +19,8 @@ export type AreaType = "Normal" | "Event"
 export type UnitAcquisitionType = "Default" | "StageReward" | "GoldPurchase" | "RobuxPurchase"
 export type RewardType = "Gold" | "Unit" | "AuraPower"
 export type AuraType = "AttackBonus" | "AttackSpeedBonus" | "DamageReduction" | "HealthRegen"
+export type ElementType = "None" | "Fire" | "Water" | "Lightning" | "Nature" | "Earth" | "Light" | "Dark"
+export type VFXQuality = "Low" | "Medium" | "High"
 
 local Enums = {}
 
@@ -123,6 +125,25 @@ Enums.AuraType = {
 	HealthRegen = "HealthRegen" :: AuraType, -- 1초마다 HP n% 회복
 }
 
+-- 속성 타입: 전투 속성 및 VFX 표현에 공통 사용
+Enums.ElementType = {
+	None = "None" :: ElementType,
+	Fire = "Fire" :: ElementType,
+	Water = "Water" :: ElementType,
+	Lightning = "Lightning" :: ElementType,
+	Nature = "Nature" :: ElementType,
+	Earth = "Earth" :: ElementType,
+	Light = "Light" :: ElementType,
+	Dark = "Dark" :: ElementType,
+}
+
+-- VFX 품질
+Enums.VFXQuality = {
+	Low = "Low" :: VFXQuality,
+	Medium = "Medium" :: VFXQuality,
+	High = "High" :: VFXQuality,
+}
+
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
 	All = "All",
 	Ground = "Ground",
@@ -204,6 +225,23 @@ local VALID_AURA_TYPES: { [string]: AuraType } = {
 	HealthRegen = "HealthRegen",
 }
 
+local VALID_ELEMENT_TYPES: { [string]: ElementType } = {
+	None = "None",
+	Fire = "Fire",
+	Water = "Water",
+	Lightning = "Lightning",
+	Nature = "Nature",
+	Earth = "Earth",
+	Light = "Light",
+	Dark = "Dark",
+}
+
+local VALID_VFX_QUALITIES: { [string]: VFXQuality } = {
+	Low = "Low",
+	Medium = "Medium",
+	High = "High",
+}
+
 function Enums.parseAttackType(value: string): AttackType?
 	return VALID_ATTACK_TYPES[value]
 end
@@ -254,6 +292,14 @@ end
 
 function Enums.parseAuraType(value: string): AuraType?
 	return VALID_AURA_TYPES[value]
+end
+
+function Enums.parseElementType(value: string): ElementType?
+	return VALID_ELEMENT_TYPES[value]
+end
+
+function Enums.parseVFXQuality(value: string): VFXQuality?
+	return VALID_VFX_QUALITIES[value]
 end
 
 function Enums.getOpposingTeamType(teamType: TeamType): TeamType

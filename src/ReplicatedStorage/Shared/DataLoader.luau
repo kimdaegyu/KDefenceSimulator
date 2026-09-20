@@ -258,8 +258,15 @@ local function parseShapeType(value: string, rowId: string): ProjectileEnums.Pro
 	return requireParsedEnum(ProjectileEnums.parseShapeType(value), `[DataLoader] Invalid ShapeType in row '{rowId}': {value} (expected None | Arrow | Orb | Bolt)`) :: ProjectileEnums.ProjectileShapeType
 end
 
-local function parseElementType(value: string, rowId: string): ProjectileEnums.ProjectileElementType
-	return requireParsedEnum(ProjectileEnums.parseElementType(value), `[DataLoader] Invalid ElementType in row '{rowId}': {value} (expected Normal | Poison | Fire | Ice | Dark)`) :: ProjectileEnums.ProjectileElementType
+-- Legacy workbook compatibility belongs only at the input boundary.
+local LEGACY_ELEMENTS: { [string]: Enums.ElementType } = {
+	Normal = Enums.ElementType.None,
+	Poison = Enums.ElementType.Nature,
+	Ice = Enums.ElementType.Water,
+}
+
+local function parseElementType(value: string, rowId: string): Enums.ElementType
+	return requireParsedEnum(Enums.parseElementType(LEGACY_ELEMENTS[value] or value), `[DataLoader] Invalid ElementType in row '{rowId}': {value}`) :: Enums.ElementType
 end
 
 local function parseProjectileMoveType(value: string, rowId: string): ProjectileEnums.ProjectileMoveType
@@ -274,26 +281,18 @@ local function parseRotationMode(value: string, rowId: string): ProjectileEnums.
 	return requireParsedEnum(ProjectileEnums.parseRotationMode(value), `[DataLoader] Invalid RotationMode in row '{rowId}': {value} (expected FaceVelocity | FaceTarget | Fixed | Spin)`) :: ProjectileEnums.ProjectileRotationMode
 end
 
-local function parseTrailStyle(value: string, rowId: string): ProjectileEnums.ProjectileTrailStyle
-	return requireParsedEnum(ProjectileEnums.parseTrailStyle(value), `[DataLoader] Invalid TrailStyle in row '{rowId}': {value} (expected None | Line | Glow)`) :: ProjectileEnums.ProjectileTrailStyle
-end
-
-local function parseDamageElement(value: string, rowId: string): ProjectileEnums.DamageElement
-	return requireParsedEnum(ProjectileEnums.parseDamageElement(value), `[DataLoader] Invalid DamageElement in row '{rowId}': {value} (expected Normal | Poison | Fire | Ice | Dark)`) :: ProjectileEnums.DamageElement
-end
-
-local function parseOptionalDamageElement(value: string, rowId: string): ProjectileEnums.DamageElement
+local function parseOptionalElementType(value: string, rowId: string): Enums.ElementType
 	local normalizedValue = string.gsub(value, "^[%s]+", ""):gsub("[%s]+$", "")
 	if normalizedValue == "" then
-		return ProjectileEnums.DamageElement.Normal
+		return Enums.ElementType.None
 	end
 
 	local upperValue = string.upper(normalizedValue)
 	if upperValue == "NULL" or upperValue == "NONE" then
-		return ProjectileEnums.DamageElement.Normal
+		return Enums.ElementType.None
 	end
 
-	return parseDamageElement(normalizedValue, rowId)
+	return parseElementType(normalizedValue, rowId)
 end
 
 local function parseOptionalString(value: string): string?
@@ -403,7 +402,7 @@ function DataLoader.loadUnitRows(): { [number]: {
 	Price: number,
 	ProjectileSpawnAttachment: string?,
 	ProjectileFireDelay: number,
-	DamageElement: ProjectileEnums.DamageElement,
+	ElementType: Enums.ElementType,
 	StatusEffectId: string?,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Unit)
@@ -445,7 +444,7 @@ function DataLoader.loadUnitRows(): { [number]: {
 			Price = parseNonNegative(requireField(row, "Price", rowId), "Price", rowId),
 			ProjectileSpawnAttachment = parseOptionalString(row.ProjectileSpawnAttachment or ""),
 			ProjectileFireDelay = parseNonNegative(row.ProjectileFireDelay or "0", "ProjectileFireDelay", rowId),
-			DamageElement = parseOptionalDamageElement(row.DamageElement or "", rowId),
+			ElementType = parseOptionalElementType(row.ElementType or row.DamageElement or "", rowId),
 			StatusEffectId = parseOptionalString(row.StatusEffectId or ""),
 		}
 	end
@@ -874,15 +873,13 @@ end
 function DataLoader.loadProjectileRows(): { [number]: {
 	Key: string,
 	ShapeType: ProjectileEnums.ProjectileShapeType,
-	ElementType: ProjectileEnums.ProjectileElementType,
+	ElementType: Enums.ElementType,
 	MoveType: ProjectileEnums.ProjectileMoveType,
 	ImpactMode: ProjectileEnums.ProjectileImpactMode,
 	DefaultSpeed: number,
 	ArcHeight: number,
 	Scale: number,
 	RotationMode: ProjectileEnums.ProjectileRotationMode,
-	TrailStyle: ProjectileEnums.ProjectileTrailStyle,
-	ImpactVfxKey: string?,
 	MaxLifeTime: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Projectile)
@@ -913,8 +910,6 @@ function DataLoader.loadProjectileRows(): { [number]: {
 			ArcHeight = parseNonNegative(requireField(row, "ArcHeight", rowId), "ArcHeight", rowId),
 			Scale = parseNumber(requireField(row, "Scale", rowId), "Scale", rowId),
 			RotationMode = parseRotationMode(requireField(row, "RotationMode", rowId), rowId),
-			TrailStyle = parseTrailStyle(requireField(row, "TrailStyle", rowId), rowId),
-			ImpactVfxKey = parseOptionalString(row.ImpactVfxKey or ""),
 			MaxLifeTime = maxLifeTime,
 		}
 	end

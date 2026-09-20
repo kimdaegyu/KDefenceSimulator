@@ -2,26 +2,25 @@
 --[[
 	ProjectileData
 	역할: 투사체 Visual Config. ProjectileDataSheet에서 로드합니다.
-	      ElementType 은 시각만 담당합니다. 실제 데미지 속성은 UnitData.DamageElement 입니다.
+	      공용 ElementType 사용. 전투 속성은 UnitData.ElementType 에서 별도로 결정합니다.
 ]]
 
 local Shared = script.Parent.Parent
 local DataLoader = require(Shared:WaitForChild("DataLoader"))
+local Enums = require(Shared:WaitForChild("Enums"))
 local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
 
 export type ProjectileStats = {
 	Id: number,
 	Key: string,
 	ShapeType: ProjectileEnums.ProjectileShapeType,
-	ElementType: ProjectileEnums.ProjectileElementType,
+	ElementType: Enums.ElementType,
 	MoveType: ProjectileEnums.ProjectileMoveType,
 	ImpactMode: ProjectileEnums.ProjectileImpactMode,
 	DefaultSpeed: number,
 	ArcHeight: number,
 	Scale: number,
 	RotationMode: ProjectileEnums.ProjectileRotationMode,
-	TrailStyle: ProjectileEnums.ProjectileTrailStyle,
-	ImpactVfxKey: string?,
 	MaxLifeTime: number,
 }
 
@@ -51,8 +50,6 @@ local function buildIndex()
 			ArcHeight = row.ArcHeight,
 			Scale = row.Scale,
 			RotationMode = row.RotationMode,
-			TrailStyle = row.TrailStyle,
-			ImpactVfxKey = row.ImpactVfxKey,
 			MaxLifeTime = row.MaxLifeTime,
 		}
 		ProjectileData.ById[id] = stats

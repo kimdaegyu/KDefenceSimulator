@@ -38,6 +38,8 @@ export type FireResult = {
 }
 
 export type ImpactContext = {
+	ElementType: Enums.ElementType,
+	VisualElementType: Enums.ElementType,
 	InstanceId: string,
 	OwnerId: number,
 	OwnerTeam: Enums.TeamType,
@@ -52,6 +54,8 @@ export type ImpactContext = {
 }
 
 type ActiveImpact = {
+	ElementType: Enums.ElementType,
+	VisualElementType: Enums.ElementType,
 	InstanceId: string,
 	ImpactTime: number,
 	OwnerId: number,
@@ -300,6 +304,8 @@ local function resolveImpact(impact: ActiveImpact)
 	end
 
 	applier({
+		ElementType = impact.ElementType,
+		VisualElementType = impact.VisualElementType,
 		InstanceId = impact.InstanceId,
 		OwnerId = impact.OwnerId,
 		OwnerTeam = impact.OwnerTeam,
@@ -331,6 +337,7 @@ local function onHeartbeat()
 		return
 	end
 	processDueImpacts()
+	StatusEffectService.step()
 end
 
 function ProjectileService.setDamageApplier(applier: (ImpactContext) -> ())
@@ -366,11 +373,12 @@ function ProjectileService.stop()
 		heartbeatConnection:Disconnect()
 		heartbeatConnection = nil
 	end
-	table.clear(impactHeap)
+	ProjectileService.clear()
 end
 
 function ProjectileService.clear()
 	table.clear(impactHeap)
+	ProjectileRemote.fireAllClients({ Action = "Clear" })
 end
 
 function ProjectileService.getActiveCount(): number
@@ -408,6 +416,8 @@ function ProjectileService.Fire(
 		warnOnce(`unknown:{projectileKey}`, `[ProjectileService] 존재하지 않는 ProjectileId '{projectileKey}'. 즉시 판정합니다.`)
 		local fallbackNow = Workspace:GetServerTimeNow()
 		enqueueImpact({
+			ElementType = stats.ElementType,
+			VisualElementType = stats.ElementType,
 			InstanceId = allocateInstanceId(),
 			ImpactTime = fallbackNow,
 			OwnerId = attacker.Id,
@@ -469,6 +479,8 @@ function ProjectileService.Fire(
 	local instanceId = allocateInstanceId()
 
 	enqueueImpact({
+		ElementType = stats.ElementType,
+		VisualElementType = projectileStats.ElementType,
 		InstanceId = instanceId,
 		ImpactTime = impactTime,
 		OwnerId = attacker.Id,

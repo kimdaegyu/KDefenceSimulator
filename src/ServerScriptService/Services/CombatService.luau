@@ -53,6 +53,8 @@ local isEnabled = false
 local heartbeatConnection: RBXScriptConnection? = nil
 local worldVfxRemote: RemoteEvent? = nil
 local isRemovalCallbackRegistered = false
+local pendingVFX: { { [string]: any } } = {}
+local vfxFlushPending = false
 
 local function getCombatRemotesFolder(): Folder
 	local existingFolder = ReplicatedStorage:FindFirstChild("CombatRemotes")
@@ -86,6 +88,34 @@ local function ensureRemotes()
 		return
 	end
 	worldVfxRemote = ensureNamedRemote("WorldVFX")
+end
+
+-- Existing reliable WorldVFX channel; coalesce simultaneous impacts/hits into bounded packets.
+function CombatService.playCombatVFX(event: { [string]: any })
+	table.insert(pendingVFX, event)
+	if vfxFlushPending then return end
+	vfxFlushPending = true
+	task.defer(function()
+		vfxFlushPending = false
+		ensureRemotes()
+		local events = pendingVFX
+		pendingVFX = {}
+		local remote = worldVfxRemote
+		if remote == nil then return end
+		for first = 1, #events, 64 do
+			local batch = {}
+			for index = first, math.min(first + 63, #events) do table.insert(batch, events[index]) end
+			remote:FireAllClients({ Action = "Batch", Events = batch })
+		end
+	end)
+end
+
+local function clearCombatVFX()
+	table.clear(pendingVFX)
+	StatusEffectService.clearAll()
+	ensureRemotes()
+	local remote = worldVfxRemote
+	if remote ~= nil then remote:FireAllClients({ Action = "ClearCombat" }) end
 end
 
 local function getUnitModelScale(unitType: number): number
@@ -191,6 +221,7 @@ function CombatService.init()
 	isRemovalCallbackRegistered = true
 
 	UnitManager.onUnitRemoved(function(unit)
+		StatusEffectService.clearTarget(unit.Id)
 		TargetingService.onUnitRemoved(unit.Id)
 		MovementService.clearUnitPath(unit.Id)
 		MovementService.releaseTargetAttackSlots(unit.Id)
@@ -231,6 +262,7 @@ function CombatService.setEnabled(enabled: boolean)
 	end
 	if not enabled then
 		ProjectileService.clear()
+		clearCombatVFX()
 	end
 end
 
@@ -239,6 +271,7 @@ function CombatService.freezeAllUnitsIdle()
 	isEnabled = false
 	UnitManager.setStateUpdatesFrozen(true)
 	ProjectileService.clear()
+	clearCombatVFX()
 
 	for _, unit in UnitManager.AliveUnits do
 		unit.TargetId = nil
@@ -293,12 +326,15 @@ function CombatService.getUnitDamage(unitType: number, level: number?): number?
 	return unitStats.Damage
 end
 
-local function dealDamageToUnit(target: UnitManager.SpawnedUnit, amount: number, attackerId: number, statusEffectId: string?)
+local function dealDamageToUnit(target: UnitManager.SpawnedUnit, amount: number, attackerId: number, statusEffectId: string?, element: Enums.ElementType)
 	local rawDamage = CombatService.calculateDamage(amount, nil)
 	local applied = AuraPowerUtil.applyDamageReduction(rawDamage, target.DamageReduction)
 	local newHealth, isDead = CombatService.applyDamage(target.Id, applied, target.Health)
 	target.Health = newHealth
 	UnitManager.syncModelHealth(target)
+	if applied > 0 then
+		CombatService.playCombatVFX({ Action = "Hit", TargetId = target.Id, ElementType = element })
+	end
 
 	if not isDead then
 		StatusEffectService.apply(target.Id, statusEffectId, attackerId)
@@ -358,11 +394,12 @@ local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitDa
 
 	if stats.DamageType == Enums.DamageType.Multi then
 		collectHostileInRadius(attacker.Position, stats.Range, attacker.TeamType, stats.AttackType, splashBuffer)
+		CombatService.playCombatVFX({ Action = "Area", Position = attacker.Position, Radius = stats.Range, ElementType = stats.ElementType })
 		for _, victim in splashBuffer do
-			dealDamageToUnit(victim, attacker.Damage, attacker.Id, nil)
+			dealDamageToUnit(victim, attacker.Damage, attacker.Id, nil, stats.ElementType)
 		end
 	else
-		dealDamageToUnit(primaryTarget, attacker.Damage, attacker.Id, nil)
+		dealDamageToUnit(primaryTarget, attacker.Damage, attacker.Id, nil, stats.ElementType)
 	end
 end
 
@@ -380,6 +417,10 @@ end
 
 function CombatService.applyProjectileImpact(impact: ProjectileService.ImpactContext)
 	if impact.DamageType == Enums.DamageType.Multi then
+		CombatService.playCombatVFX({ Action = "Impact", InstanceId = impact.InstanceId,
+			Position = impact.Position, ElementType = impact.VisualElementType })
+		CombatService.playCombatVFX({ Action = "Area", Position = impact.Position,
+			Radius = impact.SplashRange, ElementType = impact.VisualElementType })
 		collectHostileInRadius(
 			impact.Position,
 			impact.SplashRange,
@@ -388,7 +429,7 @@ function CombatService.applyProjectileImpact(impact: ProjectileService.ImpactCon
 			splashBuffer
 		)
 		for _, victim in splashBuffer do
-			dealDamageToUnit(victim, impact.Damage, impact.OwnerId, impact.StatusEffectId)
+			dealDamageToUnit(victim, impact.Damage, impact.OwnerId, impact.StatusEffectId, impact.ElementType)
 		end
 		return
 	end
@@ -403,7 +444,9 @@ function CombatService.applyProjectileImpact(impact: ProjectileService.ImpactCon
 		return
 	end
 
-	dealDamageToUnit(target, impact.Damage, impact.OwnerId, impact.StatusEffectId)
+	CombatService.playCombatVFX({ Action = "Impact", InstanceId = impact.InstanceId,
+		Position = impact.Position, ElementType = impact.VisualElementType })
+	dealDamageToUnit(target, impact.Damage, impact.OwnerId, impact.StatusEffectId, impact.ElementType)
 end
 
 local function isValidLivingTarget(target: UnitManager.SpawnedUnit?): boolean
@@ -918,6 +961,7 @@ function CombatService.stop()
 		heartbeatConnection = nil
 	end
 	ProjectileService.stop()
+	clearCombatVFX()
 end
 
 return CombatService

@@ -1,0 +1,150 @@
+--!strict
+-- Studio Client Command Bar: require(game.ReplicatedStorage.Shared.Tests.VFXTest).run()
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+local Shared = script.Parent.Parent
+local Enums = require(Shared:WaitForChild("Enums"))
+local DataLoader = require(Shared:WaitForChild("DataLoader"))
+local VFXData = require(Shared:WaitForChild("Data"):WaitForChild("VFXData"))
+local CombatVFXUtil = require(Shared:WaitForChild("Util"):WaitForChild("CombatVFXUtil"))
+local UnitFlashVFX = require(Shared:WaitForChild("Util"):WaitForChild("UnitFlashVFX"))
+
+local VFXTest = {}
+local function dummy(parent: Instance, name: string, position: Vector3): Model
+	local model = Instance.new("Model")
+	model.Name = name
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Anchored = true
+	head.CanCollide = false
+	head.Position = position
+	head.Parent = model
+	model.PrimaryPart = head
+	model.Parent = parent
+	return model
+end
+
+function VFXTest.run(): number
+	assert(RunService:IsStudio() and RunService:IsClient(), "Run VFXTest on a Studio client")
+	local count = 0
+	local function check(condition: boolean, message: string)
+		assert(condition, message)
+		count += 1
+	end
+	local model = dummy(workspace, "VFXUnitTest", Vector3.new(0, -1000, 0))
+	local oldQuality = CombatVFXUtil.getQuality()
+	local ok, problem = pcall(function()
+		local expected = { "None", "Nature", "Fire", "Water", "None", "Fire", "Water", "Dark", "None", "Fire" }
+		local projectiles = DataLoader.loadProjectileRows()
+		for id, element in expected do check(projectiles[id].ElementType == element, `Migration {id}`) end
+		for _, element in Enums.ElementType do
+			check(VFXData.Projectile[element] ~= nil and VFXData.Impact[element] ~= nil
+				and VFXData.Area[element] ~= nil and VFXData.UnitFlash[element] ~= nil and VFXData.Aura[element] ~= nil, `Coverage {element}`)
+		end
+		check(Enums.parseElementType("Normal") == nil and Enums.parseElementType("Poison") == nil, "Strict public enum")
+		for _, row in DataLoader.loadUnitRows() do check(row.ElementType == "None", "Unit default must remain None") end
+		for _, q in Enums.VFXQuality do
+			CombatVFXUtil.setQuality(q)
+			check(CombatVFXUtil.burstCount(0) == 0 and CombatVFXUtil.burstCount(1) >= 1, `Quality {q}`)
+		end
+		check(math.abs(UnitFlashVFX.pulseDuration("Water", 1.3, 1) - 0.3) < 1e-6, "Truncated 1.3s pulse")
+		local now = workspace:GetServerTimeNow()
+		UnitFlashVFX.hit(model, now)
+		local first = UnitFlashVFX.getState(model)
+		assert(first ~= nil)
+		local highlight = model:FindFirstChild("CombatHighlight")
+		UnitFlashVFX.hit(model, now + 0.1)
+		local second = UnitFlashVFX.getState(model)
+		check(second ~= nil and second.HitEndTime == first.HitEndTime, "Repeated hit ignored")
+		local water = { EffectInstanceId = "water", ElementType = "Water" :: Enums.ElementType, AppliedAt = now, EndTime = now + 2 }
+		local dark = { EffectInstanceId = "dark", ElementType = "Dark" :: Enums.ElementType, AppliedAt = now + 0.5, EndTime = now + 2.5 }
+		UnitFlashVFX.sync(model, { water }, now)
+		UnitFlashVFX.update(now)
+		local active = UnitFlashVFX.getState(model)
+		check(active ~= nil and active.ActiveId == "water" and active.HitEndTime == 0, "Debuff preempts hit")
+		UnitFlashVFX.sync(model, { water, dark }, now + 0.5)
+		UnitFlashVFX.hit(model, now + 0.6)
+		UnitFlashVFX.update(now + 1.5)
+		active = UnitFlashVFX.getState(model)
+		check(active ~= nil and active.ActiveId == "water" and active.QueueCount == 2, "FIFO and hit suppression")
+		UnitFlashVFX.sync(model, { water, dark }, now + 1.5)
+		check(UnitFlashVFX.getState(model).QueueCount == 2, "Same ID refresh does not duplicate")
+		UnitFlashVFX.update(now + 2)
+		check(UnitFlashVFX.getState(model).ActiveId == "dark", "Next debuff activates")
+		UnitFlashVFX.update(now + 2.5)
+		active = UnitFlashVFX.getState(model)
+		check(active ~= nil and active.ActiveId == nil and active.QueueCount == 0, "Waiting did not extend EndTime")
+		check(model:FindFirstChild("CombatHighlight") == highlight, "Highlight reused")
+		UnitFlashVFX.sync(model, { water, { EffectInstanceId = "expired", ElementType = "Fire", AppliedAt = now, EndTime = now + 1 } }, now)
+		UnitFlashVFX.update(now + 2)
+		check(UnitFlashVFX.getState(model).QueueCount == 0, "Waiting debuff expires unseen")
+		UnitFlashVFX.sync(model, { water }, now)
+		UnitFlashVFX.update(now)
+		UnitFlashVFX.sync(model, {}, now + 0.1)
+		UnitFlashVFX.update(now + 0.1)
+		check(UnitFlashVFX.getState(model).ActiveId == nil, "Early removal")
+		local part = model.PrimaryPart :: BasePart
+		for _, element in Enums.ElementType do
+			CombatVFXUtil.applyProjectile(part, element, 1)
+			local trail = part:FindFirstChildWhichIsA("Trail")
+			check(trail ~= nil and trail.Enabled, `Trail survives missing texture {element}`)
+			CombatVFXUtil.stopProjectile(part, true)
+		end
+		model:Destroy()
+		UnitFlashVFX.update(now + 3)
+		check(UnitFlashVFX.getState(model) == nil, "Destroyed unit cleanup")
+	end)
+	UnitFlashVFX.remove(model)
+	model:Destroy()
+	CombatVFXUtil.setQuality(oldQuality)
+	assert(ok, tostring(problem))
+	print(`[VFXTest] {count} checks passed`)
+	return count
+end
+
+-- Client-only 100-unit/400-aura load, all elements, bursts and real-radius circles.
+-- Pair with existing ProjectileTestService.runAll() on the server for moving 100-projectile tests.
+function VFXTest.stress(unitCount: number?): () -> ()
+	assert(RunService:IsStudio() and RunService:IsClient(), "Studio client only")
+	local units = workspace:FindFirstChild("Units")
+	assert(units ~= nil, "Start a Game play session first")
+	local camera = workspace.CurrentCamera
+	local origin = if camera ~= nil then camera.CFrame.Position + camera.CFrame.LookVector * 20 else Vector3.new(0, 5, 0)
+	local models: { Model } = {}
+	local projectiles: { Part } = {}
+	local elements = { "None", "Fire", "Water", "Lightning", "Nature", "Earth", "Light", "Dark" }
+	local now = workspace:GetServerTimeNow()
+	for i = 1, math.clamp(unitCount or 100, 1, 200) do
+		local position = origin + Vector3.new((i % 10) * 3, 0, math.floor(i / 10) * 3)
+		local model = dummy(units, `VFXStress_{i}`, position)
+		model:SetAttribute("AuraTypes", "AttackBonus|AttackSpeedBonus|DamageReduction|HealthRegen")
+		table.insert(models, model)
+		local element = elements[(i - 1) % #elements + 1] :: Enums.ElementType
+		model:SetAttribute("DebuffVFX", HttpService:JSONEncode({
+			{ EffectInstanceId = `water_{i}`, ElementType = "Water", AppliedAt = now, EndTime = now + 2 },
+			{ EffectInstanceId = `dark_{i}`, ElementType = "Dark", AppliedAt = now, EndTime = now + 2.5 },
+		}))
+		CombatVFXUtil.impact(element, position)
+		if i <= 8 then CombatVFXUtil.area(element, position, 2) end
+		local part = Instance.new("Part")
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.Size = Vector3.one * 0.25
+		part.Position = position + Vector3.new(0, 3, 0)
+		part.Parent = workspace
+		CombatVFXUtil.applyProjectile(part, element, 1)
+		table.insert(projectiles, part)
+	end
+	local cleaned = false
+	local function cleanup()
+		if cleaned then return end
+		cleaned = true
+		for _, model in models do UnitFlashVFX.remove(model); model:Destroy() end
+		for _, part in projectiles do CombatVFXUtil.stopProjectile(part, true); part:Destroy() end
+	end
+	task.delay(10, cleanup)
+	return cleanup
+end
+
+return VFXTest

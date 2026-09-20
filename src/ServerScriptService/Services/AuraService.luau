@@ -22,6 +22,7 @@ local AuraAttributeService = require(Services:WaitForChild("AuraAttributeService
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 
 type AuraBuffUnit = {
+	Model: Model?,
 	MoveType: Enums.MoveType,
 	BaseDamage: number,
 	BaseFireRate: number,
@@ -253,6 +254,17 @@ local function applyBestAuras(
 	end
 
 	setRuntimeStats(unitManagerModule, unit, damage, fireRate, damageReduction)
+	-- Replicate only changes to actual server-applied buffs.
+	local model = unit.Model
+	if model ~= nil then
+		local activeTypes: { string } = {}
+		if bestPowers ~= nil then
+			for auraType in bestPowers do table.insert(activeTypes, auraType) end
+		end
+		table.sort(activeTypes)
+		local encoded = table.concat(activeTypes, "|")
+		if model:GetAttribute("AuraTypes") ~= encoded then model:SetAttribute("AuraTypes", encoded) end
+	end
 end
 
 function AuraService.refreshBuffs()

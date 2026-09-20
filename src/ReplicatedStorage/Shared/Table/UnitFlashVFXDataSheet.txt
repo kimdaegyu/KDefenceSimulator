@@ -1,0 +1,9 @@
+Id,HighlightFillTransparency,HighlightOutlineTransparency,FlashDuration,PulseInterval,"StartBurstPresetId",StartBurstCount
+None,0.55,0.4,0.5,0.5,"None_Burst",2
+Fire,0.65,0.4,0.5,0.5,"Fire_Burst",3
+Water,0.65,0.4,0.5,0.5,"Water_Burst",3
+Lightning,0.65,0.4,0.5,0.5,"Lightning_Burst",3
+Nature,0.65,0.4,0.5,0.5,"Nature_Burst",3
+Earth,0.65,0.4,0.5,0.5,"Earth_Burst",3
+Light,0.65,0.4,0.5,0.5,"Light_Burst",3
+Dark,0.65,0.4,0.5,0.5,"Dark_Burst",3

@@ -5,7 +5,96 @@
 	      시각 ElementType 과 분리되어, 같은 Arrow Visual 에 다른 효과를 붙일 수 있습니다.
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+local Enums = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Enums"))
 local StatusEffectService = {}
+
+export type TimedEffect = {
+	EffectInstanceId: string, TargetId: number, StatusEffectId: string, AttackerId: number,
+	ElementType: Enums.ElementType, AppliedAt: number, EndTime: number,
+}
+local active: { [number]: { TimedEffect } } = {}
+local nextId = 0
+local lastStep = 0
+
+local function sync(targetId: number)
+	local units = workspace:FindFirstChild("Units")
+	local model = if units ~= nil then units:FindFirstChild(tostring(targetId)) else nil
+	if model ~= nil then
+		local effects = active[targetId]
+		model:SetAttribute("DebuffVFX", if effects ~= nil then HttpService:JSONEncode(effects) else nil)
+	end
+end
+
+-- Explicit server-owned duration only. Legacy apply() has no duration data and stays a log.
+function StatusEffectService.applyTimed(targetId: number, statusEffectId: string, attackerId: number,
+	element: Enums.ElementType, duration: number, effectInstanceId: string?): string
+	assert(Enums.parseElementType(element) ~= nil, "Invalid status ElementType")
+	assert(duration > 0 and duration < math.huge, "Status duration must be finite and positive")
+	local now = workspace:GetServerTimeNow()
+	local effects = active[targetId] or {}
+	active[targetId] = effects
+	if effectInstanceId ~= nil then
+		for _, effect in effects do
+			if effect.EffectInstanceId == effectInstanceId then
+				assert(effect.ElementType == element and effect.StatusEffectId == statusEffectId, "Refresh must keep status identity")
+				effect.EndTime = now + duration
+				sync(targetId)
+				return effectInstanceId
+			end
+		end
+	end
+	nextId += 1
+	local id = effectInstanceId or `status_{nextId}`
+	table.insert(effects, { EffectInstanceId = id, TargetId = targetId, StatusEffectId = statusEffectId,
+		AttackerId = attackerId, ElementType = element, AppliedAt = now, EndTime = now + duration })
+	sync(targetId)
+	return id
+end
+
+function StatusEffectService.remove(targetId: number, effectInstanceId: string)
+	local effects = active[targetId]
+	if effects == nil then return end
+	for i = #effects, 1, -1 do
+		if effects[i].EffectInstanceId == effectInstanceId then table.remove(effects, i) end
+	end
+	if #effects == 0 then active[targetId] = nil end
+	sync(targetId)
+end
+
+function StatusEffectService.clearTarget(targetId: number)
+	active[targetId] = nil
+	sync(targetId)
+end
+
+function StatusEffectService.clearAll()
+	for targetId in active do StatusEffectService.clearTarget(targetId) end
+end
+
+-- Called from the existing projectile scheduler. Gameplay expiry, no cosmetic animation.
+function StatusEffectService.step()
+	local now = workspace:GetServerTimeNow()
+	if now - lastStep < 0.1 then return end
+	lastStep = now
+	for targetId, effects in active do
+		local changed = false
+		for i = #effects, 1, -1 do
+			if effects[i].EndTime <= now then table.remove(effects, i); changed = true end
+		end
+		if #effects == 0 then active[targetId] = nil end
+		if changed then sync(targetId) end
+	end
+end
+
+function StatusEffectService.getActive(targetId: number): { TimedEffect }
+	local result: { TimedEffect } = {}
+	local now = workspace:GetServerTimeNow()
+	for _, effect in active[targetId] or {} do
+		if effect.EndTime > now then table.insert(result, table.clone(effect)) end
+	end
+	return result
+end
 
 export type AppliedEffect = {
 	TargetId: number,
@@ -19,6 +108,7 @@ local MAX_LOG = 32
 
 function StatusEffectService.init()
 	table.clear(lastApplied)
+	StatusEffectService.clearAll()
 end
 
 function StatusEffectService.apply(targetId: number, statusEffectId: string?, attackerId: number)

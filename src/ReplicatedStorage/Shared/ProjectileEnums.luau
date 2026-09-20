@@ -5,12 +5,9 @@
 ]]
 
 export type ProjectileShapeType = "None" | "Arrow" | "Orb" | "Bolt"
-export type ProjectileElementType = "Normal" | "Poison" | "Fire" | "Ice" | "Dark"
 export type ProjectileMoveType = "Linear" | "Arc" | "Homing"
 export type ProjectileImpactMode = "Target" | "Position" | "Raycast"
 export type ProjectileRotationMode = "FaceVelocity" | "FaceTarget" | "Fixed" | "Spin"
-export type DamageElement = ProjectileElementType
-export type ProjectileTrailStyle = "None" | "Line" | "Glow"
 
 local ProjectileEnums = {}
 
@@ -19,14 +16,6 @@ ProjectileEnums.ShapeType = {
 	Arrow = "Arrow" :: ProjectileShapeType,
 	Orb = "Orb" :: ProjectileShapeType,
 	Bolt = "Bolt" :: ProjectileShapeType,
-}
-
-ProjectileEnums.ElementType = {
-	Normal = "Normal" :: ProjectileElementType,
-	Poison = "Poison" :: ProjectileElementType,
-	Fire = "Fire" :: ProjectileElementType,
-	Ice = "Ice" :: ProjectileElementType,
-	Dark = "Dark" :: ProjectileElementType,
 }
 
 ProjectileEnums.MoveType = {
@@ -48,27 +37,11 @@ ProjectileEnums.RotationMode = {
 	Spin = "Spin" :: ProjectileRotationMode,
 }
 
-ProjectileEnums.DamageElement = ProjectileEnums.ElementType
-
-ProjectileEnums.TrailStyle = {
-	None = "None" :: ProjectileTrailStyle,
-	Line = "Line" :: ProjectileTrailStyle,
-	Glow = "Glow" :: ProjectileTrailStyle,
-}
-
 local VALID_SHAPE: { [string]: ProjectileShapeType } = {
 	None = "None",
 	Arrow = "Arrow",
 	Orb = "Orb",
 	Bolt = "Bolt",
-}
-
-local VALID_ELEMENT: { [string]: ProjectileElementType } = {
-	Normal = "Normal",
-	Poison = "Poison",
-	Fire = "Fire",
-	Ice = "Ice",
-	Dark = "Dark",
 }
 
 local VALID_MOVE: { [string]: ProjectileMoveType } = {
@@ -90,18 +63,8 @@ local VALID_ROTATION: { [string]: ProjectileRotationMode } = {
 	Spin = "Spin",
 }
 
-local VALID_TRAIL: { [string]: ProjectileTrailStyle } = {
-	None = "None",
-	Line = "Line",
-	Glow = "Glow",
-}
-
 function ProjectileEnums.parseShapeType(value: string): ProjectileShapeType?
 	return VALID_SHAPE[value]
-end
-
-function ProjectileEnums.parseElementType(value: string): ProjectileElementType?
-	return VALID_ELEMENT[value]
 end
 
 function ProjectileEnums.parseMoveType(value: string): ProjectileMoveType?
@@ -114,14 +77,6 @@ end
 
 function ProjectileEnums.parseRotationMode(value: string): ProjectileRotationMode?
 	return VALID_ROTATION[value]
-end
-
-function ProjectileEnums.parseDamageElement(value: string): DamageElement?
-	return VALID_ELEMENT[value]
-end
-
-function ProjectileEnums.parseTrailStyle(value: string): ProjectileTrailStyle?
-	return VALID_TRAIL[value]
 end
 
 return ProjectileEnums

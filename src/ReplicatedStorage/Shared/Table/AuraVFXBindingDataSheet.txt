@@ -1,0 +1,5 @@
+Id,ElementType
+HealthRegen,Nature
+DamageReduction,Water
+AttackBonus,Fire
+AttackSpeedBonus,Light

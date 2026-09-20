@@ -45,6 +45,7 @@ export type SpawnedUnit = {
 	MaxHealth: number,
 	-- Level 배율만 적용된 기본 스탯. 오오라는 항상 이 값을 기준으로 다시 계산합니다.
 	BaseDamage: number,
+	ElementType: Enums.ElementType,
 	BaseFireRate: number,
 	-- 오오라가 반영된 런타임 스탯
 	Damage: number,
@@ -416,6 +417,7 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		Health = maxHealth,
 		MaxHealth = maxHealth,
 		BaseDamage = damage,
+		ElementType = if unitStats ~= nil then unitStats.ElementType else Enums.ElementType.None,
 		BaseFireRate = if unitStats ~= nil then unitStats.AttackSpeed else 1,
 		Damage = damage,
 		DamageReduction = 0,
@@ -443,6 +445,7 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		model:SetAttribute("Health", maxHealth)
 		model:SetAttribute("MaxHealth", maxHealth)
 		model:SetAttribute("Damage", damage)
+		model:SetAttribute("ElementType", spawnedUnit.ElementType)
 		model:SetAttribute("FireRate", spawnedUnit.FireRate)
 		model:SetAttribute("DamageReduction", 0)
 		model:SetAttribute("MoveSpeed", moveSpeed)

@@ -6,13 +6,136 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local WorldVFXUtil = require(Util:WaitForChild("WorldVFXUtil"))
+local Enums = require(Shared:WaitForChild("Enums"))
+local CombatVFXUtil = require(Util:WaitForChild("CombatVFXUtil"))
+local UnitFlashVFX = require(Util:WaitForChild("UnitFlashVFX"))
 
 local VFXController = {}
+local remoteConnection: RBXScriptConnection? = nil
+local heartbeat: RBXScriptConnection? = nil
+local snapshots: { [Model]: string } = {}
+local identities: { [Model]: any } = {}
+local seenImpacts: { [string]: number } = {}
+local pendingHits: { [number]: number } = {}
+local ended = false
+local elapsed = 0
+
+local function findUnit(id: number): Model?
+	local units = workspace:FindFirstChild("Units")
+	local model = if units ~= nil then units:FindFirstChild(tostring(id)) else nil
+	return if model ~= nil and model:IsA("Model") then model else nil
+end
+
+local function syncDebuffs(model: Model, now: number)
+	local identity = model:GetAttribute("InstanceId")
+	if identities[model] ~= identity then
+		UnitFlashVFX.remove(model)
+		snapshots[model] = nil
+		identities[model] = identity
+	end
+	local raw = model:GetAttribute("DebuffVFX")
+	local encoded = if typeof(raw) == "string" then raw else ""
+	if snapshots[model] == encoded then return end
+	snapshots[model] = encoded
+	local effects: { UnitFlashVFX.Effect } = {}
+	if encoded ~= "" then
+		local ok, decoded = pcall(function() return HttpService:JSONDecode(encoded) end)
+		if ok and typeof(decoded) == "table" then
+			for _, effect in decoded do
+				if typeof(effect) == "table" and typeof(effect.EffectInstanceId) == "string"
+					and typeof(effect.ElementType) == "string" and Enums.parseElementType(effect.ElementType) ~= nil
+					and typeof(effect.EndTime) == "number" and effect.EndTime < math.huge
+					and typeof(effect.AppliedAt) == "number" and effect.AppliedAt <= now
+					and effect.EndTime > now then
+					table.insert(effects, effect)
+				end
+			end
+		end
+	end
+	UnitFlashVFX.sync(model, effects, now)
+end
+
+function VFXController.clearCombat()
+	UnitFlashVFX.clear()
+	table.clear(snapshots)
+	table.clear(identities)
+	table.clear(seenImpacts)
+	table.clear(pendingHits)
+	require(script.Parent:WaitForChild("ProjectileVisualController")).clear()
+	require(script.Parent:WaitForChild("AuraEffectController")).clear()
+	CombatVFXUtil.clear()
+end
+
+function VFXController.setQuality(value: Enums.VFXQuality)
+	CombatVFXUtil.setQuality(value)
+end
+
+local function handleCombatEvent(payload: any)
+	if ended then return end
+	local now = workspace:GetServerTimeNow()
+	if payload.Action == "Hit" and typeof(payload.TargetId) == "number" then
+		local model = findUnit(payload.TargetId)
+		if model ~= nil then
+			syncDebuffs(model, now)
+			UnitFlashVFX.hit(model, now)
+		else
+			pendingHits[payload.TargetId] = now + 0.25
+		end
+		return
+	end
+	local element = if typeof(payload.ElementType) == "string" then Enums.parseElementType(payload.ElementType) else nil
+	if element == nil or typeof(payload.Position) ~= "Vector3" then return end
+	if payload.Action == "Impact" and typeof(payload.InstanceId) == "string" then
+		if seenImpacts[payload.InstanceId] ~= nil then return end
+		seenImpacts[payload.InstanceId] = now + 10
+		CombatVFXUtil.impact(element, payload.Position)
+	elseif payload.Action == "Area" and typeof(payload.Radius) == "number" then
+		CombatVFXUtil.area(element, payload.Position, payload.Radius)
+	end
+end
+
+local function update(dt: number)
+	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+	local isEnded = matchState ~= nil and matchState:GetAttribute("MatchPhase") == Enums.MatchPhase.Ended
+	if isEnded and not ended then VFXController.clearCombat() end
+	ended = isEnded
+	if ended then return end
+	local now = workspace:GetServerTimeNow()
+	elapsed += dt
+	if elapsed >= 0.05 then
+		elapsed = 0
+		local units = workspace:FindFirstChild("Units")
+		if units ~= nil then
+			for _, model in units:GetChildren() do
+				if model:IsA("Model") then syncDebuffs(model, now) end
+			end
+		end
+		for model in snapshots do
+			if not model:IsDescendantOf(workspace) then
+				snapshots[model] = nil
+				identities[model] = nil
+				UnitFlashVFX.remove(model)
+			end
+		end
+		for id, expiry in pendingHits do
+			local model = findUnit(id)
+			if expiry <= now then pendingHits[id] = nil
+			elseif model ~= nil then
+				UnitFlashVFX.hit(model, now)
+				pendingHits[id] = nil
+			end
+		end
+		for id, expiry in seenImpacts do if expiry <= now then seenImpacts[id] = nil end end
+	end
+	UnitFlashVFX.update(now)
+end
 
 function VFXController.playAtPosition(effectId: string, position: Vector3, scale: number?)
 	local resolvedScale = if typeof(scale) == "number" then scale else 1
@@ -28,7 +151,15 @@ local function onWorldVfxEvent(payload: any)
 	if typeof(payload) ~= "table" then
 		return
 	end
-	if payload.Action ~= "Play" then
+	if payload.Action == "ClearCombat" then
+		VFXController.clearCombat()
+		return
+	elseif payload.Action == "Batch" and typeof(payload.Events) == "table" then
+		for _, event in payload.Events do
+			if typeof(event) == "table" then handleCombatEvent(event) end
+		end
+		return
+	elseif payload.Action ~= "Play" then
 		return
 	end
 
@@ -47,6 +178,8 @@ local function onWorldVfxEvent(payload: any)
 end
 
 function VFXController.init()
+	if heartbeat ~= nil then return end
+	heartbeat = RunService.Heartbeat:Connect(update)
 	local remotesFolder = ReplicatedStorage:WaitForChild("CombatRemotes", 30)
 	if remotesFolder == nil then
 		warn("[VFXController] CombatRemotes not found.")
@@ -59,7 +192,13 @@ function VFXController.init()
 		return
 	end
 
-	worldVfxRemote.OnClientEvent:Connect(onWorldVfxEvent)
+	remoteConnection = worldVfxRemote.OnClientEvent:Connect(onWorldVfxEvent)
+end
+
+function VFXController.destroy()
+	if heartbeat ~= nil then heartbeat:Disconnect(); heartbeat = nil end
+	if remoteConnection ~= nil then remoteConnection:Disconnect(); remoteConnection = nil end
+	VFXController.clearCombat()
 end
 
 return VFXController

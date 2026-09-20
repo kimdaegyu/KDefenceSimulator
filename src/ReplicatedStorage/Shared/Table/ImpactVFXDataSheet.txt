@@ -1,0 +1,9 @@
+Id,"ParticlePresetId",BurstCount
+None,"None_Burst",4
+Fire,"Fire_Burst",6
+Water,"Water_Burst",5
+Lightning,"Lightning_Burst",4
+Nature,"Nature_Burst",5
+Earth,"Earth_Burst",6
+Light,"Light_Burst",5
+Dark,"Dark_Burst",5

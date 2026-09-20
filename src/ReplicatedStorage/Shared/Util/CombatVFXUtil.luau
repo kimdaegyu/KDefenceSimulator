@@ -1,0 +1,345 @@
+--!strict
+-- Client-only rendering, quality and bounded pools shared by existing controllers.
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local Shared = script.Parent.Parent
+local Enums = require(Shared:WaitForChild("Enums"))
+local VFXData = require(Shared:WaitForChild("Data"):WaitForChild("VFXData"))
+
+local CombatVFXUtil = {}
+local quality: Enums.VFXQuality = if UserInputService.TouchEnabled then Enums.VFXQuality.Low else Enums.VFXQuality.High
+-- Initial safety budgets, to be tuned on mobile. Core/trail/ground/flash are never distance-culled.
+local MAX_CONTINUOUS = 512
+local MAX_BURSTS = 64
+local MAX_POOL = 64
+local PARTICLE_DISTANCE = 250
+local continuous: { [ParticleEmitter]: number } = {}
+local continuousCount = 0
+local emitterPool: { ParticleEmitter } = {}
+local burstPool: { Part } = {}
+local groundPool: { Part } = {}
+type Lease = { EndTime: number, Release: () -> (), Tweens: { Tween } }
+local leases: { Lease } = {}
+local burstCount = 0
+local effectFolder: Folder? = nil
+local heartbeat: RBXScriptConnection? = nil
+
+local function folder(): Folder
+	assert(RunService:IsClient(), "CombatVFXUtil is client-only")
+	if effectFolder == nil then
+		local created = Instance.new("Folder")
+		created.Name = "ClientCombatVFX"
+		created.Parent = Workspace
+		effectFolder = created
+	end
+	return effectFolder :: Folder
+end
+
+local function schedule(seconds: number, release: () -> (), tweens: { Tween }?)
+	table.insert(leases, { EndTime = Workspace:GetServerTimeNow() + seconds, Release = release, Tweens = tweens or {} })
+	if heartbeat ~= nil then return end
+	heartbeat = RunService.Heartbeat:Connect(function()
+		local now = Workspace:GetServerTimeNow()
+		for i = #leases, 1, -1 do
+			local lease = leases[i]
+			if now >= lease.EndTime then
+				table.remove(leases, i)
+				for _, tween in lease.Tweens do tween:Cancel() end
+				lease.Release()
+			end
+		end
+		if #leases == 0 and heartbeat ~= nil then
+			heartbeat:Disconnect()
+			heartbeat = nil
+		end
+	end)
+end
+
+local function nearCamera(position: Vector3): boolean
+	local camera = Workspace.CurrentCamera
+	return camera == nil or (camera.CFrame.Position - position).Magnitude <= PARTICLE_DISTANCE
+end
+
+function CombatVFXUtil.sequence(first: number, last: number): NumberSequence
+	return NumberSequence.new({ NumberSequenceKeypoint.new(0, first), NumberSequenceKeypoint.new(1, last) })
+end
+
+function CombatVFXUtil.asset(id: string): string
+	return if id == "" then "" else "rbxassetid://" .. id
+end
+
+function CombatVFXUtil.getQuality(): Enums.VFXQuality
+	return quality
+end
+
+function CombatVFXUtil.setQuality(value: Enums.VFXQuality)
+	assert(Enums.parseVFXQuality(value) ~= nil, "Invalid VFXQuality")
+	quality = value
+	for emitter, rate in continuous do
+		emitter.Rate = rate * VFXData.Quality[quality].ParticleRateMultiplier
+	end
+end
+
+function CombatVFXUtil.burstCount(base: number): number
+	return if base <= 0 then 0 else math.max(1, math.floor(base * VFXData.Quality[quality].BurstCountMultiplier + 0.5))
+end
+
+function CombatVFXUtil.configureEmitter(emitter: ParticleEmitter, presetId: string, colorOverride: Color3?)
+	local preset = VFXData.Particle[presetId]
+	local color = VFXData.Element[preset.ElementType]
+	emitter.Enabled = false
+	emitter.Rate = 0
+	emitter:Clear()
+	emitter.Texture = CombatVFXUtil.asset(preset.ParticleTextureAssetId)
+	emitter.Color = ColorSequence.new(colorOverride or color.Color, colorOverride or color.AccentColor)
+	emitter.Lifetime = NumberRange.new(preset.LifetimeMin, preset.LifetimeMax)
+	emitter.Speed = NumberRange.new(preset.SpeedMin, preset.SpeedMax)
+	emitter.Rotation = NumberRange.new(preset.RotationMin, preset.RotationMax)
+	emitter.RotSpeed = NumberRange.new(preset.RotSpeedMin, preset.RotSpeedMax)
+	emitter.Size = CombatVFXUtil.sequence(preset.SizeStart, preset.SizeEnd)
+	emitter.Transparency = CombatVFXUtil.sequence(preset.TransparencyStart, preset.TransparencyEnd)
+	emitter.Acceleration = Vector3.new(0, preset.AccelerationY, 0)
+	emitter.Drag = preset.Drag
+	emitter.SpreadAngle = Vector2.new(preset.SpreadAngleX, preset.SpreadAngleY)
+	emitter.LightEmission = preset.LightEmission
+	emitter.LightInfluence = 0
+	emitter.Brightness = 1
+	emitter.EmissionDirection = Enum.NormalId.Top
+	emitter.Orientation = Enum.ParticleOrientation.FacingCamera
+	emitter.VelocityInheritance = 0
+	emitter.LockedToPart = false
+	emitter.WindAffectsDrag = false
+	emitter.TimeScale = 1
+	emitter.FlipbookLayout = Enum.ParticleFlipbookLayout.None
+end
+
+function CombatVFXUtil.startEmitter(emitter: ParticleEmitter, baseRate: number)
+	if continuous[emitter] ~= nil then CombatVFXUtil.stopEmitter(emitter) end
+	if emitter.Texture == "" or continuousCount >= MAX_CONTINUOUS then return end
+	local parent = emitter.Parent
+	if parent ~= nil and parent:IsA("Attachment") and not nearCamera(parent.WorldPosition) then return end
+	continuous[emitter] = baseRate
+	continuousCount += 1
+	emitter.Rate = baseRate * VFXData.Quality[quality].ParticleRateMultiplier
+	emitter.Enabled = true
+end
+
+function CombatVFXUtil.stopEmitter(emitter: ParticleEmitter): number
+	if continuous[emitter] ~= nil then
+		continuous[emitter] = nil
+		continuousCount -= 1
+	end
+	emitter.Enabled = false
+	emitter.Rate = 0
+	return emitter.Lifetime.Max
+end
+
+function CombatVFXUtil.acquireEmitter(parent: Attachment, presetId: string, rate: number, color: Color3?): ParticleEmitter
+	local emitter = table.remove(emitterPool) or Instance.new("ParticleEmitter")
+	emitter.Name = "CombatParticle"
+	CombatVFXUtil.configureEmitter(emitter, presetId, color)
+	emitter.Parent = parent
+	CombatVFXUtil.startEmitter(emitter, rate)
+	return emitter
+end
+
+function CombatVFXUtil.releaseEmitter(emitter: ParticleEmitter, immediate: boolean?)
+	local lifetime = CombatVFXUtil.stopEmitter(emitter)
+	-- A destroyed model destroys descendants too; never put a destroyed emitter back in the pool.
+	if emitter.Parent == nil then emitter:Destroy(); return end
+	local function release()
+		if emitter.Parent == nil then emitter:Destroy(); return end
+		emitter:Clear()
+		emitter.Parent = nil
+		if #emitterPool < MAX_POOL then table.insert(emitterPool, emitter) else emitter:Destroy() end
+	end
+	if immediate then release() else schedule(lifetime, release) end
+end
+
+local function attachment(part: BasePart, name: string): Attachment
+	local existing = part:FindFirstChild(name)
+	if existing ~= nil and existing:IsA("Attachment") then return existing end
+	local created = Instance.new("Attachment")
+	created.Name = name
+	created.Parent = part
+	return created
+end
+
+function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementType, scale: number)
+	local row = VFXData.Projectile[element]
+	local color = VFXData.Element[element].Color
+	part.Color = color
+	part.Material = row.CoreMaterial
+	part.Transparency = row.CoreTransparency
+	local trail = part:FindFirstChildWhichIsA("Trail") or Instance.new("Trail")
+	trail.Parent = part
+	trail.Enabled = false
+	trail:Clear()
+	local a = attachment(part, "TrailAttachment0")
+	local b = attachment(part, "TrailAttachment1")
+	a.Position = Vector3.new(-row.TrailWidthStart * scale / 2, 0, 0)
+	b.Position = Vector3.new(row.TrailWidthStart * scale / 2, 0, 0)
+	trail.Attachment0 = a
+	trail.Attachment1 = b
+	trail.Color = ColorSequence.new(color)
+	trail.Texture = CombatVFXUtil.asset(row.TrailTextureAssetId)
+	trail.TextureMode = Enum.TextureMode.Stretch
+	trail.FaceCamera = true
+	trail.LightEmission = row.TrailLightEmission
+	trail.LightInfluence = 0
+	trail.Lifetime = row.TrailLifetime
+	trail.MinLength = 0
+	trail.MaxLength = 0
+	trail.Transparency = CombatVFXUtil.sequence(row.TrailTransparencyStart, row.TrailTransparencyEnd)
+	trail.WidthScale = CombatVFXUtil.sequence(1, if row.TrailWidthStart > 0 then row.TrailWidthEnd / row.TrailWidthStart else 0)
+	trail.Enabled = row.TrailEnabled and row.TrailWidthStart > 0
+	local origin = attachment(part, "ParticleOrigin")
+	origin.WorldCFrame = CFrame.new(part.Position)
+	local emitter = origin:FindFirstChildWhichIsA("ParticleEmitter") or Instance.new("ParticleEmitter")
+	emitter.Parent = origin
+	CombatVFXUtil.configureEmitter(emitter, row.ParticlePresetId)
+	CombatVFXUtil.startEmitter(emitter, row.ParticleRate)
+end
+
+function CombatVFXUtil.stopProjectile(part: BasePart, clear: boolean?): number
+	local lifetime = 0
+	for _, child in part:GetDescendants() do
+		if child:IsA("ParticleEmitter") then
+			lifetime = math.max(lifetime, CombatVFXUtil.stopEmitter(child))
+			if clear then child:Clear() end
+		elseif child:IsA("Trail") then
+			child.Enabled = false
+			lifetime = math.max(lifetime, child.Lifetime)
+			if clear then child:Clear() end
+		end
+	end
+	part.Transparency = 1
+	return lifetime
+end
+
+local function newPart(name: string): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Transparency = 1
+	part.Size = Vector3.one * 0.05
+	return part
+end
+
+function CombatVFXUtil.burst(presetId: string, count: number, position: Vector3)
+	local preset = VFXData.Particle[presetId]
+	if preset.ParticleTextureAssetId == "" or count <= 0 or burstCount >= MAX_BURSTS or not nearCamera(position) then return end
+	local part = table.remove(burstPool) or newPart("Burst")
+	part.CFrame = CFrame.new(position)
+	part.Parent = folder()
+	local origin = attachment(part, "Origin")
+	local emitter = origin:FindFirstChildWhichIsA("ParticleEmitter") or Instance.new("ParticleEmitter")
+	emitter.Parent = origin
+	CombatVFXUtil.configureEmitter(emitter, presetId)
+	emitter:Emit(CombatVFXUtil.burstCount(count))
+	burstCount += 1
+	schedule(preset.LifetimeMax, function()
+		burstCount -= 1
+		emitter:Clear()
+		part.Parent = nil
+		if #burstPool < MAX_POOL then table.insert(burstPool, part) else part:Destroy() end
+	end)
+end
+
+function CombatVFXUtil.impact(element: Enums.ElementType, position: Vector3)
+	local row = VFXData.Impact[element]
+	CombatVFXUtil.burst(row.ParticlePresetId, row.BurstCount, position)
+end
+
+function CombatVFXUtil.area(element: Enums.ElementType, position: Vector3, radius: number)
+	if radius <= 0 or radius ~= radius or radius == math.huge then return end
+	local row = VFXData.Area[element]
+	local color = VFXData.Element[element].Color
+	local excluded: { Instance } = { folder() }
+	local units = Workspace:FindFirstChild("Units")
+	if units ~= nil then table.insert(excluded, units) end
+	for _, player in Players:GetPlayers() do
+		if player.Character ~= nil then table.insert(excluded, player.Character) end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = excluded
+	local hit = Workspace:Raycast(position + Vector3.new(0, 8, 0), Vector3.new(0, -256, 0), params)
+	local normal = if hit ~= nil then hit.Normal else Vector3.yAxis
+	local groundPosition = (if hit ~= nil then hit.Position else position) + normal * 0.03
+	local tangent = (if math.abs(normal:Dot(Vector3.xAxis)) < 0.9 then Vector3.xAxis else Vector3.zAxis):Cross(normal).Unit
+	local cf = CFrame.fromMatrix(groundPosition, tangent, normal)
+	local part = table.remove(groundPool) or newPart("Area")
+	local gui = part:FindFirstChildWhichIsA("SurfaceGui")
+	if gui == nil then
+		gui = Instance.new("SurfaceGui")
+		gui.Face = Enum.NormalId.Top
+		gui.CanvasSize = Vector2.new(256, 256)
+		gui.LightInfluence = 0
+		gui.Parent = part
+		local image = Instance.new("ImageLabel")
+		image.BackgroundTransparency = 1
+		image.Size = UDim2.fromScale(1, 1)
+		image.Parent = gui
+	end
+	local image = gui:FindFirstChildWhichIsA("ImageLabel") :: ImageLabel
+	local textured = row.GroundTextureAssetId ~= ""
+	gui.Enabled = textured
+	image.Image = CombatVFXUtil.asset(row.GroundTextureAssetId)
+	image.ImageColor3 = color
+	image.ImageTransparency = row.GroundTransparencyStart
+	part.Shape = if textured then Enum.PartType.Block else Enum.PartType.Cylinder
+	part.Material = Enum.Material.Neon
+	part.Color = color
+	part.Transparency = if textured then 1 else row.GroundTransparencyStart
+	part.CFrame = if textured then cf else cf * CFrame.Angles(0, 0, math.pi / 2)
+	local function size(scale: number): Vector3
+		local diameter = radius * 2 * scale
+		return if textured then Vector3.new(diameter, 0.02, diameter) else Vector3.new(0.02, diameter, diameter)
+	end
+	part.Size = size(row.StartScale)
+	part.Parent = folder()
+	local info = TweenInfo.new(row.Duration, Enum.EasingStyle.Linear)
+	local fade = TweenService:Create(if textured then image else part, info,
+		if textured then { ImageTransparency = row.GroundTransparencyEnd } else { Transparency = row.GroundTransparencyEnd })
+	local grow = TweenService:Create(part, info, { Size = size(row.EndScale) })
+	fade:Play()
+	grow:Play()
+	schedule(row.Duration, function()
+		part.Transparency = 1
+		part.Parent = nil
+		gui.Enabled = false
+		if #groundPool < MAX_POOL then table.insert(groundPool, part) else part:Destroy() end
+	end, { fade, grow })
+	CombatVFXUtil.burst(row.ParticlePresetId, row.BurstCount, position)
+end
+
+function CombatVFXUtil.clear()
+	if heartbeat ~= nil then heartbeat:Disconnect(); heartbeat = nil end
+	for _, lease in leases do
+		for _, tween in lease.Tweens do tween:Cancel() end
+		lease.Release()
+	end
+	table.clear(leases)
+	for _, emitter in emitterPool do emitter:Destroy() end
+	for _, part in burstPool do part:Destroy() end
+	for _, part in groundPool do part:Destroy() end
+	table.clear(emitterPool)
+	table.clear(burstPool)
+	table.clear(groundPool)
+	if effectFolder ~= nil then effectFolder:Destroy(); effectFolder = nil end
+end
+
+function CombatVFXUtil.getCounts(): { [string]: number }
+	return { Continuous = continuousCount, Bursts = burstCount, Leases = #leases,
+		EmitterPool = #emitterPool, BurstPool = #burstPool, GroundPool = #groundPool }
+end
+
+return CombatVFXUtil
