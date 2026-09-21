@@ -1,4 +1,4 @@
-Id,"ParticlePresetId",BurstCount
+Id,ParticlePresetId,BurstCount
 None,"None_Burst",4
 Fire,"Fire_Burst",6
 Water,"Water_Burst",5

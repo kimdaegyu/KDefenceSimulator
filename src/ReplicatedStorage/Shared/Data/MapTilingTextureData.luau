@@ -6,9 +6,7 @@
 	Studio에 이미지를 업로드한 뒤 AssetId 숫자만 넣습니다. 0 이면 해당 리소스를 적용하지 않습니다.
 
 	제작 스펙:
-	  - Ground: 512x512, 20x20 Stud 반복 → Phase1~3 Ground.Ground
-	            Phase1~3 OutGround.Union 은 동일 텍스처를 20% 어둡게 적용
-	  - Bridge: 256x256, 10x10 Stud 반복 → Phase1~3 Environment.Bridge
+	  - Ground: 512x512, 20x20 Stud 반복 → GameplayCore.Ground
 ]]
 
 export type AreaTilingTextures = {

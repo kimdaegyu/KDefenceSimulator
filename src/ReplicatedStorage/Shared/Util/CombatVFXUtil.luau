@@ -185,7 +185,8 @@ function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementTyp
 	trail.Attachment0 = a
 	trail.Attachment1 = b
 	trail.Color = ColorSequence.new(color)
-	trail.Texture = CombatVFXUtil.asset(row.TrailTextureAssetId)
+	local particleTexture = VFXData.Particle[row.ParticlePresetId].ParticleTextureAssetId
+	trail.Texture = CombatVFXUtil.asset(if row.TrailTextureAssetId == particleTexture then "" else row.TrailTextureAssetId)
 	trail.TextureMode = Enum.TextureMode.Stretch
 	trail.FaceCamera = true
 	trail.LightEmission = row.TrailLightEmission
@@ -290,7 +291,10 @@ function CombatVFXUtil.area(element: Enums.ElementType, position: Vector3, radiu
 		image.Parent = gui
 	end
 	local image = gui:FindFirstChildWhichIsA("ImageLabel") :: ImageLabel
-	local textured = row.GroundTextureAssetId ~= ""
+	-- A particle sprite stretched over the damage radius is not a ground decal.
+	-- Keep the readable circle until a separate ground texture is assigned.
+	local particleTexture = VFXData.Particle[row.ParticlePresetId].ParticleTextureAssetId
+	local textured = row.GroundTextureAssetId ~= "" and row.GroundTextureAssetId ~= particleTexture
 	gui.Enabled = textured
 	image.Image = CombatVFXUtil.asset(row.GroundTextureAssetId)
 	image.ImageColor3 = color

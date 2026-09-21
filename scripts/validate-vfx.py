@@ -80,6 +80,7 @@ def run_luau(executable):
         'UnitFlashVFX': 'src/ReplicatedStorage/Shared/Util/UnitFlashVFX.luau',
         'VFXTest': 'src/ReplicatedStorage/Shared/Tests/VFXTest.luau',
         'StatusEffectService': 'src/ServerScriptService/Services/StatusEffectService.luau',
+        'AuraEffectController': 'src/ReplicatedStorage/Controllers/AuraEffectController.luau',
     }
     for name, path in modules.items():
         chunks.append(f'sources[{quoted(name)}] = {quoted((ROOT / path).read_text(encoding="utf-8"))}')

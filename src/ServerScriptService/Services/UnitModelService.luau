@@ -32,8 +32,7 @@ local GROUND_RAY_DISTANCE = 400
 local GROUND_FALLBACK_Y = 5
 local POOL_STAGING_SURFACE_Y = -2048
 local POOL_STAGING_GRID_SPACING = 8
-local SUMMON_POSITION_FOLDER_NAME = "SummonPosition"
-local GROUND_FOLDER_NAME = "Ground"
+local GROUND_PART_NAME = "Ground"
 local PLACEMENT_QUERY_FOLDER_NAME = "PlacementQuery"
 local TEMPLATE_ROOT_NAME = "UnitModelTemplates"
 local POOL_IDLE_ROOT_NAME = "UnitModelPool"
@@ -138,21 +137,10 @@ local function getMapGroundSurfaceY(standX: number, standZ: number): number
 	local map = Workspace:FindFirstChild("Map")
 	local include: { Instance } = {}
 	if map ~= nil then
-		for _, phaseName in { "Phase1", "Phase2", "Phase3" } do
-			local phaseFolder = map:FindFirstChild(phaseName)
-			if phaseFolder ~= nil then
-				local groundFolder = phaseFolder:FindFirstChild(GROUND_FOLDER_NAME)
-				if groundFolder ~= nil then
-					table.insert(include, groundFolder)
-				end
-				local environment = phaseFolder:FindFirstChild("Environment")
-				if environment ~= nil then
-					local bridge = environment:FindFirstChild("Bridge")
-					if bridge ~= nil then
-						table.insert(include, bridge)
-					end
-				end
-			end
+		local gameplayCore = map:FindFirstChild("GameplayCore")
+		local ground = if gameplayCore ~= nil then gameplayCore:FindFirstChild(GROUND_PART_NAME) else nil
+		if ground ~= nil and ground:IsA("BasePart") then
+			table.insert(include, ground)
 		end
 	end
 
@@ -163,14 +151,9 @@ local function getMapGroundSurfaceY(standX: number, standZ: number): number
 	else
 		local excluded: { Instance } = {}
 		if map ~= nil then
-			for _, phaseName in { "Phase1", "Phase2", "Phase3" } do
-				local phaseFolder = map:FindFirstChild(phaseName)
-				if phaseFolder ~= nil then
-					local summonFolder = phaseFolder:FindFirstChild(SUMMON_POSITION_FOLDER_NAME)
-					if summonFolder ~= nil then
-						table.insert(excluded, summonFolder)
-					end
-				end
+			local gameplayCore = map:FindFirstChild("GameplayCore")
+			if gameplayCore ~= nil then
+				table.insert(excluded, gameplayCore)
 			end
 		end
 		local currentUnitsFolder = Workspace:FindFirstChild("Units")

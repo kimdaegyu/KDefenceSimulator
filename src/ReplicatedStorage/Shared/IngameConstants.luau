@@ -8,13 +8,7 @@ export type EnergyConstants = {
 	-- 인게임 시작 시 유저에게 최초 지급하는 에너지
 	Starting: number,
 	-- AreaType=Normal 스테이지: 해당 초마다 에너지 1 충전
-	NormalPhase1EnergyGetSec: number,
-	NormalPhase2EnergyGetSec: number,
-	NormalPhase3EnergyGetSec: number,
-}
-
-export type MapPhaseConstants = {
-	Count: number,
+	NormalEnergyGetSec: number,
 }
 
 export type PhaseCameraConstants = {
@@ -25,9 +19,9 @@ export type PhaseCameraConstants = {
 	FocusY: number,
 	-- Phase 가운데 X. 캐릭터 자동 이동 목표와 동일합니다.
 	CenterX: number,
-	-- Phase1, Phase2, Phase3 의 기준 Camera/Focus Z 이자 가운데 Z.
+	-- 단일 전장의 고정 Camera/Focus Z.
 	PhaseZ: { number },
-	-- 기준 Z 에서 이 거리 안에서는 카메라를 따라가지 않습니다.
+	-- 하위 호환용. 단일 고정 카메라에서는 사용하지 않습니다.
 	DeadZone: number,
 }
 
@@ -81,24 +75,18 @@ local IngameConstants = {}
 
 IngameConstants.Energy = {
 	Starting = 1,
-	NormalPhase1EnergyGetSec = 3,
-	NormalPhase2EnergyGetSec = 2,
-	NormalPhase3EnergyGetSec = 1,
+	NormalEnergyGetSec = 1,
 } :: EnergyConstants
 
-IngameConstants.MapPhase = {
-	Count = 3,
-} :: MapPhaseConstants
-
 IngameConstants.PhaseCamera = {
-	FieldOfView = 72,
-	CameraX = -28,
-	CameraY = 25,
-	FocusX = -13,
-	FocusY = 15,
+	FieldOfView = 50,
+	CameraX = -55,
+	CameraY = 40,
+	FocusX = 0,
+	FocusY = 10,
 	CenterX = 0,
-	PhaseZ = { 15, -187, -389 },
-	DeadZone = 15,
+	PhaseZ = { 0 },
+	DeadZone = 4,
 } :: PhaseCameraConstants
 
 IngameConstants.TeamYawDegrees = {

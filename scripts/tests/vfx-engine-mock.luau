@@ -20,9 +20,11 @@ local function signal()
 	table.insert(signals, s)
 	return s
 end
+local renderSteps = {}
 local function advance(dt)
 	clock += dt
 	for _, s in signals do s:Fire(dt) end
+	for _, callback in renderSteps do callback(dt) end
 end
 local Vector3 = {}
 local vectorMeta = {}
@@ -44,6 +46,11 @@ Vector3.one, Vector3.zero = Vector3.new(1,1,1), Vector3.new()
 Vector3.xAxis, Vector3.yAxis, Vector3.zAxis = Vector3.new(1,0,0), Vector3.new(0,1,0), Vector3.new(0,0,1)
 local CFrame = {}
 function CFrame.new(x, y, z) return { Position = if type(x) == "table" then x else Vector3.new(x,y,z) } end
+local cfMeta = { __mul = function(a, b) return a end }
+local originalCFrameNew = CFrame.new
+function CFrame.new(x, y, z) return setmetatable(originalCFrameNew(x,y,z), cfMeta) end
+function CFrame.Angles() return CFrame.new() end
+function CFrame.fromMatrix(position) return CFrame.new(position) end
 local Instance = {}
 local methods = {}
 local instanceMeta = {}
@@ -94,6 +101,10 @@ function methods:SetAttribute(name, value) self._attributes[name] = value end
 function methods:GetPivot() return CFrame.new(self.PrimaryPart.Position) end
 function methods:Clear() self.ClearCount = (self.ClearCount or 0) + 1 end
 function methods:Emit(count) self.EmitCount = (self.EmitCount or 0) + count end
+function methods:FindFirstChildOfClass(class)
+	for _, child in self:GetChildren() do if child.ClassName == class then return child end end
+	return nil
+end
 function methods:Destroy()
 	for _, child in self:GetChildren() do child:Destroy() end
 	self.Parent = nil
@@ -104,9 +115,27 @@ function methods:GetServerTimeNow() return clock end
 local units = Instance.new("Folder")
 units.Name, units.Parent = "Units", workspace
 
-local enumMeta = { __index = function(self, key) rawset(self, key, key); return key end }
+local enumItemMeta = { __index = function(_self, key) if key == "Value" then return 0 end end }
+local enumMeta = { __index = function(self, key)
+	local item = setmetatable({ Name = key, Value = 0 }, enumItemMeta)
+	rawset(self, key, item)
+	return item
+end }
 local Enum = setmetatable({}, { __index = function(self, key) local value = setmetatable({}, enumMeta); rawset(self,key,value); return value end })
-local Color3 = { fromHex = function(hex) return hex end }
+local Color3 = {}
+local function makeColor(r, g, b)
+	local color = { r, g, b, R = r, G = g, B = b }
+	function color:Lerp(other, alpha)
+		local or_ = other.R or other[1] or 0
+		local og = other.G or other[2] or 0
+		local ob = other.B or other[3] or 0
+		return makeColor(self.R + (or_ - self.R) * alpha, self.G + (og - self.G) * alpha, self.B + (ob - self.B) * alpha)
+	end
+	return color
+end
+function Color3.new(r, g, b) return makeColor(r, g, b) end
+function Color3.fromHex(hex) return makeColor(1, 0, 0) end
+function Color3.fromRGB(r, g, b) return makeColor(r / 255, g / 255, b / 255) end
 local TweenService = {}
 function TweenService:Create(target, info, props)
 	local tween = { Duration = info.Duration, Target = target, Props = props }
@@ -124,7 +153,13 @@ function nodeMeta.__index(node, key)
 	if key == "Value" then return sheets[node.Name] end
 end
 local services = {
-	RunService = { Heartbeat = signal(), IsStudio = function() return true end, IsClient = function() return true end },
+	RunService = {
+		Heartbeat = signal(),
+		IsStudio = function() return true end,
+		IsClient = function() return true end,
+		BindToRenderStep = function(_, name, _priority, callback) renderSteps[name] = callback end,
+		UnbindFromRenderStep = function(_, name) renderSteps[name] = nil end,
+	},
 	TweenService = TweenService, UserInputService = { TouchEnabled = false }, Workspace = workspace,
 	Players = { GetPlayers = function() return {} end },
 	ReplicatedStorage = setmetatable({ Name = "ReplicatedStorage" }, nodeMeta),
@@ -132,14 +167,19 @@ local services = {
 }
 local game = { GetService = function(_, name) assert(services[name], name); return services[name] end }
 local env = {
+	UDim = { new = function(scale, offset) return {Scale=scale,Offset=offset} end },
+	UDim2 = { fromOffset = function(x,y) return {X=x,Y=y} end, fromScale = function(x,y) return {X=x,Y=y} end },
+	RaycastParams = { new = function() return {} end },
 	game = game, workspace = workspace, Instance = Instance, Enum = Enum, Color3 = Color3,
 	Vector3 = Vector3, CFrame = CFrame, Vector2 = { new = function(x,y) return {X=x,Y=y} end },
 	NumberRange = { new = function(a,b) return {Min=a,Max=b or a} end },
-	NumberSequenceKeypoint = { new = function(t,v) return {Time=t,Value=v} end },
+	NumberSequenceKeypoint = { new = function(t,v,e) return {Time=t,Value=v,Envelope=e or 0} end },
 	NumberSequence = { new = function(values) return {Keypoints=values} end },
-	ColorSequence = { new = function(a,b) return {a,b} end },
+	ColorSequenceKeypoint = { new = function(t,c) return {Time=t,Value=c} end },
+	ColorSequence = { new = function(a,b) return if b ~= nil then {a,b} else a end },
 	TweenInfo = { new = function(duration) return {Duration=duration} end },
 	task = { delay = function() end }, warn = print,
+	os = { clock = function() return clock end },
 }
 setmetatable(env, { __index = getfenv() })
 local function requireModule(node)
@@ -147,6 +187,9 @@ local function requireModule(node)
 	if cache[name] ~= nil then return cache[name] end
 	if name == "AuraData" then
 		local rows = requireModule("DataLoader").loadAuraRows()
+		for _, row in rows do
+			row.Color = Color3.fromHex(row.ColorHex)
+		end
 		cache[name] = { Auras = rows, getAura = function(key) return rows[key] end }
 		return cache[name]
 	end

@@ -84,7 +84,6 @@ export type BattleHud = {
 	setBottomUiVisible: (boolean) -> (),
 	setTopRightUiVisible: (boolean) -> (),
 	setInputEnabled: (boolean) -> (),
-	setCameraResetEnabled: (boolean) -> (),
 	setStageName: (string) -> (),
 	setRemainingSeconds: (number) -> (),
 	setEnergy: (current: number, maxEnergy: number) -> (),
@@ -94,7 +93,6 @@ export type BattleHud = {
 	setDeckCardsVisible: (boolean) -> (),
 	onCardActivated: ((index: number) -> ()) -> (),
 	onCardPressed: ((index: number, input: InputObject) -> ()) -> (),
-	onCameraResetActivated: (() -> ()) -> (),
 	showKickoffOverlay: () -> (),
 	playKickoffCue: (kind: "Ready" | "Go", text: string) -> (),
 	hideKickoff: () -> (),
@@ -475,77 +473,6 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, Frame, T
 	return section, row, fill, chargeFill, maxLabel
 end
 
-local function createCameraIcon(parent: Instance)
-	local icon = Instance.new("Frame")
-	icon.Name = "CameraIcon"
-	icon.BackgroundTransparency = 1
-	icon.AnchorPoint = Vector2.new(0.5, 0.5)
-	icon.Position = UDim2.fromScale(0.5, 0.5)
-	icon.Size = UDim2.fromScale(0.58, 0.58)
-	icon.Parent = parent
-
-	local body = Instance.new("Frame")
-	body.Name = "Body"
-	body.BackgroundColor3 = COLOR.Text
-	body.BorderSizePixel = 0
-	body.AnchorPoint = Vector2.new(0.5, 0.5)
-	body.Position = UDim2.fromScale(0.46, 0.56)
-	body.Size = UDim2.fromScale(0.78, 0.56)
-	body.Parent = icon
-	applyCorner(body, 0.22)
-
-	local lens = Instance.new("Frame")
-	lens.Name = "Lens"
-	lens.BackgroundColor3 = COLOR.Tray
-	lens.BorderSizePixel = 0
-	lens.AnchorPoint = Vector2.new(0.5, 0.5)
-	lens.Position = UDim2.fromScale(0.5, 0.5)
-	lens.Size = UDim2.fromScale(0.42, 0.62)
-	lens.Parent = body
-	applyCorner(lens, 1)
-	applyStroke(lens, COLOR.Text, 1.4, 0.15)
-
-	local viewfinder = Instance.new("Frame")
-	viewfinder.Name = "Viewfinder"
-	viewfinder.BackgroundColor3 = COLOR.Text
-	viewfinder.BorderSizePixel = 0
-	viewfinder.AnchorPoint = Vector2.new(0.5, 1)
-	viewfinder.Position = UDim2.fromScale(0.32, 0.3)
-	viewfinder.Size = UDim2.fromScale(0.22, 0.18)
-	viewfinder.Parent = icon
-	applyCorner(viewfinder, 0.3)
-
-	local shutter = Instance.new("Frame")
-	shutter.Name = "Shutter"
-	shutter.BackgroundColor3 = COLOR.Text
-	shutter.BorderSizePixel = 0
-	shutter.AnchorPoint = Vector2.new(0, 0.5)
-	shutter.Position = UDim2.fromScale(0.82, 0.56)
-	shutter.Size = UDim2.fromScale(0.16, 0.28)
-	shutter.Parent = icon
-	applyCorner(shutter, 0.4)
-end
-
-local function createCameraResetButton(parent: Instance): ImageButton
-	local button = Instance.new("ImageButton")
-	button.Name = "CameraReset"
-	button.AutoButtonColor = true
-	button.Image = ""
-	button.BackgroundColor3 = COLOR.Tray
-	button.BackgroundTransparency = PANEL_BACKGROUND_TRANSPARENCY
-	button.BorderSizePixel = 0
-	button.AnchorPoint = Vector2.new(1, 1)
-	button.Position = UDim2.new(1 - HUD_PAD_RIGHT.Scale, -HUD_PAD_RIGHT.Offset, 1, 0)
-	button.Size = UDim2.fromOffset(34, 34)
-	button.Parent = parent
-
-	applyCorner(button, 1)
-	applyStroke(button, COLOR.TrayStroke, 1.6, 0.35)
-	createCameraIcon(button)
-
-	return button
-end
-
 local HudBuilder = {}
 
 HudBuilder.CardSlotCount = CARD_SLOT_COUNT
@@ -693,8 +620,6 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local energyMaxCaption = ""
 	local displayedMaxEnergy = ENERGY_SEGMENT_COUNT
 	local displayedOwnedEnergy = 0
-	local cameraResetButton = createCameraResetButton(root)
-
 	local kickoffOverlay = Instance.new("Frame")
 	kickoffOverlay.Name = "KickoffOverlay"
 	kickoffOverlay.BackgroundColor3 = COLOR.KickoffOverlay
@@ -947,9 +872,6 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		tray.Size = UDim2.fromOffset(trayWidth, deckRowHeight + DECK_ENERGY_GAP_PX + energyHeight)
 		tray.Position = UDim2.new(0.5, -math.floor(leftPad * 0.5 + 0.5), 1, 0)
 
-		local buttonSize = math.floor(math.clamp(ENERGY_ROW_HEIGHT_SCALE * viewport.Y + 22, 52, 72) * 0.6)
-		cameraResetButton.Size = UDim2.fromOffset(buttonSize, buttonSize)
-		cameraResetButton.Position = UDim2.new(1 - HUD_PAD_RIGHT.Scale, -HUD_PAD_RIGHT.Offset, 1, 0)
 	end
 
 	layoutTray()
@@ -969,11 +891,9 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local selectedIndex: number? = nil
 	local cardActivated: ((number) -> ())? = nil
 	local cardPressed: ((number, InputObject) -> ())? = nil
-	local cameraResetActivated: (() -> ())? = nil
 	local bottomUiVisible = true
 	local topRightUiVisible = true
 	local inputEnabled = true
-	local cameraResetEnabled = true
 	local timerVisibleByMatch = false
 
 	local function refreshEnergyFill()
@@ -993,35 +913,12 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local function refreshBottomUiVisibility()
 		tray.Visible = bottomUiVisible
-		cameraResetButton.Visible = bottomUiVisible
-	end
-
-	local function refreshCameraResetAppearance()
-		local isEnabled = inputEnabled and cameraResetEnabled
-		cameraResetButton.Active = isEnabled
-		cameraResetButton.AutoButtonColor = isEnabled
-		cameraResetButton.BackgroundTransparency = if isEnabled then PANEL_BACKGROUND_TRANSPARENCY else 0.62
-		local iconTransparency = if isEnabled then 0 else 0.45
-		local cameraIcon = cameraResetButton:FindFirstChild("CameraIcon")
-		if cameraIcon == nil then
-			return
-		end
-		for _, descendant in cameraIcon:GetDescendants() do
-			if descendant:IsA("GuiObject") then
-				if descendant.Name == "Lens" then
-					descendant.BackgroundTransparency = if isEnabled then 0 else 0.45
-				else
-					descendant.BackgroundTransparency = iconTransparency
-				end
-			end
-		end
 	end
 
 	local function refreshInputEnabled()
 		for _, card in cards do
 			card.Button.Active = inputEnabled
 		end
-		refreshCameraResetAppearance()
 	end
 
 	local function refreshSelection()
@@ -1076,17 +973,6 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		end)
 	end
 
-	cameraResetButton.Activated:Connect(function()
-		if not inputEnabled or not cameraResetEnabled then
-			return
-		end
-
-		local callback = cameraResetActivated
-		if callback ~= nil then
-			callback()
-		end
-	end)
-
 	local hud: BattleHud = {
 		ScreenGui = screenGui,
 		setCaptions = function(nextCaptionText: string, energyMaxText: string)
@@ -1108,10 +994,6 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		setInputEnabled = function(isEnabled: boolean)
 			inputEnabled = isEnabled
 			refreshInputEnabled()
-		end,
-		setCameraResetEnabled = function(isEnabled: boolean)
-			cameraResetEnabled = isEnabled
-			refreshCameraResetAppearance()
 		end,
 		setStageName = function(name: string)
 			timerStageTitle = string.gsub(name, "[\r\n]+", " ")
@@ -1158,9 +1040,6 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		end,
 		onCardPressed = function(callback: (number, InputObject) -> ())
 			cardPressed = callback
-		end,
-		onCameraResetActivated = function(callback: () -> ())
-			cameraResetActivated = callback
 		end,
 		showKickoffOverlay = showKickoffOverlay,
 		playKickoffCue = playKickoffCue,

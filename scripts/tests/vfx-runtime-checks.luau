@@ -1,7 +1,13 @@
 local tests = requireModule("VFXTest")
+local data = requireModule("VFXData")
+-- Keep empty-asset lifecycle coverage even after production assets are registered.
+local savedTextures = {}
+for id, row in data.Particle do
+	savedTextures[id] = row.ParticleTextureAssetId
+	row.ParticleTextureAssetId = ""
+end
 tests.run()
 
-local data = requireModule("VFXData")
 local util = requireModule("CombatVFXUtil")
 local flash = requireModule("UnitFlashVFX")
 -- A pooled model may return as a different unit between scheduler ticks.
@@ -94,11 +100,62 @@ status.step()
 assert(#status.getActive(1) == 0, "Server expiry")
 
 -- Mutate only the in-memory StringValue fixture to exercise strict loader failures.
+for id, texture in savedTextures do data.Particle[id].ParticleTextureAssetId = texture end
+-- Real aura controller: player feet, recipient indicator and removal follow server attributes.
+do
+	cache.AuraPowerData = { getAuraPower = function(power) return { Radius = if power == 1 then 5 else 7 } end }
+	cache.PlayerDataController = { get = function() return nil end }
+	services.ReplicatedStorage.FindFirstChild = function() return nil end
+	function methods:Raycast() return nil end
+	local character = Instance.new("Model")
+	character.Parent = workspace
+	local root = Instance.new("Part")
+	root.Name, root.Parent = "HumanoidRootPart", character
+	character.PrimaryPart = root
+	local player = Instance.new("Player")
+	player.UserId = 1
+	player.Character = character
+	player:SetAttribute("AuraType", "HealthRegen")
+	player:SetAttribute("AuraPower", 1)
+	services.Players.GetPlayers = function() return { player } end
+	local recipient = Instance.new("Model")
+	recipient.Parent = units
+	local head = Instance.new("Part")
+	head.Name, head.Parent = "Head", recipient
+	recipient.PrimaryPart = head
+	recipient:SetAttribute("AuraTypes", "HealthRegen|DamageReduction|AttackBonus|AttackSpeedBonus")
+	local controller = requireModule("AuraEffectController")
+	controller.init()
+	advance(0.1)
+	local folder = workspace:FindFirstChild("ClientAuraEffects")
+	assert(folder ~= nil, "Player foot aura folder exists")
+	local auraModel = folder:FindFirstChild("Aura_1")
+	assert(auraModel ~= nil, "Player foot aura exists")
+	local range = auraModel:FindFirstChild("FloorGlow")
+	assert(range ~= nil and range.Size.Y == 10 and range.Size.Z == 10, "Diameter equals actual buff radius times two")
+	player:SetAttribute("AuraPower", 2)
+	advance(0.1)
+	assert(range.Size.Y == 14 and range.Size.Z == 14, "Power upgrade updates visible radius")
+	local origin = head:FindFirstChild("CombatAuraOrigin")
+	local indicator = origin:FindFirstChild("CombatAuraBuffs")
+	assert(indicator.Enabled and #indicator:GetChildren() == 4, "Four recipient buffs are visible")
+	local firstIcon = indicator:FindFirstChild("1")
+	assert(firstIcon.ClassName == "ImageLabel" and firstIcon:GetAttribute("AuraType") == "HealthRegen", "Buff uses an identified texture, not a plus label")
+	assert(firstIcon.Image == util.asset(data.Particle.Nature_Aura.ParticleTextureAssetId), "Healing buff uses Nature texture regardless of unit element")
+	recipient:SetAttribute("AuraTypes", "")
+	advance(0.1)
+	assert(not indicator.Enabled, "Leaving aura removes buff indication")
+	controller.destroy()
+	assert(head:FindFirstChild("CombatAuraOrigin") == nil, "Aura cleanup")
+	character:Destroy()
+	recipient:Destroy()
+	services.Players.GetPlayers = function() return {} end
+end
 local originalSheet = sheets.ParticleVFXDataSheet
 for _, mutation in {
 	string.gsub(originalSheet, "None_Projectile,None", "None_Projectile,Normal", 1),
 	string.gsub(originalSheet, "0.22,0.4", "0.5,0.4", 1),
-	string.gsub(originalSheet, 'None_Projectile,None,""', 'None_Projectile,None,"bad-id"', 1),
+	string.gsub(originalSheet, 'None_Projectile,None,[^,]*', 'None_Projectile,None,"bad-id"', 1),
 } do
 	sheets.ParticleVFXDataSheet = mutation
 	cache.VFXData = nil

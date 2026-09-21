@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Enums = require(Shared:WaitForChild("Enums"))
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local CombatVFXUtil = require(Util:WaitForChild("CombatVFXUtil"))
@@ -93,7 +94,7 @@ local function configurePart(part: BasePart)
 	part.Massless = true
 end
 
-local function applyElementStyle(part: BasePart, stats: ProjectileData.ProjectileStats, visualScale: number)
+local function applyElementStyle(part: BasePart, element: Enums.ElementType, visualScale: number)
 	local scale = math.max(0.01, visualScale)
 	if part:GetAttribute("BaseSizeX") == nil then
 		part:SetAttribute("BaseSizeX", part.Size.X)
@@ -106,7 +107,7 @@ local function applyElementStyle(part: BasePart, stats: ProjectileData.Projectil
 		(part:GetAttribute("BaseSizeZ") :: number) * scale
 	)
 
-	CombatVFXUtil.applyProjectile(part, stats.ElementType, scale)
+	CombatVFXUtil.applyProjectile(part, element, scale)
 end
 
 local function createFromTemplate(shapeType: ProjectileEnums.ProjectileShapeType): BasePart?
@@ -333,7 +334,8 @@ local function spawnVisual(payload: { [string]: any })
 	part.Name = instanceId
 	local facingOffset = getFacingOffset(part, stats.ShapeType)
 	part.CFrame = lookAtOrIdentity(startPosition, fallbackGoal) * facingOffset
-	applyElementStyle(part, stats, visualScale)
+	local element = if typeof(payload.ElementType) == "string" then Enums.parseElementType(payload.ElementType) else nil
+	applyElementStyle(part, element or stats.ElementType, visualScale)
 
 	local targetNetId = if typeof(payload.TargetNetId) == "number" then payload.TargetNetId else nil
 	if targetNetId ~= nil and findUnitModel(targetNetId) == nil then

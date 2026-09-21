@@ -44,7 +44,6 @@ local lastDisplayedSecond: number? = nil
 local hasShownMatchHud = false
 local isMatchResultPlaying = false
 local isMatchInputLocked = false
-local lastCameraResetEnabled: boolean? = nil
 local kickoffGeneration = 0
 local cardPressedListeners: { (index: number, input: InputObject) -> () } = {}
 local matchInputLockedListeners: { () -> () } = {}
@@ -228,20 +227,6 @@ local function getPrepStartUnix(): number?
 	return startUnix
 end
 
-local function syncPhaseCameraResetButton()
-	local currentHud = hud
-	if currentHud == nil then
-		return
-	end
-
-	local isEnabled = not CameraController.isPhaseLocked()
-	if lastCameraResetEnabled == isEnabled then
-		return
-	end
-	lastCameraResetEnabled = isEnabled
-	currentHud.setCameraResetEnabled(isEnabled)
-end
-
 local function isAnimPreloadReady(): boolean
 	local matchState = getMatchState()
 	if matchState == nil then
@@ -404,10 +389,8 @@ local function beginMatchResultSequence(player: Player)
 	end
 	isMatchResultPlaying = true
 	lockMatchInput()
-	CameraController.tweenToDefault(0.5)
 
 	task.spawn(function()
-		task.wait(0.5)
 		local deadline = os.clock() + 2
 		while os.clock() < deadline do
 			local matchState = getMatchState()
@@ -571,8 +554,6 @@ function UIController.init()
 
 	local created = HudBuilder.create(playerGui)
 	hud = created
-	lastCameraResetEnabled = nil
-	syncPhaseCameraResetButton()
 	syncDeckFromAttributes(player)
 	bindDeckAttributes(player)
 
@@ -584,14 +565,6 @@ function UIController.init()
 	created.onCardPressed(function(index: number, input: InputObject)
 		UIController.pressCard(index, input)
 	end)
-	created.onCameraResetActivated(function()
-		if isMatchInputLocked or CameraController.isPhaseLocked() then
-			return
-		end
-
-		CameraController.resetToDefault()
-	end)
-
 	local selectedIndex: number? = nil
 	for index = 1, DECK_SLOT_COUNT do
 		if deckUnitIds[index] == UIController.SelectedUnitId then
@@ -621,7 +594,6 @@ function UIController.init()
 
 		refreshStage(player)
 		refreshTimer()
-		syncPhaseCameraResetButton()
 		if getMatchPhase() == Enums.MatchPhase.Preparation then
 			beginKickoffSequence(player)
 		end
@@ -659,7 +631,7 @@ function UIController.init()
 		end)
 		matchState:GetAttributeChangedSignal("MatchResultPhase"):Connect(function()
 			local phase = matchState:GetAttribute("MatchResultPhase")
-			if phase == "Camera" or phase == "Result" then
+			if phase == "Result" then
 				lockMatchInput()
 				beginMatchResultSequence(player)
 			end
@@ -674,13 +646,10 @@ function UIController.init()
 			lastDisplayedSecond = nil
 			refreshTimer()
 		end)
-		matchState:GetAttributeChangedSignal("CurrentMapPhase"):Connect(syncPhaseCameraResetButton)
-		matchState:GetAttributeChangedSignal("IsMapPhaseActive"):Connect(syncPhaseCameraResetButton)
 	end)
 
 	RunService.Heartbeat:Connect(function()
 		refreshTimer()
-		syncPhaseCameraResetButton()
 	end)
 end
 

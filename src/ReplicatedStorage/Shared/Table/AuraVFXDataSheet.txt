@@ -1,4 +1,4 @@
-Id,"ParticlePresetId",Rate,OffsetY
+Id,ParticlePresetId,Rate,OffsetY
 None,"None_Aura",2,1.2
 Fire,"Fire_Aura",2,1.2
 Water,"Water_Aura",2,1.2

@@ -45,7 +45,7 @@ local function isPlacementAllowed(): boolean
 	end
 
 	local resultPhase = matchState:GetAttribute("MatchResultPhase")
-	if resultPhase == "Camera" or resultPhase == "Result" then
+	if resultPhase == "Result" then
 		return false
 	end
 

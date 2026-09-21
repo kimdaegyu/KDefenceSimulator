@@ -42,7 +42,10 @@ function VFXTest.run(): number
 				and VFXData.Area[element] ~= nil and VFXData.UnitFlash[element] ~= nil and VFXData.Aura[element] ~= nil, `Coverage {element}`)
 		end
 		check(Enums.parseElementType("Normal") == nil and Enums.parseElementType("Poison") == nil, "Strict public enum")
-		for _, row in DataLoader.loadUnitRows() do check(row.ElementType == "None", "Unit default must remain None") end
+		for id, row in DataLoader.loadUnitRows() do
+			check(Enums.parseElementType(row.ElementType) ~= nil, "Unit element must be valid")
+			if id == 107 then check(row.ElementType == "Dark", "Reaper uses UnitDataSheet Dark") end
+		end
 		for _, q in Enums.VFXQuality do
 			CombatVFXUtil.setQuality(q)
 			check(CombatVFXUtil.burstCount(0) == 0 and CombatVFXUtil.burstCount(1) >= 1, `Quality {q}`)

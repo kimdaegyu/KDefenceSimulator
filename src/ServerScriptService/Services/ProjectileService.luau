@@ -480,7 +480,7 @@ function ProjectileService.Fire(
 
 	enqueueImpact({
 		ElementType = stats.ElementType,
-		VisualElementType = projectileStats.ElementType,
+		VisualElementType = stats.ElementType,
 		InstanceId = instanceId,
 		ImpactTime = impactTime,
 		OwnerId = attacker.Id,
@@ -498,6 +498,7 @@ function ProjectileService.Fire(
 
 	ProjectileRemote.fireAllClients({
 		Action = "Spawn",
+		ElementType = stats.ElementType,
 		ProjectileId = projectileKey,
 		InstanceId = instanceId,
 		AttackerNetId = attacker.Id,

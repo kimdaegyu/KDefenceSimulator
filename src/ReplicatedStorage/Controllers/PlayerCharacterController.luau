@@ -578,20 +578,9 @@ local function walkToPhaseCenter(phase: number)
 end
 
 local function syncPhaseEnterMove()
-	local phase = MapLayoutUtil.getCameraLockPhase()
-	if phase == nil then
-		lastPhaseMovePhase = nil
-		cancelPhaseMove()
-		return
-	end
-	if lastPhaseMovePhase == phase then
-		return
-	end
-
-	lastPhaseMovePhase = phase
-	task.spawn(function()
-		walkToPhaseCenter(phase)
-	end)
+	-- 단일 GameplayCore 전장에서는 Phase 진입 이동을 사용하지 않습니다.
+	lastPhaseMovePhase = nil
+	cancelPhaseMove()
 end
 
 local function bindMatchState()

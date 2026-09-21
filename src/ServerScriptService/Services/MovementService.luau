@@ -266,8 +266,7 @@ function MovementService.bindWalkEnvironment(shouldWait: boolean?): boolean
 	end
 
 	for _, phaseFolder in MapLayoutUtil.getPhaseFolders(map) do
-		local groundFolder = phaseFolder:FindFirstChild(GROUND_FOLDER_NAME)
-		local groundPart = if groundFolder ~= nil then groundFolder:FindFirstChild(GROUND_PART_NAME) else nil
+		local groundPart = phaseFolder:FindFirstChild(GROUND_PART_NAME)
 		if groundPart ~= nil and groundPart:IsA("BasePart") then
 			table.insert(groundZones, toWalkZone(groundPart))
 		end
@@ -293,7 +292,7 @@ function MovementService.bindWalkEnvironment(shouldWait: boolean?): boolean
 	if #groundZones == 0 then
 		if not walkZonesBindWarned then
 			walkZonesBindWarned = true
-			warn("[MovementService] Map.Phase*.Ground.Ground not found. Walk movement is blocked.")
+			warn("[MovementService] Map.GameplayCore.Ground not found. Walk movement is blocked.")
 		end
 		return false
 	end

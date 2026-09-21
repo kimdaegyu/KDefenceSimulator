@@ -30,4 +30,4 @@ require(Controllers:WaitForChild("SoundManager")).init()
 require(Controllers:WaitForChild("VFXController")).init()
 require(Controllers:WaitForChild("ProjectileVisualController")).init()
 require(Controllers:WaitForChild("MapTilingTextureController")).init()
-require(Controllers:WaitForChild("GroundFogController")).init()
+-- GroundFogController 코드는 보존하되, Game Place에서는 실행하지 않습니다.

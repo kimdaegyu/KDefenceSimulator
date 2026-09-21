@@ -3,8 +3,7 @@
 	CameraController (Client)
 	역할: 인게임 카메라를 기본 뷰로 시작하고, 줌·회전 입력을 받습니다.
 	      리셋 시 지정된 기본 높이·각도로 되돌립니다.
-	      Phase 전투 중에는 지정 위치/각도로 고정하고, 데드존을 벗어난 캐릭터 Z 만 제한적으로 따라갑니다.
-	      자유 뷰와 고정 뷰를 전환할 때 0.5초에 걸쳐 보간합니다.
+	      Game Place 진입~결과 화면까지 지정 위치/각도로 고정합니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -14,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local MapLayoutUtil = require(Shared:WaitForChild("Util"):WaitForChild("MapLayoutUtil"))
 
@@ -49,7 +49,7 @@ local lastTouchPosition: Vector2? = nil
 local lastTouchInput: InputObject? = nil
 local isPlacementInputActive = false
 local isInputLocked = false
-local lastLockedPhase: number? = nil
+local isMatchCameraLocked = false
 local savedFieldOfView: number? = nil
 local cameraTween: {
 	StartPitch: number,
@@ -117,12 +117,19 @@ local function setRotating(nextRotating: boolean)
 	end
 end
 
-local function getCameraLockPhase(): number?
-	return MapLayoutUtil.getCameraLockPhase()
-end
-
 local function isPhaseCameraLocked(): boolean
-	return getCameraLockPhase() ~= nil
+	local matchState = MapLayoutUtil.getMatchState()
+	if matchState ~= nil then
+		local matchPhase = matchState:GetAttribute("MatchPhase")
+		if matchPhase == Enums.MatchPhase.Preparation
+			or matchPhase == Enums.MatchPhase.Playing
+			or matchPhase == Enums.MatchPhase.Ended
+		then
+			return true
+		end
+	end
+
+	return MapLayoutUtil.isMapPhaseActive()
 end
 
 local function isCameraViewLocked(): boolean
@@ -165,33 +172,9 @@ local function getOrbitCFrame(): CFrame?
 	return CFrame.lookAt(focus + offset, focus)
 end
 
-local function getPhaseFollowZ(phase: number): number?
+local function getPhaseFollowZ(_phase: number): number?
 	local phaseCamera = IngameConstants.PhaseCamera
-	local baseZ = phaseCamera.PhaseZ[phase]
-	if baseZ == nil then
-		return nil
-	end
-
-	local root = followTarget
-	if root == nil then
-		root = getCharacterRoot()
-	end
-	if root == nil then
-		return baseZ
-	end
-
-	local deadZone = phaseCamera.DeadZone
-	local characterZ = root.Position.Z
-	local deadMin = baseZ - deadZone
-	local deadMax = baseZ + deadZone
-	if characterZ < deadMin then
-		return baseZ + (characterZ - deadMin)
-	end
-	if characterZ > deadMax then
-		return baseZ + (characterZ - deadMax)
-	end
-
-	return baseZ
+	return phaseCamera.PhaseZ[1]
 end
 
 local function getPhaseLockCFrame(phase: number): CFrame?
@@ -218,14 +201,14 @@ local function getViewTweenAlpha(): number
 end
 
 local function syncPhaseCameraLock(): number?
-	local lockedPhase = getCameraLockPhase()
-	if lockedPhase == lastLockedPhase then
-		return lockedPhase
+	local locked = isPhaseCameraLocked()
+	if locked == isMatchCameraLocked then
+		return if locked then 1 else nil
 	end
 
-	local wasLocked = lastLockedPhase ~= nil
-	lastLockedPhase = lockedPhase
-	if lockedPhase ~= nil then
+	local wasLocked = isMatchCameraLocked
+	isMatchCameraLocked = locked
+	if locked then
 		cameraTween = nil
 		setRotating(false)
 		table.clear(activeTouches)
@@ -234,13 +217,12 @@ local function syncPhaseCameraLock(): number?
 		lastTouchPosition = nil
 		lastTouchInput = nil
 		startViewTween(true)
-		return lockedPhase
+		return 1
 	end
 
 	if wasLocked then
 		cameraTween = nil
-		resetToDefaultValues()
-		startViewTween(false)
+		viewTween = nil
 	end
 
 	return nil
@@ -470,17 +452,6 @@ function CameraController.setInputLocked(isLocked: boolean)
 		lastTouchPosition = nil
 		lastTouchInput = nil
 	end
-end
-
-function CameraController.tweenToDefault(duration: number)
-	cameraTween = {
-		StartPitch = pitchDegrees,
-		StartYaw = yawDegrees,
-		StartRadius = radius,
-		StartClock = os.clock(),
-		Duration = math.max(0, duration),
-	}
-	applyCamera()
 end
 
 function CameraController.isPhaseLocked(): boolean

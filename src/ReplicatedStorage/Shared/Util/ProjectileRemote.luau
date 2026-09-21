@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 
 export type VisualSpawnPayload = {
+	ElementType: string?,
 	ProjectileId: string,
 	InstanceId: string,
 	AttackerNetId: number,
