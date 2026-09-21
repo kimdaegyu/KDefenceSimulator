@@ -84,7 +84,7 @@ type AuraVisual = {
 
 type UnitVisual = {
 	Attachment: Attachment,
-	Emitters: { [string]: ParticleEmitter },
+	Emitters: { [string]: ParticleEmitter? },
 	Active: { [string]: boolean },
 	InstanceId: any,
 	Indicator: BillboardGui?,
@@ -755,7 +755,7 @@ local function updatePlayerVisual(player: Player, now: number)
 	end
 
 	local powerStats = AuraPowerData.getAuraPower(auraPowerValue)
-	local auraStats = AuraData.getAura(auraType)
+	local auraStats = AuraData.getAura(auraType :: Enums.AuraType)
 	if powerStats == nil or powerStats.Radius <= 0 or auraStats == nil then
 		destroyVisual(player)
 		return
@@ -795,7 +795,9 @@ local function removeUnit(model: Model)
 		return
 	end
 	for _, emitter in visual.Emitters do
-		CombatVFXUtil.releaseEmitter(emitter, true)
+		if emitter ~= nil then
+			CombatVFXUtil.releaseEmitter(emitter, true)
+		end
 	end
 	if visual.Indicator ~= nil then
 		visual.Indicator:Destroy()
@@ -827,53 +829,58 @@ local function getUnitAttachment(model: Model): Attachment?
 	local origin = Instance.new("Attachment")
 	origin.Name = "CombatAuraOrigin"
 	origin.Parent = root
-	origin.WorldCFrame = CFrame.new(root.Position + Vector3.new(0, VFXData.Aura.None.OffsetY, 0))
+	origin.WorldCFrame = CFrame.new(root.Position + Vector3.new(0, VFXData.Aura[Enums.ElementTypes.None].OffsetY, 0))
 	return origin
 end
 
 local function syncUnitIndicator(visual: UnitVisual, types: { string })
 	local indicator = visual.Indicator
 	if indicator == nil then
-		indicator = Instance.new("BillboardGui")
-		indicator.Name = "CombatAuraBuffs"
-		indicator.Adornee = visual.Attachment
-		indicator.Size = UDim2.fromOffset(104, 24)
-		indicator.StudsOffsetWorldSpace = Vector3.new(0, 0.5, 0)
-		indicator.AlwaysOnTop = false
-		indicator.MaxDistance = 180
-		indicator.Parent = visual.Attachment
-		visual.Indicator = indicator
+		local gui = Instance.new("BillboardGui")
+		gui.Name = "CombatAuraBuffs"
+		gui.Adornee = visual.Attachment
+		gui.Size = UDim2.fromOffset(104, 24)
+		gui.StudsOffsetWorldSpace = Vector3.new(0, 0.5, 0)
+		gui.AlwaysOnTop = false
+		gui.MaxDistance = 180
+		gui.Parent = visual.Attachment
+		visual.Indicator = gui
+		indicator = gui
 	end
-	indicator.Enabled = #types > 0
+
+	local billboard = indicator :: BillboardGui
+	billboard.Enabled = #types > 0
 	for index = 1, 4 do
 		local name = tostring(index)
-		local icon = indicator:FindFirstChild(name) :: ImageLabel?
+		local icon = billboard:FindFirstChild(name) :: ImageLabel?
 		if icon == nil then
-			icon = Instance.new("ImageLabel")
-			icon.Name = name
-			icon.Size = UDim2.fromOffset(24, 24)
-			icon.BorderSizePixel = 0
-			icon.BackgroundTransparency = 0.75
-			icon.BackgroundColor3 = Color3.new(0, 0, 0)
-			icon.ScaleType = Enum.ScaleType.Fit
-			icon.Parent = indicator
+			local image = Instance.new("ImageLabel")
+			image.Name = name
+			image.Size = UDim2.fromOffset(24, 24)
+			image.BorderSizePixel = 0
+			image.BackgroundTransparency = 0.75
+			image.BackgroundColor3 = Color3.new(0, 0, 0)
+			image.ScaleType = Enum.ScaleType.Fit
+			image.Parent = billboard
+			icon = image
 		end
 		local auraType = types[index]
-		local aura = if auraType ~= nil then AuraData.getAura(auraType) else nil
-		icon.Visible = aura ~= nil
-		if aura ~= nil then
-			icon.Position = UDim2.fromOffset((104 - math.min(#types, 4) * 26) / 2 + (index - 1) * 26, 0)
-			local element = VFXData.AuraBinding[auraType].ElementType
-			local preset = VFXData.Particle[VFXData.Aura[element].ParticlePresetId]
-			icon.Image = CombatVFXUtil.asset(preset.ParticleTextureAssetId)
-			icon.ImageColor3 = aura.Color
-			icon:SetAttribute("AuraType", auraType)
+		local aura = if auraType ~= nil then AuraData.getAura(auraType :: Enums.AuraType) else nil
+		local slot = icon :: ImageLabel
+		slot.Visible = aura ~= nil
+		if aura ~= nil and auraType ~= nil then
+			slot.Position = UDim2.fromOffset((104 - math.min(#types, 4) * 26) / 2 + (index - 1) * 26, 0)
+			local element = VFXData.AuraBinding[auraType :: Enums.AuraType].ElementType
+			local preset = VFXData.Particle[VFXData.Aura[element :: Enums.ElementType].ParticlePresetId]
+			slot.Image = CombatVFXUtil.asset(preset.ParticleTextureAssetId)
+			slot.ImageColor3 = aura.Color
+			slot:SetAttribute("AuraType", auraType)
 		end
 	end
 end
 
 local function syncUnit(model: Model, types: { string })
-	local visual = unitVisuals[model]
+	local visual: UnitVisual? = unitVisuals[model]
 	if visual ~= nil and visual.InstanceId ~= model:GetAttribute("InstanceId") then
 		removeUnit(model)
 		visual = nil
@@ -883,13 +890,14 @@ local function syncUnit(model: Model, types: { string })
 		if origin == nil then
 			return
 		end
-		visual = {
+		local newVisual: UnitVisual = {
 			Attachment = origin,
 			Emitters = {},
 			Active = {},
 			InstanceId = model:GetAttribute("InstanceId"),
 		}
-		unitVisuals[model] = visual
+		unitVisuals[model] = newVisual
+		visual = newVisual
 	end
 	if visual == nil then
 		return
@@ -904,21 +912,23 @@ local function syncUnit(model: Model, types: { string })
 		if auraType == nil then
 			continue
 		end
-		desired[auraType] = true
-		if visual.Emitters[auraType] == nil then
-			local binding = VFXData.AuraBinding[auraType]
-			local row = VFXData.Aura[binding.ElementType]
-			local aura = AuraData.getAura(auraType)
+		local typedAura: Enums.AuraType = auraType :: Enums.AuraType
+		desired[typedAura] = true
+		local emitter = visual.Emitters[typedAura]
+		if emitter == nil then
+			local binding = VFXData.AuraBinding[typedAura]
+			local row = VFXData.Aura[binding.ElementType :: Enums.ElementType]
+			local aura = AuraData.getAura(typedAura)
 			assert(aura ~= nil, "Missing AuraData")
-			visual.Emitters[auraType] = CombatVFXUtil.acquireEmitter(visual.Attachment, row.ParticlePresetId, row.Rate, aura.Color)
-		elseif not visual.Active[auraType] then
-			local row = VFXData.Aura[VFXData.AuraBinding[auraType].ElementType]
-			CombatVFXUtil.startEmitter(visual.Emitters[auraType], row.Rate)
+			visual.Emitters[typedAura] = CombatVFXUtil.acquireEmitter(visual.Attachment, row.ParticlePresetId, row.Rate, aura.Color)
+		elseif not visual.Active[typedAura] then
+			local row = VFXData.Aura[VFXData.AuraBinding[typedAura].ElementType :: Enums.ElementType]
+			CombatVFXUtil.startEmitter(emitter, row.Rate)
 		end
-		visual.Active[auraType] = true
+		visual.Active[typedAura] = true
 	end
 	for auraType, emitter in visual.Emitters do
-		if not desired[auraType] and visual.Active[auraType] then
+		if not desired[auraType] and visual.Active[auraType] and emitter ~= nil then
 			CombatVFXUtil.stopEmitter(emitter)
 			visual.Active[auraType] = nil
 		end

@@ -266,17 +266,23 @@ isAliveEnemy = function(
 		return false
 	end
 
-	local attackerTeam = attacker.TeamType
-	local candidateTeam = candidate.TeamType
-	if attackerTeam == nil or candidateTeam == nil then
+	local attackerTeamRaw = attacker.TeamType
+	if attackerTeamRaw == nil then
 		return false
 	end
+	local attackerTeam: Enums.TeamType = attackerTeamRaw :: Enums.TeamType
+
+	local candidateTeamRaw = candidate.TeamType
+	if candidateTeamRaw == nil then
+		return false
+	end
+	local candidateTeam: Enums.TeamType = candidateTeamRaw :: Enums.TeamType
 
 	if not TargetingService.isHostile(attackerTeam, candidateTeam) then
 		return false
 	end
 
-	local moveType = candidate.MoveType or Enums.MoveType.Walk
+	local moveType: Enums.MoveType = candidate.MoveType or Enums.MoveType.Walk
 	local probe: TargetCandidate = {
 		UnitId = candidate.Id,
 		Position = candidate.Position,
@@ -297,7 +303,7 @@ function TargetingService.findNearestInSight(attacker: TargetingUnit, aggroRadiu
 		return nil
 	end
 
-	local attackType = stats.AttackType
+	local attackType: Enums.AttackType = stats.AttackType
 	local bestId: number? = nil
 	local bestSurfaceDist = aggroRadius
 
@@ -381,7 +387,7 @@ function TargetingService.tick(units: { TargetingUnit }, deltaTime: number)
 		end
 
 		local aggroRadius = stats.AggroRadius
-		local lockedId = lockedTargets[unit.Id]
+		local lockedId: number? = lockedTargets[unit.Id]
 		local objectiveId = objectiveTargets[unit.Id]
 
 		-- 레인 끝에서 지정한 원거리 타워를 추적하는 중에도 시야 스캔은 계속합니다.

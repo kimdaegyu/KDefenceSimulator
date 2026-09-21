@@ -183,7 +183,7 @@ local function resolveAuraOptions(aurasContainer: Instance): { AuraOptionRefs }
 
 		table.insert(resolved, {
 			Button = button,
-			AuraType = auraType,
+			AuraType = auraType :: AuraType,
 		})
 	end
 

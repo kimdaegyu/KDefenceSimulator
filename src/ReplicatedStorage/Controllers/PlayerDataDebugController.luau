@@ -128,7 +128,7 @@ formatValue = function(value: any, depth: number, visited: { [{ [any]: any }]: b
 
 	visited[map] = true
 
-	local keys = if isRoot then collectRootKeys(map) else collectKeys(map)
+	local keys: { any } = if isRoot then collectRootKeys(map) else collectKeys(map)
 	if #keys == 0 then
 		return "{}"
 	end

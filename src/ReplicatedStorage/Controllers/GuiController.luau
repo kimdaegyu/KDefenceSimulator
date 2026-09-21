@@ -19,7 +19,7 @@ type ScreenGuiConfig = {
 
 type Listener = (current: GuiScreen, previous: GuiScreen?) -> ()
 
-local MAIN_DECK_SCREEN: GuiScreen = "MainDeck"
+local MAIN_DECK_SCREEN: GuiScreen = "MainDeck" :: GuiScreen
 local SCREEN_GUI_WAIT_SECONDS = 30
 
 local SCREEN_CONFIG: { [GuiScreen]: ScreenGuiConfig } = {
@@ -32,17 +32,17 @@ local SCREEN_CONFIG: { [GuiScreen]: ScreenGuiConfig } = {
 }
 
 local OVERLAY_SCREENS: { GuiScreen } = {
-	"AreaEntry",
-	"Shop",
-	"Deck",
-	"Achievement",
-	"Aura",
+	"AreaEntry" :: GuiScreen,
+	"Shop" :: GuiScreen,
+	"Deck" :: GuiScreen,
+	"Achievement" :: GuiScreen,
+	"Aura" :: GuiScreen,
 }
 
 local MAIN_DECK_CONTENT_SECTIONS: { MainDeckContentSection } = {
-	"MainDeckUI",
-	"LeftMenuUI",
-	"AuraUI",
+	"MainDeckUI" :: MainDeckContentSection,
+	"LeftMenuUI" :: MainDeckContentSection,
+	"AuraUI" :: MainDeckContentSection,
 }
 
 local GuiController = {}
@@ -74,7 +74,7 @@ end
 
 hideAllOverlays = function()
 	for _, screen in OVERLAY_SCREENS do
-		setScreenGuiEnabled(screen, false)
+		setScreenGuiEnabled(screen :: GuiScreen, false)
 	end
 end
 
@@ -101,7 +101,7 @@ end
 
 local function isAllMainDeckContentReady(): boolean
 	for _, section in MAIN_DECK_CONTENT_SECTIONS do
-		if not mainDeckContentReadySections[section] then
+		if not mainDeckContentReadySections[section :: MainDeckContentSection] then
 			return false
 		end
 	end
@@ -139,7 +139,7 @@ local function onPlayerGuiChildAdded(instance: Instance)
 
 	for screen, config in SCREEN_CONFIG do
 		if instance.Name == config.screenGuiName then
-			registerScreenGui(screen, instance)
+			registerScreenGui(screen :: GuiScreen, instance)
 			return
 		end
 	end
@@ -236,7 +236,7 @@ function GuiController.show(screen: GuiScreen): boolean
 	end
 
 	if screen == MAIN_DECK_SCREEN and not isMainDeckContentReady then
-		local previous = currentScreen
+		local previous: GuiScreen? = currentScreen :: GuiScreen
 		currentScreen = MAIN_DECK_SCREEN
 		hideAllOverlays()
 		setScreenGuiEnabled(MAIN_DECK_SCREEN, false)
@@ -264,7 +264,7 @@ function GuiController.show(screen: GuiScreen): boolean
 		registerScreenGui(screen, resolved)
 	end
 
-	local previous = currentScreen
+	local previous: GuiScreen? = currentScreen :: GuiScreen
 	currentScreen = screen
 	applyScreenVisibility(screen)
 	notifyListeners(previous)
@@ -329,9 +329,9 @@ function GuiController.init()
 		registerScreenGui(MAIN_DECK_SCREEN, mainDeckGui)
 
 		for _, screen in OVERLAY_SCREENS do
-			local overlayGui = resolveScreenGui(playerGui, screen, false)
+			local overlayGui = resolveScreenGui(playerGui, screen :: GuiScreen, false)
 			if overlayGui ~= nil then
-				registerScreenGui(screen, overlayGui)
+				registerScreenGui(screen :: GuiScreen, overlayGui)
 			end
 		end
 

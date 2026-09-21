@@ -417,7 +417,7 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		Health = maxHealth,
 		MaxHealth = maxHealth,
 		BaseDamage = damage,
-		ElementType = if unitStats ~= nil then unitStats.ElementType else Enums.ElementType.None,
+		ElementType = if unitStats ~= nil then unitStats.ElementType else Enums.ElementTypes.None,
 		BaseFireRate = if unitStats ~= nil then unitStats.AttackSpeed else 1,
 		Damage = damage,
 		DamageReduction = 0,

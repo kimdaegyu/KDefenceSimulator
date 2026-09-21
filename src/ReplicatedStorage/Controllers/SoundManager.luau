@@ -60,7 +60,7 @@ local function getPoolFolder(): Folder
 	local existing = if parent ~= nil then parent:FindFirstChild("SoundManagerPool") else nil
 	if existing ~= nil and existing:IsA("Folder") then
 		poolFolder = existing
-		return poolFolder
+		return existing
 	end
 
 	local folder = Instance.new("Folder")
@@ -189,28 +189,32 @@ local function acquireVoice(soundKey: string, soundId: string): ActiveVoice?
 	end
 
 	if voice == nil then
+		if #pool.Active == 0 then
+			return nil
+		end
+
 		-- Voice stealing: 가장 오래 재생 중인 인스턴스를 재사용
-		local oldest = pool.Active[1]
+		local stolenVoice: ActiveVoice = pool.Active[1]
 		for _, active in pool.Active do
-			if active.StartedAt < oldest.StartedAt then
-				oldest = active
+			if active.StartedAt < stolenVoice.StartedAt then
+				stolenVoice = active
 			end
 		end
-		voice = oldest
-		disconnectVoice(voice)
-		voice.Sound:Stop()
-		voice.Sound.TimePosition = 0
+		disconnectVoice(stolenVoice)
+		stolenVoice.Sound:Stop()
+		stolenVoice.Sound.TimePosition = 0
 
 		for index, active in pool.Active do
-			if active == voice then
+			if active == stolenVoice then
 				table.remove(pool.Active, index)
 				break
 			end
 		end
+		voice = stolenVoice
 	end
 
-	table.insert(pool.Active, voice)
-	return voice
+	table.insert(pool.Active, voice :: ActiveVoice)
+	return voice :: ActiveVoice
 end
 
 local function ensureBgmSound(): Sound

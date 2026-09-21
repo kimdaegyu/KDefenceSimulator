@@ -87,24 +87,37 @@ function ProjectileTestService.runAll(): { TestResult }
 		})
 	end
 
-	local cases = {
-		{ "1. 일반 화살", "Arrow_Normal", nil, nil, nil },
-		{ "2. Poison Arrow", "Arrow_Poison", nil, nil, "Poison01" },
-		{ "3. Fire Arrow", "Arrow_Fire", nil, nil, nil },
-		{ "4. Ice Arrow", "Arrow_Ice", nil, nil, nil },
-		{ "5. Fire Orb", "Orb_Fire", nil, nil, nil },
-		{ "6. Ice Orb", "Orb_Ice", nil, nil, nil },
-		{ "7. AoE Projectile", "Orb_AoE", Enums.DamageType.Multi, 4, nil },
+	type ProjectileTestCase = {
+		Name: string,
+		Key: string,
+		DamageType: Enums.DamageType?,
+		SplashRange: number?,
+		StatusEffectId: string?,
+	}
+
+	local cases: { ProjectileTestCase } = {
+		{ Name = "1. 일반 화살", Key = "Arrow_Normal" },
+		{ Name = "2. Poison Arrow", Key = "Arrow_Poison", StatusEffectId = "Poison01" },
+		{ Name = "3. Fire Arrow", Key = "Arrow_Fire" },
+		{ Name = "4. Ice Arrow", Key = "Arrow_Ice" },
+		{ Name = "5. Fire Orb", Key = "Orb_Fire" },
+		{ Name = "6. Ice Orb", Key = "Orb_Ice" },
+		{
+			Name = "7. AoE Projectile",
+			Key = "Orb_AoE",
+			DamageType = Enums.DamageType.Multi,
+			SplashRange = 4,
+		},
 	}
 
 	for _, case in cases do
-		local fired = fire(case[2] :: string, case[3] :: any, case[4] :: any, case[5] :: any)
+		local fired = fire(case.Key, case.DamageType, case.SplashRange, case.StatusEffectId)
 		if fired == nil then
-			table.insert(results, result(case[1] :: string, false, "Fire 실패"))
+			table.insert(results, result(case.Name, false, "Fire 실패"))
 		else
 			table.insert(
 				results,
-				result(case[1] :: string, true, `id={fired.InstanceId} flight={string.format("%.2f", fired.FlightTime)}s`)
+				result(case.Name, true, `id={fired.InstanceId} flight={string.format("%.2f", fired.FlightTime)}s`)
 			)
 		end
 	end

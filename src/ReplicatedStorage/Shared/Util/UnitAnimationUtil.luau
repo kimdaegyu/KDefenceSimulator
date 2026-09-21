@@ -16,7 +16,7 @@ local ProjectileData = require(Data:WaitForChild("ProjectileData"))
 
 local UnitAnimationUtil = {}
 
-local activeTracks: { [Model]: AnimationTrack } = {}
+local activeTracks: { [Model]: AnimationTrack? } = {}
 local activeTrackStates: { [Model]: Enums.UnitState } = {}
 type PistolPose = {
 	Shoulder: Motor6D,
@@ -345,7 +345,7 @@ local function loadAnimationTrack(unitModel: Model, animationId: number, attribu
 		return animator:LoadAnimation(animation)
 	end)
 
-	if not success or loadedTrack == nil then
+	if not success then
 		animation:Destroy()
 		loadingModels[unitModel] = nil
 		failedAnimationIds[animationId] = true

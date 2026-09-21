@@ -144,10 +144,7 @@ end
 
 function MapLayoutUtil.collectGroundParts(map: Instance?, phases: { number }?): { BasePart }
 	local result: { BasePart } = {}
-	local targetPhases = phases
-	if targetPhases == nil then
-		targetPhases = { 1 }
-	end
+	local targetPhases: { number } = if phases ~= nil then phases else { 1 }
 	for _, phase in targetPhases do
 		local part = MapLayoutUtil.getGroundPart(phase, map)
 		if part ~= nil then

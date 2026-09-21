@@ -188,8 +188,9 @@ local function configureUnitHumanoid(humanoid: Humanoid)
 	end
 
 	if animator == nil then
-		local animator = Instance.new("Animator")
-		animator.Parent = humanoid
+		local created = Instance.new("Animator")
+		created.Parent = humanoid
+		animator = created
 	end
 end
 

@@ -83,7 +83,7 @@ function UnitFaceUtil.applySmileExpression(unitModel: Model)
 	end)
 	animation:Destroy()
 
-	if not success or loadedTrack == nil then
+	if not success then
 		failedFaceAnimationIds[animationId] = true
 		warn(`[UnitFaceUtil] Failed to load smile face animation ({animationId}): {loadedTrack}`)
 		return

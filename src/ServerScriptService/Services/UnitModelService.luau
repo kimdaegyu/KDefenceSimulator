@@ -218,9 +218,12 @@ local function acquirePooledModel(unitId: number, instanceId: number): Model?
 		return nil
 	end
 
-	local model = table.remove(entry.Idle)
-	if model == nil then
+	local pooled = table.remove(entry.Idle)
+	local model: Model
+	if pooled == nil then
 		model = entry.Template:Clone()
+	else
+		model = pooled
 	end
 
 	model.Name = tostring(instanceId)
@@ -331,7 +334,7 @@ local function createImportedUnitModel(unitId: number, instanceId: number): Mode
 	local clonedSuccessfully, clonedAsset = pcall(function()
 		return asset:Clone()
 	end)
-	if not clonedSuccessfully or clonedAsset == nil or not clonedAsset:IsA("Model") then
+	if not clonedSuccessfully or not clonedAsset:IsA("Model") then
 		warn(`[UnitModelService] Failed to clone unit asset 'Unit{unitId}'; using legacy model.`)
 		return nil
 	end
@@ -392,9 +395,11 @@ function UnitModelService.waitForPoolReady(unitIds: { number }, timeoutSeconds: 
 end
 
 function UnitModelService.warmPool(unitIds: { number }?)
-	local ids = unitIds
-	if ids == nil then
+	local ids: { number }
+	if unitIds == nil then
 		ids = UnitModelData.getAllModelIds()
+	else
+		ids = unitIds
 	end
 
 	if #ids == 0 then
@@ -574,7 +579,7 @@ function UnitModelService.spawnUnitModel(unitId: number, position: Vector3, inst
 	end
 
 	local stats = UnitData.getUnit(unitId)
-	local moveType = if stats ~= nil then stats.MoveType else nil
+	local moveType: Enums.MoveType? = if stats ~= nil then stats.MoveType else nil
 	UnitModelService.publishAndPlaceUnit(model, position.X, position.Z, 0, moveType)
 
 	return model

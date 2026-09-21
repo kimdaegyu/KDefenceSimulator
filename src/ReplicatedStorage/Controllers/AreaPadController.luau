@@ -444,10 +444,11 @@ local function startPolling()
 	heartbeatConnection = RunService.Heartbeat:Connect(function()
 		local character = getLocalCharacter()
 		if character == nil then
-			if standingBase ~= nil or openedForBase ~= nil then
-				if openedForBase ~= nil then
-					closeAreaEntryForBase(openedForBase)
-				end
+			local opened = openedForBase
+			if opened ~= nil then
+				closeAreaEntryForBase(opened)
+			end
+			if standingBase ~= nil or opened ~= nil then
 				resetStandState()
 			end
 			return
@@ -455,10 +456,11 @@ local function startPolling()
 
 		local pad = findStandingPad(character)
 		if pad == nil then
-			if standingBase ~= nil or openedForBase ~= nil then
-				if openedForBase ~= nil then
-					closeAreaEntryForBase(openedForBase)
-				end
+			local opened = openedForBase
+			if opened ~= nil then
+				closeAreaEntryForBase(opened)
+			end
+			if standingBase ~= nil or opened ~= nil then
 				resetStandState()
 			end
 			return

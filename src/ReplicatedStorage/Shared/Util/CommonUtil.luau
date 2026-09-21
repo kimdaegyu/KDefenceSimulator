@@ -7,7 +7,7 @@
 local CommonUtil = {}
 
 function CommonUtil.hexToColor3(hexCode: string): Color3
-	local normalizedHex = string.upper(string.gsub(hexCode, "^#", ""))
+	local normalizedHex = string.upper((string.gsub(hexCode, "^#", "")))
 
 	if #normalizedHex ~= 6 or not string.match(normalizedHex, "^[%x][%x][%x][%x][%x][%x]$") then
 		error(`[CommonUtil] Invalid hex color code: {hexCode}`)

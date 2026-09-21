@@ -31,7 +31,7 @@ local function getFolder(): Folder
 	local existing = Workspace:FindFirstChild(FOLDER_NAME)
 	if existing ~= nil and existing:IsA("Folder") then
 		folder = existing
-		return folder
+		return existing
 	end
 
 	local created = Instance.new("Folder")

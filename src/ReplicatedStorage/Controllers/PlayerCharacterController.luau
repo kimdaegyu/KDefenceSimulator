@@ -39,6 +39,15 @@ local savedJumpHeight: number? = nil
 local savedAutoJump: boolean? = nil
 local cancelPhaseMove = function() end
 
+type PlayerControls = {
+	Enable: (self: PlayerControls) -> (),
+	Disable: (self: PlayerControls) -> (),
+}
+
+type PlayerModule = {
+	GetControls: (self: PlayerModule) -> PlayerControls,
+}
+
 local PHASE_MOVE_AGENT_RADIUS = 2
 local PHASE_MOVE_AGENT_HEIGHT = 5
 local PHASE_MOVE_ARRIVE_DISTANCE = 2.5
@@ -316,7 +325,7 @@ local function setDefaultControlsEnabled(isEnabled: boolean)
 	end
 
 	pcall(function()
-		local playerModule = require(moduleScript)
+		local playerModule = (require :: (ModuleScript) -> PlayerModule)(moduleScript)
 		local controls = playerModule:GetControls()
 		if isEnabled then
 			controls:Enable()

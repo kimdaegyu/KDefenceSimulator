@@ -34,16 +34,18 @@ local function applyGroundTexture(part: BasePart?, textureUrl: string?)
 		if child:IsA("Texture") and child.Name == TEXTURE_INSTANCE_NAME and child.Face == Enum.NormalId.Top then texture = child break end
 	end
 	if texture == nil then
-		texture = Instance.new("Texture")
-		texture.Name = TEXTURE_INSTANCE_NAME
-		texture.Face = Enum.NormalId.Top
-		texture.Parent = part
+		local created = Instance.new("Texture")
+		created.Name = TEXTURE_INSTANCE_NAME
+		created.Face = Enum.NormalId.Top
+		created.Parent = part
+		texture = created
 	end
-	texture.Texture = textureUrl
-	texture.StudsPerTileU = GROUND_STUDS_PER_TILE
-	texture.StudsPerTileV = GROUND_STUDS_PER_TILE
-	texture.Color3 = Color3.new(1, 1, 1)
-	texture.Transparency = 0
+	local topTexture = texture :: Texture
+	topTexture.Texture = textureUrl
+	topTexture.StudsPerTileU = GROUND_STUDS_PER_TILE
+	topTexture.StudsPerTileV = GROUND_STUDS_PER_TILE
+	topTexture.Color3 = Color3.new(1, 1, 1)
+	topTexture.Transparency = 0
 end
 
 function MapTilingTextureUtil.apply(areaId: number, map: Instance?)

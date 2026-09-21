@@ -260,9 +260,9 @@ end
 
 -- Legacy workbook compatibility belongs only at the input boundary.
 local LEGACY_ELEMENTS: { [string]: Enums.ElementType } = {
-	Normal = Enums.ElementType.None,
-	Poison = Enums.ElementType.Nature,
-	Ice = Enums.ElementType.Water,
+	Normal = Enums.ElementTypes.None,
+	Poison = Enums.ElementTypes.Nature,
+	Ice = Enums.ElementTypes.Water,
 }
 
 local function parseElementType(value: string, rowId: string): Enums.ElementType
@@ -284,12 +284,12 @@ end
 local function parseOptionalElementType(value: string, rowId: string): Enums.ElementType
 	local normalizedValue = string.gsub(value, "^[%s]+", ""):gsub("[%s]+$", "")
 	if normalizedValue == "" then
-		return Enums.ElementType.None
+		return Enums.ElementTypes.None
 	end
 
 	local upperValue = string.upper(normalizedValue)
 	if upperValue == "NULL" or upperValue == "NONE" then
-		return Enums.ElementType.None
+		return Enums.ElementTypes.None
 	end
 
 	return parseElementType(normalizedValue, rowId)

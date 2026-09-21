@@ -64,7 +64,7 @@ local function resolveReturnPlaceId(player: Player): number
 	local joinData = player:GetJoinData()
 	local teleportData = joinData.TeleportData
 	if typeof(teleportData) == "table" then
-		local incoming = teleportData :: { [string]: unknown }
+		local incoming = (teleportData :: any) :: { [string]: unknown }
 		local returnPlaceId = readPositiveInt(incoming.ReturnPlaceId)
 		if returnPlaceId ~= nil then
 			return returnPlaceId

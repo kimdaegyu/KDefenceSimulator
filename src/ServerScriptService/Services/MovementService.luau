@@ -121,8 +121,8 @@ local DEFAULT_MOVE_SPEED = 10
 local UNIT_SPACING = 2.2
 local UNIT_SPACING_SQ = UNIT_SPACING * UNIT_SPACING
 -- 경로가 막혔을 때 시도하는 우회 각도(라디안). 직전 우회 방향을 우선해 좌우 깜빡임을 줄입니다.
-local STEER_OFFSETS_POS = { 0.45, -0.45, 0.9, -0.9, 1.15, -1.15 }
-local STEER_OFFSETS_NEG = { -0.45, 0.45, -0.9, 0.9, -1.15, 1.15 }
+local STEER_OFFSETS_POS: { number } = { 0.45, -0.45, 0.9, -0.9, 1.15, -1.15 }
+local STEER_OFFSETS_NEG: { number } = { -0.45, 0.45, -0.9, 0.9, -1.15, 1.15 }
 -- 우회 해제 히스테리시스. 진입(UNIT_SPACING)보다 넓어야 매 프레임 직진/우회가 뒤집히지 않습니다.
 local AVOID_EXIT_SPACING = UNIT_SPACING * 1.35
 local AVOID_EXIT_SPACING_SQ = AVOID_EXIT_SPACING * AVOID_EXIT_SPACING
@@ -151,6 +151,7 @@ local BLUE_BRIDGE_ENTRY_NODE_NAME = "Node_BlueBridgeEntry"
 local RED_BRIDGE_ENTRY_NODE_NAME = "Node_RedBridgeEntry"
 
 local ENVIRONMENT_FOLDER_NAME = "Environment"
+local PATHS_FOLDER_NAME = "Paths"
 local GROUND_FOLDER_NAME = "Ground"
 local SIDE_FOLDER_NAME = "Side"
 local GROUND_PART_NAME = "Ground"
@@ -185,11 +186,11 @@ local unitLaneX: { [number]: number } = {}
 -- 마지막 Node 에 도착해 더 이상 전진 Node 가 없음 (제자리 Node 재선택 방지)
 local unitLaneEnded: { [number]: boolean } = {}
 -- 소환 후 상대 타워로 진군할 목표
-local unitMarchGoals: { [number]: Vector3 } = {}
+local unitMarchGoals: { [number]: Vector3? } = {}
 -- 유닛별 예약된 이동/대기 슬롯 (XZ). 같은 OccupancyLayer 끼리만 충돌 검사에 사용합니다.
 local reservedSlots: { [number]: ReservedSlot } = {}
 -- 유닛별 공격 슬롯과 슬롯 소유자.
-local attackSlots: { [number]: AttackSlot } = {}
+local attackSlots: { [number]: AttackSlot? } = {}
 local attackSlotOwners: { [string]: number } = {}
 -- 유닛별 점유 레이어. 미지정이면 Ground.
 local unitOccupancyLayers: { [number]: OccupancyLayer } = {}
@@ -966,6 +967,9 @@ end
 
 function MovementService.releaseTargetAttackSlots(targetId: number)
 	for unitId, attackSlot in attackSlots do
+		if attackSlot == nil then
+			continue
+		end
 		if attackSlot.TargetId == targetId then
 			if attackSlotOwners[attackSlot.Key] == unitId then
 				attackSlotOwners[attackSlot.Key] = nil
@@ -997,6 +1001,9 @@ local function isAttackCandidateFree(
 	end
 
 	for otherUnitId, otherAttackSlot in attackSlots do
+		if otherAttackSlot == nil then
+			continue
+		end
 		if otherUnitId == unitId or otherAttackSlot.TargetId ~= targetId then
 			continue
 		end
@@ -2028,7 +2035,7 @@ local function pickAvoidanceStep(
 ): Vector3?
 	local currentSepSq =
 		nearestOccupantSeparationSq(unitId, current.X, current.Z, occupants, ignoreUnitId, skipPushable)
-	local offsets = if unitSteerSign[unitId] == -1 then STEER_OFFSETS_NEG else STEER_OFFSETS_POS
+	local offsets: { number } = if unitSteerSign[unitId] == -1 then STEER_OFFSETS_NEG else STEER_OFFSETS_POS
 	local desiredAngle = math.atan2(desiredDir.Z, desiredDir.X)
 	local best: Vector3? = nil
 	local bestSepSq = currentSepSq

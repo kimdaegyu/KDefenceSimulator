@@ -10,7 +10,7 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local VFXData = require(Shared:WaitForChild("Data"):WaitForChild("VFXData"))
 
 local CombatVFXUtil = {}
-local quality: Enums.VFXQuality = if UserInputService.TouchEnabled then Enums.VFXQuality.Low else Enums.VFXQuality.High
+local quality: Enums.VFXQuality = if UserInputService.TouchEnabled then Enums.VFXQualities.Low else Enums.VFXQualities.High
 -- Initial safety budgets, to be tuned on mobile. Core/trail/ground/flash are never distance-culled.
 local MAX_CONTINUOUS = 512
 local MAX_BURSTS = 64
@@ -148,14 +148,14 @@ end
 
 function CombatVFXUtil.releaseEmitter(emitter: ParticleEmitter, immediate: boolean?)
 	local lifetime = CombatVFXUtil.stopEmitter(emitter)
-	-- A destroyed model destroys descendants too; never put a destroyed emitter back in the pool.
-	if emitter.Parent == nil then emitter:Destroy(); return end
 	local function release()
 		if emitter.Parent == nil then emitter:Destroy(); return end
 		emitter:Clear()
 		emitter.Parent = nil
 		if #emitterPool < MAX_POOL then table.insert(emitterPool, emitter) else emitter:Destroy() end
 	end
+	-- A destroyed model destroys descendants too; never put a destroyed emitter back in the pool.
+	if emitter.Parent == nil then emitter:Destroy(); return end
 	if immediate then release() else schedule(lifetime, release) end
 end
 
@@ -280,22 +280,24 @@ function CombatVFXUtil.area(element: Enums.ElementType, position: Vector3, radiu
 	local part = table.remove(groundPool) or newPart("Area")
 	local gui = part:FindFirstChildWhichIsA("SurfaceGui")
 	if gui == nil then
-		gui = Instance.new("SurfaceGui")
-		gui.Face = Enum.NormalId.Top
-		gui.CanvasSize = Vector2.new(256, 256)
-		gui.LightInfluence = 0
-		gui.Parent = part
-		local image = Instance.new("ImageLabel")
-		image.BackgroundTransparency = 1
-		image.Size = UDim2.fromScale(1, 1)
-		image.Parent = gui
+		local surface = Instance.new("SurfaceGui")
+		surface.Face = Enum.NormalId.Top
+		surface.CanvasSize = Vector2.new(256, 256)
+		surface.LightInfluence = 0
+		surface.Parent = part
+		local createdImage = Instance.new("ImageLabel")
+		createdImage.BackgroundTransparency = 1
+		createdImage.Size = UDim2.fromScale(1, 1)
+		createdImage.Parent = surface
+		gui = surface
 	end
-	local image = gui:FindFirstChildWhichIsA("ImageLabel") :: ImageLabel
+	local surfaceGui = gui :: SurfaceGui
+	local image = surfaceGui:FindFirstChildWhichIsA("ImageLabel") :: ImageLabel
 	-- A particle sprite stretched over the damage radius is not a ground decal.
 	-- Keep the readable circle until a separate ground texture is assigned.
 	local particleTexture = VFXData.Particle[row.ParticlePresetId].ParticleTextureAssetId
 	local textured = row.GroundTextureAssetId ~= "" and row.GroundTextureAssetId ~= particleTexture
-	gui.Enabled = textured
+	surfaceGui.Enabled = textured
 	image.Image = CombatVFXUtil.asset(row.GroundTextureAssetId)
 	image.ImageColor3 = color
 	image.ImageTransparency = row.GroundTransparencyStart
@@ -319,7 +321,7 @@ function CombatVFXUtil.area(element: Enums.ElementType, position: Vector3, radiu
 	schedule(row.Duration, function()
 		part.Transparency = 1
 		part.Parent = nil
-		gui.Enabled = false
+		surfaceGui.Enabled = false
 		if #groundPool < MAX_POOL then table.insert(groundPool, part) else part:Destroy() end
 	end, { fade, grow })
 	CombatVFXUtil.burst(row.ParticlePresetId, row.BurstCount, position)

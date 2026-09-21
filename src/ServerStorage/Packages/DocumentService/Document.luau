@@ -180,6 +180,10 @@ local function runMigrations(migrations: Migrations, initialData: unknown, initi
 	return data
 end
 
+local function invokeDocumentCheck(checkFn: (unknown) -> boolean, data: unknown): boolean
+	return checkFn(data)
+end
+
 local function isLocked(keyData: KeyData<any>): boolean
 	return keyData.isLocked and (os.time() - keyData.lockTimestamp < SESSION_EXPIRE_TIME)
 end
@@ -447,7 +451,7 @@ function Document.Open<T>(self: Document<T>): OpenResult<T>
 			end
 		end
 
-		local checkOk = self._check(migratedData)
+		local checkOk = invokeDocumentCheck(self._check :: (unknown) -> boolean, migratedData)
 
 		if not checkOk then
 			failedCheck = true
@@ -465,7 +469,7 @@ function Document.Open<T>(self: Document<T>): OpenResult<T>
 			data = self._onOpenTransform(data)
 		end
 
-		local newDataIsValid = self._check(data)
+		local newDataIsValid = invokeDocumentCheck(self._check :: (unknown) -> boolean, data)
 		newDataIsValid = newDataIsValid and typeof(data) == "table"
 
 		local isStorable, err = pcall(function()
@@ -1000,7 +1004,7 @@ function Document.Update<T>(self: Document<T>, transform: Transform<T>): WriteRe
 			newData = transform(keyData.data)
 		end
 
-		local newDataIsValid = self._check(newData)
+		local newDataIsValid = invokeDocumentCheck(self._check :: (unknown) -> boolean, newData)
 		newDataIsValid = newDataIsValid and typeof(newData) == "table"
 
 		local isStorable, err = pcall(function()
@@ -1194,7 +1198,7 @@ function Document.Read<T>(self: Document<T>): ReadResult<T>
 
 	local migratedData = runMigrations(self._migrations, keyData.data, keyData.dataSchemaVersion)
 
-	local checkOk = self._check(migratedData)
+	local checkOk = invokeDocumentCheck(self._check :: (unknown) -> boolean, migratedData)
 
 	if not checkOk then
 		runHooks(self._failHooks.Read)

@@ -225,7 +225,7 @@ local function resolveRewardsFrameUI(mainPanel: Frame): (Frame?, TextLabel?, Fra
 	end
 
 	local rewardRowsFrame = rewardRowTemplate.Parent
-	if not rewardRowsFrame:IsA("Frame") then
+	if rewardRowsFrame == nil or not rewardRowsFrame:IsA("Frame") then
 		warn("[AreaEntryUIController] RewardRowTemplate 의 부모 Frame 을 찾지 못했습니다.")
 		return rewardsFrame, rewardsTitle, nil, nil
 	end

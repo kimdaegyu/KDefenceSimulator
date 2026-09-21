@@ -269,7 +269,7 @@ local function resolveOptionalChoice(mainPanel: Frame): (TextLabel?, { AuraUIUti
 
 	local choiceOptions: { AuraUIUtil.AuraChoiceOptionRefs } = {}
 	for _, auraType in AURA_OPTION_TYPES do
-		local optionRefs = AuraUIUtil.resolveChoiceOption(choiceGridFrame, auraType, CONTEXT_NAME)
+		local optionRefs = AuraUIUtil.resolveChoiceOption(choiceGridFrame, auraType :: AuraType, CONTEXT_NAME)
 		if optionRefs == nil then
 			return nil, nil, nil
 		end
@@ -585,8 +585,11 @@ local function resolveAuraGuiUI(root: Instance): AuraGuiUIRefs?
 
 	local titleFrame = asFrame(listFrame:FindFirstChild(TITLE_FRAME_NAME), "List.TitleFrame")
 	local scrollingFrame = asScrollingFrame(listFrame:FindFirstChild(SCROLLING_FRAME_NAME), "List.ScrollingFrame")
+	if titleFrame == nil or scrollingFrame == nil then
+		return nil
+	end
 	local rowTemplate = asFrame(scrollingFrame:FindFirstChild(LIST_ROW_TEMPLATE_NAME), "List.ScrollingFrame.Template")
-	if titleFrame == nil or scrollingFrame == nil or rowTemplate == nil then
+	if rowTemplate == nil then
 		return nil
 	end
 
@@ -775,10 +778,10 @@ local function applyListSection(refs: AuraGuiUIRefs, data: PlayerData, player: P
 	local auraType = data.Account.AuraType
 	local currentAuraPower = data.Account.AuraPower
 
-	refs.ListTitleStat.Text = getAuraTypeName(player, auraType)
+	refs.ListTitleStat.Text = getAuraTypeName(player, auraType :: AuraType)
 
 	for _, row in refs.ListRowsById do
-		row.Stat.Text = formatAuraStatPercent(AuraPowerUtil.getAuraTypeValue(row.AuraPowerId, auraType))
+		row.Stat.Text = formatAuraStatPercent(AuraPowerUtil.getAuraTypeValue(row.AuraPowerId, auraType :: AuraType))
 		row.Stroke.Enabled = row.AuraPowerId == currentAuraPower
 	end
 end
@@ -824,7 +827,7 @@ local function applyChoiceSection(refs: AuraGuiUIRefs, data: PlayerData, player:
 
 	for _, option in choiceOptions do
 		local available = AuraPowerUtil.isAuraTypeAvailable(auraPower, option.AuraType)
-		AuraUIUtil.applyChoiceOption(option, auraType, available, CONTEXT_NAME)
+		AuraUIUtil.applyChoiceOption(option, auraType :: AuraType, available, CONTEXT_NAME)
 
 		local unlockLabel = option.UnlockLabel
 		if unlockLabel == nil then

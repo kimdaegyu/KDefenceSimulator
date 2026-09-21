@@ -33,7 +33,7 @@ function StatusEffectService.applyTimed(targetId: number, statusEffectId: string
 	assert(Enums.parseElementType(element) ~= nil, "Invalid status ElementType")
 	assert(duration > 0 and duration < math.huge, "Status duration must be finite and positive")
 	local now = workspace:GetServerTimeNow()
-	local effects = active[targetId] or {}
+	local effects: { TimedEffect } = active[targetId] or {}
 	active[targetId] = effects
 	if effectInstanceId ~= nil then
 		for _, effect in effects do
@@ -90,7 +90,8 @@ end
 function StatusEffectService.getActive(targetId: number): { TimedEffect }
 	local result: { TimedEffect } = {}
 	local now = workspace:GetServerTimeNow()
-	for _, effect in active[targetId] or {} do
+	local source: { TimedEffect } = active[targetId] or {}
+	for _, effect in source do
 		if effect.EndTime > now then table.insert(result, table.clone(effect)) end
 	end
 	return result

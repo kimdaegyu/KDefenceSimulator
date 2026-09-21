@@ -315,7 +315,7 @@ end
 
 local function isPointInsidePartXZ(point: Vector3, part: BasePart): boolean
 	local localPosition = part.CFrame:PointToObjectSpace(point)
-	local axisA, axisB = getHorizontalAxes(part.CFrame, part.Size)
+	local axisA, axisB = getHorizontalAxes(part.CFrame)
 	local halfA = sizeOnAxis(part.Size, axisA) * 0.5
 	local halfB = sizeOnAxis(part.Size, axisB) * 0.5
 	return math.abs(componentOnAxis(localPosition, axisA)) <= halfA + BOUNDARY_EPSILON
@@ -475,7 +475,7 @@ end
 
 function PlacementGeometryUtil.isCircleInsidePartXZ(center: Vector3, radius: number, part: BasePart): boolean
 	local localPosition = part.CFrame:PointToObjectSpace(center)
-	local axisA, axisB = getHorizontalAxes(part.CFrame, part.Size)
+	local axisA, axisB = getHorizontalAxes(part.CFrame)
 	local availableA = sizeOnAxis(part.Size, axisA) * 0.5 - radius
 	local availableB = sizeOnAxis(part.Size, axisB) * 0.5 - radius
 	if availableA < 0 or availableB < 0 then
@@ -511,7 +511,7 @@ local function circleIntersectsZoneXZ(center: Vector3, radius: number, zone: Zon
 	end
 
 	local localPosition = zone.CFrame:PointToObjectSpace(center)
-	local axisA, axisB = getHorizontalAxes(zone.CFrame, zone.Size)
+	local axisA, axisB = getHorizontalAxes(zone.CFrame)
 	local halfA = sizeOnAxis(zone.Size, axisA) * 0.5
 	local halfB = sizeOnAxis(zone.Size, axisB) * 0.5
 	local closestA = math.clamp(componentOnAxis(localPosition, axisA), -halfA, halfA)
@@ -630,7 +630,7 @@ function PlacementGeometryUtil.isPlacementValid(
 end
 
 local function projectInsideAllowed(position: Vector3, radius: number, zone: BasePart): Vector3?
-	local axisA, axisB = getHorizontalAxes(zone.CFrame, zone.Size)
+	local axisA, axisB = getHorizontalAxes(zone.CFrame)
 	local halfA = sizeOnAxis(zone.Size, axisA) * 0.5 - radius - BOUNDARY_EPSILON
 	local halfB = sizeOnAxis(zone.Size, axisB) * 0.5 - radius - BOUNDARY_EPSILON
 	if halfA < 0 or halfB < 0 then
@@ -687,7 +687,7 @@ local function addOutsideCandidates(candidates: { Vector3 }, position: Vector3, 
 	end
 
 	local localPosition = zone.CFrame:PointToObjectSpace(position)
-	local axisA, axisB = getHorizontalAxes(zone.CFrame, zone.Size)
+	local axisA, axisB = getHorizontalAxes(zone.CFrame)
 	local halfA = sizeOnAxis(zone.Size, axisA) * 0.5
 	local halfB = sizeOnAxis(zone.Size, axisB) * 0.5
 	local expandedA = halfA + radius + BOUNDARY_EPSILON

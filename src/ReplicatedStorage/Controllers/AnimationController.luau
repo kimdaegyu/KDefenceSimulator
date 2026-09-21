@@ -43,7 +43,7 @@ local function onUnitStateChanged(unitModel: Model)
 		return
 	end
 
-	UnitAnimationUtil.playStateAnimation(unitModel, parsedState)
+	UnitAnimationUtil.playStateAnimation(unitModel, parsedState :: Enums.UnitState)
 end
 
 -- AttackSpeed 주기마다 서버가 AttackSwing 을 올려 공격 애니를 재시작합니다.
@@ -129,9 +129,10 @@ local function trackUnitModel(unitModel: Model)
 
 		-- 지속적인 자가 치유(Self-Correction) 감시 루프
 		-- 랙, 복제 지연 등으로 애니메이션이 누락되거나 T-포즈로 굳는 현상을 100% 방지합니다.
-		while not isDestroyed and unitModel.Parent ~= nil do
+		local unitInstance: Instance = unitModel
+		while not isDestroyed and unitInstance.Parent ~= nil do
 			task.wait(0.2)
-			if isDestroyed or unitModel.Parent == nil then
+			if isDestroyed then
 				break
 			end
 

@@ -19,7 +19,6 @@ local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
-local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
 local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
@@ -27,7 +26,6 @@ local StatUtil = require(Util:WaitForChild("StatUtil"))
 local AreaSummonData = require(Data:WaitForChild("AreaSummonData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
-local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
@@ -146,9 +144,14 @@ local function waitForAnimations()
 		if #players > 0 then
 			local allReady = true
 			for _, player in players do
-				if not animationPreloadReadyPlayers[player] then allReady = false break end
+				if not animationPreloadReadyPlayers[player] then
+					allReady = false
+					break
+				end
 			end
-			if allReady then break end
+			if allReady then
+				break
+			end
 		end
 		task.wait()
 	end
@@ -264,7 +267,12 @@ local function collapseTower(target: Instance)
 	local startTime = os.clock()
 	local connection: RBXScriptConnection? = nil
 	connection = RunService.Heartbeat:Connect(function()
-		if target.Parent == nil then if connection then connection:Disconnect() end return end
+		if target.Parent == nil then
+			if connection then
+				connection:Disconnect()
+			end
+			return
+		end
 		local alpha = math.clamp((os.clock() - startTime) / IngameConstants.TowerCollapse.DurationSeconds, 0, 1)
 		setCFrame(target, CFrame.new(start.Position.X, start.Position.Y + (IngameConstants.TowerCollapse.TargetY - start.Position.Y) * alpha, start.Position.Z) * (start - start.Position))
 		if alpha >= 1 and connection then connection:Disconnect() end
@@ -324,7 +332,10 @@ local function spawnTower(entry: AreaSummonData.AreaSummonEntry)
 	local yaw = if entry.TeamType == Enums.TeamType.Red then IngameConstants.TeamYawDegrees.Red else IngameConstants.TeamYawDegrees.Blue
 	placeTowerUnit(model, tower, yaw)
 	local spawned = UnitManager.SpawnUnit({ InstanceId = id, UnitType = entry.UnitId, Position = getTowerPosition(tower), MaxHealth = getHp(entry.UnitId, level), MoveType = Enums.MoveType.Fix, TeamType = entry.TeamType, Level = level, Model = model, CollisionRadius = getTowerRadius(tower) })
-	if spawned == nil then UnitModelService.destroyUnitModel(model) return end
+	if spawned == nil then
+		UnitModelService.destroyUnitModel(model)
+		return
+	end
 	towerRecords[id] = { UnitId = id, TeamType = entry.TeamType, TowerObject = tower }
 end
 
@@ -380,8 +391,14 @@ function InGameService.init(areaId: number, stage: number?)
 	publishMatchState(false); publishMapActive(true)
 	CostManager.setRegen(false); CombatService.setEnabled(false); DeckManager.initMatchForAllPlayers()
 	local summons = AreaSummonData.getAreaSummons(areaId)
-	if summons == nil then warn(`[InGameService] Area '{areaId}' has no summon data.`) return end
-	if not callbackRegistered then UnitManager.onUnitRemoved(onUnitRemoved); callbackRegistered = true end
+	if summons == nil then
+		warn(`[InGameService] Area '{areaId}' has no summon data.`)
+		return
+	end
+	if not callbackRegistered then
+		UnitManager.onUnitRemoved(onUnitRemoved)
+		callbackRegistered = true
+	end
 	task.spawn(function()
 		if not waitForMap() then return end
 		AreaVisualService.apply(areaId)

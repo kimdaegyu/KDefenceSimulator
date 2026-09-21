@@ -917,7 +917,7 @@ local function onHeartbeat(deltaTime: number)
 			return
 		end
 		if UnitManager.getUnit(unit.Id) ~= nil then
-			local layer = MovementService.getOccupancyLayer(unit.MoveType)
+			local layer: MovementService.OccupancyLayer = MovementService.getOccupancyLayer(unit.MoveType) :: MovementService.OccupancyLayer
 			MovementService.setOccupancyLayer(unit.Id, layer)
 			local occupants = if layer == "Fly" then flyOccupants else groundOccupants
 			stepUnit(unit, deltaTime, occupants)

@@ -10,6 +10,27 @@ local CombatVFXUtil = require(Shared:WaitForChild("Util"):WaitForChild("CombatVF
 local UnitFlashVFX = require(Shared:WaitForChild("Util"):WaitForChild("UnitFlashVFX"))
 
 local VFXTest = {}
+
+type ElementType = "None" | "Fire" | "Water" | "Lightning" | "Nature" | "Earth" | "Light" | "Dark"
+type VFXQuality = "Low" | "Medium" | "High"
+
+local function checkElementCoverage(check: (boolean, string) -> (), element: ElementType)
+	check(VFXData.Projectile[element] ~= nil and VFXData.Impact[element] ~= nil
+		and VFXData.Area[element] ~= nil and VFXData.UnitFlash[element] ~= nil and VFXData.Aura[element] ~= nil, `Coverage {element}`)
+end
+
+local function pickElement(index: number): ElementType
+	if index == 1 then return "None"
+	elseif index == 2 then return "Fire"
+	elseif index == 3 then return "Water"
+	elseif index == 4 then return "Lightning"
+	elseif index == 5 then return "Nature"
+	elseif index == 6 then return "Earth"
+	elseif index == 7 then return "Light"
+	else return "Dark"
+	end
+end
+
 local function dummy(parent: Instance, name: string, position: Vector3): Model
 	local model = Instance.new("Model")
 	model.Name = name
@@ -37,19 +58,25 @@ function VFXTest.run(): number
 		local expected = { "None", "Nature", "Fire", "Water", "None", "Fire", "Water", "Dark", "None", "Fire" }
 		local projectiles = DataLoader.loadProjectileRows()
 		for id, element in expected do check(projectiles[id].ElementType == element, `Migration {id}`) end
-		for _, element in Enums.ElementType do
-			check(VFXData.Projectile[element] ~= nil and VFXData.Impact[element] ~= nil
-				and VFXData.Area[element] ~= nil and VFXData.UnitFlash[element] ~= nil and VFXData.Aura[element] ~= nil, `Coverage {element}`)
-		end
+		checkElementCoverage(check, "None")
+		checkElementCoverage(check, "Fire")
+		checkElementCoverage(check, "Water")
+		checkElementCoverage(check, "Lightning")
+		checkElementCoverage(check, "Nature")
+		checkElementCoverage(check, "Earth")
+		checkElementCoverage(check, "Light")
+		checkElementCoverage(check, "Dark")
 		check(Enums.parseElementType("Normal") == nil and Enums.parseElementType("Poison") == nil, "Strict public enum")
 		for id, row in DataLoader.loadUnitRows() do
 			check(Enums.parseElementType(row.ElementType) ~= nil, "Unit element must be valid")
 			if id == 107 then check(row.ElementType == "Dark", "Reaper uses UnitDataSheet Dark") end
 		end
-		for _, q in Enums.VFXQuality do
-			CombatVFXUtil.setQuality(q)
-			check(CombatVFXUtil.burstCount(0) == 0 and CombatVFXUtil.burstCount(1) >= 1, `Quality {q}`)
-		end
+		CombatVFXUtil.setQuality("Low")
+		check(CombatVFXUtil.burstCount(0) == 0 and CombatVFXUtil.burstCount(1) >= 1, "Quality Low")
+		CombatVFXUtil.setQuality("Medium")
+		check(CombatVFXUtil.burstCount(0) == 0 and CombatVFXUtil.burstCount(1) >= 1, "Quality Medium")
+		CombatVFXUtil.setQuality("High")
+		check(CombatVFXUtil.burstCount(0) == 0 and CombatVFXUtil.burstCount(1) >= 1, "Quality High")
 		check(math.abs(UnitFlashVFX.pulseDuration("Water", 1.3, 1) - 0.3) < 1e-6, "Truncated 1.3s pulse")
 		local now = workspace:GetServerTimeNow()
 		UnitFlashVFX.hit(model, now)
@@ -59,8 +86,8 @@ function VFXTest.run(): number
 		UnitFlashVFX.hit(model, now + 0.1)
 		local second = UnitFlashVFX.getState(model)
 		check(second ~= nil and second.HitEndTime == first.HitEndTime, "Repeated hit ignored")
-		local water = { EffectInstanceId = "water", ElementType = "Water" :: Enums.ElementType, AppliedAt = now, EndTime = now + 2 }
-		local dark = { EffectInstanceId = "dark", ElementType = "Dark" :: Enums.ElementType, AppliedAt = now + 0.5, EndTime = now + 2.5 }
+		local water = { EffectInstanceId = "water", ElementType = Enums.ElementTypes.Water, AppliedAt = now, EndTime = now + 2 }
+		local dark = { EffectInstanceId = "dark", ElementType = Enums.ElementTypes.Dark, AppliedAt = now + 0.5, EndTime = now + 2.5 }
 		UnitFlashVFX.sync(model, { water }, now)
 		UnitFlashVFX.update(now)
 		local active = UnitFlashVFX.getState(model)
@@ -71,24 +98,29 @@ function VFXTest.run(): number
 		active = UnitFlashVFX.getState(model)
 		check(active ~= nil and active.ActiveId == "water" and active.QueueCount == 2, "FIFO and hit suppression")
 		UnitFlashVFX.sync(model, { water, dark }, now + 1.5)
-		check(UnitFlashVFX.getState(model).QueueCount == 2, "Same ID refresh does not duplicate")
+		local refreshed = UnitFlashVFX.getState(model)
+		check(refreshed ~= nil and refreshed.QueueCount == 2, "Same ID refresh does not duplicate")
 		UnitFlashVFX.update(now + 2)
-		check(UnitFlashVFX.getState(model).ActiveId == "dark", "Next debuff activates")
+		local nextActive = UnitFlashVFX.getState(model)
+		check(nextActive ~= nil and nextActive.ActiveId == "dark", "Next debuff activates")
 		UnitFlashVFX.update(now + 2.5)
 		active = UnitFlashVFX.getState(model)
 		check(active ~= nil and active.ActiveId == nil and active.QueueCount == 0, "Waiting did not extend EndTime")
 		check(model:FindFirstChild("CombatHighlight") == highlight, "Highlight reused")
 		UnitFlashVFX.sync(model, { water, { EffectInstanceId = "expired", ElementType = "Fire", AppliedAt = now, EndTime = now + 1 } }, now)
 		UnitFlashVFX.update(now + 2)
-		check(UnitFlashVFX.getState(model).QueueCount == 0, "Waiting debuff expires unseen")
+		local expired = UnitFlashVFX.getState(model)
+		check(expired ~= nil and expired.QueueCount == 0, "Waiting debuff expires unseen")
 		UnitFlashVFX.sync(model, { water }, now)
 		UnitFlashVFX.update(now)
 		UnitFlashVFX.sync(model, {}, now + 0.1)
 		UnitFlashVFX.update(now + 0.1)
-		check(UnitFlashVFX.getState(model).ActiveId == nil, "Early removal")
+		local removed = UnitFlashVFX.getState(model)
+		check(removed ~= nil and removed.ActiveId == nil, "Early removal")
 		local part = model.PrimaryPart :: BasePart
-		for _, element in Enums.ElementType do
-			CombatVFXUtil.applyProjectile(part, element, 1)
+		for index = 1, 8 do
+			local element = pickElement(index)
+			CombatVFXUtil.applyProjectile(part, element :: Enums.ElementType, 1)
 			local trail = part:FindFirstChildWhichIsA("Trail")
 			check(trail ~= nil and trail.Enabled, `Trail survives missing texture {element}`)
 			CombatVFXUtil.stopProjectile(part, true)
@@ -99,7 +131,7 @@ function VFXTest.run(): number
 	end)
 	UnitFlashVFX.remove(model)
 	model:Destroy()
-	CombatVFXUtil.setQuality(oldQuality)
+	CombatVFXUtil.setQuality(oldQuality :: Enums.VFXQuality)
 	assert(ok, tostring(problem))
 	print(`[VFXTest] {count} checks passed`)
 	return count
@@ -115,20 +147,19 @@ function VFXTest.stress(unitCount: number?): () -> ()
 	local origin = if camera ~= nil then camera.CFrame.Position + camera.CFrame.LookVector * 20 else Vector3.new(0, 5, 0)
 	local models: { Model } = {}
 	local projectiles: { Part } = {}
-	local elements = { "None", "Fire", "Water", "Lightning", "Nature", "Earth", "Light", "Dark" }
 	local now = workspace:GetServerTimeNow()
 	for i = 1, math.clamp(unitCount or 100, 1, 200) do
 		local position = origin + Vector3.new((i % 10) * 3, 0, math.floor(i / 10) * 3)
 		local model = dummy(units, `VFXStress_{i}`, position)
 		model:SetAttribute("AuraTypes", "AttackBonus|AttackSpeedBonus|DamageReduction|HealthRegen")
 		table.insert(models, model)
-		local element = elements[(i - 1) % #elements + 1] :: Enums.ElementType
+		local element = pickElement((i - 1) % 8 + 1)
 		model:SetAttribute("DebuffVFX", HttpService:JSONEncode({
 			{ EffectInstanceId = `water_{i}`, ElementType = "Water", AppliedAt = now, EndTime = now + 2 },
 			{ EffectInstanceId = `dark_{i}`, ElementType = "Dark", AppliedAt = now, EndTime = now + 2.5 },
 		}))
-		CombatVFXUtil.impact(element, position)
-		if i <= 8 then CombatVFXUtil.area(element, position, 2) end
+		CombatVFXUtil.impact(element :: Enums.ElementType, position)
+		if i <= 8 then CombatVFXUtil.area(element :: Enums.ElementType, position, 2) end
 		local part = Instance.new("Part")
 		part.Anchored = true
 		part.CanCollide = false
@@ -136,7 +167,7 @@ function VFXTest.stress(unitCount: number?): () -> ()
 		part.Size = Vector3.one * 0.25
 		part.Position = position + Vector3.new(0, 3, 0)
 		part.Parent = workspace
-		CombatVFXUtil.applyProjectile(part, element, 1)
+		CombatVFXUtil.applyProjectile(part, element :: Enums.ElementType, 1)
 		table.insert(projectiles, part)
 	end
 	local cleaned = false

@@ -67,7 +67,7 @@ local function getFolder(): Folder
 	local existing = Workspace:FindFirstChild(FOLDER_NAME)
 	if existing ~= nil and existing:IsA("Folder") then
 		folder = existing
-		return folder
+		return existing
 	end
 
 	local created = Instance.new("Folder")
@@ -335,7 +335,7 @@ local function spawnVisual(payload: { [string]: any })
 	local facingOffset = getFacingOffset(part, stats.ShapeType)
 	part.CFrame = lookAtOrIdentity(startPosition, fallbackGoal) * facingOffset
 	local element = if typeof(payload.ElementType) == "string" then Enums.parseElementType(payload.ElementType) else nil
-	applyElementStyle(part, element or stats.ElementType, visualScale)
+	applyElementStyle(part, (element or stats.ElementType) :: Enums.ElementType, visualScale)
 
 	local targetNetId = if typeof(payload.TargetNetId) == "number" then payload.TargetNetId else nil
 	if targetNetId ~= nil and findUnitModel(targetNetId) == nil then

@@ -216,18 +216,26 @@ local function ensurePreviewWorld(viewportFrame: ViewportFrame, dragHost: GuiObj
 		return existing
 	end
 
-	local worldModel = viewportFrame:FindFirstChild(WORLD_MODEL_NAME)
-	if worldModel == nil or not worldModel:IsA("WorldModel") then
-		worldModel = Instance.new("WorldModel")
-		worldModel.Name = WORLD_MODEL_NAME
-		worldModel.Parent = viewportFrame
+	local worldModelInstance = viewportFrame:FindFirstChild(WORLD_MODEL_NAME)
+	local worldModel: WorldModel
+	if worldModelInstance ~= nil and worldModelInstance:IsA("WorldModel") then
+		worldModel = worldModelInstance
+	else
+		local created = Instance.new("WorldModel")
+		created.Name = WORLD_MODEL_NAME
+		created.Parent = viewportFrame
+		worldModel = created
 	end
 
-	local camera = viewportFrame:FindFirstChild(CAMERA_NAME)
-	if camera == nil or not camera:IsA("Camera") then
-		camera = Instance.new("Camera")
-		camera.Name = CAMERA_NAME
-		camera.Parent = viewportFrame
+	local cameraInstance = viewportFrame:FindFirstChild(CAMERA_NAME)
+	local camera: Camera
+	if cameraInstance ~= nil and cameraInstance:IsA("Camera") then
+		camera = cameraInstance
+	else
+		local created = Instance.new("Camera")
+		created.Name = CAMERA_NAME
+		created.Parent = viewportFrame
+		camera = created
 	end
 	viewportFrame.CurrentCamera = camera
 

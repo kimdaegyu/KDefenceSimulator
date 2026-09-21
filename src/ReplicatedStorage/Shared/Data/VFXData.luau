@@ -106,7 +106,7 @@ local function load(name: string): { [string]: any }
 		if name == "Quality" then
 			assert(Enums.parseVFXQuality(id) ~= nil, `[VFXData] Invalid quality {id}`)
 		elseif name == "AuraBinding" then
-			assert(Enums.parseAuraType(id) ~= nil and AuraData.Auras[id] ~= nil, `[VFXData] Invalid Aura binding {id}`)
+			assert(Enums.parseAuraType(id) ~= nil and AuraData.Auras[id :: Enums.AuraType] ~= nil, `[VFXData] Invalid Aura binding {id}`)
 		elseif name ~= "Particle" then
 			assert(Enums.parseElementType(id) ~= nil, `[VFXData] Invalid Element Id {id}`)
 		end
@@ -120,15 +120,15 @@ local function load(name: string): { [string]: any }
 end
 
 local VFXData = {
-	Element = load("Element") :: { [Enums.ElementType]: Element },
-	Particle = load("Particle") :: { [string]: Particle },
-	Projectile = load("Projectile") :: { [Enums.ElementType]: Projectile },
-	Impact = load("Impact") :: { [Enums.ElementType]: Impact },
-	Area = load("Area") :: { [Enums.ElementType]: Area },
-	UnitFlash = load("UnitFlash") :: { [Enums.ElementType]: UnitFlash },
-	Aura = load("Aura") :: { [Enums.ElementType]: Aura },
-	AuraBinding = load("AuraBinding") :: { [Enums.AuraType]: { ElementType: Enums.ElementType } },
-	Quality = load("Quality") :: { [Enums.VFXQuality]: Quality },
+	Element = (load("Element") :: any) :: { [Enums.ElementType]: Element },
+	Particle = (load("Particle") :: any) :: { [string]: Particle },
+	Projectile = (load("Projectile") :: any) :: { [Enums.ElementType]: Projectile },
+	Impact = (load("Impact") :: any) :: { [Enums.ElementType]: Impact },
+	Area = (load("Area") :: any) :: { [Enums.ElementType]: Area },
+	UnitFlash = (load("UnitFlash") :: any) :: { [Enums.ElementType]: UnitFlash },
+	Aura = (load("Aura") :: any) :: { [Enums.ElementType]: Aura },
+	AuraBinding = (load("AuraBinding") :: any) :: { [Enums.AuraType]: { ElementType: Enums.ElementType } },
+	Quality = (load("Quality") :: any) :: { [Enums.VFXQuality]: Quality },
 }
 
 for id, row in VFXData.Element do
@@ -140,22 +140,23 @@ for id, row in VFXData.Particle do
 	assert(row.LifetimeMin <= row.LifetimeMax and row.SpeedMin <= row.SpeedMax
 		and row.RotationMin <= row.RotationMax and row.RotSpeedMin <= row.RotSpeedMax, `[VFXData] Invalid Min/Max {id}`)
 end
-for _, element in Enums.ElementType do
-	assert(VFXData.Element[element] ~= nil, `[VFXData] Missing Element {element}`)
+for _, element in Enums.AllElementTypes do
+	local typedElement: Enums.ElementType = element :: Enums.ElementType
+	assert(VFXData.Element[typedElement] ~= nil, `[VFXData] Missing Element {typedElement}`)
 	for _, name in { "Projectile", "Impact", "Area", "UnitFlash", "Aura" } do
-		local row = (VFXData :: any)[name][element]
-		assert(row ~= nil, `[VFXData] Missing {name}.{element}`)
+		local row = (VFXData :: any)[name][typedElement]
+		assert(row ~= nil, `[VFXData] Missing {name}.{typedElement}`)
 		local presetId = row.ParticlePresetId or row.StartBurstPresetId
 		local particle = VFXData.Particle[presetId]
-		assert(particle ~= nil and particle.ElementType == element, `[VFXData] Invalid particle FK {name}.{element}`)
+		assert(particle ~= nil and particle.ElementType == typedElement, `[VFXData] Invalid particle FK {name}.{typedElement}`)
 	end
-	assert(VFXData.Aura[element].OffsetY == VFXData.Aura.None.OffsetY, "[VFXData] Aura OffsetY must be shared")
+	assert(VFXData.Aura[typedElement].OffsetY == VFXData.Aura[Enums.ElementTypes.None].OffsetY, "[VFXData] Aura OffsetY must be shared")
 end
 for _, auraType in Enums.AuraType do
-	assert(VFXData.AuraBinding[auraType] ~= nil, `[VFXData] Missing Aura binding {auraType}`)
+	assert(VFXData.AuraBinding[auraType :: Enums.AuraType] ~= nil, `[VFXData] Missing Aura binding {auraType}`)
 end
-for _, quality in Enums.VFXQuality do
-	assert(VFXData.Quality[quality] ~= nil, `[VFXData] Missing quality {quality}`)
+for _, quality in Enums.AllVFXQualities do
+	assert(VFXData.Quality[quality :: Enums.VFXQuality] ~= nil, `[VFXData] Missing quality {quality}`)
 end
 
 return VFXData

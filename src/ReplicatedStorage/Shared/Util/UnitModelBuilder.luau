@@ -37,8 +37,8 @@ local pendingAccessoryDescriptions: { [Model]: HumanoidDescription? } = {}
 local cachedBaseDescription: HumanoidDescription? = nil
 local assetTypeCache: { [number]: number } = {}
 local accessoryPlanCache: { [number]: AccessoryPlan? } = {}
-local toolTemplateCache: { [number]: Tool } = {}
-local unitTemplateCache: { [number]: Model } = {}
+local toolTemplateCache: { [number]: Tool? } = {}
+local unitTemplateCache: { [number]: Model? } = {}
 local buildingTemplates: { [number]: boolean } = {}
 local templateFolder: Folder? = nil
 
@@ -745,9 +745,10 @@ local function saveRestGripC0(motor: Motor6D)
 		if restValue ~= nil then
 			restValue:Destroy()
 		end
-		restValue = Instance.new("CFrameValue")
-		restValue.Name = REST_GRIP_VALUE_NAME
-		restValue.Parent = motor
+		local created = Instance.new("CFrameValue")
+		created.Name = REST_GRIP_VALUE_NAME
+		created.Parent = motor
+		restValue = created
 	end
 	(restValue :: CFrameValue).Value = motor.C0
 end
@@ -1040,15 +1041,17 @@ local function attachHandTools(model: Model, accessoryIds: { number })
 		end
 
 		local tool = loadHandTool(assetId)
-		if tool == nil then
-			if assetTypeId ~= ASSET_TYPE_GEAR then
-				continue
-			end
+		local equippedTool: Tool
+		if tool ~= nil then
+			equippedTool = tool
+		elseif assetTypeId ~= ASSET_TYPE_GEAR then
+			continue
+		else
 			warn(`[UnitModelBuilder] Using fallback pistol for asset {assetId}.`)
-			tool = createFallbackPistol()
+			equippedTool = createFallbackPistol()
 		end
 
-		weldToolToRightHand(model, tool)
+		weldToolToRightHand(model, equippedTool)
 		return
 	end
 end
@@ -1455,7 +1458,7 @@ local function applyPresentPlacement(model: Model, opts: PresentOptions)
 end
 
 function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: PresentOptions?)
-	local opts = options or {}
+	local opts: PresentOptions = if options ~= nil then options else {}
 	local hasPlacement = opts.standX ~= nil and opts.standZ ~= nil
 
 	UnitModelBuilder.freezeUnitPhysics(model)

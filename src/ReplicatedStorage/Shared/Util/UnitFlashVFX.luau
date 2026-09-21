@@ -67,7 +67,7 @@ function UnitFlashVFX.hit(model: Model, now: number)
 	local state = stateFor(model)
 	if state.HitEndTime > now then return end
 	for _, effect in state.Queue do if effect.EndTime > now then return end end
-	flash(state, Enums.ElementType.None, VFXData.UnitFlash.None.FlashDuration)
+	flash(state, Enums.ElementTypes.None, VFXData.UnitFlash.None.FlashDuration)
 	state.HitEndTime = now + VFXData.UnitFlash.None.FlashDuration
 end
 

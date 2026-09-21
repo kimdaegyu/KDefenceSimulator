@@ -126,7 +126,7 @@ Enums.AuraType = {
 }
 
 -- 속성 타입: 전투 속성 및 VFX 표현에 공통 사용
-Enums.ElementType = {
+Enums.ElementTypes = {
 	None = "None" :: ElementType,
 	Fire = "Fire" :: ElementType,
 	Water = "Water" :: ElementType,
@@ -135,14 +135,31 @@ Enums.ElementType = {
 	Earth = "Earth" :: ElementType,
 	Light = "Light" :: ElementType,
 	Dark = "Dark" :: ElementType,
-}
+} :: { [string]: ElementType }
+
+Enums.AllElementTypes = {
+	"None" :: ElementType,
+	"Fire" :: ElementType,
+	"Water" :: ElementType,
+	"Lightning" :: ElementType,
+	"Nature" :: ElementType,
+	"Earth" :: ElementType,
+	"Light" :: ElementType,
+	"Dark" :: ElementType,
+} :: { ElementType }
 
 -- VFX 품질
-Enums.VFXQuality = {
+Enums.VFXQualities = {
 	Low = "Low" :: VFXQuality,
 	Medium = "Medium" :: VFXQuality,
 	High = "High" :: VFXQuality,
 }
+
+Enums.AllVFXQualities = {
+	"Low" :: VFXQuality,
+	"Medium" :: VFXQuality,
+	"High" :: VFXQuality,
+} :: { VFXQuality }
 
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
 	All = "All",

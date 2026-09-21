@@ -25,7 +25,7 @@ TeamService.RedTeam = {
 	Members = {},
 } :: TeamState
 
-TeamService.RedTeamMode = Team.getDefaultRedTeamMode() :: Team.RedTeamMode
+local redTeamMode: Team.RedTeamMode = Team.getDefaultRedTeamMode()
 
 local function getTeamState(teamType: Enums.TeamType): TeamState
 	if teamType == Enums.TeamType.Blue then
@@ -63,7 +63,7 @@ local isInitialized = false
 function TeamService.init()
 	table.clear(TeamService.BlueTeam.Members)
 	table.clear(TeamService.RedTeam.Members)
-	TeamService.RedTeamMode = Team.getDefaultRedTeamMode()
+	redTeamMode = Team.getDefaultRedTeamMode()
 
 	if not isInitialized then
 		isInitialized = true
@@ -82,11 +82,11 @@ function TeamService.init()
 end
 
 function TeamService.getRedTeamMode(): Team.RedTeamMode
-	return TeamService.RedTeamMode
+	return redTeamMode
 end
 
 function TeamService.isRedTeamNpcControlled(): boolean
-	return Team.isRedTeamNpcMode(TeamService.RedTeamMode)
+	return Team.isRedTeamNpcMode(redTeamMode)
 end
 
 function TeamService.setRedTeamMode(mode: Team.RedTeamMode): boolean
@@ -96,7 +96,7 @@ function TeamService.setRedTeamMode(mode: Team.RedTeamMode): boolean
 			return false
 		end
 
-		TeamService.RedTeamMode = "PvE"
+		redTeamMode = "PvE" :: Team.RedTeamMode
 		return true
 	end
 
@@ -105,7 +105,7 @@ function TeamService.setRedTeamMode(mode: Team.RedTeamMode): boolean
 		return false
 	end
 
-	TeamService.RedTeamMode = "PvP"
+	redTeamMode = "PvP" :: Team.RedTeamMode
 	return true
 end
 
@@ -163,7 +163,7 @@ function TeamService.addPlayerToTeam(player: Player, teamType: Enums.TeamType): 
 	setPlayerTeamAttribute(player, teamType)
 
 	if teamType == Enums.TeamType.Red then
-		TeamService.RedTeamMode = "PvP"
+		redTeamMode = "PvP" :: Team.RedTeamMode
 	end
 
 	return true
@@ -172,14 +172,14 @@ end
 function TeamService.removePlayer(player: Player)
 	removePlayerFromAllTeams(player)
 
-	if #TeamService.RedTeam.Members == 0 and TeamService.RedTeamMode == "PvP" then
-		TeamService.RedTeamMode = Team.getDefaultRedTeamMode()
+	if #TeamService.RedTeam.Members == 0 and redTeamMode == "PvP" then
+		redTeamMode = Team.getDefaultRedTeamMode()
 	end
 end
 
 function TeamService.movePlayerToTeam(player: Player, teamType: Enums.TeamType): boolean
 	if teamType == Enums.TeamType.Red and TeamService.isRedTeamNpcControlled() then
-		TeamService.RedTeamMode = "PvP"
+		redTeamMode = "PvP" :: Team.RedTeamMode
 	end
 
 	return TeamService.addPlayerToTeam(player, teamType)
