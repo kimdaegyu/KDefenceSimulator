@@ -26,8 +26,8 @@ Item.AuraShard.Desc,Item.AuraShard.Desc,,,Item.AuraShard.Desc
 Item.AuraShard.Name,Item.AuraShard.Name,,,Item.AuraShard.Name
 Item.Gold.Desc,Standard currency for shop purchases and unit level up,Item description,,일반적인 게임 재화. 상점 상품 구입 및 유닛 레벨업에 사용합니다.
 Item.Gold.Name,Gold,Item display name,,골드
-Item.NormalSummonTicket.Desc,Item.NormalSummonTicket.Desc,,,Item.NormalSummonTicket.Desc
-Item.NormalSummonTicket.Name,Item.NormalSummonTicket.Name,,,Item.NormalSummonTicket.Name
+Item.NormalSummonTicket.Desc,"Summons Common, Rare, or Epic grade units",Item description,,"유닛 소환에서 Common, Rare, Epic 등급 유닛이 나옵니다."
+Item.NormalSummonTicket.Name,Normal Summon Ticket,Item display name,,일반 소환권
 Item.Orb.Desc,A soul-filled orb,Item description,,혼이 담긴 구슬
 Item.Orb.Name,Orb,Item display name,,구슬
 Item.Ruby.Desc,Premium currency for shop purchases and selected unit shards,Item description,,특수 게임 재화. 상점 상품 구입 및 지정된 유닛 조각 구입에 사용합니다.
@@ -42,8 +42,8 @@ Item.ShardTicket.Legendary.Desc,Exchange 1:1 for any Legendary grade unit shard,
 Item.ShardTicket.Legendary.Name,Legendary Shard Ticket,Item display name,,Legendary 등급 유닛 조각 교환권
 Item.ShardTicket.Rare.Desc,Exchange 1:1 for any Rare grade unit shard,Item description,,모든 Rare 등급 유닛 조각으로 1대1 교환합니다.
 Item.ShardTicket.Rare.Name,Rare Shard Ticket,Item display name,,Rare 등급 유닛 조각 교환권
-Item.SpecialSummonTicket.Desc,Item.SpecialSummonTicket.Desc,,,Item.SpecialSummonTicket.Desc
-Item.SpecialSummonTicket.Name,Item.SpecialSummonTicket.Name,,,Item.SpecialSummonTicket.Name
+Item.SpecialSummonTicket.Desc,"Summons Rare, Epic, or Legendary grade units",Item description,,"유닛 소환에서 Rare, Epic, Legendary 등급 유닛이 나옵니다."
+Item.SpecialSummonTicket.Name,Special Summon Ticket,Item display name,,특수 소환권
 Tower.Archer.Name,Archer,Tower display name,,궁수
 Tower.Balloon.Name,Balloon,Tower display name,,열기구
 Tower.Basic.Name,Basic Tower,Tower display name,,기본 타워

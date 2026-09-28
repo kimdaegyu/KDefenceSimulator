@@ -3,7 +3,9 @@
 	CameraController (Client)
 	역할: 인게임 카메라를 기본 뷰로 시작하고, 줌·회전 입력을 받습니다.
 	      리셋 시 지정된 기본 높이·각도로 되돌립니다.
-	      Game Place 진입~결과 화면까지 지정 위치/각도로 고정합니다.
+	      Game Place 진입~결과 화면까지 지정 위치/각도로 고정하고,
+	      마우스 휠·터치 스와이프로 FieldOfView 를 기본값 기준 ±30% 줌합니다.
+	      기본값보다 줌인하면 각도와 Y 를 유지한 채 X·Z 가 로컬 캐릭터를 따라갑니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -33,6 +35,10 @@ local ZOOM_STEP = 0.12
 local ROTATE_SENSITIVITY = 0.28
 local TOUCH_ROTATE_SENSITIVITY = 0.35
 local PHASE_VIEW_TWEEN_DURATION = 0.5
+local PHASE_FOV_WHEEL_STEP = 1.5
+local PHASE_FOV_SWIPE_SENSITIVITY = 0.04
+local PHASE_FOLLOW_SMOOTH = 10
+local PHASE_ZOOM_IN_FOV_EPSILON = 0.01
 
 local CameraController = {}
 
@@ -51,6 +57,10 @@ local isPlacementInputActive = false
 local isInputLocked = false
 local isMatchCameraLocked = false
 local savedFieldOfView: number? = nil
+local phaseFov: number? = nil
+local phaseFollowXOffset = 0
+local phaseFollowZOffset = 0
+local lastPhaseFollowClock: number? = nil
 local cameraTween: {
 	StartPitch: number,
 	StartYaw: number,
@@ -136,6 +146,75 @@ local function isCameraViewLocked(): boolean
 	return isPhaseCameraLocked() or viewTween ~= nil
 end
 
+local function getPhaseBaseFov(): number
+	return IngameConstants.PhaseCamera.FieldOfView
+end
+
+local function getPhaseMinFov(): number
+	return getPhaseBaseFov() * (1 - IngameConstants.PhaseCamera.FovMaxIncreasePercent)
+end
+
+local function getPhaseMaxFov(): number
+	return getPhaseBaseFov() * (1 + IngameConstants.PhaseCamera.FovMaxIncreasePercent)
+end
+
+local function getClampedPhaseFov(): number
+	local minFov = getPhaseMinFov()
+	local maxFov = getPhaseMaxFov()
+	local current = phaseFov
+	if current == nil then
+		current = getPhaseBaseFov()
+	end
+	phaseFov = math.clamp(current, minFov, maxFov)
+	return phaseFov :: number
+end
+
+local function resetPhaseFov()
+	phaseFov = getPhaseBaseFov()
+	phaseFollowXOffset = 0
+	phaseFollowZOffset = 0
+	lastPhaseFollowClock = nil
+end
+
+local function isPhaseZoomedIn(): boolean
+	return getClampedPhaseFov() < getPhaseBaseFov() - PHASE_ZOOM_IN_FOV_EPSILON
+end
+
+local function updatePhaseFollowOffset()
+	local now = os.clock()
+	local last = lastPhaseFollowClock
+	lastPhaseFollowClock = now
+	local dt = if last ~= nil then math.clamp(now - last, 0, 0.1) else 1 / 60
+
+	local desiredX = 0
+	local desiredZ = 0
+	if isPhaseZoomedIn() then
+		local focus = getFocusPosition()
+		local lockZ = IngameConstants.PhaseCamera.PhaseZ[1]
+		if focus ~= nil then
+			desiredX = focus.X - IngameConstants.PhaseCamera.CenterX
+			if lockZ ~= nil then
+				desiredZ = focus.Z - lockZ
+			end
+		end
+	end
+
+	local alpha = 1 - math.exp(-PHASE_FOLLOW_SMOOTH * dt)
+	phaseFollowXOffset += (desiredX - phaseFollowXOffset) * alpha
+	phaseFollowZOffset += (desiredZ - phaseFollowZOffset) * alpha
+end
+
+local function canAdjustPhaseFov(): boolean
+	return isPhaseCameraLocked() and viewTween == nil and not isInputLocked
+end
+
+local function applyPhaseFovDelta(deltaFov: number)
+	if not canAdjustPhaseFov() then
+		return
+	end
+	phaseFov = math.clamp(getClampedPhaseFov() + deltaFov, getPhaseMinFov(), getPhaseMaxFov())
+end
+
 local function restoreSavedFieldOfView(activeCamera: Camera)
 	if savedFieldOfView == nil then
 		return
@@ -184,8 +263,10 @@ local function getPhaseLockCFrame(phase: number): CFrame?
 		return nil
 	end
 
-	local cameraPosition = Vector3.new(phaseCamera.CameraX, phaseCamera.CameraY, followZ)
-	local focusPosition = Vector3.new(phaseCamera.FocusX, phaseCamera.FocusY, followZ)
+	updatePhaseFollowOffset()
+	followZ += phaseFollowZOffset
+	local cameraPosition = Vector3.new(phaseCamera.CameraX + phaseFollowXOffset, phaseCamera.CameraY, followZ)
+	local focusPosition = Vector3.new(phaseCamera.FocusX + phaseFollowXOffset, phaseCamera.FocusY, followZ)
 	return CFrame.lookAt(cameraPosition, focusPosition)
 end
 
@@ -216,6 +297,7 @@ local function syncPhaseCameraLock(): number?
 		lastPinchAngle = nil
 		lastTouchPosition = nil
 		lastTouchInput = nil
+		resetPhaseFov()
 		startViewTween(true)
 		return 1
 	end
@@ -223,6 +305,10 @@ local function syncPhaseCameraLock(): number?
 	if wasLocked then
 		cameraTween = nil
 		viewTween = nil
+		phaseFov = nil
+		phaseFollowXOffset = 0
+		phaseFollowZOffset = 0
+		lastPhaseFollowClock = nil
 	end
 
 	return nil
@@ -257,7 +343,7 @@ local function applyCamera()
 	local targetFov: number? = nil
 	if lockedPhase ~= nil then
 		targetCFrame = getPhaseLockCFrame(lockedPhase)
-		targetFov = IngameConstants.PhaseCamera.FieldOfView
+		targetFov = getClampedPhaseFov()
 	else
 		targetCFrame = getOrbitCFrame()
 		targetFov = savedFieldOfView
@@ -287,7 +373,7 @@ local function applyCamera()
 
 	activeCamera.CFrame = targetCFrame
 	if lockedPhase ~= nil then
-		activeCamera.FieldOfView = IngameConstants.PhaseCamera.FieldOfView
+		activeCamera.FieldOfView = getClampedPhaseFov()
 	elseif tween ~= nil then
 		restoreSavedFieldOfView(activeCamera)
 	end
@@ -341,26 +427,41 @@ local function onCharacterAdded(character: Model)
 	applyCamera()
 end
 
+local function beginTouch(input: InputObject)
+	if isPlacementInputActive then
+		return
+	end
+	activeTouches[input] = true
+	if countTouches() == 1 then
+		lastTouchInput = input
+		lastTouchPosition = Vector2.new(input.Position.X, input.Position.Y)
+	else
+		lastTouchInput = nil
+		lastTouchPosition = nil
+	end
+end
+
 local function bindInput()
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if isInputLocked or isCameraViewLocked() or gameProcessed then
+		if isInputLocked or gameProcessed then
+			return
+		end
+
+		if isPhaseCameraLocked() then
+			if input.UserInputType == Enum.UserInputType.Touch then
+				beginTouch(input)
+			end
+			return
+		end
+
+		if isCameraViewLocked() then
 			return
 		end
 
 		if input.UserInputType == Enum.UserInputType.MouseButton2 then
 			setRotating(true)
 		elseif input.UserInputType == Enum.UserInputType.Touch then
-			if isPlacementInputActive then
-				return
-			end
-			activeTouches[input] = true
-			if countTouches() == 1 then
-				lastTouchInput = input
-				lastTouchPosition = Vector2.new(input.Position.X, input.Position.Y)
-			else
-				lastTouchInput = nil
-				lastTouchPosition = nil
-			end
+			beginTouch(input)
 		end
 	end)
 
@@ -381,16 +482,41 @@ local function bindInput()
 	end)
 
 	UserInputService.InputChanged:Connect(function(input, gameProcessed)
-		if isInputLocked or isCameraViewLocked() then
+		if isInputLocked then
 			return
 		end
 
 		if input.UserInputType == Enum.UserInputType.MouseWheel then
-			applyZoom(input.Position.Z)
+			if isPhaseCameraLocked() then
+				applyPhaseFovDelta(-input.Position.Z * PHASE_FOV_WHEEL_STEP)
+				applyCamera()
+			elseif not isCameraViewLocked() then
+				applyZoom(input.Position.Z)
+			end
 			return
 		end
 
 		if gameProcessed then
+			return
+		end
+
+		if isPhaseCameraLocked() then
+			if isPlacementInputActive then
+				return
+			end
+			if input.UserInputType ~= Enum.UserInputType.Touch or activeTouches[input] == nil then
+				return
+			end
+			if lastTouchInput == input and lastTouchPosition ~= nil and countTouches() == 1 then
+				local current = Vector2.new(input.Position.X, input.Position.Y)
+				applyPhaseFovDelta((current.Y - lastTouchPosition.Y) * PHASE_FOV_SWIPE_SENSITIVITY)
+				lastTouchPosition = current
+				applyCamera()
+			end
+			return
+		end
+
+		if isCameraViewLocked() then
 			return
 		end
 

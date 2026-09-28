@@ -5,6 +5,7 @@ local Shared = script.Parent.Parent
 local Data = Shared:WaitForChild("Data")
 local MapTilingTextureData = require(Data:WaitForChild("MapTilingTextureData"))
 
+local GROUND_TILING_ENABLED = false
 local GROUND_STUDS_PER_TILE = 20
 local TEXTURE_INSTANCE_NAME = "MapTiling"
 local MAP_NAME = "Map"
@@ -51,11 +52,16 @@ end
 function MapTilingTextureUtil.apply(areaId: number, map: Instance?)
 	local targetMap = map or Workspace:FindFirstChild(MAP_NAME)
 	if targetMap == nil then warn("[MapTilingTextureUtil] Workspace.Map 이 없습니다.") return end
-	local textures = MapTilingTextureData.get(areaId)
-	if textures == nil then warn(`[MapTilingTextureUtil] Area {areaId} 텍스처 데이터가 없습니다.`) return end
 	local core = targetMap:FindFirstChild(GAMEPLAY_CORE_NAME)
 	local ground = if core ~= nil then core:FindFirstChild(GROUND_PART_NAME) else nil
-	applyGroundTexture(if ground ~= nil and ground:IsA("BasePart") then ground else nil, toTextureUrl(textures.Ground))
+	local groundPart = if ground ~= nil and ground:IsA("BasePart") then ground else nil
+	if not GROUND_TILING_ENABLED then
+		applyGroundTexture(groundPart, nil)
+		return
+	end
+	local textures = MapTilingTextureData.get(areaId)
+	if textures == nil then warn(`[MapTilingTextureUtil] Area {areaId} 텍스처 데이터가 없습니다.`) return end
+	applyGroundTexture(groundPart, toTextureUrl(textures.Ground))
 end
 
 return MapTilingTextureUtil

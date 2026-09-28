@@ -48,6 +48,8 @@ export type ItemsData = {
 	LegendaryShardTicket: number,
 	ChampionShardTicket: number,
 	Orb: number,
+	NormalSummonTicket: number,
+	SpecialSummonTicket: number,
 }
 
 export type AchievementsData = {
@@ -439,6 +441,8 @@ function PlayerDataSchema.createDefault(): PlayerData
 			LegendaryShardTicket = 0,
 			ChampionShardTicket = 0,
 			Orb = 0,
+			NormalSummonTicket = 0,
+			SpecialSummonTicket = 0,
 		},
 		Achievements = {
 			ClearIds = {},
@@ -725,6 +729,14 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 				0
 			),
 			Orb = math.max(toInteger(items.Orb, defaults.Items.Orb), 0),
+			NormalSummonTicket = math.max(
+				toInteger(items.NormalSummonTicket, defaults.Items.NormalSummonTicket),
+				0
+			),
+			SpecialSummonTicket = math.max(
+				toInteger(items.SpecialSummonTicket, defaults.Items.SpecialSummonTicket),
+				0
+			),
 		},
 		Achievements = {
 			ClearIds = toCountMap(achievements.ClearIds),

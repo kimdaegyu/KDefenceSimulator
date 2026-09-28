@@ -13,6 +13,8 @@ export type EnergyConstants = {
 
 export type PhaseCameraConstants = {
 	FieldOfView: number,
+	-- 고정 카메라 FOV 줌 폭. 0.3 이면 기본 40 → 28~52.
+	FovMaxIncreasePercent: number,
 	CameraX: number,
 	CameraY: number,
 	FocusX: number,
@@ -75,10 +77,11 @@ IngameConstants.Energy = {
 
 IngameConstants.PhaseCamera = {
 	FieldOfView = 40,
+	FovMaxIncreasePercent = 0.3,
 	CameraX = -55,
-	CameraY = 40,
+	CameraY = 37,
 	FocusX = 0,
-	FocusY = 10,
+	FocusY = 8,
 	CenterX = 0,
 	PhaseZ = { 0 },
 	DeadZone = 4,
@@ -90,7 +93,7 @@ IngameConstants.TeamYawDegrees = {
 } :: TeamYawDegrees
 
 IngameConstants.Fly = {
-	Height = 5,
+	Height = 6,
 	MovePitchDegrees = -30,
 } :: FlyConstants
 

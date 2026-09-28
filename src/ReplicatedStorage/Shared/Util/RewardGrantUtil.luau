@@ -53,6 +53,10 @@ local function getStoredItemCount(playerData: PlayerData, itemId: number): numbe
 		return playerData.Items.ChampionShardTicket
 	elseif itemId == Constants.ItemId.Orb then
 		return playerData.Items.Orb
+	elseif itemId == Constants.ItemId.NormalSummonTicket then
+		return playerData.Items.NormalSummonTicket
+	elseif itemId == Constants.ItemId.SpecialSummonTicket then
+		return playerData.Items.SpecialSummonTicket
 	end
 
 	return nil
@@ -77,6 +81,10 @@ local function setStoredItemCount(playerData: PlayerData, itemId: number, count:
 		playerData.Items.ChampionShardTicket = count
 	elseif itemId == Constants.ItemId.Orb then
 		playerData.Items.Orb = count
+	elseif itemId == Constants.ItemId.NormalSummonTicket then
+		playerData.Items.NormalSummonTicket = count
+	elseif itemId == Constants.ItemId.SpecialSummonTicket then
+		playerData.Items.SpecialSummonTicket = count
 	else
 		return false
 	end

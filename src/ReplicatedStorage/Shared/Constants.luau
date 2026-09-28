@@ -62,6 +62,8 @@ export type ItemIdConstants = {
 	ChampionShardTicket: number,
 	AuraShard: number,
 	Orb: number,
+	NormalSummonTicket: number,
+	SpecialSummonTicket: number,
 }
 
 export type PlaceIdConstants = {
@@ -127,6 +129,8 @@ Constants.ItemId = {
 	ChampionShardTicket = 15,
 	AuraShard = 16,
 	Orb = 17,
+	NormalSummonTicket = 18,
+	SpecialSummonTicket = 19,
 } :: ItemIdConstants
 
 -- Play 버튼·결과창 OK 가 오가는 Place ID.
