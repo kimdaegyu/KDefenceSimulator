@@ -1,0 +1,3 @@
+Id,Value,Type,Desc
+DefaultFreeOrb,300,Number,계정 생성시 지급 하는 초기 구슬 수
+AddFreeOrbPerMinute,1,Number,분당 회복 구슬

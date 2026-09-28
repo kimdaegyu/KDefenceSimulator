@@ -18,6 +18,7 @@ local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+local FreeOrbService = require(Services:WaitForChild("FreeOrbService"))
 local PlaceTeleportUtil = require(Services:WaitForChild("PlaceTeleportUtil"))
 
 local REMOTE_FOLDER_NAME = "AreaTeleportRemotes"
@@ -116,6 +117,11 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 	local playerData = PlayerDataService.waitFor(player)
 	if not AreaProgress.canEnter(playerData, areaId, stage) then
 		return false, `Area {areaId} Stage {stage} 은 아직 입장할 수 없습니다.`
+	end
+
+	local canAfford, orbError = FreeOrbService.canEnterStage(player, areaId, stage)
+	if not canAfford then
+		return false, orbError
 	end
 
 	teleportingPlayers[player] = true

@@ -2,7 +2,7 @@
   "name": "Game",
   "servePort": 34872,
   "globIgnorePaths": [
-    "../../src/ReplicatedStorage/Shared/Table/*Sheet.xlsx",
+    "../../src/ReplicatedStorage/Shared/Table/*.xlsx",
     "../../src/ReplicatedStorage/Shared/Table/~$*.xlsx",
     "../../src/localization/KDefenceSimulator.csv"
   ],

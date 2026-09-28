@@ -22,6 +22,7 @@ local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
+local Orb = require(Shared:WaitForChild("Orb"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
@@ -671,6 +672,9 @@ end
 
 local function applyPlayButtonState(refs: AreaEntryUIRefs, areaId: number, playerData: PlayerData?)
 	local canPlay = selectedStage > 0 and AreaProgress.canEnter(playerData, areaId, selectedStage)
+	if canPlay then
+		canPlay = Orb.canAfford(playerData, Orb.getReqOrb(areaId, selectedStage))
+	end
 	refs.PlayButton.Active = canPlay
 	refs.PlayButton.AutoButtonColor = canPlay
 	refs.PlayButton.TextTransparency = if canPlay then 0 else 0.45
@@ -887,6 +891,12 @@ local function teleportToGame()
 
 	if not AreaProgress.canEnter(PlayerDataController.get(), areaId, selectedStage) then
 		warn(`[AreaEntryUIController] Area {areaId} Stage {selectedStage} 은 아직 입장할 수 없습니다.`)
+		return
+	end
+
+	local reqOrb = Orb.getReqOrb(areaId, selectedStage)
+	if not Orb.canAfford(PlayerDataController.get(), reqOrb) then
+		warn(`[AreaEntryUIController] 구슬이 부족합니다. (필요 {reqOrb})`)
 		return
 	end
 

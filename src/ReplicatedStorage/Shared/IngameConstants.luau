@@ -66,11 +66,6 @@ export type ProjectileConstants = {
 	TrailMaxLength: number,
 }
 
-export type OrbConstants = {
-	-- StageClear 시 구슬 1개 소모 시 AreaStageDataSheet.RewardGold 에 곱하는 배율
-	ClearGoldMultiplier: number,
-}
-
 local IngameConstants = {}
 
 IngameConstants.Energy = {
@@ -79,7 +74,7 @@ IngameConstants.Energy = {
 } :: EnergyConstants
 
 IngameConstants.PhaseCamera = {
-	FieldOfView = 50,
+	FieldOfView = 40,
 	CameraX = -55,
 	CameraY = 40,
 	FocusX = 0,
@@ -127,9 +122,5 @@ IngameConstants.Projectile = {
 	TrailLifetime = 0.03,
 	TrailMaxLength = 2,
 } :: ProjectileConstants
-
-IngameConstants.Orb = {
-	ClearGoldMultiplier = 10,
-} :: OrbConstants
 
 return IngameConstants

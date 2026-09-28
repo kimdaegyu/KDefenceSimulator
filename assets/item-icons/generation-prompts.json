@@ -1,0 +1,166 @@
+[
+  {
+    "id": 1,
+    "description": "Gold 게임 재화"
+  },
+  {
+    "id": 2,
+    "description": "Ruby 게임 재화"
+  },
+  {
+    "id": 11,
+    "description": "Common 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조"
+  },
+  {
+    "id": 12,
+    "description": "Rare 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조"
+  },
+  {
+    "id": 13,
+    "description": "Epic 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조"
+  },
+  {
+    "id": 14,
+    "description": "Legendary 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조"
+  },
+  {
+    "id": 15,
+    "description": "Champion 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조"
+  },
+  {
+    "id": 16,
+    "description": "오오라 조각"
+  },
+  {
+    "id": 17,
+    "description": "혼이 담긴 구슬. 스테이지 입장에 필요한 재화"
+  },
+  {
+    "id": 18,
+    "description": "유닛 소환 에서 (Common,Rare,Epic) 등급의 유닛이 나오는 소환권"
+  },
+  {
+    "id": 19,
+    "description": "유닛 소환 에서 (Rare,Epic,Legendary) 등급의 유닛이 나오는 소환권"
+  },
+  {
+    "id": 10001,
+    "description": "단순한 Tower Icon"
+  },
+  {
+    "id": 10002,
+    "description": "단순한 빠르게 뛰는 모션 Icon"
+  },
+  {
+    "id": 10003,
+    "description": "Common 등급 보상 상자. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조"
+  },
+  {
+    "id": 10004,
+    "description": "Rare 등급 보상 상자. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조"
+  },
+  {
+    "id": 10005,
+    "description": "Epic 등급 보상 상자. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조"
+  },
+  {
+    "id": 10006,
+    "description": "Legendary 등급 보상 상자. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조"
+  },
+  {
+    "id": 10007,
+    "description": "Champion 등급 보상 상자. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조"
+  },
+  {
+    "id": 10008,
+    "description": "카드덱 Icon"
+  },
+  {
+    "id": 10009,
+    "description": "Energy Icon"
+  },
+  {
+    "id": 10010,
+    "description": "상점 Icon"
+  },
+  {
+    "id": 10011,
+    "description": "밝은 5각형 별(지역 별 획득 상태)"
+  },
+  {
+    "id": 10012,
+    "description": "어두운 5각형 별(지역 별 미획득 상태)"
+  },
+  {
+    "id": 10013,
+    "description": "녹색 체크 표시"
+  },
+  {
+    "id": 10014,
+    "description": "단색 빠르게 뛰는 모션 Icon (10002 단색 버전)"
+  },
+  {
+    "id": 10015,
+    "description": "단색 단순한 Tower Icon (10001 단색 버전)"
+  },
+  {
+    "id": 10016,
+    "description": "단색 Energy Icon (10009 단색 버전)"
+  },
+  {
+    "id": 10017,
+    "description": "경험치 Icon (Exp 스펠링을 단순하게 디자인)"
+  },
+  {
+    "id": 10018,
+    "description": "공격력 증가 붉은색 오오라"
+  },
+  {
+    "id": 10019,
+    "description": "공격속도 증가 하얀색 오오라"
+  },
+  {
+    "id": 10020,
+    "description": "방어력 증가 파란색 오오라"
+  },
+  {
+    "id": 10021,
+    "description": "체력 회복 녹색 오오라"
+  },
+  {
+    "id": 10022,
+    "description": "설정 토글 아이콘"
+  },
+  {
+    "id": 10023,
+    "description": "단순한 전투 피해량 아이콘"
+  },
+  {
+    "id": 10024,
+    "description": "단순한 전투 초당 피해량 아이콘"
+  },
+  {
+    "id": 10025,
+    "description": "단순한 전투 체력 아이콘"
+  },
+  {
+    "id": 10026,
+    "description": "단순한 전투 공격 속도 아이콘"
+  },
+  {
+    "id": 10027,
+    "description": "단순한 전투 공격 대상 아이콘"
+  },
+  {
+    "id": 10028,
+    "description": "단순한 전투 사정거리 아이콘"
+  },
+  {
+    "id": 10029,
+    "description": "Ghost Rush' 게임 Title Icon"
+  },
+  {
+    "id": 10030,
+    "description": "D.C' (개발 스튜디오 DynamicCommucacionStudio 의 Icon)"
+  }
+]

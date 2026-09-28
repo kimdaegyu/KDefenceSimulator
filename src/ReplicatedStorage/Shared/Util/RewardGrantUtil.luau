@@ -9,6 +9,7 @@ local Data = Shared:WaitForChild("Data")
 
 local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local Orb = require(Shared:WaitForChild("Orb"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local RewardData = require(Data:WaitForChild("RewardData"))
 local ItemData = require(Data:WaitForChild("ItemData"))
@@ -97,6 +98,10 @@ function RewardGrantUtil.tryConsumeItem(playerData: PlayerData, itemId: number, 
 	local consumeAmount = math.max(0, math.floor(amount))
 	if consumeAmount <= 0 then
 		return false
+	end
+
+	if itemId == Constants.ItemId.Orb then
+		return Orb.trySpend(playerData, consumeAmount)
 	end
 
 	local current = getStoredItemCount(playerData, itemId)

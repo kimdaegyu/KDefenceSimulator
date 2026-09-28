@@ -22,6 +22,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
+local Orb = require(Shared:WaitForChild("Orb"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
 
@@ -291,6 +292,7 @@ local function applyStarterContent(player: Player)
 
 	PlayerDataService.update(player, function(draft)
 		PlayerDataSchema.grantStarterContent(draft)
+		Orb.grantDefaultFreeOrb(draft)
 	end)
 end
 
@@ -305,6 +307,7 @@ local function applyLoginStamp(player: Player)
 		data.Account.LastLoginDate = now
 
 		DailyReward.resetIfNeeded(data)
+		Orb.reconcileChargeOnLoad(data, now)
 	end)
 end
 

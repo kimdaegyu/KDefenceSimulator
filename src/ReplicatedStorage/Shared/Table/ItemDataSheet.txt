@@ -1,25 +1,27 @@
 Id,NameKey,DescKey,IconDesc,MinCount,MaxCount
-1,Item.Gold.Name,Item.Gold.Desc,Gold,0,999999999
-2,Item.Ruby.Name,Item.Ruby.Desc,Ruby,0,999999999
+1,Item.Gold.Name,Item.Gold.Desc,Gold 게임 재화,0,999999999
+2,Item.Ruby.Name,Item.Ruby.Desc,Ruby 게임 재화,0,999999999
 11,Item.ShardTicket.Common.Name,Item.ShardTicket.Common.Desc,Common 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,999999999
 12,Item.ShardTicket.Rare.Name,Item.ShardTicket.Rare.Desc,Rare 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,999999999
 13,Item.ShardTicket.Epic.Name,Item.ShardTicket.Epic.Desc,Epic 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,999999999
 14,Item.ShardTicket.Legendary.Name,Item.ShardTicket.Legendary.Desc,Legendary 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,999999999
 15,Item.ShardTicket.Champion.Name,Item.ShardTicket.Champion.Desc,Champion 등급 ShardTicket. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,999999999
 16,Item.AuraShard.Name,Item.AuraShard.Desc,오오라 조각,0,999999999
-17,Item.Orb.Name,Item.Orb.Desc,혼이 담긴 구슬,0,999999999
+17,Item.Orb.Name,Item.Orb.Desc,혼이 담긴 구슬. 스테이지 입장에 필요한 재화,0,999999999
+18,Item.NormalSummonTicket.Name,Item.NormalSummonTicket.Desc,"유닛 소환 에서 (Common,Rare,Epic) 등급의 유닛이 나오는 소환권",0,999999999
+19,Item.SpecialSummonTicket.Name,Item.SpecialSummonTicket.Desc,"유닛 소환 에서 (Rare,Epic,Legendary) 등급의 유닛이 나오는 소환권",0,999999999
 10001,,,단순한 Tower Icon,0,0
 10002,,,단순한 빠르게 뛰는 모션 Icon,0,0
-10003,,,보상 상장 Icon 1단계,0,0
-10004,,,보상 상장 Icon 2단계,0,0
-10005,,,보상 상장 Icon 3단계,0,0
-10006,,,보상 상장 Icon 4단계,0,0
-10007,,,보상 상장 Icon 5단계,0,0
+10003,,,Common 등급 보상 상자. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,0
+10004,,,Rare 등급 보상 상자. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,0
+10005,,,Epic 등급 보상 상자. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,0
+10006,,,Legendary 등급 보상 상자. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,0
+10007,,,Champion 등급 보상 상자. ShardTicket 아이콘에 해당 등급의 GradeDataSheet.ColorHex 값을 참조,0,0
 10008,,,카드덱 Icon,0,0
 10009,,,Energy Icon,0,0
 10010,,,상점 Icon,0,0
-10011,,,밝은 5각형 귀여운 디자인의 별,0,0
-10012,,,어두운 5각형 귀여운 디자인의 별(10011 의 어두운 버전),0,0
+10011,,,밝은 5각형 별(지역 별 획득 상태),0,0
+10012,,,어두운 5각형 별(지역 별 미획득 상태),0,0
 10013,,,녹색 체크 표시,0,0
 10014,,,단색 빠르게 뛰는 모션 Icon (10002 단색 버전),0,0
 10015,,,단색 단순한 Tower Icon (10001 단색 버전),0,0
@@ -36,3 +38,13 @@ Id,NameKey,DescKey,IconDesc,MinCount,MaxCount
 10026,,,단순한 전투 공격 속도 아이콘,0,0
 10027,,,단순한 전투 공격 대상 아이콘,0,0
 10028,,,단순한 전투 사정거리 아이콘,0,0
+10029,,,Ghost Rush' 게임 Title Icon,0,0
+10030,,,D.C' (개발 스튜디오 DynamicCommucacionStudio 의 Icon),0,0
+10031,,,ElementVFXDataSheet.xlsx None 속성 아이콘,0,0
+10032,,,ElementVFXDataSheet.xlsx Fire 속성 아이콘,0,0
+10033,,,ElementVFXDataSheet.xlsx Water 속성 아이콘,0,0
+10034,,,ElementVFXDataSheet.xlsx Lightning 속성 아이콘,0,0
+10035,,,ElementVFXDataSheet.xlsx Nature 속성 아이콘,0,0
+10036,,,ElementVFXDataSheet.xlsx Earth 속성 아이콘,0,0
+10037,,,ElementVFXDataSheet.xlsx Light 속성 아이콘,0,0
+10038,,,ElementVFXDataSheet.xlsx Dark 속성 아이콘,0,0

@@ -28,6 +28,7 @@ local DATA_INSTANCES = {
 	Aura = "AuraDataSheet",
 	AuraPower = "AuraPowerDataSheet",
 	Projectile = "ProjectileDataSheet",
+	Const = "Const",
 }
 
 local LOAD_TIMEOUT = 10
@@ -293,6 +294,34 @@ local function parseOptionalElementType(value: string, rowId: string): Enums.Ele
 	end
 
 	return parseElementType(normalizedValue, rowId)
+end
+
+export type ConstValueType = "Number" | "String" | "Boolean"
+
+export type ConstEntry = {
+	Type: ConstValueType,
+	Value: number | string | boolean,
+	Desc: string,
+}
+
+local function parseConstValueType(value: string, rowId: string): ConstValueType
+	if value == "Number" or value == "String" or value == "Boolean" then
+		return value
+	end
+
+	error(`[DataLoader] Invalid Type in row '{rowId}': {value} (expected Number | String | Boolean)`)
+end
+
+local function parseConstBoolean(value: string, rowId: string): boolean
+	local normalized = string.lower(trimField(value))
+	if normalized == "true" or normalized == "1" then
+		return true
+	end
+	if normalized == "false" or normalized == "0" then
+		return false
+	end
+
+	error(`[DataLoader] Invalid Boolean Value in row '{rowId}': {value} (expected true | false | 1 | 0)`)
 end
 
 local function parseOptionalString(value: string): string?
@@ -585,6 +614,7 @@ export type AreaStageEntry = {
 	TowerTier: number,
 	UnitLevel: number,
 	RewardGold: number,
+	ReqOrb: number,
 }
 
 function DataLoader.loadAreaStageRows(): { [number]: AreaStageEntry }
@@ -613,6 +643,7 @@ function DataLoader.loadAreaStageRows(): { [number]: AreaStageEntry }
 			TowerTier = parsePositiveInteger(requireField(row, "TowerTier", rowId), "TowerTier", rowId),
 			UnitLevel = parsePositiveInteger(requireField(row, "UnitLevel", rowId), "UnitLevel", rowId),
 			RewardGold = parseNonNegative(requireField(row, "RewardGold", rowId), "RewardGold", rowId),
+			ReqOrb = parseNonNegative(requireField(row, "ReqOrb", rowId), "ReqOrb", rowId),
 		}
 	end
 
@@ -915,6 +946,36 @@ function DataLoader.loadProjectileRows(): { [number]: {
 	end
 
 	return projectiles
+end
+
+function DataLoader.loadConstRows(): { [string]: ConstEntry }
+	local csvContent = getCsvContent(DATA_INSTANCES.Const)
+	local parsedRows = CsvParser.parse(csvContent)
+	local constants: { [string]: ConstEntry } = {}
+
+	for _, row in parsedRows do
+		local id = requireField(row, "Id", "unknown")
+		if constants[id] ~= nil then
+			error(`[DataLoader] Duplicate Const Id '{id}'.`)
+		end
+
+		local valueType = parseConstValueType(requireField(row, "Type", id), id)
+		local rawValue = requireField(row, "Value", id)
+		local parsedValue: number | string | boolean = rawValue
+		if valueType == "Number" then
+			parsedValue = parseNumber(rawValue, "Value", id)
+		elseif valueType == "Boolean" then
+			parsedValue = parseConstBoolean(rawValue, id)
+		end
+
+		constants[id] = {
+			Type = valueType,
+			Value = parsedValue,
+			Desc = parseOptionalString(row.Desc or "") or "",
+		}
+	end
+
+	return constants
 end
 
 return DataLoader

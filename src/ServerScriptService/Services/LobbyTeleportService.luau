@@ -79,17 +79,19 @@ local function notifyTeleportFailure(player: Player, err: string?)
 	end
 end
 
-local function teleportPlayerToLobby(player: Player): (boolean, string?)
+local function teleportPlayerToLobby(player: Player, ignoreCooldown: boolean?): (boolean, string?)
 	if teleportingPlayers[player] then
 		return false, "이미 이동 중입니다."
 	end
 
-	local now = os.clock()
-	local lastAt = lastRequestAt[player]
-	if lastAt ~= nil and now - lastAt < REQUEST_COOLDOWN_SECONDS then
-		return false, "잠시 후 다시 시도해 주세요."
+	if ignoreCooldown ~= true then
+		local now = os.clock()
+		local lastAt = lastRequestAt[player]
+		if lastAt ~= nil and now - lastAt < REQUEST_COOLDOWN_SECONDS then
+			return false, "잠시 후 다시 시도해 주세요."
+		end
+		lastRequestAt[player] = now
 	end
-	lastRequestAt[player] = now
 
 	local targetPlaceId = resolveLobbyPlaceId(player)
 	if targetPlaceId == nil then
@@ -109,6 +111,10 @@ local function teleportPlayerToLobby(player: Player): (boolean, string?)
 	end
 
 	return true, nil
+end
+
+function LobbyTeleportService.returnToLobby(player: Player): (boolean, string?)
+	return teleportPlayerToLobby(player, true)
 end
 
 function LobbyTeleportService.init()

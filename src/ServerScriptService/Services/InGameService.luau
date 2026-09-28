@@ -38,6 +38,8 @@ local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local DailyRewardService = require(Services:WaitForChild("DailyRewardService"))
 local AreaRewardService = require(Services:WaitForChild("AreaRewardService"))
 local StageClearGoldService = require(Services:WaitForChild("StageClearGoldService"))
+local FreeOrbService = require(Services:WaitForChild("FreeOrbService"))
+local LobbyTeleportService = require(Services:WaitForChild("LobbyTeleportService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 local AreaVisualService = require(Services:WaitForChild("AreaVisualService"))
 
@@ -374,6 +376,45 @@ local function startPlaying(summons: { AreaSummonData.AreaSummonEntry })
 	print(`[InGameService] Match started. ({Constants.Match.DurationSeconds}s)`)
 end
 
+local function returnPlayersToLobby(reason: string)
+	warn(`[InGameService] {reason}`)
+	for _, player in Players:GetPlayers() do
+		local ok, err = LobbyTeleportService.returnToLobby(player)
+		if not ok then
+			warn(`[InGameService] {player.Name} Lobby 강제 이동 실패: {err}`)
+			player:Kick("구슬이 부족하여 로비로 이동합니다.")
+		end
+	end
+end
+
+local function consumeStageOrbsOrReturnToLobby(): boolean
+	local areaId = InGameService.CurrentAreaId
+	local stage = InGameService.CurrentStage
+	local players = Players:GetPlayers()
+	if #players == 0 then
+		returnPlayersToLobby("스테이지 입장 플레이어가 없어 로비로 이동합니다.")
+		return false
+	end
+
+	for _, player in players do
+		local canEnter, err = FreeOrbService.canEnterStage(player, areaId, stage)
+		if not canEnter then
+			returnPlayersToLobby(err or "구슬이 부족하여 로비로 이동합니다.")
+			return false
+		end
+	end
+
+	for _, player in players do
+		local spent, err = FreeOrbService.trySpendForStage(player, areaId, stage)
+		if not spent then
+			returnPlayersToLobby(err or "구슬 차감에 실패하여 로비로 이동합니다.")
+			return false
+		end
+	end
+
+	return true
+end
+
 function InGameService.init(areaId: number, stage: number?)
 	registerListeners()
 	for _, thread in scheduledThreads do safeCancel(thread) end
@@ -420,7 +461,11 @@ function InGameService.init(areaId: number, stage: number?)
 		if not isMapPrepared then return end
 		local endsAt = (ensureMatchState():GetAttribute("MatchPrepStartUnix") :: number) + Constants.Match.PrepOverlaySeconds
 		while TimeUtil.getCurrentUnixTime() < endsAt do task.wait() end
-		task.wait(Constants.Match.PrepReadySeconds + Constants.Match.PrepGoSeconds)
+		task.wait(Constants.Match.PrepReadySeconds)
+		if not consumeStageOrbsOrReturnToLobby() then
+			return
+		end
+		task.wait(Constants.Match.PrepGoSeconds)
 		startPlaying(summons)
 	end)
 end

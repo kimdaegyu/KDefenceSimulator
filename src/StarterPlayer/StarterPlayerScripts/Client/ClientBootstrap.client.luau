@@ -12,6 +12,7 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 require(Shared:WaitForChild("Util"):WaitForChild("StatUtil")).init()
 
 require(Controllers:WaitForChild("PlayerDataController")).init()
+require(Controllers:WaitForChild("FreeOrbController")).init()
 require(Controllers:WaitForChild("PlayerDataDebugController")).init()
 require(Controllers:WaitForChild("StudioCheatUIController")).init()
 require(Controllers:WaitForChild("MainDeckUIController")).init()

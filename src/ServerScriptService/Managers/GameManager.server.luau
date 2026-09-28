@@ -36,6 +36,7 @@ local AreaTeleportService = require(Services:WaitForChild("AreaTeleportService")
 local AuraService = require(Services:WaitForChild("AuraService"))
 local StudioCheatService = require(Services:WaitForChild("StudioCheatService"))
 local ProjectileService = require(Services:WaitForChild("ProjectileService"))
+local FreeOrbService = require(Services:WaitForChild("FreeOrbService"))
 
 local GameManager = {}
 
@@ -45,6 +46,7 @@ function GameManager.init()
 	PlayerDataService.setApplyDefaultAuraOnLoad(true)
 	PlayerDataService.init()
 	StudioCheatService.init()
+	FreeOrbService.init()
 	CollisionService.init()
 	TeamService.init()
 	CostManager.init()

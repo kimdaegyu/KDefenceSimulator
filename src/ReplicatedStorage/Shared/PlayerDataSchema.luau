@@ -32,6 +32,10 @@ export type AccountData = {
 	ProcessedReceipts: FlagMap,
 	FirstJoinDate: number,
 	LastLoginDate: number,
+	-- 보유한 무료 구슬. 스테이지 입장 시 Items.Orb 보다 먼저 소모됩니다.
+	FreeOrb: number,
+	-- 무료 구슬 자연 충전 시작 Unix 시각. 0 이면 충전 중이 아닙니다.
+	FreeOrbChargeStartUnix: number,
 }
 
 export type ItemsData = {
@@ -422,6 +426,8 @@ function PlayerDataSchema.createDefault(): PlayerData
 			ProcessedReceipts = {},
 			FirstJoinDate = 0,
 			LastLoginDate = 0,
+			FreeOrb = 0,
+			FreeOrbChargeStartUnix = 0,
 		},
 		Items = {
 			Gold = 0,
@@ -697,6 +703,11 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 			ProcessedReceipts = toFlagMap(account.ProcessedReceipts),
 			FirstJoinDate = math.max(toInteger(account.FirstJoinDate, defaults.Account.FirstJoinDate), 0),
 			LastLoginDate = math.max(toInteger(account.LastLoginDate, defaults.Account.LastLoginDate), 0),
+			FreeOrb = math.max(toInteger(account.FreeOrb, defaults.Account.FreeOrb), 0),
+			FreeOrbChargeStartUnix = math.max(
+				toInteger(account.FreeOrbChargeStartUnix, defaults.Account.FreeOrbChargeStartUnix),
+				0
+			),
 		},
 		Items = {
 			Gold = math.max(toInteger(items.Gold, defaults.Items.Gold), 0),

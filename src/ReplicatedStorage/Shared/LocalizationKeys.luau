@@ -82,6 +82,10 @@ local LocalizationKeys = {
 				Desc = "Item.Gold.Desc",
 				Name = "Item.Gold.Name",
 			},
+			NormalSummonTicket = {
+				Desc = "Item.NormalSummonTicket.Desc",
+				Name = "Item.NormalSummonTicket.Name",
+			},
 			Orb = {
 				Desc = "Item.Orb.Desc",
 				Name = "Item.Orb.Name",
@@ -111,6 +115,10 @@ local LocalizationKeys = {
 					Desc = "Item.ShardTicket.Rare.Desc",
 					Name = "Item.ShardTicket.Rare.Name",
 				},
+			},
+			SpecialSummonTicket = {
+				Desc = "Item.SpecialSummonTicket.Desc",
+				Name = "Item.SpecialSummonTicket.Name",
 			},
 		},
 		Tower = {

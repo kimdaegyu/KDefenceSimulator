@@ -1,7 +1,7 @@
 ﻿# Table/*.xlsx (Excel 편집) -> Table/*.txt (Rojo StringValue) 동기화
 #
 # 워크플로:
-#   1) src/ReplicatedStorage/Shared/Table/*Sheet.xlsx 를 Excel 에서 직접 열어 편집합니다.
+#   1) src/ReplicatedStorage/Shared/Table/*.xlsx 를 Excel 에서 직접 열어 편집합니다.
 #      (최초 실행 시 기존 *Sheet.csv 를 자동으로 *Sheet.xlsx 로 변환하고, csv는 삭제합니다.)
 #   2) 저장(Ctrl+S) 후 이 스크립트를 실행합니다:
 #        powershell -ExecutionPolicy Bypass -File .\scripts\sync-data.ps1
@@ -392,14 +392,14 @@ try {
 		}
 	}
 
-	# 2) *Sheet.xlsx -> *Sheet.txt (Rojo StringValue)
+	# 2) *.xlsx -> *.txt (Rojo StringValue). Const.xlsx 포함.
 	$xlsxFiles = @(
-		Get-ChildItem -Path $tableDir -Filter "*Sheet.xlsx" -ErrorAction SilentlyContinue |
+		Get-ChildItem -Path $tableDir -Filter "*.xlsx" -ErrorAction SilentlyContinue |
 		Where-Object { -not $_.Name.StartsWith('~$') }
 	)
 
 	if ($xlsxFiles.Count -eq 0) {
-		Write-Warning "No *Sheet.xlsx files found in $tableDir"
+		Write-Warning "No *.xlsx files found in $tableDir"
 	}
 	else {
 		if ($null -eq $excel) {

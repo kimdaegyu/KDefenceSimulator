@@ -13,6 +13,7 @@ local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+local FreeOrbService = require(Services:WaitForChild("FreeOrbService"))
 local AreaTeleportService = require(Services:WaitForChild("AreaTeleportService"))
 local AuraAttributeService = require(Services:WaitForChild("AuraAttributeService"))
 local AuraService = require(Services:WaitForChild("AuraService"))
@@ -27,6 +28,7 @@ DeckService.init()
 -- Lobby 에는 버프 대상 유닛이 없어 AuraService 대신 Attribute 동기화만 켭니다.
 AuraAttributeService.init()
 AuraService.initRequestHandling()
+FreeOrbService.init()
 AreaTeleportService.init()
 
 local currentTime = TimeUtil.getCurrentTimeKst()
