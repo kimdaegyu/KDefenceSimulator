@@ -101,7 +101,7 @@ assert(#status.getActive(1) == 0, "Server expiry")
 
 -- Mutate only the in-memory StringValue fixture to exercise strict loader failures.
 for id, texture in savedTextures do data.Particle[id].ParticleTextureAssetId = texture end
--- Real aura controller: player feet, recipient indicator and removal follow server attributes.
+-- Real aura controller: player feet follow server attributes. Units do not show head buffs.
 do
 	cache.AuraPowerData = { getAuraPower = function(power) return { Radius = if power == 1 then 5 else 7 } end }
 	cache.PlayerDataController = { get = function() return nil end }
@@ -136,15 +136,10 @@ do
 	player:SetAttribute("AuraPower", 2)
 	advance(0.1)
 	assert(range.Size.Y == 14 and range.Size.Z == 14, "Power upgrade updates visible radius")
-	local origin = head:FindFirstChild("CombatAuraOrigin")
-	local indicator = origin:FindFirstChild("CombatAuraBuffs")
-	assert(indicator.Enabled and #indicator:GetChildren() == 4, "Four recipient buffs are visible")
-	local firstIcon = indicator:FindFirstChild("1")
-	assert(firstIcon.ClassName == "ImageLabel" and firstIcon:GetAttribute("AuraType") == "HealthRegen", "Buff uses an identified texture, not a plus label")
-	assert(firstIcon.Image == util.asset(data.Particle.Nature_Aura.ParticleTextureAssetId), "Healing buff uses Nature texture regardless of unit element")
+	assert(head:FindFirstChild("CombatAuraOrigin") == nil, "Units do not show aura buffs above the head")
 	recipient:SetAttribute("AuraTypes", "")
 	advance(0.1)
-	assert(not indicator.Enabled, "Leaving aura removes buff indication")
+	assert(head:FindFirstChild("CombatAuraOrigin") == nil, "Empty aura types still have no unit overlay")
 	controller.destroy()
 	assert(head:FindFirstChild("CombatAuraOrigin") == nil, "Aura cleanup")
 	character:Destroy()

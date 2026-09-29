@@ -5,7 +5,7 @@
 
 	플레이어: 구버전 지면 글로우 + 내부 회전 링 + 궤도 광점(ceil(AuraPower/2) 개) +
 	          상승 기류와 코어 섬광. RenderStep 으로 캐릭터를 따라갑니다.
-	유닛: 머리 위 파티클과 버프 아이콘. AuraTypes 속성을 따릅니다.
+	오오라는 색만 인지될 정도로 매우 투명하게 표시합니다.
 
 	반지름은 AuraPowerDataSheet.Radius, 색은 AuraDataSheet.ColorHex 를 따릅니다.
 	모든 인스턴스는 로컬에만 생성합니다.
@@ -21,8 +21,6 @@ local Data = Shared:WaitForChild("Data")
 local Enums = require(Shared:WaitForChild("Enums"))
 local AuraData = require(Data:WaitForChild("AuraData"))
 local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
-local VFXData = require(Data:WaitForChild("VFXData"))
-local CombatVFXUtil = require(Shared:WaitForChild("Util"):WaitForChild("CombatVFXUtil"))
 local MapLayoutUtil = require(Shared:WaitForChild("Util"):WaitForChild("MapLayoutUtil"))
 local PlayerDataController = require(script.Parent:WaitForChild("PlayerDataController"))
 
@@ -82,14 +80,6 @@ type AuraVisual = {
 	LastGroundCheck: number,
 }
 
-type UnitVisual = {
-	Attachment: Attachment,
-	Emitters: { [string]: ParticleEmitter? },
-	Active: { [string]: boolean },
-	InstanceId: any,
-	Indicator: BillboardGui?,
-}
-
 local AuraEffectController = {}
 
 local EFFECT_FOLDER_NAME = "ClientAuraEffects"
@@ -104,10 +94,15 @@ local CANVAS_SIZE = Vector2.new(512, 512)
 local CORE_Y_OFFSET = 1.6
 local PULSE_SPEED = 2.2
 local WHITE = Color3.new(1, 1, 1)
--- 지금보다 50% 더 투명하게: 남은 불투명도를 절반으로 줄입니다.
-local OPACITY_SCALE = 0.8
+-- 희미하게 색만 보이도록 남깁니다. 밝기·파티클 양은 따로 줄여 겹쳐 사라지지 않게 합니다.
+local OPACITY_SCALE = 0.25
+local GUI_BRIGHTNESS_SCALE = 0.45
+local LIGHT_SCALE = 0.28
+local PARTICLE_RATE_SCALE = 0.4
 local MOTE_SIZE_SCALE = 0.5 * 0.7
 local MOTE_TRAIL_LENGTH_SCALE = 0.15
+-- 궤도 광점: 남은 불투명도를 30% 줄여 더 투명하게 합니다.
+local MOTE_OPACITY_SCALE = 0.7
 local ROTATION_SPEED_SCALE = 0.5
 
 local function fadeTransparency(transparency: number): number
@@ -120,6 +115,21 @@ local function fadeNumberSequence(sequence: NumberSequence): NumberSequence
 		table.insert(
 			keypoints,
 			NumberSequenceKeypoint.new(keypoint.Time, fadeTransparency(keypoint.Value), keypoint.Envelope)
+		)
+	end
+	return NumberSequence.new(keypoints)
+end
+
+local function fadeMoteTransparency(transparency: number): number
+	return 1 - (1 - fadeTransparency(transparency)) * MOTE_OPACITY_SCALE
+end
+
+local function fadeMoteNumberSequence(sequence: NumberSequence): NumberSequence
+	local keypoints: { NumberSequenceKeypoint } = {}
+	for _, keypoint in sequence.Keypoints do
+		table.insert(
+			keypoints,
+			NumberSequenceKeypoint.new(keypoint.Time, fadeMoteTransparency(keypoint.Value), keypoint.Envelope)
 		)
 	end
 	return NumberSequence.new(keypoints)
@@ -199,10 +209,7 @@ local SWEEP_BAND = fadeNumberSequence(NumberSequence.new({
 }))
 
 local visuals: { [Player]: AuraVisual } = {}
-local unitVisuals: { [Model]: UnitVisual } = {}
 local isInitialized = false
-local heartbeat: RBXScriptConnection? = nil
-local unitElapsed = 0
 local effectFolder: Folder? = nil
 
 local function getEffectFolder(): Folder
@@ -260,7 +267,7 @@ local function createRing(config: RingConfig, parent: Instance): RingLayer
 	surfaceGui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
 	surfaceGui.CanvasSize = CANVAS_SIZE
 	surfaceGui.LightInfluence = 0
-	surfaceGui.Brightness = 1.5
+	surfaceGui.Brightness = 1.5 * GUI_BRIGHTNESS_SCALE
 	surfaceGui.Parent = root
 
 	local circle = Instance.new("Frame")
@@ -303,7 +310,7 @@ local function createFloorSoftOverlay(floor: Part): UIGradient
 	surfaceGui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
 	surfaceGui.CanvasSize = CANVAS_SIZE
 	surfaceGui.LightInfluence = 0
-	surfaceGui.Brightness = 1
+	surfaceGui.Brightness = GUI_BRIGHTNESS_SCALE
 	surfaceGui.Parent = floor
 
 	local fill = Instance.new("Frame")
@@ -345,7 +352,7 @@ local function createMote(config: MoteConfig, index: number, parent: Instance): 
 	local part = createEffectPart(`Mote_{index}`, parent)
 	part.Shape = Enum.PartType.Ball
 	part.Material = Enum.Material.Neon
-	part.Transparency = fadeTransparency(0.15)
+	part.Transparency = fadeMoteTransparency(0.15)
 	part.Size = Vector3.one * 0.105
 
 	local trailOffset = 0.06 * MOTE_TRAIL_LENGTH_SCALE
@@ -372,7 +379,7 @@ local function createMote(config: MoteConfig, index: number, parent: Instance): 
 		NumberSequenceKeypoint.new(0, 1),
 		NumberSequenceKeypoint.new(1, 0),
 	})
-	trail.Transparency = fadeNumberSequence(NumberSequence.new({
+	trail.Transparency = fadeMoteNumberSequence(NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.25),
 		NumberSequenceKeypoint.new(1, 1),
 	}))
@@ -507,7 +514,7 @@ local function createVisual(player: Player): AuraVisual
 
 	local light = Instance.new("PointLight")
 	light.Name = "AuraLight"
-	light.Brightness = 1.1 * OPACITY_SCALE
+	light.Brightness = 1.1 * LIGHT_SCALE
 	light.Shadows = false
 	light.Parent = core
 
@@ -589,9 +596,9 @@ local function applyRadius(visual: AuraVisual, radius: number)
 		mote.Part.Size = Vector3.one * moteSize
 	end
 
-	visual.RimSparks.Rate = math.clamp(radius * 2.6, 14, 44)
-	visual.Column.Rate = math.clamp(radius * 0.9, 6, 16)
-	visual.Light.Range = math.clamp(radius * 1.3, 8, 40)
+	visual.RimSparks.Rate = math.clamp(radius * 2.6, 14, 44) * PARTICLE_RATE_SCALE
+	visual.Column.Rate = math.clamp(radius * 0.9, 6, 16) * PARTICLE_RATE_SCALE
+	visual.Light.Range = math.clamp(radius * 1.3, 8, 40) * LIGHT_SCALE
 end
 
 local function applyColor(visual: AuraVisual, color: Color3)
@@ -637,7 +644,7 @@ local function animate(visual: AuraVisual, center: Vector3, now: number)
 	visual.Floor.CFrame = CFrame.new(center + Vector3.new(0, FLOOR_Y_OFFSET, 0))
 		* CFrame.Angles(0, 0, math.rad(90))
 	visual.Core.CFrame = CFrame.new(center + Vector3.new(0, CORE_Y_OFFSET, 0))
-	visual.Light.Brightness = (1.1 + 0.35 * math.sin(now * 1.8)) * OPACITY_SCALE
+	visual.Light.Brightness = (1.1 + 0.35 * math.sin(now * 1.8)) * LIGHT_SCALE
 
 	for _, ring in visual.Rings do
 		local config = ring.Config
@@ -789,187 +796,9 @@ local function onRenderStep()
 	end
 end
 
-local function removeUnit(model: Model)
-	local visual = unitVisuals[model]
-	if visual == nil then
-		return
-	end
-	for _, emitter in visual.Emitters do
-		if emitter ~= nil then
-			CombatVFXUtil.releaseEmitter(emitter, true)
-		end
-	end
-	if visual.Indicator ~= nil then
-		visual.Indicator:Destroy()
-	end
-	for _, child in visual.Attachment:GetChildren() do
-		if child:IsA("ParticleEmitter") then
-			child.Parent = nil
-		end
-	end
-	visual.Attachment:Destroy()
-	unitVisuals[model] = nil
-end
-
-local function getUnitAttachment(model: Model): Attachment?
-	local head = model:FindFirstChild("Head")
-	local root: BasePart? = if head ~= nil and head:IsA("BasePart") then head else nil
-	if root == nil then
-		local humanoidRoot = model:FindFirstChild("HumanoidRootPart")
-		if humanoidRoot ~= nil and humanoidRoot:IsA("BasePart") then
-			root = humanoidRoot
-		end
-	end
-	if root == nil then
-		root = model.PrimaryPart
-	end
-	if root == nil then
-		return nil
-	end
-	local origin = Instance.new("Attachment")
-	origin.Name = "CombatAuraOrigin"
-	origin.Parent = root
-	origin.WorldCFrame = CFrame.new(root.Position + Vector3.new(0, VFXData.Aura[Enums.ElementTypes.None].OffsetY, 0))
-	return origin
-end
-
-local function syncUnitIndicator(visual: UnitVisual, types: { string })
-	local indicator = visual.Indicator
-	if indicator == nil then
-		local gui = Instance.new("BillboardGui")
-		gui.Name = "CombatAuraBuffs"
-		gui.Adornee = visual.Attachment
-		gui.Size = UDim2.fromOffset(104, 24)
-		gui.StudsOffsetWorldSpace = Vector3.new(0, 0.5, 0)
-		gui.AlwaysOnTop = false
-		gui.MaxDistance = 180
-		gui.Parent = visual.Attachment
-		visual.Indicator = gui
-		indicator = gui
-	end
-
-	local billboard = indicator :: BillboardGui
-	billboard.Enabled = #types > 0
-	for index = 1, 4 do
-		local name = tostring(index)
-		local icon = billboard:FindFirstChild(name) :: ImageLabel?
-		if icon == nil then
-			local image = Instance.new("ImageLabel")
-			image.Name = name
-			image.Size = UDim2.fromOffset(24, 24)
-			image.BorderSizePixel = 0
-			image.BackgroundTransparency = 0.75
-			image.BackgroundColor3 = Color3.new(0, 0, 0)
-			image.ScaleType = Enum.ScaleType.Fit
-			image.Parent = billboard
-			icon = image
-		end
-		local auraType = types[index]
-		local aura = if auraType ~= nil then AuraData.getAura(auraType :: Enums.AuraType) else nil
-		local slot = icon :: ImageLabel
-		slot.Visible = aura ~= nil
-		if aura ~= nil and auraType ~= nil then
-			slot.Position = UDim2.fromOffset((104 - math.min(#types, 4) * 26) / 2 + (index - 1) * 26, 0)
-			local element = VFXData.AuraBinding[auraType :: Enums.AuraType].ElementType
-			local preset = VFXData.Particle[VFXData.Aura[element :: Enums.ElementType].ParticlePresetId]
-			slot.Image = CombatVFXUtil.asset(preset.ParticleTextureAssetId)
-			slot.ImageColor3 = aura.Color
-			slot:SetAttribute("AuraType", auraType)
-		end
-	end
-end
-
-local function syncUnit(model: Model, types: { string })
-	local visual: UnitVisual? = unitVisuals[model]
-	if visual ~= nil and visual.InstanceId ~= model:GetAttribute("InstanceId") then
-		removeUnit(model)
-		visual = nil
-	end
-	if visual == nil and #types > 0 then
-		local origin = getUnitAttachment(model)
-		if origin == nil then
-			return
-		end
-		local newVisual: UnitVisual = {
-			Attachment = origin,
-			Emitters = {},
-			Active = {},
-			InstanceId = model:GetAttribute("InstanceId"),
-		}
-		unitVisuals[model] = newVisual
-		visual = newVisual
-	end
-	if visual == nil then
-		return
-	end
-	syncUnitIndicator(visual, types)
-	local desired: { [string]: boolean } = {}
-	for index, value in types do
-		if index > 4 then
-			break
-		end
-		local auraType = Enums.parseAuraType(value)
-		if auraType == nil then
-			continue
-		end
-		local typedAura: Enums.AuraType = auraType :: Enums.AuraType
-		desired[typedAura] = true
-		local emitter = visual.Emitters[typedAura]
-		if emitter == nil then
-			local binding = VFXData.AuraBinding[typedAura]
-			local row = VFXData.Aura[binding.ElementType :: Enums.ElementType]
-			local aura = AuraData.getAura(typedAura)
-			assert(aura ~= nil, "Missing AuraData")
-			visual.Emitters[typedAura] = CombatVFXUtil.acquireEmitter(visual.Attachment, row.ParticlePresetId, row.Rate, aura.Color)
-		elseif not visual.Active[typedAura] then
-			local row = VFXData.Aura[VFXData.AuraBinding[typedAura].ElementType :: Enums.ElementType]
-			CombatVFXUtil.startEmitter(emitter, row.Rate)
-		end
-		visual.Active[typedAura] = true
-	end
-	for auraType, emitter in visual.Emitters do
-		if not desired[auraType] and visual.Active[auraType] and emitter ~= nil then
-			CombatVFXUtil.stopEmitter(emitter)
-			visual.Active[auraType] = nil
-		end
-	end
-end
-
-local function updateUnits()
-	local seen: { [Model]: boolean } = {}
-	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
-	local ended = matchState ~= nil and matchState:GetAttribute("MatchPhase") == Enums.MatchPhase.Ended
-	if ended then
-		for model in unitVisuals do
-			removeUnit(model)
-		end
-		return
-	end
-	local units = Workspace:FindFirstChild("Units")
-	if units ~= nil then
-		for _, child in units:GetChildren() do
-			if child:IsA("Model") and child:GetAttribute("UnitState") ~= Enums.UnitState.Dead then
-				seen[child] = true
-				local value = child:GetAttribute("AuraTypes")
-				syncUnit(child, if typeof(value) == "string" and value ~= "" then string.split(value, "|") else {})
-			end
-		end
-	end
-	for model, visual in unitVisuals do
-		if not seen[model] or not visual.Attachment:IsDescendantOf(model) then
-			removeUnit(model)
-		elseif next(visual.Emitters) == nil and #visual.Attachment:GetChildren() == 0 then
-			removeUnit(model)
-		end
-	end
-end
-
 function AuraEffectController.clear()
 	for player in visuals do
 		destroyVisual(player)
-	end
-	for model in unitVisuals do
-		removeUnit(model)
 	end
 end
 
@@ -979,25 +808,13 @@ function AuraEffectController.init()
 	end
 	isInitialized = true
 	RunService:BindToRenderStep(RENDER_STEP_NAME, Enum.RenderPriority.Character.Value + 1, onRenderStep)
-	heartbeat = RunService.Heartbeat:Connect(function(dt)
-		unitElapsed += dt
-		if unitElapsed >= 0.1 then
-			unitElapsed = 0
-			updateUnits()
-		end
-	end)
 end
 
 function AuraEffectController.destroy()
 	if isInitialized then
 		RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
 	end
-	if heartbeat ~= nil then
-		heartbeat:Disconnect()
-		heartbeat = nil
-	end
 	isInitialized = false
-	unitElapsed = 0
 	AuraEffectController.clear()
 end
 

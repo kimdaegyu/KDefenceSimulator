@@ -48,7 +48,11 @@ def workbook_rows(path):
 def validate_sheets():
     total = 0
     missing = 0
-    for path in sorted(TABLE.glob('*VFX*Sheet.xlsx')):
+    paths = set(TABLE.glob('*VFX*Sheet.xlsx'))
+    element_sheet = TABLE / 'ElementDataSheet.xlsx'
+    if element_sheet.exists():
+        paths.add(element_sheet)
+    for path in sorted(paths):
         txt = list(csv.reader(path.with_suffix('.txt').open(encoding='utf-8-sig')))
         xlsx = workbook_rows(path)
         assert len(txt) == len(xlsx), path

@@ -12,8 +12,9 @@ export type EnergyConstants = {
 }
 
 export type PhaseCameraConstants = {
+	-- 해상도 비율에 따라 40(핸드폰 874x402)~60(패드 1376x1032)으로 클라이언트에서 할당합니다.
 	FieldOfView: number,
-	-- 고정 카메라 FOV 줌 폭. 0.3 이면 기본 40 → 28~52.
+	-- 고정 카메라 FOV 줌 폭. 0.3 이면 기본 FOV 대비 70%~130%.
 	FovMaxIncreasePercent: number,
 	CameraX: number,
 	CameraY: number,
@@ -72,11 +73,17 @@ local IngameConstants = {}
 
 IngameConstants.Energy = {
 	Starting = 1,
-	NormalEnergyGetSec = 1,
+	NormalEnergyGetSec = 2,
 } :: EnergyConstants
 
+-- 패드형 1376x1032 → FOV 60, 핸드폰형 874x402 → FOV 40. 그 사이 비율은 선형 보간합니다.
+local PHASE_CAMERA_PAD_RESOLUTION = Vector2.new(1376, 1032)
+local PHASE_CAMERA_PHONE_RESOLUTION = Vector2.new(874, 402)
+local PHASE_CAMERA_FOV_PAD = 60
+local PHASE_CAMERA_FOV_PHONE = 40
+
 IngameConstants.PhaseCamera = {
-	FieldOfView = 40,
+	FieldOfView = PHASE_CAMERA_FOV_PHONE,
 	FovMaxIncreasePercent = 0.3,
 	CameraX = -55,
 	CameraY = 37,
@@ -87,13 +94,31 @@ IngameConstants.PhaseCamera = {
 	DeadZone = 4,
 } :: PhaseCameraConstants
 
+function IngameConstants.applyPhaseCameraFieldOfView(viewportSize: Vector2)
+	if viewportSize.X <= 0 or viewportSize.Y <= 0 then
+		return
+	end
+
+	local padAspect = PHASE_CAMERA_PAD_RESOLUTION.X / PHASE_CAMERA_PAD_RESOLUTION.Y
+	local phoneAspect = PHASE_CAMERA_PHONE_RESOLUTION.X / PHASE_CAMERA_PHONE_RESOLUTION.Y
+	local aspect = viewportSize.X / viewportSize.Y
+	local span = phoneAspect - padAspect
+	local alpha = 0
+	if span ~= 0 then
+		alpha = math.clamp((aspect - padAspect) / span, 0, 1)
+	end
+
+	IngameConstants.PhaseCamera.FieldOfView = PHASE_CAMERA_FOV_PAD
+		+ (PHASE_CAMERA_FOV_PHONE - PHASE_CAMERA_FOV_PAD) * alpha
+end
+
 IngameConstants.TeamYawDegrees = {
 	Blue = 0,
 	Red = 180,
 } :: TeamYawDegrees
 
 IngameConstants.Fly = {
-	Height = 6,
+	Height = 8,
 	MovePitchDegrees = -30,
 } :: FlyConstants
 

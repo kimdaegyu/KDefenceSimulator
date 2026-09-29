@@ -96,7 +96,9 @@ end
 
 local function load(name: string): { [string]: any }
 	local sheetName = if name == "Quality" then "VFXQualityDataSheet"
-		elseif name == "AuraBinding" then "AuraVFXBindingDataSheet" else name .. "VFXDataSheet"
+		elseif name == "AuraBinding" then "AuraVFXBindingDataSheet"
+		elseif name == "Element" then "ElementDataSheet"
+		else name .. "VFXDataSheet"
 	local source = TableFolder:WaitForChild(sheetName, 10)
 	assert(source ~= nil and source:IsA("StringValue"), `[VFXData] Missing StringValue {sheetName}; run sync-data.ps1`)
 	local result: { [string]: any } = {}

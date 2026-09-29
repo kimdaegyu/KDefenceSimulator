@@ -2,7 +2,7 @@
 
 모든 파일은 Sheet1, 1행 Header, 2행부터 값. 수식 없음. 초기값은 모바일 실기기 테스트 전 제안값이다.
 
-## ElementVFXDataSheet.xlsx
+## ElementDataSheet.xlsx
 
 공통 속성 색상. 모든 역할에서 참조. 8행.
 
@@ -15,7 +15,7 @@
 공용 ParticleEmitter 프리셋. Burst는 Impact/Area/Debuff에서 재사용. 24행.
 
 - **Id** — string; 단위 —. PK. Element_Projectile, Element_Burst, Element_Aura
-- **ElementType** — ElementType; 단위 —. ElementVFXDataSheet.Id FK 및 색상 참조
+- **ElementType** — ElementType; 단위 —. ElementDataSheet.Id FK 및 색상 참조
 - **ParticleTextureAssetId** — asset; 단위 —. 미정은 빈 셀. 숫자로만 된 AssetId 문자열
 - **LifetimeMin** — number; 단위 s. ParticleEmitter.Lifetime NumberRange
 - **LifetimeMax** — number; 단위 s. ParticleEmitter.Lifetime NumberRange

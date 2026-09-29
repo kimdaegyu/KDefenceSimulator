@@ -146,6 +146,18 @@ local function isCameraViewLocked(): boolean
 	return isPhaseCameraLocked() or viewTween ~= nil
 end
 
+local function syncPhaseBaseFovFromViewport(activeCamera: Camera)
+	local viewportSize = activeCamera.ViewportSize
+	local previousBase = IngameConstants.PhaseCamera.FieldOfView
+	IngameConstants.applyPhaseCameraFieldOfView(viewportSize)
+	local nextBase = IngameConstants.PhaseCamera.FieldOfView
+	if phaseFov == nil or previousBase <= 0 or previousBase == nextBase then
+		return
+	end
+
+	phaseFov = nextBase * (phaseFov / previousBase)
+end
+
 local function getPhaseBaseFov(): number
 	return IngameConstants.PhaseCamera.FieldOfView
 end
@@ -334,6 +346,9 @@ local function stepCameraTween()
 end
 
 local function applyCamera()
+	local activeCamera = getCamera()
+	syncPhaseBaseFovFromViewport(activeCamera)
+
 	local lockedPhase = syncPhaseCameraLock()
 	if lockedPhase == nil then
 		stepCameraTween()
@@ -352,7 +367,6 @@ local function applyCamera()
 		return
 	end
 
-	local activeCamera = getCamera()
 	activeCamera.CameraType = Enum.CameraType.Scriptable
 	activeCamera.CameraSubject = nil
 

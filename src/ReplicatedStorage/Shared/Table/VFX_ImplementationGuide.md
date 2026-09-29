@@ -21,13 +21,13 @@
 
 아래 9개 XLSX와 각각 대응하는 TXT를 생성했다. 모두 Sheet1이며 79개 데이터 행이다. TXT는 신규 파일만 생성했고, 기존 전체 동기화 스크립트를 실행해 원본을 재작성하지 않았다.
 
-- **ElementVFXDataSheet**: 8행. PK Id = ElementType. 공통 ColorHex/AccentColorHex의 단일 원천.
-- **ParticleVFXDataSheet**: 24행. PK Id = `{Element}_Projectile`, `{Element}_Burst`, `{Element}_Aura`. ElementType FK → ElementVFX.Id. 이름 접미사는 데이터 키일 뿐 신규 Enum이 아니다.
-- **ProjectileVFXDataSheet**: 8행. PK/FK Id → ElementVFX.Id. ParticlePresetId → ParticleVFX.Id. Core 재질/투명도, Rate, Trail 표현.
-- **ImpactVFXDataSheet**: 8행. PK/FK Id → ElementVFX.Id. ParticlePresetId → ParticleVFX.Id. 짧은 Burst 개수.
-- **AreaVFXDataSheet**: 8행. PK/FK Id → ElementVFX.Id. ParticlePresetId → ParticleVFX.Id. Ground 표현과 중심 Burst. Radius 컬럼 없음.
-- **UnitFlashVFXDataSheet**: 8행. PK/FK Id → ElementVFX.Id. StartBurstPresetId → ParticleVFX.Id. Hit/Debuff가 같은 Highlight 색/투명도를 공유한다.
-- **AuraVFXDataSheet**: 8행. PK/FK Id → ElementVFX.Id. ParticlePresetId → ParticleVFX.Id. 속성별 Aura Rate와 Attachment 높이.
+- **ElementDataSheet**: 8행. PK Id = ElementType. 공통 ColorHex/AccentColorHex의 단일 원천.
+- **ParticleVFXDataSheet**: 24행. PK Id = `{Element}_Projectile`, `{Element}_Burst`, `{Element}_Aura`. ElementType FK → ElementDataSheet.Id. 이름 접미사는 데이터 키일 뿐 신규 Enum이 아니다.
+- **ProjectileVFXDataSheet**: 8행. PK/FK Id → ElementDataSheet.Id. ParticlePresetId → ParticleVFX.Id. Core 재질/투명도, Rate, Trail 표현.
+- **ImpactVFXDataSheet**: 8행. PK/FK Id → ElementDataSheet.Id. ParticlePresetId → ParticleVFX.Id. 짧은 Burst 개수.
+- **AreaVFXDataSheet**: 8행. PK/FK Id → ElementDataSheet.Id. ParticlePresetId → ParticleVFX.Id. Ground 표현과 중심 Burst. Radius 컬럼 없음.
+- **UnitFlashVFXDataSheet**: 8행. PK/FK Id → ElementDataSheet.Id. StartBurstPresetId → ParticleVFX.Id. Hit/Debuff가 같은 Highlight 색/투명도를 공유한다.
+- **AuraVFXDataSheet**: 8행. PK/FK Id → ElementDataSheet.Id. ParticlePresetId → ParticleVFX.Id. 속성별 Aura Rate와 Attachment 높이.
 - **AuraVFXBindingDataSheet**: 4행. PK/FK Id → 기존 AuraDataSheet.Id. ElementType FK → AuraVFX.Id. Gameplay AuraType을 그대로 유지한다.
 - **VFXQualityDataSheet**: 3행. PK Id = Low/Medium/High. Rate/Burst 배율만 저장한다.
 

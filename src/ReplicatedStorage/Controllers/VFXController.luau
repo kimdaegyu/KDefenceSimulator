@@ -70,6 +70,7 @@ function VFXController.clearCombat()
 	table.clear(pendingHits)
 	require(script.Parent:WaitForChild("ProjectileVisualController")).clear()
 	require(script.Parent:WaitForChild("AuraEffectController")).clear()
+	require(script.Parent:WaitForChild("AuraIndicatorController")).clear()
 	CombatVFXUtil.clear()
 end
 

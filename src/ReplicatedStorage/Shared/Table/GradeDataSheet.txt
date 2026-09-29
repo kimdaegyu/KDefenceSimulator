@@ -1,6 +1,6 @@
-Id,NameKey,ColorHex,MinLevel,MaxLevel
-Common,Grade.Common.Name,#72A8DE,1,16
-Rare,Grade.Rare.Name,#F08C28,3,16
-Epic,Grade.Epic.Name,#A134EB,6,16
-Legendary,Grade.Legendary.Name,#2BD5DB,9,16
-Champion,Grade.Champion.Name,#F7B500,11,16
+Id,NameKey,ColorHex,MinLevel,MaxLevel,FireElementValue,WaterElementValue,LightningElementValue,NatureElementValue,EarthElementValue,LightElementValue,DarkElementValue
+Common,Grade.Common.Name,#72A8DE,1,16,,,,,,,
+Rare,Grade.Rare.Name,#F08C28,3,16,,,,,,,
+Epic,Grade.Epic.Name,#A134EB,6,16,,,,,,,
+Legendary,Grade.Legendary.Name,#2BD5DB,9,16,,,,,,,
+Champion,Grade.Champion.Name,#F7B500,11,16,,,,,,,

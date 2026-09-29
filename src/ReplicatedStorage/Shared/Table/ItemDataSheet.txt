@@ -40,11 +40,11 @@ Id,NameKey,DescKey,IconDesc,MinCount,MaxCount
 10028,,,단순한 전투 사정거리 아이콘,0,0
 10029,,,Ghost Rush' 게임 Title Icon,0,0
 10030,,,D.C' (개발 스튜디오 DynamicCommucacionStudio 의 Icon),0,0
-10031,,,ElementVFXDataSheet.xlsx None 속성 아이콘,0,0
-10032,,,ElementVFXDataSheet.xlsx Fire 속성 아이콘,0,0
-10033,,,ElementVFXDataSheet.xlsx Water 속성 아이콘,0,0
-10034,,,ElementVFXDataSheet.xlsx Lightning 속성 아이콘,0,0
-10035,,,ElementVFXDataSheet.xlsx Nature 속성 아이콘,0,0
-10036,,,ElementVFXDataSheet.xlsx Earth 속성 아이콘,0,0
-10037,,,ElementVFXDataSheet.xlsx Light 속성 아이콘,0,0
-10038,,,ElementVFXDataSheet.xlsx Dark 속성 아이콘,0,0
+10031,,,ElementDataSheet.xlsx None 속성 아이콘,0,0
+10032,,,ElementDataSheet.xlsx Fire 속성 아이콘,0,0
+10033,,,ElementDataSheet.xlsx Water 속성 아이콘,0,0
+10034,,,ElementDataSheet.xlsx Lightning 속성 아이콘,0,0
+10035,,,ElementDataSheet.xlsx Nature 속성 아이콘,0,0
+10036,,,ElementDataSheet.xlsx Earth 속성 아이콘,0,0
+10037,,,ElementDataSheet.xlsx Light 속성 아이콘,0,0
+10038,,,ElementDataSheet.xlsx Dark 속성 아이콘,0,0

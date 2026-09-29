@@ -52,7 +52,7 @@ DataLoader의 LEGACY_ELEMENTS와 parseElementType에서 Normal→None, Poison→
 
 ## 데이터 연결
 
-VFXData가 기존 CsvParser와 Rojo StringValue를 통해 다음 9개 `*DataSheet.txt`를 읽습니다: ElementVFX, ParticleVFX, ProjectileVFX, ImpactVFX, AreaVFX, UnitFlashVFX, AuraVFX, AuraVFXBinding, VFXQuality.
+VFXData가 기존 CsvParser와 Rojo StringValue를 통해 다음 9개 `*DataSheet.txt`를 읽습니다: Element, ParticleVFX, ProjectileVFX, ImpactVFX, AreaVFX, UnitFlashVFX, AuraVFX, AuraVFXBinding, VFXQuality.
 
 AuraBinding은 HealthRegen→Nature, DamageReduction→Water, AttackBonus→Fire, AttackSpeedBonus→Light입니다. Aura의 기존 Gameplay와 AuraData 색상은 유지합니다. Unit의 속성 미지정 기본값은 None이며, 투사체 시트의 표현 속성과 피해 속성을 임의로 동일시하지 않습니다.
 
