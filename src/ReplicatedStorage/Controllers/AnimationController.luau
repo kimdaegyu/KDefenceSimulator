@@ -18,7 +18,9 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local Constants = require(Shared:WaitForChild("Constants"))
-local AreaSummonData = require(Data:WaitForChild("AreaSummonData"))
+-- AreaSummonDataSheet 시간표 유닛 소환이 보류되어 해당 프리로드는 사용하지 않습니다.
+-- local AreaSummonData = require(Data:WaitForChild("AreaSummonData"))
+local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local UnitAnimationUtil = require(Util:WaitForChild("UnitAnimationUtil"))
 local UnitFaceUtil = require(Util:WaitForChild("UnitFaceUtil"))
@@ -261,13 +263,36 @@ local function collectSpawnedCombatAnimationIds(): { number }
 	return animationIds
 end
 
+local function appendStageSummonIds(unitIds: { number }, seen: { [number]: boolean }, areaId: number)
+	local matchState = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
+	if matchState == nil or not matchState:IsA("Folder") then
+		return
+	end
+	local stage = matchState:GetAttribute("Stage")
+	if typeof(stage) ~= "number" or stage <= 0 then
+		return
+	end
+	local entry = AreaStageData.getStage(areaId, stage)
+	if entry == nil then
+		return
+	end
+	addUniqueUnitId(unitIds, seen, entry.RedTower)
+	for _, unitId in entry.SummonUnits do
+		addUniqueUnitId(unitIds, seen, unitId)
+	end
+end
+
 local function collectEarlyMatchUnitIds(areaId: number): { number }
 	local unitIds: { number } = {}
 	local seen: { [number]: boolean } = {}
 
+	-- AreaSummonDataSheet 초반 시간표 유닛 프리로드는 보류합니다.
+	--[[
 	for _, unitId in AreaSummonData.getEarlyUnitIds(areaId, Constants.Match.EarlySummonPreloadSeconds) do
 		addUniqueUnitId(unitIds, seen, unitId)
 	end
+	]]
+	appendStageSummonIds(unitIds, seen, areaId)
 
 	return unitIds
 end
@@ -424,7 +449,18 @@ local function preloadMatchCombatAnimations()
 	signalAnimationPreloadReady(matchState)
 
 	task.spawn(function()
-		UnitAnimationUtil.preloadCombatAnimations(AreaSummonData.getAllUnitIds(areaId :: number), timeout)
+		-- AreaSummonDataSheet 전체 시간표 유닛 프리로드는 보류합니다.
+		--[[
+		local unitIds = AreaSummonData.getAllUnitIds(areaId :: number)
+		local seen: { [number]: boolean } = {}
+		for _, unitId in unitIds do
+			seen[unitId] = true
+		end
+		]]
+		local unitIds: { number } = {}
+		local seen: { [number]: boolean } = {}
+		appendStageSummonIds(unitIds, seen, areaId :: number)
+		UnitAnimationUtil.preloadCombatAnimations(unitIds, timeout)
 	end)
 end
 

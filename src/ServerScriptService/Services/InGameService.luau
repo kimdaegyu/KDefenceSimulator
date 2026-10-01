@@ -43,6 +43,10 @@ local FreeOrbService = require(Services:WaitForChild("FreeOrbService"))
 local LobbyTeleportService = require(Services:WaitForChild("LobbyTeleportService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 local AreaVisualService = require(Services:WaitForChild("AreaVisualService"))
+local SmartSummonConfig = require(Services:WaitForChild("SmartSummonConfig"))
+local SmartSummonPolicy = require(Services:WaitForChild("SmartSummonPolicy"))
+local SmartSummonService = require(Services:WaitForChild("SmartSummonService"))
+local StageUnitSpawnService = require(Services:WaitForChild("StageUnitSpawnService"))
 
 type TeamType = Enums.TeamType
 type MatchPhase = Enums.MatchPhase
@@ -73,6 +77,8 @@ local currentAreaStageEntry: AreaStageData.AreaStageEntry? = nil
 local callbackRegistered = false
 local listenerRegistered = false
 local isMapPrepared = false
+local matchToken = 0
+local smartSummonBlockReason: string? = nil
 
 local function safeCancel(thread: thread?)
 	if thread ~= nil and coroutine.running() ~= thread then
@@ -141,6 +147,15 @@ local function registerListeners()
 	end)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		animationPreloadReadyPlayers[player] = nil
+		task.defer(function()
+			if #Players:GetPlayers() == 0 then
+				SmartSummonService.stop(matchToken)
+				for _, thread in scheduledThreads do
+					safeCancel(thread)
+				end
+				table.clear(scheduledThreads)
+			end
+		end)
 	end)
 end
 
@@ -182,12 +197,23 @@ local function addPreloadUnitId(unitIds: { number }, seen: { [number]: boolean }
 	table.insert(unitIds, unitId)
 end
 
-local function collectMatchPreloadUnitIds(areaId: number): { number }
+local function collectMatchPreloadUnitIds(_areaId: number, stageEntry: AreaStageData.AreaStageEntry?, blueTowerId: number, redTowerId: number): { number }
 	local unitIds: { number } = {}
 	local seen: { [number]: boolean } = {}
 
-	for _, unitId in AreaSummonData.getAllUnitIds(areaId) do
+	-- AreaSummonDataSheet 시간표 유닛 소환은 보류합니다. 해당 유닛 프리로드도 사용하지 않습니다.
+	--[[
+	for _, unitId in AreaSummonData.getAllUnitIds(_areaId) do
 		addPreloadUnitId(unitIds, seen, unitId)
+	end
+	]]
+	addPreloadUnitId(unitIds, seen, redTowerId)
+	addPreloadUnitId(unitIds, seen, blueTowerId)
+	if stageEntry ~= nil then
+		addPreloadUnitId(unitIds, seen, stageEntry.RedTower)
+		for _, unitId in stageEntry.SummonUnits do
+			addPreloadUnitId(unitIds, seen, unitId)
+		end
 	end
 
 	for _, player in Players:GetPlayers() do
@@ -328,6 +354,7 @@ end
 
 local function endMatch(winner: TeamType?, reason: string)
 	if not InGameService.IsMatchActive then return end
+	SmartSummonService.stop(matchToken)
 	local remaining = InGameService.getRemainingSeconds()
 	InGameService.IsMatchActive = false
 	InGameService.MatchResult = { Winner = winner, Reason = reason }
@@ -369,23 +396,65 @@ local function onUnitRemoved(unit: UnitManager.SpawnedUnit)
 	end
 end
 
-local function spawnTower(entry: AreaSummonData.AreaSummonEntry)
-	local tower = MapLayoutUtil.getTower(1, entry.TeamType)
-	if tower == nil then return end
-	local id = UnitManager.allocateInstanceId()
-	local level = getTowerLevel(entry.TeamType)
-	local model = UnitModelService.createUnitModel(entry.UnitId, id)
-	if model == nil then return end
-	local yaw = if entry.TeamType == Enums.TeamType.Red then IngameConstants.TeamYawDegrees.Red else IngameConstants.TeamYawDegrees.Blue
-	placeTowerUnit(model, tower, yaw)
-	local spawned = UnitManager.SpawnUnit({ InstanceId = id, UnitType = entry.UnitId, Position = getTowerPosition(tower), MaxHealth = getHp(entry.UnitId, level), MoveType = Enums.MoveType.Fix, TeamType = entry.TeamType, Level = level, Model = model, CollisionRadius = getTowerRadius(tower) })
-	if spawned == nil then
-		UnitModelService.destroyUnitModel(model)
-		return
+local function spawnMainTower(unitId: number, teamType: TeamType, token: number): boolean
+	if token ~= matchToken then
+		return false
 	end
-	towerRecords[id] = { UnitId = id, TeamType = entry.TeamType, TowerObject = tower }
+	local tower = MapLayoutUtil.getTower(1, teamType)
+	if tower == nil then
+		return false
+	end
+	local id = UnitManager.allocateInstanceId()
+	local level = getTowerLevel(teamType)
+	local model = UnitModelService.createUnitModel(unitId, id)
+	if model == nil or token ~= matchToken then
+		if model ~= nil then
+			UnitModelService.destroyUnitModel(model)
+		end
+		return false
+	end
+	local yaw = if teamType == Enums.TeamType.Red then IngameConstants.TeamYawDegrees.Red else IngameConstants.TeamYawDegrees.Blue
+	placeTowerUnit(model, tower, yaw)
+	if token ~= matchToken then
+		UnitModelService.destroyUnitModel(model)
+		return false
+	end
+	local spawned = UnitManager.SpawnUnit({
+		InstanceId = id,
+		UnitType = unitId,
+		Position = getTowerPosition(tower),
+		MaxHealth = getHp(unitId, level),
+		MoveType = Enums.MoveType.Fix,
+		TeamType = teamType,
+		Level = level,
+		Model = model,
+		CollisionRadius = getTowerRadius(tower),
+	})
+	if spawned == nil or token ~= matchToken then
+		if spawned ~= nil then
+			UnitManager.RemoveUnit(spawned.Id)
+		end
+		UnitModelService.destroyUnitModel(model)
+		return false
+	end
+	towerRecords[id] = { UnitId = id, TeamType = teamType, TowerObject = tower }
+	return true
 end
 
+local function findMainTowerUnitId(summons: { AreaSummonData.AreaSummonEntry }?, teamType: TeamType): number?
+	if summons == nil then
+		return nil
+	end
+	for _, entry in summons do
+		if entry.BaseTowerType == Enums.BaseTowerType.MainTower and entry.TeamType == teamType then
+			return entry.UnitId
+		end
+	end
+	return nil
+end
+
+-- AreaSummonDataSheet BaseTowerType=Unit 시간표 소환은 보류합니다.
+--[[
 local function spawnStageUnit(entry: AreaSummonData.AreaSummonEntry)
 	if not InGameService.IsMatchActive then return end
 	local position = MapLayoutUtil.getTeamSummonPositionPart(1, entry.TeamType)
@@ -402,9 +471,158 @@ local function spawnStageUnit(entry: AreaSummonData.AreaSummonEntry)
 		if spawned == nil then UnitModelService.destroyUnitModel(model) else assignMarchGoal(spawned.Id, entry.TeamType) end
 	end
 end
+]]
 
-local function startPlaying(summons: { AreaSummonData.AreaSummonEntry })
-	if InGameService.IsMatchActive then return end
+local function buildUnitRecords(level: number): ({ SmartSummonPolicy.UnitRecord }, boolean)
+	local records: { SmartSummonPolicy.UnitRecord } = {}
+	local levelDefined = true
+	for _, unitId in UnitData.getAllUnitIds() do
+		local stats = UnitData.getUnit(unitId)
+		if stats ~= nil then
+			local levelStats = StatUtil.getUnitStats(unitId, level)
+			if levelStats == nil then
+				levelDefined = false
+			end
+			table.insert(records, {
+				Id = unitId,
+				ReqEnergy = stats.ReqEnergy,
+				SummonUnitCount = stats.SummonUnitCount,
+				Range = stats.Range,
+				Damage = if levelStats ~= nil then levelStats.Damage else stats.Damage,
+				Hp = if levelStats ~= nil then levelStats.Hp else stats.Hp,
+				AttackSpeed = stats.AttackSpeed,
+				AttackType = stats.AttackType,
+				MoveType = stats.MoveType,
+				Speed = stats.Speed,
+				RangeType = stats.RangeType,
+				DamageType = stats.DamageType,
+				ProjectileDamageRange = stats.ProjectileDamageRange,
+				ElementType = stats.ElementType,
+				LevelDefined = levelStats ~= nil,
+			})
+		end
+	end
+	return records, levelDefined
+end
+
+local function towerView(teamType: TeamType): SmartSummonPolicy.TowerView?
+	for id, record in towerRecords do
+		if record.TeamType == teamType then
+			local unit = UnitManager.getUnit(id)
+			local position = getTowerPosition(record.TowerObject)
+			if unit ~= nil then
+				return { Id = id, Hp = unit.Health, MaxHp = unit.MaxHealth, X = position.X, Z = position.Z }
+			end
+		end
+	end
+	return nil
+end
+
+local function stageCatalog(stageEntry: AreaStageData.AreaStageEntry): { SmartSummonPolicy.UnitRecord }
+	local records = buildUnitRecords(stageEntry.UnitLevel)
+	local towerRecordsForTier = buildUnitRecords(stageEntry.TowerTier)
+	for _, record in towerRecordsForTier do
+		if record.Id == stageEntry.RedTower then
+			local replaced = false
+			for index, existing in records do
+				if existing.Id == record.Id then
+					records[index] = record
+					replaced = true
+				end
+			end
+			if not replaced then
+				table.insert(records, record)
+			end
+		end
+	end
+	return records
+end
+
+local function startSmartSummon(token: number)
+	local stageEntry = currentAreaStageEntry
+	if stageEntry == nil or token ~= matchToken then
+		return
+	end
+	local records = stageCatalog(stageEntry)
+	SmartSummonService.start({
+		MatchToken = token,
+		Diagnostics = RunService:IsStudio(),
+		Ability = stageEntry.ControlAbility,
+		RedStartEnergy = stageEntry.RedStartEnergy,
+		EnergyGetSec = stageEntry.EnergyGetSec,
+		AllowedIds = stageEntry.SummonUnits,
+		Units = records,
+		Seed = math.floor(os.clock() * 1000) % 2147483647 + 1,
+		isTokenCurrent = function(): boolean
+			return token == matchToken
+		end,
+		isPlaying = function(): boolean
+			return token == matchToken and InGameService.IsMatchActive
+		end,
+		now = function(): number
+			return os.clock()
+		end,
+		getBattlefield = function(): SmartSummonService.Battlefield
+			local units: { SmartSummonPolicy.BattlefieldUnit } = {}
+			for _, unit in UnitManager.AliveUnits do
+				local moveType = unit.MoveType or Enums.MoveType.Walk
+				table.insert(units, {
+					Id = unit.Id,
+					UnitType = unit.UnitType,
+					Team = unit.TeamType or Enums.TeamType.Red,
+					Health = unit.Health,
+					MaxHealth = unit.MaxHealth,
+					Damage = unit.Damage,
+					FireRate = unit.FireRate,
+					MoveSpeed = unit.MoveSpeed,
+					MoveType = moveType,
+					X = unit.Position.X,
+					Z = unit.Position.Z,
+					TargetId = unit.TargetId,
+					IsTower = moveType == Enums.MoveType.Base or moveType == Enums.MoveType.Fix,
+					ElementType = unit.ElementType,
+				})
+			end
+			return {
+				Units = units,
+				RedTower = towerView(Enums.TeamType.Red),
+				BlueTower = towerView(Enums.TeamType.Blue),
+				Remaining = InGameService.getRemainingSeconds(),
+			}
+		end,
+		spawnOrder = function(unitId: number, summonCount: number, stamp: number): SmartSummonService.SpawnOrderResult
+			local stats = UnitData.getUnit(unitId)
+			if stats == nil or token ~= matchToken or not InGameService.IsMatchActive then
+				return { Ok = false, SpawnedIds = {}, Failure = "token" }
+			end
+			return StageUnitSpawnService.spawnRedOrder({
+				UnitId = unitId,
+				SummonCount = summonCount,
+				MoveType = stats.MoveType,
+				MaxHealth = getHp(unitId, getUnitLevel(unitId, Enums.TeamType.Red)),
+				Level = getUnitLevel(unitId, Enums.TeamType.Red),
+				TeamType = Enums.TeamType.Red,
+				Yaw = IngameConstants.TeamYawDegrees.Red,
+				Stamp = stamp,
+				IsTokenCurrent = function(): boolean
+					return token == matchToken and InGameService.IsMatchActive
+				end,
+			})
+		end,
+		publishEnergy = function(energy: number, remainder: number)
+			local state = ensureMatchState()
+			state:SetAttribute("RedEnergy", energy)
+			state:SetAttribute("RedEnergyRemainder", remainder)
+		end,
+	})
+end
+
+local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token: number)
+	if token ~= matchToken or InGameService.IsMatchActive then return end
+	if smartSummonBlockReason ~= nil then
+		warn(`[InGameService] SmartSummon 데이터 오류로 매치를 시작하지 않습니다: {smartSummonBlockReason}`)
+		return
+	end
 	InGameService.IsMatchActive = true
 	matchStartClock = os.clock()
 	ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Playing)
@@ -412,12 +630,32 @@ local function startPlaying(summons: { AreaSummonData.AreaSummonEntry })
 	publishMapActive(true)
 	CombatService.setEnabled(true); CombatService.start(); CostManager.startMatch()
 	CostManager.setRegen(true, IngameConstants.Energy.NormalEnergyGetSec)
-	for _, entry in summons do
+	local smartMode = SmartSummonConfig.Mode == "Smart"
+	if smartMode then
+		startSmartSummon(token)
+	end
+	-- AreaSummonDataSheet 유닛 시간표 소환은 보류합니다. Red/Blue Unit 행 모두 예약하지 않습니다.
+	--[[
+	for _, entry in _summons or {} do
 		if entry.BaseTowerType == Enums.BaseTowerType.Unit then
-			table.insert(scheduledThreads, task.delay(math.max(0, entry.SummonSec), function() spawnStageUnit(entry) end))
+			if smartMode and entry.TeamType == Enums.TeamType.Red then
+				continue
+			end
+			table.insert(scheduledThreads, task.delay(math.max(0, entry.SummonSec), function()
+				if token ~= matchToken then
+					return
+				end
+				spawnStageUnit(entry)
+			end))
 		end
 	end
-	matchTimerThread = task.delay(Constants.Match.DurationSeconds, function() endMatch(Enums.TeamType.Red, "TimeUp: Blue defeated") end)
+	]]
+	matchTimerThread = task.delay(Constants.Match.DurationSeconds, function()
+		if token ~= matchToken then
+			return
+		end
+		endMatch(Enums.TeamType.Red, "TimeUp: Blue defeated")
+	end)
 	print(`[InGameService] Match started. ({Constants.Match.DurationSeconds}s)`)
 end
 
@@ -461,6 +699,10 @@ local function consumeStageOrbsOrReturnToLobby(): boolean
 end
 
 function InGameService.init(areaId: number, stage: number?)
+	local previousToken = matchToken
+	SmartSummonService.stop(previousToken)
+	matchToken += 1
+	local token = matchToken
 	registerListeners()
 	for _, thread in scheduledThreads do safeCancel(thread) end
 	table.clear(scheduledThreads); safeCancel(matchTimerThread); safeCancel(prepCountdownThread)
@@ -469,70 +711,156 @@ function InGameService.init(areaId: number, stage: number?)
 	currentAreaStageEntry = AreaStageData.getStage(areaId, InGameService.CurrentStage)
 	InGameService.IsMatchActive = false; InGameService.MatchResult = nil; matchStartClock = 0
 	isMapPrepared = false
+	smartSummonBlockReason = nil
 	table.clear(towerRecords); table.clear(animationPreloadReadyPlayers)
 	local state = ensureMatchState()
 	state:SetAttribute("Stage", InGameService.CurrentStage); state:SetAttribute("Winner", ""); state:SetAttribute("MatchResultPhase", "")
 	state:SetAttribute("MatchPhase", Enums.MatchPhase.Preparation); state:SetAttribute("MatchPrepStartUnix", TimeUtil.getCurrentUnixTime()); state:SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, false)
 	state:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, false)
 	state:SetAttribute(UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE, 0)
+	state:SetAttribute("RedEnergy", 0)
+	state:SetAttribute("RedEnergyRemainder", 0)
+	state:SetAttribute("SmartSummonBlockReason", "")
 	-- 입장 준비 화면부터 결과 화면 전까지 단일 전장 카메라를 고정합니다.
 	publishMatchState(false); publishMapActive(true)
 	CostManager.setRegen(false); CombatService.setEnabled(false); DeckManager.initMatchForAllPlayers()
+	local smartMode = SmartSummonConfig.Mode == "Smart"
 	local summons = AreaSummonData.getAreaSummons(areaId)
-	if summons == nil then
+	local stageEntry = currentAreaStageEntry
+	if not smartMode and summons == nil then
 		warn(`[InGameService] Area '{areaId}' has no summon data.`)
 		ensureMatchState():SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, true)
 		return
 	end
+	if smartMode and stageEntry == nil then
+		smartSummonBlockReason = "missing-stage"
+		warn(`[InGameService] SmartSummon 데이터 오류로 매치를 시작하지 않습니다: {smartSummonBlockReason}`)
+		state:SetAttribute("SmartSummonBlockReason", smartSummonBlockReason)
+		state:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, true)
+		return
+	end
+	if smartMode and stageEntry ~= nil then
+		local report = SmartSummonPolicy.validateStage({
+			RedTower = stageEntry.RedTower,
+			SummonUnits = stageEntry.SummonUnits,
+			RedStartEnergy = stageEntry.RedStartEnergy,
+			EnergyGetSec = stageEntry.EnergyGetSec,
+			ControlAbility = stageEntry.ControlAbility,
+			UnitLevel = stageEntry.UnitLevel,
+			TowerTier = stageEntry.TowerTier,
+			Units = stageCatalog(stageEntry),
+		})
+		-- 대공 유닛이 없는 편성처럼 실행 가능한 경고는 매치를 막지 않고 출력하지도 않습니다.
+		if not report.Ok then
+			smartSummonBlockReason = table.concat(report.Errors, ",")
+			warn(`[InGameService] SmartSummon 데이터 오류로 매치를 시작하지 않습니다: {smartSummonBlockReason}`)
+			state:SetAttribute("SmartSummonBlockReason", smartSummonBlockReason)
+			state:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, true)
+			return
+		end
+	end
+	local blueFromSummon = findMainTowerUnitId(summons, Enums.TeamType.Blue)
+	local blueTowerId = if smartMode then (blueFromSummon or SmartSummonConfig.DefaultBlueTowerId) else (blueFromSummon or 0)
+	local redTowerId = if smartMode and stageEntry ~= nil then stageEntry.RedTower else (findMainTowerUnitId(summons, Enums.TeamType.Red) or 0)
+	if smartMode and blueFromSummon == nil then
+		warn(`[InGameService] Area '{areaId}' Blue MainTower 설정이 없어 기본 타워 {SmartSummonConfig.DefaultBlueTowerId} 을 사용합니다.`)
+	end
 	task.spawn(function()
+		if token ~= matchToken then
+			return
+		end
 		local preloadCount = 0
 		local warmed, warmErr = pcall(function()
-			preloadCount = UnitModelService.prepareMatchUnitPreload(collectMatchPreloadUnitIds(areaId))
+			preloadCount = UnitModelService.prepareMatchUnitPreload(collectMatchPreloadUnitIds(areaId, stageEntry, blueTowerId, redTowerId))
 		end)
+		if token ~= matchToken then
+			return
+		end
 		if not warmed then
 			warn(`[InGameService] Unit model preload failed: {warmErr}`)
 		end
-		local state = ensureMatchState()
-		state:SetAttribute(UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE, preloadCount)
-		state:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, true)
+		local preloadState = ensureMatchState()
+		preloadState:SetAttribute(UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE, preloadCount)
+		preloadState:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, true)
 	end)
 	if not callbackRegistered then
 		UnitManager.onUnitRemoved(onUnitRemoved)
 		callbackRegistered = true
 	end
 	task.spawn(function()
-		if not waitForMap() then return end
-		AreaVisualService.apply(areaId)
-		local spawnedTowers: { [TeamType]: boolean } = {}
-		for _, entry in summons do
-			if entry.BaseTowerType == Enums.BaseTowerType.MainTower and not spawnedTowers[entry.TeamType] then
-				spawnTower(entry); spawnedTowers[entry.TeamType] = true
-			end
+		if token ~= matchToken or not waitForMap() or token ~= matchToken then
+			return
 		end
-		isMapPrepared = spawnedTowers[Enums.TeamType.Red] == true and spawnedTowers[Enums.TeamType.Blue] == true
+		AreaVisualService.apply(areaId)
+		local redOk = false
+		local blueOk = false
+		if smartMode and stageEntry ~= nil then
+			redOk = spawnMainTower(stageEntry.RedTower, Enums.TeamType.Red, token)
+			blueOk = spawnMainTower(blueTowerId, Enums.TeamType.Blue, token)
+		else
+			local spawnedTowers: { [TeamType]: boolean } = {}
+			for _, entry in summons or {} do
+				if token ~= matchToken then
+					return
+				end
+				if entry.BaseTowerType == Enums.BaseTowerType.MainTower and not spawnedTowers[entry.TeamType] then
+					local spawned = spawnMainTower(entry.UnitId, entry.TeamType, token)
+					spawnedTowers[entry.TeamType] = spawned
+				end
+			end
+			redOk = spawnedTowers[Enums.TeamType.Red] == true
+			blueOk = spawnedTowers[Enums.TeamType.Blue] == true
+		end
+		if token ~= matchToken then
+			return
+		end
+		isMapPrepared = redOk and blueOk
 		if not isMapPrepared then
-			warn("[InGameService] RedFaction/BlueFaction MainTower 소환 데이터를 모두 찾지 못했습니다.")
+			warn("[InGameService] RedFaction/BlueFaction MainTower 생성이 완료되지 않았습니다.")
 		end
 	end)
 	prepCountdownThread = task.spawn(function()
+		if token ~= matchToken then
+			return
+		end
 		local preloadDeadline = os.clock() + Constants.Match.AnimPreloadTimeoutSeconds
 		local mapDeadline = os.clock() + Constants.Match.MapLoadTimeoutSeconds
-		while not isMapPrepared and os.clock() < mapDeadline do task.wait() end
-		if not isMapPrepared then return end
+		while not isMapPrepared and os.clock() < mapDeadline do
+			if token ~= matchToken then
+				return
+			end
+			task.wait()
+		end
+		if token ~= matchToken or not isMapPrepared then return end
 		-- Ready 는 오버레이가 끝나면 바로 나갑니다. Go 는 Ready 최소 시간 이후, 프리로드가 끝난 뒤에 시작합니다.
 		local prepStart = ensureMatchState():GetAttribute("MatchPrepStartUnix")
 		if typeof(prepStart) ~= "number" then
 			return
 		end
 		local readyEndsAt = prepStart + Constants.Match.PrepOverlaySeconds + Constants.Match.PrepReadySeconds
-		while TimeUtil.getCurrentUnixTime() < readyEndsAt do task.wait() end
+		while TimeUtil.getCurrentUnixTime() < readyEndsAt do
+			if token ~= matchToken then
+				return
+			end
+			task.wait()
+		end
 		waitForMatchPreload(preloadDeadline)
+		if token ~= matchToken or smartSummonBlockReason ~= nil then
+			return
+		end
 		if not consumeStageOrbsOrReturnToLobby() then
+			SmartSummonService.stop(token)
+			return
+		end
+		if token ~= matchToken then
 			return
 		end
 		ensureMatchState():SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, true)
 		task.wait(Constants.Match.PrepGoSeconds)
-		startPlaying(summons)
+		if token ~= matchToken then
+			return
+		end
+		startPlaying(summons, token)
 	end)
 end
 

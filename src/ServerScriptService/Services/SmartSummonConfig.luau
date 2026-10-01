@@ -1,0 +1,120 @@
+--!strict
+--[[
+	SmartSummonConfig
+	Red SmartSummon의 공통 상수, 1~10단계 프로필, 현재 유닛 역할 오버라이드.
+	ControlAbility는 판단만 바꾸며 HP, Damage, 에너지 수급, 소환 비용을 바꾸지 않습니다.
+	Legacy는 Mode를 명시적으로 "Legacy"로 둔 경우에만 사용합니다.
+]]
+
+export type SummonMode = "Smart" | "Legacy"
+
+export type AbilityProfile = {
+	Ability: number,
+	DecisionInterval: number,
+	ReactionDelay: number,
+	ExploreChance: number,
+	PlanLength: number,
+	ReserveEnergy: number,
+}
+
+export type AbilityFeatures = {
+	UseRoles: boolean,
+	PreferFrontline: boolean,
+	ComboSave: boolean,
+	CounterScore: boolean,
+	ReserveEnergy: boolean,
+	CounterPush: boolean,
+	SpacingAndElement: boolean,
+	Lookahead: boolean,
+	UniformLegal: boolean,
+}
+
+local SmartSummonConfig = {}
+
+SmartSummonConfig.Mode = "Smart" :: SummonMode
+SmartSummonConfig.RedMaxEnergy = 10
+SmartSummonConfig.SchedulerInterval = 0.25
+SmartSummonConfig.MinSummonGap = 0.5
+SmartSummonConfig.MaxRedAliveUnits = 40
+SmartSummonConfig.MaxCandidateOrders = 32
+SmartSummonConfig.MaxPendingPlanOrders = 3
+SmartSummonConfig.SnapshotHistorySeconds = 4
+SmartSummonConfig.FailedCandidateRetrySeconds = 2
+SmartSummonConfig.DefaultBlueTowerId = 1
+SmartSummonConfig.EnableFinalMinuteDefenseBias = true
+SmartSummonConfig.FinalMinuteSeconds = 60
+SmartSummonConfig.FinalMinuteMinAbility = 7
+SmartSummonConfig.DefaultAdvantageDamageRate = 20
+SmartSummonConfig.DefaultLightDarkDamageRate = 30
+SmartSummonConfig.FormationGapMin = 4
+SmartSummonConfig.FormationGapMax = 8
+SmartSummonConfig.FormationDelayMin = 0.75
+SmartSummonConfig.FormationDelayMax = 3
+SmartSummonConfig.DefaultFormationDelay = 1
+SmartSummonConfig.MaxFormationHorizon = 3
+SmartSummonConfig.SaveDeadlineCap = 15
+SmartSummonConfig.StateHoldSeconds = 1
+SmartSummonConfig.DefendClearSeconds = 1
+SmartSummonConfig.CounterPushWindow = 5
+SmartSummonConfig.EmergencyEtaSeconds = 3
+SmartSummonConfig.EmergencyTowerHpRatio = 0.4
+SmartSummonConfig.DefenseProgressMax = 0.35
+SmartSummonConfig.MidProgressMax = 0.65
+SmartSummonConfig.DefensePowerRatio = 1.25
+SmartSummonConfig.FrontlineHpRatio = 0.5
+SmartSummonConfig.DensityCellSize = 8
+
+local PROFILES: { AbilityProfile } = {
+	{ Ability = 1, DecisionInterval = 2.0, ReactionDelay = 2.0, ExploreChance = 1, PlanLength = 1, ReserveEnergy = 0 },
+	{ Ability = 2, DecisionInterval = 1.75, ReactionDelay = 1.75, ExploreChance = 0.45, PlanLength = 1, ReserveEnergy = 0 },
+	{ Ability = 3, DecisionInterval = 1.5, ReactionDelay = 1.5, ExploreChance = 0.35, PlanLength = 2, ReserveEnergy = 0 },
+	{ Ability = 4, DecisionInterval = 1.25, ReactionDelay = 1.25, ExploreChance = 0.28, PlanLength = 2, ReserveEnergy = 0 },
+	{ Ability = 5, DecisionInterval = 1.0, ReactionDelay = 1.0, ExploreChance = 0.22, PlanLength = 2, ReserveEnergy = 0 },
+	{ Ability = 6, DecisionInterval = 1.0, ReactionDelay = 0.75, ExploreChance = 0.16, PlanLength = 2, ReserveEnergy = 2 },
+	{ Ability = 7, DecisionInterval = 0.75, ReactionDelay = 0.75, ExploreChance = 0.12, PlanLength = 3, ReserveEnergy = 3 },
+	{ Ability = 8, DecisionInterval = 0.75, ReactionDelay = 0.5, ExploreChance = 0.08, PlanLength = 3, ReserveEnergy = 3 },
+	{ Ability = 9, DecisionInterval = 0.5, ReactionDelay = 0.5, ExploreChance = 0.05, PlanLength = 3, ReserveEnergy = 3 },
+	{ Ability = 10, DecisionInterval = 0.5, ReactionDelay = 0.25, ExploreChance = 0.02, PlanLength = 3, ReserveEnergy = 3 },
+}
+
+-- 현재 10종의 주 역할. 새 유닛은 자동 분류를 사용합니다.
+local PRIMARY_ROLE_OVERRIDES: { [number]: string } = {
+	[101] = "Frontline",
+	[102] = "FireSupport",
+	[103] = "Frontline",
+	[104] = "Swarm",
+	[105] = "RangedDamage",
+	[106] = "Siege",
+	[107] = "FireSupport",
+	[108] = "Siege",
+	[109] = "StationaryDefense",
+	[110] = "Siege",
+}
+
+function SmartSummonConfig.getProfile(ability: number): AbilityProfile?
+	return PROFILES[ability]
+end
+
+function SmartSummonConfig.getProfiles(): { AbilityProfile }
+	return PROFILES
+end
+
+function SmartSummonConfig.getPrimaryRoleOverride(unitId: number): string?
+	return PRIMARY_ROLE_OVERRIDES[unitId]
+end
+
+function SmartSummonConfig.getFeatures(ability: number): AbilityFeatures
+	return {
+		UseRoles = ability >= 2,
+		PreferFrontline = ability >= 3,
+		ComboSave = ability >= 3,
+		CounterScore = ability >= 5,
+		ReserveEnergy = ability >= 6,
+		CounterPush = ability >= 7,
+		SpacingAndElement = ability >= 8,
+		Lookahead = ability >= 9,
+		UniformLegal = ability <= 1,
+	}
+end
+
+return SmartSummonConfig

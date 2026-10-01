@@ -1,0 +1,725 @@
+-- SmartSummon policy, energy, and spawn transaction checks.
+-- Requires ElementRules, SmartSummonConfig, SmartSummonPolicy, StageUnitSpawnService, SmartSummonService in scope.
+
+local failures = 0
+local passed = 0
+
+local function check(condition: boolean, message: string)
+	if condition then
+		passed += 1
+		return
+	end
+	failures += 1
+	print("FAIL " .. message)
+end
+
+local function unit(
+	id: number,
+	energy: number,
+	count: number,
+	range: number,
+	damage: number,
+	hp: number,
+	attack: number,
+	attackType: string,
+	move: string,
+	speed: number,
+	rangeType: string,
+	damageType: string,
+	splash: number,
+	element: string
+): SmartSummonPolicy.UnitRecord
+	return {
+		Id = id,
+		ReqEnergy = energy,
+		SummonUnitCount = count,
+		Range = range,
+		Damage = damage,
+		Hp = hp,
+		AttackSpeed = attack,
+		AttackType = attackType,
+		MoveType = move,
+		Speed = speed,
+		RangeType = rangeType,
+		DamageType = damageType,
+		ProjectileDamageRange = splash,
+		ElementType = element,
+		LevelDefined = true,
+	}
+end
+
+local tower = unit(1, 0, 1, 20, 10, 1000, 2, "All", "Base", 0, "Ranged", "Single", 0, "None")
+local catalog = {
+	tower,
+	unit(101, 3, 1, 5, 5, 120, 3, "Ground", "Walk", 3, "Melee", "Single", 0, "None"),
+	unit(102, 5, 1, 15, 5, 80, 3, "All", "Walk", 5, "Ranged", "Single", 0, "Dark"),
+	unit(103, 4, 1, 5, 12, 280, 2, "Ground", "Walk", 5, "Melee", "Single", 0, "Dark"),
+	unit(104, 3, 3, 5, 6, 45, 1, "Ground", "Walk", 10, "Melee", "Single", 0, "Dark"),
+	unit(105, 3, 1, 16, 7, 70, 4, "Ground", "Walk", 3, "Ranged", "Single", 0, "Dark"),
+	unit(106, 6, 1, 5, 18, 600, 4, "Tower", "Walk", 3, "Melee", "Single", 0, "Earth"),
+	unit(107, 4, 1, 17, 10, 90, 2, "All", "Fly", 5, "Ranged", "Multi", 4, "Dark"),
+	unit(108, 5, 1, 8, 22, 150, 3, "Tower", "Fly", 4, "Ranged", "Single", 0, "Earth"),
+	unit(109, 5, 1, 5, 14, 350, 1, "Ground", "Walk", 0, "Melee", "Single", 0, "Fire"),
+	unit(110, 8, 1, 12, 25, 200, 4, "Tower", "Walk", 6, "Melee", "Multi", 5, "Lightning"),
+}
+
+local roles = SmartSummonPolicy.classifyUnits(catalog)
+local function role(id: number): SmartSummonPolicy.UnitRoleProfile
+	return roles[id]
+end
+
+local function allowedOf(...: number): { SmartSummonPolicy.UnitRoleProfile }
+	local list = {}
+	for _, id in { ... } do
+		table.insert(list, role(id))
+	end
+	return list
+end
+
+local redTower = { Id = 50, Hp = 1000, MaxHp = 1000, X = 0, Z = 0 }
+local blueTower = { Id = 51, Hp = 1000, MaxHp = 1000, X = 100, Z = 0 }
+
+local function battlefieldUnit(id: number, unitType: number, team: string, move: string, x: number, targetId: number?): SmartSummonPolicy.BattlefieldUnit
+	local stats = role(unitType)
+	return {
+		Id = id,
+		UnitType = unitType,
+		Team = team,
+		Health = stats.Hp,
+		MaxHealth = stats.Hp,
+		Damage = stats.Damage,
+		FireRate = stats.AttackSpeed,
+		MoveSpeed = stats.Speed,
+		MoveType = move,
+		X = x,
+		Z = 0,
+		TargetId = targetId,
+		IsTower = false,
+		ElementType = stats.ElementType,
+	}
+end
+
+local function emptySnapshot(now: number): SmartSummonPolicy.Snapshot
+	return SmartSummonPolicy.buildSnapshot({}, redTower, blueTower, roles, now)
+end
+
+local function decide(partial: { [string]: any }): SmartSummonPolicy.Decision
+	local allowed = partial.Allowed or allowedOf(101, 102, 103)
+	local snapshot = partial.Live or emptySnapshot(partial.Now or 0)
+	local input: SmartSummonPolicy.DecideInput = {
+		Now = partial.Now or 0,
+		Ability = partial.Ability or 5,
+		Seed = partial.Seed or 7,
+		Energy = if partial.Energy ~= nil then partial.Energy else 10,
+		EnergyGetSec = partial.EnergyGetSec or 1.5,
+		Allowed = allowed,
+		RolesById = roles,
+		Live = snapshot,
+		Observed = if partial.HistoryReady == false then nil else (partial.Observed or snapshot),
+		HistoryReady = if partial.HistoryReady == nil then true else partial.HistoryReady,
+		Plan = partial.Plan,
+		RecentOrders = partial.RecentOrders or {},
+		FailedUntil = partial.FailedUntil or {},
+		LastSummonAt = if partial.LastSummonAt ~= nil then partial.LastSummonAt else -1,
+		AliveRedUnits = partial.AliveRedUnits or snapshot.RedCount,
+		State = partial.State or "Observe",
+		StateEnteredAt = partial.StateEnteredAt or 0,
+		ThreatClearSince = partial.ThreatClearSince,
+		LastDefendExitAt = partial.LastDefendExitAt,
+		MatchRemaining = partial.MatchRemaining or 400,
+	}
+	return SmartSummonPolicy.decide(input)
+end
+
+-- Energy boundaries
+local function energyAt(times: { number }): number
+	local state = SmartSummonPolicy.beginEnergy(1, 0, SmartSummonConfig.RedMaxEnergy)
+	for _, time in times do
+		state = SmartSummonPolicy.accrueEnergy(state, time, 1.5, SmartSummonConfig.RedMaxEnergy)
+	end
+	return state.Energy
+end
+
+check(energyAt({ 1.49 }) == 1, "t=1.49 keeps starting energy")
+check(energyAt({ 1.49, 1.5 }) == 2, "t=1.5 grants the first interval")
+check(energyAt({ 1.49, 1.5, 3 }) == 3, "t=3 grants the second interval")
+check(energyAt({ 3 }) == 3, "a delayed jump uses total elapsed time")
+
+local capped, discarded = SmartSummonPolicy.accrueEnergy(SmartSummonPolicy.beginEnergy(9, 0, 10), 5, 1, 10)
+check(capped.Energy == 10, "energy caps at 10")
+check(discarded == 4, "overflow integer energy is discarded")
+check(capped.Remainder == 0, "exact interval leaves no hidden remainder bank")
+
+local phased = SmartSummonPolicy.beginEnergy(10, 0, 10)
+phased = SmartSummonPolicy.accrueEnergy(phased, 2, 1.5, 10)
+check(phased.Energy == 10 and math.abs(phased.Remainder - 0.5) < 1e-9, "cap keeps only the time phase")
+local spent = SmartSummonPolicy.trySpend(phased, 4)
+check(spent ~= nil and spent.Energy == 6 and math.abs(spent.Remainder - 0.5) < 1e-9, "spend keeps the charge phase")
+local afterSpend = SmartSummonPolicy.accrueEnergy(spent :: SmartSummonPolicy.EnergyState, 3, 1.5, 10)
+check(afterSpend.Energy == 7 and afterSpend.Remainder == 0, "next charge follows the saved phase only")
+
+local paused = SmartSummonPolicy.beginEnergy(1, 0, 10)
+paused.Active = false
+local stillPaused = SmartSummonPolicy.accrueEnergy(paused, 20, 1.5, 10)
+check(stillPaused.Energy == 1 and stillPaused.Active == false, "inactive prep or end does not charge")
+
+-- Validation
+local function validate(summonUnits: { number }, extra: { [string]: any }?): SmartSummonPolicy.ValidationReport
+	local units = { table.unpack(catalog) }
+	if extra ~= nil and extra.Unit ~= nil then
+		table.insert(units, extra.Unit)
+	end
+	return SmartSummonPolicy.validateStage({
+		RedTower = if extra ~= nil and extra.RedTower ~= nil then extra.RedTower else 1,
+		SummonUnits = summonUnits,
+		RedStartEnergy = if extra ~= nil and extra.RedStartEnergy ~= nil then extra.RedStartEnergy else 1,
+		EnergyGetSec = if extra ~= nil and extra.EnergyGetSec ~= nil then extra.EnergyGetSec else 1.5,
+		ControlAbility = if extra ~= nil and extra.ControlAbility ~= nil then extra.ControlAbility else 1,
+		UnitLevel = 1,
+		TowerTier = 1,
+		Units = units,
+	})
+end
+
+local single = validate({ 101 })
+check(single.Ok, "a one-unit roster is valid")
+check(single.Warnings[1] == "no-anti-air", "missing anti-air warns and still runs")
+check(not validate({}).Ok, "empty roster fails validation")
+check(not validate({ 999 }).Ok, "unknown unit fails validation")
+local tooExpensive = validate({ 201 }, { Unit = unit(201, 11, 1, 5, 1, 10, 1, "Ground", "Walk", 3, "Melee", "Single", 0, "None") })
+check(not tooExpensive.Ok, "cost above the red cap fails validation")
+check(not validate({ 101 }, { EnergyGetSec = 0 / 0 }).Ok, "non-finite energy interval fails")
+check(not validate({ 101 }, { RedStartEnergy = 11 }).Ok, "start energy above the cap fails")
+check(not validate({ 101 }, { ControlAbility = 11 }).Ok, "control ability outside 1-10 fails")
+local many = {}
+for _ = 1, 33 do
+	table.insert(many, 101)
+end
+check(validate(many).Ok, "duplicate ids are not extra candidates")
+local wideUnits = { tower }
+for index = 1, 33 do
+	table.insert(wideUnits, unit(300 + index, 1, 1, 5, 1, 10, 1, "Ground", "Walk", 3, "Melee", "Single", 0, "None"))
+end
+local wide = SmartSummonPolicy.validateStage({
+	RedTower = 1,
+	SummonUnits = (function()
+		local ids = {}
+		for index = 1, 33 do
+			table.insert(ids, 300 + index)
+		end
+		return ids
+	end)(),
+	RedStartEnergy = 1,
+	EnergyGetSec = 1.5,
+	ControlAbility = 1,
+	UnitLevel = 1,
+	TowerTier = 1,
+	Units = wideUnits,
+})
+check(not wide.Ok, "more than 32 summon orders fails validation")
+
+-- Roles
+check(role(105).CanAttackFly == false and role(105).Tags.AntiAir ~= true, "105 cannot answer air")
+check(role(106).CanAttackUnits == false and role(108).CanAttackUnits == false and role(110).CanAttackUnits == false, "106/108/110 are not anti-personnel")
+check(role(109).IsAdvancing == false and role(109).PrimaryRole == "StationaryDefense", "109 is not an advancing frontline")
+check(role(110).AreaRadius == 12, "110 melee splash uses Range")
+check(role(110).ProjectileDamageRange == 5, "110 keeps projectile range separate from melee splash")
+check(role(104).ReqEnergy == 3 and role(104).SummonUnitCount == 3 and math.abs(role(104).OrderDPS - 18) < 1e-6, "104 is one order of 3 bodies")
+check(role(102).Tags.AntiAir == true and role(107).Tags.AntiAir == true and role(107).Tags.AreaDamage == true, "102 and 107 can answer air")
+check(SmartSummonPolicy.isDefenseCandidate(role(105), true, false) == false, "105 is excluded from an air defense")
+check(SmartSummonPolicy.isDefenseCandidate(role(110), false, true) == false, "110 is excluded from ground defense")
+check(SmartSummonPolicy.isDefenseCandidate(role(102), true, false) == true, "102 is a legal air defense")
+
+local spacing = SmartSummonPolicy.predictedSpacing(5, 5, 1, 3)
+check(math.abs(spacing - 5) < 1e-6, "same-speed pair keeps a 5 stud gap after 1 second")
+check(SmartSummonPolicy.predictedSpacing(3, 5, 2, 3) == 0, "faster rear catches a slow siege front")
+local longDelay = SmartSummonPolicy.formationDelay(3, 5, 6, 3)
+check(longDelay ~= nil and longDelay > 3, "106 to 107 needs a delay above the replan limit")
+
+-- Decisions
+local fly = battlefieldUnit(9, 107, "Blue", "Fly", 10, 50)
+local flySnapshot = SmartSummonPolicy.buildSnapshot({ fly }, redTower, blueTower, roles, 10)
+check(flySnapshot.RedTowerAttackers == 1 and flySnapshot.ThreatFlyDps > 0, "air attacker is visible in the snapshot")
+local originalHp = fly.Health
+fly.Health = 1
+check(flySnapshot.BlueHp == originalHp, "snapshot does not keep the source unit table")
+local cloned = SmartSummonPolicy.cloneSnapshot(flySnapshot)
+flySnapshot.BlueHp = 0
+check(cloned.BlueHp == originalHp, "cloned history does not follow later edits")
+
+local emergency = decide({
+	Ability = 5,
+	Energy = 10,
+	Allowed = allowedOf(102, 105),
+	Live = flySnapshot,
+	Observed = flySnapshot,
+	Now = 10,
+	Plan = { Kind = "BuildPush", Orders = { { UnitId = 105, Category = "Firepower", Delay = 0 } }, NextIndex = 1, LeaderUnitId = nil },
+})
+check(emergency.Action == "Summon" and emergency.UnitId == 102 and emergency.Reason == "defend", "funded emergency uses a legal air defense")
+check(emergency.PlanCancelled == "emergency", "emergency cancels the old plan")
+
+local broke = decide({
+	Ability = 5,
+	Energy = 0,
+	Allowed = allowedOf(102, 105),
+	Live = flySnapshot,
+	Observed = flySnapshot,
+	Now = 10,
+})
+check(broke.Action == "Wait" and broke.UnitId == nil and broke.Reason == "waiting-for-energy", "emergency without energy does not summon for free")
+
+local onlySiege = decide({
+	Ability = 5,
+	Energy = 10,
+	Allowed = allowedOf(106, 108, 110),
+	Live = flySnapshot,
+	Observed = flySnapshot,
+	Now = 10,
+})
+check(not (onlySiege.Action == "Summon" and onlySiege.State == "Defend"), "siege units are not used as the defense answer")
+
+local cappedOrder = decide({
+	Ability = 2,
+	Energy = 10,
+	Allowed = allowedOf(104),
+	AliveRedUnits = 39,
+	Now = 10,
+	HistoryReady = true,
+})
+check(cappedOrder.Action == "Wait" and cappedOrder.Reason == "unit-cap" and cappedOrder.UnitId == nil, "an order that would exceed the cap is held")
+
+local gap = decide({
+	Ability = 2,
+	Energy = 10,
+	Allowed = allowedOf(101),
+	Now = 0.2,
+	LastSummonAt = 0,
+})
+check(gap.Action == "Wait" and gap.Reason == "min-gap", "summons respect the 0.5 second gap")
+
+local first = decide({ Ability = 4, Seed = 11, Energy = 10, Allowed = allowedOf(101, 102, 103), Now = 5 })
+local second = decide({ Ability = 4, Seed = 11, Energy = 10, Allowed = allowedOf(101, 102, 103), Now = 5 })
+check(first.UnitId == second.UnitId and first.Action == second.Action and first.Seed == second.Seed, "same snapshot and seed repeat the decision")
+
+local costly = decide({
+	Ability = 7,
+	Energy = 10,
+	Allowed = allowedOf(110),
+	Now = 5,
+	HistoryReady = true,
+})
+check(costly.Action == "Summon" and costly.UnitId == 110, "an 8-cost unit is not blocked forever by reserve energy")
+check(role(110).ReqEnergy == 8, "high difficulty does not change the 8 cost")
+
+local frontPlan: SmartSummonPolicy.Plan = {
+	Kind = "BuildPush",
+	Orders = {
+		{ UnitId = 103, Category = "Frontline", Delay = 0 },
+		{ UnitId = 102, Category = "Support", Delay = 1 },
+	},
+	NextIndex = 2,
+	LeaderInstanceId = 77,
+	LeaderUnitId = 103,
+}
+local recovered = decide({
+	Ability = 7,
+	Energy = 10,
+	Allowed = allowedOf(102, 103),
+	Now = 12,
+	Plan = frontPlan,
+	LastSummonAt = 10,
+})
+check(recovered.PlanCancelled == "frontline-dead", "a dead frontline cancels the follow-up")
+check(recovered.UnitId ~= 102, "rear support is not added after the frontline dies")
+
+local saved = decide({
+	Ability = 4,
+	Energy = 0,
+	EnergyGetSec = 1.5,
+	Allowed = allowedOf(103, 105),
+	Now = 0,
+})
+check(saved.Reason == "save" and saved.SavePurpose == "combo" and saved.SaveTargetCost ~= nil and saved.SaveDeadline ~= nil, "combo save has a purpose, cost, and deadline")
+check((saved.SaveDeadline or 0) <= 15, "save deadline stays within 15 seconds")
+local expired = decide({
+	Ability = 4,
+	Energy = 0,
+	Allowed = allowedOf(103, 105),
+	Now = 30,
+	Plan = saved.Plan,
+	State = "Save",
+	StateEnteredAt = 0,
+})
+check(expired.Reason == "waiting-for-energy" and expired.State ~= "Save", "an expired save does not wait forever")
+
+local banned = decide({
+	Ability = 2,
+	Energy = 10,
+	Allowed = allowedOf(101, 102),
+	Now = 5,
+	FailedUntil = { [101] = 9 },
+	Seed = 1,
+})
+check(banned.UnitId ~= 101, "a failed candidate is skipped until its retry time")
+
+for ability = 1, 10 do
+	local profile = SmartSummonConfig.getProfile(ability)
+	local features = SmartSummonConfig.getFeatures(ability)
+	check(profile ~= nil and profile.ReserveEnergy <= 3 and profile.PlanLength <= 3, `ability {ability} stays inside the shared economy`)
+	local result = decide({ Ability = ability, Energy = 10, Allowed = allowedOf(101), Now = 5, Seed = 3 })
+	check(result.Action == "Summon" and result.UnitId == 101, `ability {ability} can summon an affordable legal unit`)
+	check(role(101).Damage == 5 and role(101).Hp == 120 and role(101).ReqEnergy == 3, `ability {ability} does not change unit stats or cost`)
+	if ability >= 9 then
+		check(features.Lookahead, `ability {ability} enables limited lookahead`)
+	end
+	if ability < 5 then
+		check(not features.CounterScore, `ability {ability} does not enable counter scoring`)
+	end
+end
+
+local high = decide({
+	Ability = 10,
+	Energy = 10,
+	Allowed = allowedOf(102, 105, 107),
+	Live = flySnapshot,
+	Observed = flySnapshot,
+	Now = 10,
+	Seed = 99,
+})
+check(high.UnitId == 102 or high.UnitId == 107, "lookahead does not revive an illegal air answer")
+
+-- Spawn rollback
+local function bundle(failAt: number?, tokenFlip: boolean?): (StageUnitSpawnService.SpawnResult, { [number]: number })
+	local token = 1
+	local nextId = 0
+	local registry: { [number]: number } = {}
+	local result = StageUnitSpawnService.spawnBundle({
+		UnitId = 104,
+		SummonCount = 3,
+		MoveType = "Walk",
+		MaxHealth = 45,
+		Level = 1,
+		TeamType = "Red",
+		Yaw = 0,
+		Stamp = 1,
+		Hooks = {
+			isTokenCurrent = function(): boolean
+				return token == 1
+			end,
+			sameInstance = function(record): boolean
+				return registry[record.Id] == record.Stamp
+			end,
+			getSummonOrigin = function()
+				return { X = 0, Y = 0, Z = 0 }
+			end,
+			getMarchGoal = function()
+				return { X = 10, Y = 0, Z = 0 }
+			end,
+			getPositions = function()
+				return {
+					{ X = 0, Y = 0, Z = 0 },
+					{ X = 1, Y = 0, Z = 0 },
+					{ X = 2, Y = 0, Z = 0 },
+				}
+			end,
+			allocateId = function(): number
+				nextId += 1
+				return nextId
+			end,
+			createModel = function(_unitId: number, instanceId: number)
+				if failAt == instanceId then
+					error("model")
+				end
+				return { Id = instanceId }
+			end,
+			destroyModel = function() end,
+			placeModel = function(_model, position)
+				return position
+			end,
+			registerUnit = function(_unitId: number, instanceId: number)
+				registry[instanceId] = 1
+				return true
+			end,
+			removeUnit = function(instanceId: number)
+				registry[instanceId] = nil
+			end,
+			setMarchGoal = function()
+				return true
+			end,
+			onAfterRegister = function(index: number, record)
+				if tokenFlip and index == 1 then
+					token = 2
+					registry[record.Id] = 2
+				end
+			end,
+		},
+	})
+	return result, registry
+end
+
+local function countRegistry(registry: { [number]: number }): number
+	local count = 0
+	for _ in registry do
+		count += 1
+	end
+	return count
+end
+
+local spawnedOk, spawnedRegistry = bundle(nil, false)
+check(spawnedOk.Ok and #spawnedOk.SpawnedIds == 3 and countRegistry(spawnedRegistry) == 3, "104 spawns all 3 bodies")
+local spawnedFail, failedRegistry = bundle(2, false)
+check(not spawnedFail.Ok and #spawnedFail.SpawnedIds == 0 and countRegistry(failedRegistry) == 0, "a mid-bundle failure rolls back every body")
+local flipped, flippedRegistry = bundle(nil, true)
+check(not flipped.Ok and flippedRegistry[1] == 2, "a stale match does not delete the new match unit")
+local afterLock = bundle(nil, false)
+check(afterLock.Ok, "a failed bundle releases the spawn lock")
+
+-- Service lifecycle
+local function serviceContext(token: number, playing: { Playing: boolean, Token: number, Now: number }, spawn)
+	return {
+		MatchToken = token,
+		ManualStep = true,
+		Diagnostics = false,
+		Ability = 1,
+		RedStartEnergy = 1,
+		EnergyGetSec = 1.5,
+		AllowedIds = { 101 },
+		Units = { tower, catalog[2] },
+		Seed = 5,
+		isTokenCurrent = function(): boolean
+			return playing.Token == token
+		end,
+		isPlaying = function(): boolean
+			return playing.Playing and playing.Token == token
+		end,
+		now = function(): number
+			return playing.Now
+		end,
+		getBattlefield = function()
+			return { Units = {}, RedTower = redTower, BlueTower = blueTower, Remaining = 400 }
+		end,
+		spawnOrder = spawn,
+	}
+end
+
+local clock = { Playing = true, Token = 1, Now = 0 }
+local summons = 0
+SmartSummonService.start(serviceContext(1, clock, function()
+	summons += 1
+	return { Ok = true, SpawnedIds = { 1 }, Failure = nil }
+end))
+SmartSummonService.start(serviceContext(1, clock, function()
+	summons += 1
+	return { Ok = true, SpawnedIds = { 1 }, Failure = nil }
+end))
+SmartSummonService.step(0)
+check(SmartSummonService.getDebugState().Energy == 1, "opening does not spend energy it does not have")
+clock.Now = 1.49
+SmartSummonService.step(1.49)
+check(SmartSummonService.getDebugState().Energy == 1, "service energy stays at 1 before 1.5 seconds")
+clock.Now = 1.5
+SmartSummonService.step(1.5)
+check(SmartSummonService.getDebugState().Energy == 2, "service energy reaches 2 at 1.5 seconds")
+clock.Now = 3
+SmartSummonService.step(3)
+local atThree = SmartSummonService.getDebugState()
+check(atThree.Energy == 0 and atThree.SummonCount == 1, "the first affordable order spends 3 once")
+check(atThree.DecisionCount == 2, "steps inside the decision interval do not add decisions")
+clock.Now = 100
+SmartSummonService.step(100)
+check(SmartSummonService.getDebugState().DecisionCount == 3, "a late scheduler tick performs one decision")
+SmartSummonService.stop(1)
+SmartSummonService.stop(1)
+clock.Playing = false
+clock.Now = 30
+SmartSummonService.step(30)
+check(SmartSummonService.getDebugState().Running == false, "stop is idempotent")
+
+local prep = { Playing = false, Token = 2, Now = 0 }
+SmartSummonService.start(serviceContext(2, prep, function()
+	return { Ok = true, SpawnedIds = { 1 }, Failure = nil }
+end))
+prep.Now = 10
+SmartSummonService.step(10)
+check(SmartSummonService.getDebugState().Energy == 1 and SmartSummonService.getDebugState().SummonCount == 0, "preparation does not charge or summon")
+prep.Playing = true
+prep.Now = 10
+SmartSummonService.step(10)
+prep.Now = 13
+SmartSummonService.step(13)
+check(SmartSummonService.getDebugState().SummonCount == 1, "playing charges from the moment play starts")
+SmartSummonService.stop(2)
+
+local refundClock = { Playing = true, Token = 3, Now = 20 }
+SmartSummonService.start({
+	MatchToken = 3,
+	ManualStep = true,
+	Diagnostics = false,
+	Ability = 1,
+	RedStartEnergy = 6,
+	EnergyGetSec = 10,
+	AllowedIds = { 104 },
+	Units = catalog,
+	Seed = 1,
+	isTokenCurrent = function(): boolean
+		return refundClock.Token == 3
+	end,
+	isPlaying = function(): boolean
+		return refundClock.Playing
+	end,
+	now = function(): number
+		return refundClock.Now
+	end,
+	getBattlefield = function()
+		return { Units = {}, RedTower = redTower, BlueTower = blueTower, Remaining = 400 }
+	end,
+	spawnOrder = function()
+		error("model")
+	end,
+})
+SmartSummonService.step(20)
+local refunded = SmartSummonService.getDebugState()
+check(refunded.Energy == 6 and refunded.RefundCount == 1 and refunded.SummonCount == 0, "a failed 104 order refunds its cost once")
+SmartSummonService.step(20.1)
+check(SmartSummonService.getDebugState().RefundCount == 1, "the failed candidate is not retried immediately")
+
+local staleEnergy = 4
+local staleClock = { Playing = true, Token = 4, Now = 40 }
+SmartSummonService.start({
+	MatchToken = 4,
+	ManualStep = true,
+	Diagnostics = false,
+	Ability = 1,
+	RedStartEnergy = 6,
+	EnergyGetSec = 10,
+	AllowedIds = { 104 },
+	Units = catalog,
+	Seed = 2,
+	isTokenCurrent = function(): boolean
+		return staleClock.Token == 4
+	end,
+	isPlaying = function(): boolean
+		return staleClock.Playing and staleClock.Token == 4
+	end,
+	now = function(): number
+		return staleClock.Now
+	end,
+	getBattlefield = function()
+		return { Units = {}, RedTower = redTower, BlueTower = blueTower, Remaining = 400 }
+	end,
+	spawnOrder = function()
+		SmartSummonService.stop(4)
+		staleClock.Token = 5
+		SmartSummonService.start({
+			MatchToken = 5,
+			ManualStep = true,
+			Diagnostics = false,
+			Ability = 1,
+			RedStartEnergy = staleEnergy,
+			EnergyGetSec = 10,
+			AllowedIds = { 101 },
+			Units = { tower, catalog[2] },
+			Seed = 2,
+			isTokenCurrent = function(): boolean
+				return staleClock.Token == 5
+			end,
+			isPlaying = function(): boolean
+				return true
+			end,
+			now = function(): number
+				return staleClock.Now
+			end,
+			getBattlefield = function()
+				return { Units = {}, RedTower = redTower, BlueTower = blueTower, Remaining = 400 }
+			end,
+			spawnOrder = function()
+				return { Ok = false, SpawnedIds = {}, Failure = "unused" }
+			end,
+		})
+		error("yield")
+	end,
+})
+SmartSummonService.step(40)
+local stale = SmartSummonService.getDebugState()
+check(stale.MatchToken == 5 and stale.Energy == staleEnergy and stale.RefundCount == 0, "an old match cannot refund into the new match")
+SmartSummonService.stop(5)
+check(SmartSummonService.getDebugState().Running == false, "the replacement match can stop")
+
+-- Local interpreter timing only. This is not a Roblox MicroProfiler result.
+local function percentile95(samples: { number }): number
+	table.sort(samples)
+	local index = math.clamp(math.ceil(0.95 * #samples), 1, #samples)
+	return samples[index]
+end
+
+local function bench(unitCount: number, candidateCount: number): number
+	local benchUnits = {}
+	local benchRoles: { [number]: SmartSummonPolicy.UnitRoleProfile } = {}
+	local benchAllowed = {}
+	for index = 1, candidateCount do
+		local record = unit(1000 + index, 3, 1, 8, 10, 100, 2, if index % 2 == 0 then "All" else "Ground", "Walk", 4, "Melee", "Single", 0, "None")
+		benchRoles[record.Id] = SmartSummonPolicy.classifyUnits({ record, tower })[record.Id]
+		table.insert(benchAllowed, benchRoles[record.Id])
+	end
+	local field = {}
+	for index = 1, unitCount do
+		local unitType = 1000 + ((index - 1) % candidateCount) + 1
+		table.insert(field, {
+			Id = index,
+			UnitType = unitType,
+			Team = if index % 2 == 0 then "Red" else "Blue",
+			Health = 100,
+			MaxHealth = 100,
+			Damage = 10,
+			FireRate = 2,
+			MoveSpeed = 4,
+			MoveType = "Walk",
+			X = (index % 40) * 3,
+			Z = math.floor(index / 40) * 3,
+			TargetId = if index % 5 == 0 then 50 else nil,
+			IsTower = false,
+			ElementType = "None",
+		})
+	end
+	local samples = {}
+	for _ = 1, 30 do
+		local started = os.clock()
+		local snapshot = SmartSummonPolicy.buildSnapshot(field, redTower, blueTower, benchRoles, 0)
+		SmartSummonPolicy.decide({
+			Now = 0,
+			Ability = 10,
+			Seed = 1,
+			Energy = 10,
+			EnergyGetSec = 1.5,
+			Allowed = benchAllowed,
+			RolesById = benchRoles,
+			Live = snapshot,
+			Observed = snapshot,
+			HistoryReady = true,
+			Plan = nil,
+			RecentOrders = {},
+			FailedUntil = {},
+			LastSummonAt = -1,
+			AliveRedUnits = snapshot.RedCount,
+			State = "Observe",
+			StateEnteredAt = 0,
+			ThreatClearSince = nil,
+			LastDefendExitAt = nil,
+			MatchRemaining = 400,
+		})
+		table.insert(samples, (os.clock() - started) * 1000)
+	end
+	return percentile95(samples)
+end
+
+local sampleSmall = bench(100, 10)
+local sampleLarge = bench(200, 32)
+print(string.format("LOCAL_LUAU_P95_MS n=100 k=10 %.4f", sampleSmall))
+print(string.format("LOCAL_LUAU_P95_MS n=200 k=32 %.4f", sampleLarge))
+check(sampleSmall >= 0 and sampleLarge >= 0, "local timing samples were collected")
+
+print(string.format("smart-summon-test passed=%d failed=%d", passed, failures))
+if failures > 0 then
+	error("smart-summon-test failed")
+end
