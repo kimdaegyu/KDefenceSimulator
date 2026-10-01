@@ -848,6 +848,14 @@ function MovementService.getDefaultMoveSpeed(): number
 	return DEFAULT_MOVE_SPEED
 end
 
+function MovementService.getArriveEpsilon(): number
+	return ARRIVE_EPSILON
+end
+
+function MovementService.getBlockedAttackLeeway(): number
+	return BLOCKER_LOOKAHEAD
+end
+
 function MovementService.getOccupancyLayer(moveType: Enums.MoveType?): OccupancyLayer
 	if moveType == Enums.MoveType.Fly then
 		return "Fly"
@@ -1155,6 +1163,46 @@ function MovementService.findBlockingOccupantIds(
 	return collectBlockingOccupantIds(unitId, position, goal, occupants, ignoreUnitId, BLOCKER_LOOKAHEAD)
 end
 
+function MovementService.hasSameTeamAhead(
+	unitId: number,
+	teamType: Enums.TeamType,
+	position: Vector3,
+	goal: Vector3,
+	occupants: { Occupant }
+): boolean
+	local dxGoal = goal.X - position.X
+	local dzGoal = goal.Z - position.Z
+	local goalDistSq = dxGoal * dxGoal + dzGoal * dzGoal
+	if goalDistSq < 1e-8 then
+		return false
+	end
+
+	local goalDist = math.sqrt(goalDistSq)
+	local dirX = dxGoal / goalDist
+	local dirZ = dzGoal / goalDist
+	local lookAhead = math.min(BLOCKER_LOOKAHEAD, goalDist)
+
+	for _, occupant in occupants do
+		if occupant.Id == unitId or occupant.TeamType ~= teamType then
+			continue
+		end
+
+		local ox = occupant.X - position.X
+		local oz = occupant.Z - position.Z
+		local forward = ox * dirX + oz * dirZ
+		if forward <= 0 or forward > lookAhead then
+			continue
+		end
+
+		local lateralSq = ox * ox + oz * oz - forward * forward
+		if lateralSq < UNIT_SPACING_SQ then
+			return true
+		end
+	end
+
+	return false
+end
+
 local function isApproachClear(
 	unitId: number,
 	position: Vector3,
@@ -1275,8 +1323,10 @@ function MovementService.getAttackPosition(
 
 	local fromTargetX = position.X - targetPosition.X
 	local fromTargetZ = position.Z - targetPosition.Z
+	local selfOccupant = getOccupantById(occupants, unitId)
+	local teamType = if selfOccupant ~= nil then selfOccupant.TeamType else nil
 
-	local function tryPick(requireApproachSide: boolean, requireClearPath: boolean): Vector3?
+	local function tryPick(requireApproachSide: boolean, requireClearPath: boolean, requireOpenApproach: boolean): Vector3?
 		for _, candidate in candidates do
 			if candidate.Key == excludedKey then
 				continue
@@ -1291,11 +1341,16 @@ function MovementService.getAttackPosition(
 			if not isAttackCandidateFree(candidate, unitId, targetId, occupants, requireWalkable) then
 				continue
 			end
-			if requireClearPath then
-				local candidateGoal = Vector3.new(candidate.X, position.Y, candidate.Z)
-				if not isApproachClear(unitId, position, candidateGoal, occupants, targetId, requireWalkable) then
-					continue
-				end
+			local candidateGoal = Vector3.new(candidate.X, position.Y, candidate.Z)
+			if requireClearPath and not isApproachClear(unitId, position, candidateGoal, occupants, targetId, requireWalkable) then
+				continue
+			end
+			if
+				requireOpenApproach
+				and teamType ~= nil
+				and MovementService.hasSameTeamAhead(unitId, teamType, position, candidateGoal, occupants)
+			then
+				continue
 			end
 
 			return assignAttackCandidate(unitId, targetId, position, candidate)
@@ -1303,10 +1358,13 @@ function MovementService.getAttackPosition(
 		return nil
 	end
 
-	local picked = tryPick(true, true)
-		or tryPick(true, false)
-		or tryPick(false, true)
-		or tryPick(false, false)
+	-- 다가오는 쪽의 빈 자리, 없으면 타겟 360도 중 앞이 비는 공격 자리.
+	local picked = tryPick(true, true, true)
+		or tryPick(false, true, true)
+		or tryPick(true, false, true)
+		or tryPick(false, false, true)
+		or tryPick(true, true, false)
+		or tryPick(false, false, false)
 	if picked ~= nil then
 		return picked
 	end
@@ -1413,18 +1471,14 @@ function MovementService.getMeleeSurroundGoal(
 
 	local fromTargetX = position.X - targetPosition.X
 	local fromTargetZ = position.Z - targetPosition.Z
+	local selfOccupant = getOccupantById(occupants, unitId)
+	local teamType = if selfOccupant ~= nil then selfOccupant.TeamType else nil
 	local slotCount = math.max(6, math.floor((math.pi * 2 * closeRadius) / UNIT_SPACING))
 	local candidates: { AttackSlotCandidate } = {}
 	for slotIndex = 0, slotCount - 1 do
 		local angle = (slotIndex / slotCount) * math.pi * 2
 		local candidateX = targetPosition.X + math.cos(angle) * closeRadius
 		local candidateZ = targetPosition.Z + math.sin(angle) * closeRadius
-		local sideX = candidateX - targetPosition.X
-		local sideZ = candidateZ - targetPosition.Z
-		if sideX * fromTargetX + sideZ * fromTargetZ < 0 then
-			continue
-		end
-
 		table.insert(candidates, {
 			Key = `{getUnitOccupancyLayer(unitId)}:{targetId}:melee:{slotIndex}`,
 			Radius = closeRadius,
@@ -1436,20 +1490,40 @@ function MovementService.getMeleeSurroundGoal(
 	end
 
 	table.sort(candidates, function(a, b)
+		local aSide = (a.X - targetPosition.X) * fromTargetX + (a.Z - targetPosition.Z) * fromTargetZ
+		local bSide = (b.X - targetPosition.X) * fromTargetX + (b.Z - targetPosition.Z) * fromTargetZ
+		local aNear = aSide >= 0
+		local bNear = bSide >= 0
+		if aNear ~= bNear then
+			return aNear
+		end
 		if a.DistanceSq == b.DistanceSq then
 			return a.Key < b.Key
 		end
 		return a.DistanceSq < b.DistanceSq
 	end)
 
-	local function tryPickMelee(requireClearPath: boolean): Vector3?
+	local function tryPickMelee(requireOpenApproach: boolean, requireNearSide: boolean): Vector3?
 		for _, candidate in candidates do
+			if requireNearSide then
+				local sideX = candidate.X - targetPosition.X
+				local sideZ = candidate.Z - targetPosition.Z
+				if sideX * fromTargetX + sideZ * fromTargetZ < 0 then
+					continue
+				end
+			end
 			if not isAttackCandidateFree(candidate, unitId, targetId, occupants, requireWalkable) then
 				continue
 			end
-			if requireClearPath then
-				local goal = Vector3.new(candidate.X, position.Y, candidate.Z)
+			local goal = Vector3.new(candidate.X, position.Y, candidate.Z)
+			if requireOpenApproach then
 				if not isApproachClear(unitId, position, goal, occupants, targetId, requireWalkable) then
+					continue
+				end
+				if
+					teamType ~= nil
+					and MovementService.hasSameTeamAhead(unitId, teamType, position, goal, occupants)
+				then
 					continue
 				end
 			end
@@ -1459,7 +1533,8 @@ function MovementService.getMeleeSurroundGoal(
 		return nil
 	end
 
-	return tryPickMelee(true) or tryPickMelee(false)
+	-- 앞이 비는 가까운 자리, 그다음 타워를 한 바퀴 돌아 사거리에 들어가는 자리.
+	return tryPickMelee(true, true) or tryPickMelee(true, false) or tryPickMelee(false, true)
 end
 
 --[[

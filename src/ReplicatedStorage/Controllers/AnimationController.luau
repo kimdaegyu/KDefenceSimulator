@@ -7,6 +7,7 @@
 	  - R15 리그(Motor6D) 구성은 서버에서 1회만 수행하고 클라이언트는 복제 결과만 사용합니다.
 	  - Humanoid는 R15 AnimationTrack 재생에 필요하지만, 클라이언트에서는 Animator 재생만 담당합니다.
 	  - 매치 시작 전 초반 유닛의 Anim_Walk/Anim_Attack 을 PreloadAsync 로 받아 첫 공격이 비지 않게 합니다.
+	  - 서버가 복제한 유닛 모델의 메시·의상·액세서리를 PreloadAsync 로 받아 첫 소환이 비지 않게 합니다.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,7 +18,6 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local Constants = require(Shared:WaitForChild("Constants"))
-local Enums = require(Shared:WaitForChild("Enums"))
 local AreaSummonData = require(Data:WaitForChild("AreaSummonData"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local UnitAnimationUtil = require(Util:WaitForChild("UnitAnimationUtil"))
@@ -30,31 +30,143 @@ local trackedModels: { [Model]: boolean } = {}
 local UNIT_READY_TIMEOUT = 10
 local MATCH_STATE_NAME = "MatchState"
 local ANIM_PRELOAD_READY_REMOTE_NAME = "AnimationPreloadReady"
+local UNIT_MODEL_PRELOAD_FOLDER_NAME = "UnitModelPreload"
+local UNIT_MODEL_PRELOAD_READY_ATTRIBUTE = "UnitModelPreloadReady"
+local UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE = "UnitModelPreloadCount"
 local READY_SIGNAL_INTERVAL = 0.2
+local MODEL_PRELOAD_STABLE_SECONDS = 0.25
 
-local function onUnitStateChanged(unitModel: Model)
-	local unitStateValue = unitModel:GetAttribute("UnitState")
-	if typeof(unitStateValue) ~= "string" then
-		return
+local PRELOAD_INSTANCE_CLASSES: { [string]: boolean } = {
+	MeshPart = true,
+	SpecialMesh = true,
+	Decal = true,
+	Texture = true,
+	Shirt = true,
+	Pants = true,
+	ShirtGraphic = true,
+	SurfaceAppearance = true,
+	ParticleEmitter = true,
+	Beam = true,
+	Trail = true,
+	Animation = true,
+}
+
+-- 서버 Animator 트랙이 복제되기 전 빈 포즈를 가립니다.
+-- 타워는 Idle, 그 외 유닛은 Walk. 서버 트랙이 실제로 보이기 전에는 멈추지 않습니다.
+
+local function hasReplicatedAnimation(animator: Animator, ignored: AnimationTrack?): boolean
+	for _, track in animator:GetPlayingAnimationTracks() do
+		if track ~= ignored then
+			local ok, playing = pcall(function()
+				return track.IsPlaying and track.Length > 0
+			end)
+			if ok and playing == true then
+				return true
+			end
+		end
 	end
-
-	local parsedState = Enums.parseUnitState(unitStateValue)
-	if parsedState == nil then
-		return
-	end
-
-	UnitAnimationUtil.playStateAnimation(unitModel, parsedState :: Enums.UnitState)
+	return false
 end
 
--- AttackSpeed 주기마다 서버가 AttackSwing 을 올려 공격 애니를 재시작합니다.
--- 같은 스윙의 Anim_Attack 이 끝나면 AttackIdleTime 동안 Idle 포즈를 유지합니다.
-local function onAttackSwingChanged(unitModel: Model)
-	local unitStateValue = unitModel:GetAttribute("UnitState")
-	if unitStateValue ~= Enums.UnitState.Attacking then
-		return
+local function readAnimationId(unitModel: Model, attributeName: string): number?
+	local attribute = unitModel:GetAttribute(attributeName)
+	if typeof(attribute) == "number" and attribute > 0 then
+		return attribute
+	end
+	return nil
+end
+
+local function isTowerMoveType(moveType: unknown): boolean
+	return moveType == "Base" or moveType == "Fix"
+end
+
+local function loadCoverTrack(animator: Animator, animationId: number): (AnimationTrack?, Animation?)
+	local animation = Instance.new("Animation")
+	animation.AnimationId = `rbxassetid://{animationId}`
+	local loadedOk, loadedTrack = pcall(function()
+		return animator:LoadAnimation(animation)
+	end)
+	if not loadedOk or loadedTrack == nil then
+		animation:Destroy()
+		return nil, nil
 	end
 
-	UnitAnimationUtil.playStateAnimation(unitModel, Enums.UnitState.Attacking)
+	local track = loadedTrack :: AnimationTrack
+	local readyDeadline = os.clock() + 1.5
+	while track.Length <= 0 and os.clock() < readyDeadline do
+		task.wait()
+	end
+	if track.Length <= 0 then
+		track:Destroy()
+		animation:Destroy()
+		return nil, nil
+	end
+
+	track.Looped = true
+	track.Priority = Enum.AnimationPriority.Core
+	track:Play(0)
+	return track, animation
+end
+
+local function stopCover(track: AnimationTrack?, animation: Animation?)
+	if track ~= nil then
+		track:Stop(0.1)
+	end
+	if animation ~= nil then
+		animation:Destroy()
+	end
+end
+
+local function playCoverUntilServerAnimation(unitModel: Model, animator: Animator)
+	local coverTrack: AnimationTrack? = nil
+	local coverAnimation: Animation? = nil
+	local coverId: number? = nil
+
+	while unitModel.Parent ~= nil do
+		if hasReplicatedAnimation(animator, coverTrack) then
+			if coverTrack ~= nil then
+				stopCover(coverTrack, coverAnimation)
+				coverTrack = nil
+				coverAnimation = nil
+				coverId = nil
+			end
+			task.wait(0.1)
+			continue
+		end
+
+		local moveType = unitModel:GetAttribute("MoveType")
+		local unitState = unitModel:GetAttribute("UnitState")
+		if unitState == "Dead" or unitState == "Attacking" then
+			task.wait(0.05)
+			continue
+		end
+
+		local idleId = readAnimationId(unitModel, "Anim_Idle")
+		local walkId = readAnimationId(unitModel, "Anim_Walk")
+		local wantWalk = not isTowerMoveType(moveType) and unitState ~= "Idle"
+		local primaryId = if wantWalk then walkId else idleId
+		local fallbackId = if wantWalk then idleId else walkId
+		local desiredId = primaryId or fallbackId
+		if desiredId == nil then
+			task.wait(0.05)
+			continue
+		end
+		if coverTrack ~= nil and coverId == desiredId then
+			task.wait(0.1)
+			continue
+		end
+
+		stopCover(coverTrack, coverAnimation)
+		coverTrack, coverAnimation = loadCoverTrack(animator, desiredId)
+		if coverTrack == nil and fallbackId ~= nil and fallbackId ~= desiredId then
+			coverTrack, coverAnimation = loadCoverTrack(animator, fallbackId)
+			desiredId = fallbackId
+		end
+		coverId = if coverTrack ~= nil then desiredId else nil
+		task.wait(0.1)
+	end
+
+	stopCover(coverTrack, coverAnimation)
 end
 
 local function waitForUnitHumanoid(unitModel: Model): Humanoid?
@@ -93,58 +205,13 @@ local function trackUnitModel(unitModel: Model)
 
 		UnitFaceUtil.applySmileExpression(unitModel)
 
-		unitModel:GetAttributeChangedSignal("UnitState"):Connect(function()
-			onUnitStateChanged(unitModel)
-		end)
-
-		unitModel:GetAttributeChangedSignal("AttackSwing"):Connect(function()
-			onAttackSwingChanged(unitModel)
-		end)
-
-		-- 애니메이션 속성이 네트워크 지연으로 나중에 복제될 경우 즉시 재생 시도
-		for _, animAttr in { "Anim_Walk", "Anim_Idle", "Anim_Attack" } do
-			unitModel:GetAttributeChangedSignal(animAttr):Connect(function()
-				local targetState = unitModel:GetAttribute("UnitState")
-				local activeState = UnitAnimationUtil.getActiveState(unitModel)
-				if targetState ~= activeState or not UnitAnimationUtil.isPlaying(unitModel) then
-					onUnitStateChanged(unitModel)
-				end
-			end)
-		end
-
-		unitModel:GetAttributeChangedSignal("Anim_Walk_Speed"):Connect(function()
-			onUnitStateChanged(unitModel)
-		end)
-
-		local isDestroyed = false
 		unitModel.Destroying:Connect(function()
-			isDestroyed = true
 			UnitFaceUtil.stopSmileExpression(unitModel)
-			UnitAnimationUtil.stopUnitAnimation(unitModel)
 			trackedModels[unitModel] = nil
 		end)
 
-		-- 최초 1회 재생
-		onUnitStateChanged(unitModel)
-
-		-- 지속적인 자가 치유(Self-Correction) 감시 루프
-		-- 랙, 복제 지연 등으로 애니메이션이 누락되거나 T-포즈로 굳는 현상을 100% 방지합니다.
-		local unitInstance: Instance = unitModel
-		while not isDestroyed and unitInstance.Parent ~= nil do
-			task.wait(0.2)
-			if isDestroyed then
-				break
-			end
-
-			local stateValue = unitModel:GetAttribute("UnitState")
-			if typeof(stateValue) == "string" and stateValue ~= "Dead" then
-				local activeState = UnitAnimationUtil.getActiveState(unitModel)
-				local isPlaying = UnitAnimationUtil.isPlaying(unitModel)
-
-				if stateValue ~= activeState or not isPlaying then
-					onUnitStateChanged(unitModel)
-				end
-			end
+		if animator ~= nil and animator:IsA("Animator") then
+			playCoverUntilServerAnimation(unitModel, animator)
 		end
 	end)
 end
@@ -260,6 +327,70 @@ local function remainingTimeout(deadline: number): number
 	return math.max(0.1, deadline - os.clock())
 end
 
+local function waitForReplicatedUnitModels(matchState: Folder, deadline: number): Folder?
+	local lastCount = -1
+	local stableSince = os.clock()
+
+	while os.clock() < deadline do
+		local ready = matchState:GetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE) == true
+		local expected = matchState:GetAttribute(UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE)
+		local folder = ReplicatedStorage:FindFirstChild(UNIT_MODEL_PRELOAD_FOLDER_NAME)
+		local preloadFolder = if folder ~= nil and folder:IsA("Folder") then folder else nil
+
+		if ready and typeof(expected) == "number" then
+			if expected <= 0 then
+				return preloadFolder
+			end
+
+			if preloadFolder ~= nil and #preloadFolder:GetChildren() >= expected then
+				local count = #preloadFolder:GetDescendants()
+				if count ~= lastCount then
+					lastCount = count
+					stableSince = os.clock()
+				elseif os.clock() - stableSince >= MODEL_PRELOAD_STABLE_SECONDS then
+					return preloadFolder
+				end
+			end
+		end
+		task.wait(0.05)
+	end
+
+	local folder = ReplicatedStorage:FindFirstChild(UNIT_MODEL_PRELOAD_FOLDER_NAME)
+	if folder ~= nil and folder:IsA("Folder") then
+		return folder
+	end
+	return nil
+end
+
+local function preloadReplicatedUnitModels(matchState: Folder, deadline: number)
+	local folder = waitForReplicatedUnitModels(matchState, deadline)
+	if folder == nil then
+		local expected = matchState:GetAttribute(UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE)
+		if matchState:GetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE) == true and expected == 0 then
+			return
+		end
+		warn("[AnimationController] 유닛 모델 프리로드 폴더가 준비되지 않았습니다.")
+		return
+	end
+
+	local assets: { Instance } = {}
+	for _, descendant in folder:GetDescendants() do
+		if PRELOAD_INSTANCE_CLASSES[descendant.ClassName] == true then
+			table.insert(assets, descendant)
+		end
+	end
+
+	if #assets == 0 then
+		return
+	end
+
+	local startedAt = os.clock()
+	UnitAnimationUtil.preloadInstances(assets, remainingTimeout(deadline))
+	print(
+		`[AnimationController] Preloaded {#assets} unit model assets in {string.format("%.2f", os.clock() - startedAt)}s`
+	)
+end
+
 local function preloadMatchCombatAnimations()
 	local matchState = ReplicatedStorage:WaitForChild(MATCH_STATE_NAME, 15)
 	if matchState == nil or not matchState:IsA("Folder") then
@@ -274,11 +405,22 @@ local function preloadMatchCombatAnimations()
 
 	local timeout = Constants.Match.AnimPreloadTimeoutSeconds
 	local deadline = os.clock() + timeout
+	local modelPreloadDone = false
+	task.spawn(function()
+		preloadReplicatedUnitModels(matchState, deadline)
+		modelPreloadDone = true
+	end)
+
 	local earlyUnitIds = collectEarlyMatchUnitIds(areaId :: number)
 	UnitAnimationUtil.preloadCombatAnimations(earlyUnitIds, remainingTimeout(deadline))
 	PlayerDataController.waitFor(math.min(2, remainingTimeout(deadline)))
 	UnitAnimationUtil.preloadCombatAnimations(collectDeckAndSpawnedUnitIds(earlyUnitIds), remainingTimeout(deadline))
 	UnitAnimationUtil.preloadAnimationIds(collectSpawnedCombatAnimationIds(), remainingTimeout(deadline))
+
+	while not modelPreloadDone and os.clock() < deadline do
+		task.wait()
+	end
+
 	signalAnimationPreloadReady(matchState)
 
 	task.spawn(function()

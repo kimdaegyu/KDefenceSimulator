@@ -7,6 +7,7 @@
 local Shared = script.Parent.Parent
 local CommonUtil = require(Shared:WaitForChild("Util"):WaitForChild("CommonUtil"))
 local DataLoader = require(Shared:WaitForChild("DataLoader"))
+local Enums = require(Shared:WaitForChild("Enums"))
 local Localization = require(Shared:WaitForChild("Localization"))
 
 export type GradeStats = {
@@ -15,6 +16,8 @@ export type GradeStats = {
 	Color: Color3,
 	MinLevel: number,
 	MaxLevel: number,
+	-- 등급별 속성 강도. 퍼센트 계열은 20 = 20%. Lightning 은 초, Earth 는 studs.
+	ElementValues: { [Enums.ElementType]: number },
 }
 
 local GradeData = {}
@@ -31,6 +34,7 @@ local function buildGrades()
 			Color = CommonUtil.hexToColor3(grade.ColorHex),
 			MinLevel = grade.MinLevel,
 			MaxLevel = grade.MaxLevel,
+			ElementValues = grade.ElementValues,
 		}
 	end
 end
@@ -39,6 +43,19 @@ buildGrades()
 
 function GradeData.getGrade(gradeId: string): GradeStats?
 	return GradeData.Grades[gradeId]
+end
+
+function GradeData.getElementValue(gradeId: string, element: Enums.ElementType): number
+	if element == Enums.ElementTypes.None then
+		return 0
+	end
+
+	local grade = GradeData.Grades[gradeId]
+	if grade == nil then
+		return 0
+	end
+
+	return grade.ElementValues[element] or 0
 end
 
 function GradeData.getGradeByLevel(level: number): GradeStats?

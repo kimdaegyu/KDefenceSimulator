@@ -2,6 +2,7 @@
 --[[
 	CostManager
 	역할: 유저별 CurrentEnergy 관리. 시작 에너지 설정, Phase 중 재생, 유닛 소환 비용 차감.
+	      전투 중 최대 에너지 증가도 같은 에너지 상태에서 처리합니다.
 	      자동 충전은 Phase 시작 시 켜지고, 해당 Phase Red MainTower 파괴 시 일시 중지됩니다.
 ]]
 
@@ -9,15 +10,22 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Data = Shared:WaitForChild("Data")
 local Constants = require(Shared:WaitForChild("Constants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local EnergyUpgradeData = require(Data:WaitForChild("EnergyUpgradeData"))
 
 local MATCH_STATE_NAME = "MatchState"
+local ENERGY_REMOTE_FOLDER_NAME = "EnergyRemotes"
+local REQUEST_ENERGY_MAX_UPGRADE_REMOTE_NAME = "RequestEnergyMaxUpgrade"
 local REGEN_POLL_SECONDS = 0.1
 
 local CostManager = {}
 
 local playerEnergy: { [Player]: number } = {}
+local playerMaxEnergy: { [Player]: number } = {}
+local playerUpgradeLevel: { [Player]: number } = {}
+local upgradeBusy: { [Player]: boolean } = {}
 local regenThread: thread? = nil
 local isRunning = false
 local isMatchActive = false
@@ -42,12 +50,28 @@ local function publishRegenState()
 	matchState:SetAttribute("EnergyGetSec", energyGetSec)
 end
 
-local function clampEnergy(amount: number): number
-	return math.clamp(amount, Constants.Energy.Min, Constants.Energy.Max)
+local function getPlayerMaxEnergy(player: Player): number
+	return playerMaxEnergy[player] or EnergyUpgradeData.BaseMaxEnergy
+end
+
+local function clampEnergy(player: Player, amount: number): number
+	return math.clamp(amount, Constants.Energy.Min, getPlayerMaxEnergy(player))
+end
+
+local function publishUpgradeState(player: Player)
+	player:SetAttribute("MaxEnergy", getPlayerMaxEnergy(player))
+	player:SetAttribute("EnergyUpgradeLevel", playerUpgradeLevel[player] or 0)
+end
+
+local function resetUpgradeState(player: Player)
+	playerUpgradeLevel[player] = 0
+	playerMaxEnergy[player] = EnergyUpgradeData.getMaxEnergy(0)
+	upgradeBusy[player] = false
+	publishUpgradeState(player)
 end
 
 local function setPlayerEnergy(player: Player, amount: number)
-	local clampedEnergy = clampEnergy(amount)
+	local clampedEnergy = clampEnergy(player, amount)
 	playerEnergy[player] = clampedEnergy
 	player:SetAttribute("CurrentEnergy", clampedEnergy)
 end
@@ -73,12 +97,51 @@ function CostManager.addEnergy(player: Player, amount: number)
 	setPlayerEnergy(player, CostManager.getCurrentEnergy(player) + amount)
 end
 
+function CostManager.tryUpgradeMaxEnergy(player: Player): boolean
+	if not isMatchActive or player.Parent == nil then
+		return false
+	end
+
+	if upgradeBusy[player] == true then
+		return false
+	end
+
+	upgradeBusy[player] = true
+
+	local level = playerUpgradeLevel[player]
+	if level == nil then
+		upgradeBusy[player] = false
+		return false
+	end
+
+	local offer = EnergyUpgradeData.getOffer(level)
+	if offer == nil or getPlayerMaxEnergy(player) ~= offer.MaxEnergy then
+		upgradeBusy[player] = false
+		return false
+	end
+
+	if not CostManager.trySpend(player, offer.Cost) then
+		upgradeBusy[player] = false
+		return false
+	end
+
+	playerUpgradeLevel[player] = level + 1
+	playerMaxEnergy[player] = offer.NextMaxEnergy
+	publishUpgradeState(player)
+	upgradeBusy[player] = false
+	return true
+end
+
 function CostManager.initPlayer(player: Player)
+	resetUpgradeState(player)
 	setPlayerEnergy(player, IngameConstants.Energy.Starting)
 end
 
 function CostManager.cleanupPlayer(player: Player)
 	playerEnergy[player] = nil
+	playerMaxEnergy[player] = nil
+	playerUpgradeLevel[player] = nil
+	upgradeBusy[player] = nil
 end
 
 function CostManager.setRegen(active: boolean, intervalSeconds: number?)
@@ -92,6 +155,11 @@ end
 function CostManager.startMatch()
 	isMatchActive = true
 	matchStartClock = os.clock()
+
+	for player in playerEnergy do
+		resetUpgradeState(player)
+		setPlayerEnergy(player, CostManager.getCurrentEnergy(player))
+	end
 end
 
 function CostManager.stopMatch()
@@ -152,8 +220,37 @@ end
 
 local connectionsBound = false
 
+local function ensureEnergyRemoteFolder(): Folder
+	local existing = ReplicatedStorage:FindFirstChild(ENERGY_REMOTE_FOLDER_NAME)
+	if existing ~= nil and existing:IsA("Folder") then
+		return existing
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = ENERGY_REMOTE_FOLDER_NAME
+	folder.Parent = ReplicatedStorage
+	return folder
+end
+
+local function ensureRequestEnergyMaxUpgradeRemote(): RemoteEvent
+	local folder = ensureEnergyRemoteFolder()
+	local existing = folder:FindFirstChild(REQUEST_ENERGY_MAX_UPGRADE_REMOTE_NAME)
+	if existing ~= nil then
+		assert(existing:IsA("RemoteEvent"), `{REQUEST_ENERGY_MAX_UPGRADE_REMOTE_NAME} must be a RemoteEvent`)
+		return existing
+	end
+
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = REQUEST_ENERGY_MAX_UPGRADE_REMOTE_NAME
+	remote.Parent = folder
+	return remote
+end
+
 function CostManager.init()
 	table.clear(playerEnergy)
+	table.clear(playerMaxEnergy)
+	table.clear(playerUpgradeLevel)
+	table.clear(upgradeBusy)
 	isMatchActive = false
 	isRegenActive = false
 	energyGetSec = 1
@@ -169,6 +266,11 @@ function CostManager.init()
 
 		Players.PlayerRemoving:Connect(function(player)
 			CostManager.cleanupPlayer(player)
+		end)
+
+		local requestUpgrade = ensureRequestEnergyMaxUpgradeRemote()
+		requestUpgrade.OnServerEvent:Connect(function(player: Player)
+			CostManager.tryUpgradeMaxEnergy(player)
 		end)
 	end
 

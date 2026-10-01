@@ -44,6 +44,8 @@ local STATE_ANIMATION_ATTRIBUTES: { [Enums.UnitState]: string } = {
 
 local failedAnimationIds: { [number]: boolean } = {}
 local loadingModels: { [Model]: boolean } = {}
+local playGeneration: { [Model]: number } = {}
+local desiredState: { [Model]: Enums.UnitState } = {}
 local preloadedAnimationIds: { [number]: boolean } = {}
 local lastAttackSwing: { [Model]: number } = {}
 local attackHoldActive: { [Model]: boolean } = {}
@@ -51,29 +53,30 @@ local TRACK_READY_TIMEOUT_SECONDS = 1.5
 local COMBAT_ANIMATION_ATTRIBUTES = { "Anim_Walk", "Anim_Attack" }
 local DEFAULT_ATTACK_DURATION = 0.7
 
+local animationAssets: { [number]: Animation } = {}
+local nextEnsureAt: { [Model]: number } = {}
+local ENSURE_RETRY_SECONDS = 0.25
+
 local function getAnimator(unitModel: Model): Animator?
 	local humanoid = unitModel:FindFirstChildOfClass("Humanoid")
 	if humanoid == nil then
 		return nil
 	end
 
-	local animators: { Animator } = {}
-	for _, child in humanoid:GetChildren() do
-		if child:IsA("Animator") then
-			table.insert(animators, child)
-		end
+	return humanoid:FindFirstChildOfClass("Animator")
+end
+
+local function getAnimationAsset(animationId: number): Animation
+	local cached = animationAssets[animationId]
+	if cached ~= nil then
+		return cached
 	end
 
-	if #animators > 0 then
-		for i = 2, #animators do
-			animators[i]:Destroy()
-		end
-		return animators[1]
-	end
-
-	local animator = Instance.new("Animator")
-	animator.Parent = humanoid
-	return animator
+	local animation = Instance.new("Animation")
+	animation.Name = `UnitAnim_{animationId}`
+	animation.AnimationId = `rbxassetid://{animationId}`
+	animationAssets[animationId] = animation
+	return animation
 end
 
 local function getWalkAnimSpeed(unitModel: Model): number
@@ -210,6 +213,28 @@ function UnitAnimationUtil.preloadAnimationIds(animationIds: { number }, timeout
 	return completed
 end
 
+function UnitAnimationUtil.preloadInstances(instances: { Instance }, timeoutSeconds: number?): boolean
+	if #instances == 0 then
+		return true
+	end
+
+	local completed = false
+	task.spawn(function()
+		pcall(function()
+			ContentProvider:PreloadAsync(instances)
+		end)
+		completed = true
+	end)
+
+	local timeout = timeoutSeconds or 8
+	local deadline = os.clock() + math.max(0.1, timeout)
+	while not completed and os.clock() < deadline do
+		task.wait()
+	end
+
+	return completed
+end
+
 function UnitAnimationUtil.preloadCombatAnimations(unitIds: { number }, timeoutSeconds: number?): boolean
 	return UnitAnimationUtil.preloadAnimationIds(
 		UnitAnimationUtil.collectCombatAnimationIds(unitIds),
@@ -306,7 +331,9 @@ end
 
 function UnitAnimationUtil.stopUnitAnimation(unitModel: Model)
 	restorePistolPose(unitModel)
-	loadingModels[unitModel] = nil
+	playGeneration[unitModel] = (playGeneration[unitModel] or 0) + 1
+	desiredState[unitModel] = nil
+	nextEnsureAt[unitModel] = nil
 	attackHoldActive[unitModel] = nil
 	lastAttackSwing[unitModel] = nil
 
@@ -328,43 +355,37 @@ local function stopActiveTrackOnly(unitModel: Model)
 end
 
 local function loadAnimationTrack(unitModel: Model, animationId: number, attributeName: string): AnimationTrack?
-	if loadingModels[unitModel] then
-		return nil
-	end
-
 	local animator = getAnimator(unitModel)
 	if animator == nil then
 		return nil
 	end
 
-	loadingModels[unitModel] = true
-	local animation = Instance.new("Animation")
-	animation.AnimationId = `rbxassetid://{animationId}`
-
+	local animation = getAnimationAsset(animationId)
 	local success, loadedTrack = pcall(function()
 		return animator:LoadAnimation(animation)
 	end)
 
 	if not success then
-		animation:Destroy()
-		loadingModels[unitModel] = nil
-		failedAnimationIds[animationId] = true
 		warn(`[UnitAnimationUtil] Failed to load '{attributeName}' for '{unitModel.Name}'.`)
 		return nil
 	end
 
 	local track = loadedTrack :: AnimationTrack
-	waitForTrackLength(track, TRACK_READY_TIMEOUT_SECONDS)
-	animation:Destroy()
-	loadingModels[unitModel] = nil
+	local loaded = waitForTrackLength(track, TRACK_READY_TIMEOUT_SECONDS)
 
-	if unitModel.Parent == nil then
-		track:Stop()
+	if unitModel.Parent == nil or not loaded then
+		track:Stop(0)
+		track:Destroy()
 		return nil
 	end
 
 	preloadedAnimationIds[animationId] = true
 	return track
+end
+
+local function discardTrack(track: AnimationTrack)
+	track:Stop(0)
+	track:Destroy()
 end
 
 local function playAttackHoldIdle(unitModel: Model, swing: number): AnimationTrack?
@@ -388,8 +409,15 @@ local function playAttackHoldIdle(unitModel: Model, swing: number): AnimationTra
 		return currentTrack
 	end
 
-	stopActiveTrackOnly(unitModel)
+	if loadingModels[unitModel] then
+		return activeTracks[unitModel]
+	end
+
+	local generation = (playGeneration[unitModel] or 0) + 1
+	playGeneration[unitModel] = generation
+	loadingModels[unitModel] = true
 	local track = loadAnimationTrack(unitModel, animationId, "Anim_Idle")
+	loadingModels[unitModel] = nil
 	if track == nil then
 		attackHoldActive[unitModel] = true
 		lastAttackSwing[unitModel] = swing
@@ -397,6 +425,21 @@ local function playAttackHoldIdle(unitModel: Model, swing: number): AnimationTra
 		return nil
 	end
 
+	if
+		playGeneration[unitModel] ~= generation
+		or desiredState[unitModel] ~= Enums.UnitState.Attacking
+		or unitModel:GetAttribute("UnitState") ~= Enums.UnitState.Attacking
+		or getAttackSwing(unitModel) ~= swing
+	then
+		discardTrack(track)
+		local latest = desiredState[unitModel]
+		if latest ~= nil and latest ~= Enums.UnitState.Attacking and unitModel.Parent ~= nil then
+			return UnitAnimationUtil.playStateAnimation(unitModel, latest)
+		end
+		return nil
+	end
+
+	stopActiveTrackOnly(unitModel)
 	track.Looped = true
 	track.Priority = Enum.AnimationPriority.Idle
 	track:Play()
@@ -407,69 +450,65 @@ local function playAttackHoldIdle(unitModel: Model, swing: number): AnimationTra
 	return track
 end
 
-function UnitAnimationUtil.isPlaying(unitModel: Model): boolean
-	if attackHoldActive[unitModel] then
-		local holdTrack = activeTracks[unitModel]
-		if holdTrack == nil then
-			return true
-		end
-		return holdTrack.IsPlaying
+local function trackIsVisible(track: AnimationTrack?): boolean
+	if track == nil then
+		return false
 	end
 
-	local track = activeTracks[unitModel]
-	return track ~= nil and track.IsPlaying
+	local ok, visible = pcall(function()
+		return track.IsPlaying and track.Length > 0
+	end)
+	return ok and visible == true
+end
+
+function UnitAnimationUtil.isPlaying(unitModel: Model): boolean
+	return trackIsVisible(activeTracks[unitModel])
+end
+
+function UnitAnimationUtil.ensureStateAnimation(unitModel: Model, unitState: Enums.UnitState)
+	desiredState[unitModel] = unitState
+	if unitState ~= "Attacking" then
+		attackHoldActive[unitModel] = false
+	end
+	if loadingModels[unitModel] or unitModel.Parent == nil then
+		return
+	end
+
+	local playingMatches = activeTrackStates[unitModel] == unitState and UnitAnimationUtil.isPlaying(unitModel)
+	if playingMatches then
+		if unitState ~= "Attacking" or lastAttackSwing[unitModel] == getAttackSwing(unitModel) then
+			return
+		end
+	end
+
+	-- 같은 상태를 다시 시도할 때만 간격을 둡니다. Idle→Walk, Walk→Attack 은 바로 바꿉니다.
+	local now = os.clock()
+	if playingMatches == false and activeTrackStates[unitModel] == unitState and now < (nextEnsureAt[unitModel] or 0) then
+		return
+	end
+	nextEnsureAt[unitModel] = now + ENSURE_RETRY_SECONDS
+
+	task.spawn(function()
+		if unitModel.Parent == nil or desiredState[unitModel] ~= unitState then
+			return
+		end
+		UnitAnimationUtil.playStateAnimation(unitModel, unitState)
+	end)
 end
 
 function UnitAnimationUtil.getActiveState(unitModel: Model): Enums.UnitState?
 	return activeTrackStates[unitModel]
 end
 
-function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: Enums.UnitState): AnimationTrack?
-	local attributeName = STATE_ANIMATION_ATTRIBUTES[unitState]
-	if attributeName == nil then
-		return nil
-	end
-
-	local animationId = unitModel:GetAttribute(attributeName)
-	if typeof(animationId) ~= "number" or animationId <= 0 or failedAnimationIds[animationId] then
-		return nil
-	end
-
-	local currentTrack = activeTracks[unitModel]
-	local currentState = activeTrackStates[unitModel]
-	if unitState == "Attacking" then
-		local swing = getAttackSwing(unitModel)
-		if attackHoldActive[unitModel] and lastAttackSwing[unitModel] == swing then
-			return playAttackHoldIdle(unitModel, swing)
-		end
-		if
-			currentTrack ~= nil
-			and currentTrack.IsPlaying
-			and currentState == "Attacking"
-			and lastAttackSwing[unitModel] == swing
-			and not attackHoldActive[unitModel]
-		then
-			applyAttackAnimSpeed(currentTrack, unitModel)
-			return currentTrack
-		end
-	elseif currentTrack ~= nil and currentTrack.IsPlaying and currentState == unitState then
-		-- 같은 Looped 상태(Moving, Idle)이고 이미 재생 중이면 불필요한 재로드를 방지합니다.
-		if unitState == "Moving" then
-			applyWalkAnimSpeed(currentTrack, unitModel)
-		end
-		return currentTrack
-	end
-
-	UnitAnimationUtil.stopUnitAnimation(unitModel)
-	local track = loadAnimationTrack(unitModel, animationId, attributeName)
-	if track == nil then
-		return nil
-	end
-
+local function playLoadedTrack(unitModel: Model, unitState: Enums.UnitState, track: AnimationTrack)
+	stopActiveTrackOnly(unitModel)
 	-- 공격 클립은 한 번만 재생하고, 창이 끝나면 Idle 대기로 전환합니다.
 	-- Lunge 계열 클립을 반복시키면 마지막 키프레임 비중이 커져 고정 포즈처럼 보입니다.
 	track.Looped = unitState ~= "Dead" and unitState ~= "Attacking"
-	track.Priority = if unitState == "Attacking" then Enum.AnimationPriority.Action4 else Enum.AnimationPriority.Idle
+	track.Priority = if unitState == "Attacking"
+		then Enum.AnimationPriority.Action4
+		elseif unitState == "Moving" then Enum.AnimationPriority.Movement
+		else Enum.AnimationPriority.Idle
 
 	-- Play() 기본 speed=1 이라, 배율은 재생 시작 후에 적용합니다.
 	local startSpeed = if unitState == "Moving" then getWalkAnimSpeed(unitModel) else 1
@@ -499,8 +538,91 @@ function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: Enums
 			playAttackHoldIdle(unitModel, swing)
 		end)
 	end
+end
 
-	return track
+function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: Enums.UnitState): AnimationTrack?
+	desiredState[unitModel] = unitState
+	-- 클립 길이 대기로 양보하는 동안 들어온 상태는 로드가 끝난 뒤 최신 값만 재생합니다.
+	if loadingModels[unitModel] then
+		return activeTracks[unitModel]
+	end
+
+	while unitModel.Parent ~= nil do
+		local requested = desiredState[unitModel]
+		if requested == nil then
+			return nil
+		end
+
+		local attributeName = STATE_ANIMATION_ATTRIBUTES[requested]
+		if attributeName == nil then
+			return nil
+		end
+
+		local animationId = unitModel:GetAttribute(attributeName)
+		if typeof(animationId) ~= "number" or animationId <= 0 or failedAnimationIds[animationId] then
+			return nil
+		end
+
+		local currentTrack = activeTracks[unitModel]
+		local currentState = activeTrackStates[unitModel]
+		if requested == "Attacking" then
+			local swing = getAttackSwing(unitModel)
+			-- 이전 공격의 대기 Idle 은 그 공격이 끝난 뒤에만 유지합니다. 이동 후 새 공격은 클립을 다시 재생합니다.
+			if
+				attackHoldActive[unitModel]
+				and lastAttackSwing[unitModel] == swing
+				and activeTrackStates[unitModel] == "Attacking"
+			then
+				return playAttackHoldIdle(unitModel, swing)
+			end
+			attackHoldActive[unitModel] = false
+			if
+				currentTrack ~= nil
+				and currentTrack.IsPlaying
+				and currentState == "Attacking"
+				and lastAttackSwing[unitModel] == swing
+				and not attackHoldActive[unitModel]
+			then
+				applyAttackAnimSpeed(currentTrack, unitModel)
+				return currentTrack
+			end
+		elseif currentTrack ~= nil and currentTrack.IsPlaying and currentState == requested then
+			-- 같은 Looped 상태(Moving, Idle)이고 이미 재생 중이면 불필요한 재로드를 방지합니다.
+			if requested == "Moving" then
+				applyWalkAnimSpeed(currentTrack, unitModel)
+			end
+			return currentTrack
+		end
+
+		if activeTrackStates[unitModel] ~= requested then
+			-- 로드를 기다리는 동안 이전 Idle 이 이동을 가리지 않게 먼저 멈춥니다.
+			stopActiveTrackOnly(unitModel)
+			activeTrackStates[unitModel] = nil
+		end
+
+		local generation = (playGeneration[unitModel] or 0) + 1
+		playGeneration[unitModel] = generation
+		loadingModels[unitModel] = true
+		local track = loadAnimationTrack(unitModel, animationId, attributeName)
+		loadingModels[unitModel] = nil
+
+		if track == nil then
+			return nil
+		end
+
+		if playGeneration[unitModel] ~= generation or desiredState[unitModel] ~= requested or unitModel.Parent == nil then
+			discardTrack(track)
+			if desiredState[unitModel] == nil or desiredState[unitModel] == requested or unitModel.Parent == nil then
+				return nil
+			end
+			continue
+		end
+
+		playLoadedTrack(unitModel, requested, track)
+		return track
+	end
+
+	return nil
 end
 
 function UnitAnimationUtil.playIdleAnimation(unitModel: Model): AnimationTrack?

@@ -2,8 +2,8 @@
 --[[
 	HudBuilder (Client)
 	역할: 랜드스케이프 전투 HUD 를 코드로 생성합니다.
-	      레이아웃은 Clash Royale 전투 화면을 참고하되, 모바일·PC 가로 화면에 맞춰
-	      Scale + UISizeConstraint 로 4:3 ~ 22:9 비율을 소화합니다.
+	      하단 덱 트레이의 픽셀 규격은 1920x1080(window) 화면을 기준으로 하고,
+	      다른 해상도에서는 그 비율을 유지한 채 맞춥니다.
 	      덱 트레이는 하단 중앙에 배경/테두리 없이 올려 전장 시야를 가리지 않습니다.
 ]]
 
@@ -13,8 +13,10 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
+local DesignViewport = require(Shared:WaitForChild("Util"):WaitForChild("DesignViewport"))
 local UnitPortraitUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitPortraitUtil"))
 local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitTemplateUtil"))
+local SummonFeedbackData = require(Shared:WaitForChild("Data"):WaitForChild("SummonFeedbackData"))
 
 local CARD_SLOT_COUNT = 4
 local CARD_ASPECT_RATIO = 1
@@ -54,9 +56,55 @@ local ENERGY_HEIGHT_MULTIPLIER = 0.2
 local CARD_IDLE_STROKE_TRANSPARENCY = 0.35
 local CARD_SELECTED_STROKE_TRANSPARENCY = 0.05
 local CARD_SLOT_SIZE_SCALE = 0.64
+local ENERGY_UPGRADE_SIZE_SCALE = 0.8
 local NEXT_CAPTION_OVERLAP_PX = 3
 local MAX_LABEL_UP_OFFSET_PX = 2
 local NEXT_SPACER_EXTRA_PX = 12
+local ENERGY_LABEL_MIN_WIDTH = 56
+local ENERGY_CURRENT_INSET_PX = 4
+local ENERGY_OVERLAY_PAD_PX = 8
+local COST_STROKE_THICKNESS = 1.4
+local ENERGY_OUTLINE_THICKNESS = 1
+local ROOT_PAD_LEFT = UDim.new(0.02, 10)
+local ROOT_PAD_BOTTOM = UDim.new(0.015, 8)
+
+type DesignTrayLayout = {
+	cardSize: number,
+	nextSize: number,
+	energyWidth: number,
+	energyHeight: number,
+	energyLabelWidth: number,
+	leftPad: number,
+	bottomPad: number,
+}
+
+local function computeDesignTrayLayout(): DesignTrayLayout
+	local viewport = DesignViewport.Size
+	local cardsHeight = CARD_AREA_HEIGHT_SCALE * viewport.Y
+	local cardSize = math.floor(cardsHeight * CARD_SLOT_SIZE_SCALE)
+	local cardsWidth = cardSize * CARD_SLOT_COUNT + CARD_SLOT_GAP_PX * (CARD_SLOT_COUNT - 1)
+	local nextSize = math.floor(cardsHeight * NEXT_AREA_SCALE * CARD_SLOT_SIZE_SCALE)
+	local spacerWidth = nextSize + NEXT_SPACER_EXTRA_PX
+	local previousCardsWidth = CARD_AREA_WIDTH_SCALE * viewport.X
+	local previousNextWidth = NEXT_COL_WIDTH_SCALE * viewport.X
+	local previousContentWidth = previousNextWidth + TRAY_GAP_PX + previousCardsWidth
+	local previousDeckWidth = previousNextWidth * NEXT_AREA_SCALE + TRAY_GAP_PX + previousCardsWidth
+	local previousEnergyWidth = math.min(previousContentWidth * ENERGY_WIDTH_SCALE, previousDeckWidth)
+	local energyWidth = previousEnergyWidth * ENERGY_WIDTH_MULTIPLIER
+	local energyHeight = ENERGY_ROW_HEIGHT_SCALE * viewport.Y * ENERGY_HEIGHT_MULTIPLIER
+	local cardRowWidth = spacerWidth + TRAY_GAP_PX + cardsWidth
+	local energyLabelWidth = math.max(energyWidth - cardRowWidth - TRAY_GAP_PX, ENERGY_LABEL_MIN_WIDTH)
+
+	return {
+		cardSize = cardSize,
+		nextSize = nextSize,
+		energyWidth = energyWidth,
+		energyHeight = energyHeight,
+		energyLabelWidth = energyLabelWidth,
+		leftPad = ROOT_PAD_LEFT.Scale * viewport.X + ROOT_PAD_LEFT.Offset,
+		bottomPad = ROOT_PAD_BOTTOM.Scale * viewport.Y + ROOT_PAD_BOTTOM.Offset,
+	}
+end
 
 local COLOR = ColorConstants.Hud
 
@@ -93,6 +141,17 @@ export type BattleHud = {
 	setDeckCardsVisible: (boolean) -> (),
 	onCardActivated: ((index: number) -> ()) -> (),
 	onCardPressed: ((index: number, input: InputObject) -> ()) -> (),
+	setEnergyUpgrade: (cost: number, affordable: boolean) -> (),
+	hideEnergyUpgrade: () -> (),
+	dismissEnergyUpgrade: () -> (),
+	pulseEnergy: () -> (),
+	pulseEnergyLabel: () -> (),
+	pulseSummonCard: (index: number) -> (),
+	pulseUpgradeButton: () -> (),
+	setSlotSummonable: (index: number, summonable: boolean) -> (),
+	playSummonMove: (unitId: number, level: number, slotIndex: number, duration: number, onComplete: () -> ()) -> (),
+	cancelSummonMoves: () -> (),
+	onEnergyUpgradeActivated: (callback: () -> ()) -> (),
 	showKickoffOverlay: () -> (),
 	playKickoffCue: (kind: "Ready" | "Go", text: string) -> (),
 	hideKickoff: () -> (),
@@ -366,7 +425,8 @@ local function createEnergyCurrentColumn(parent: Instance): (Frame, TextLabel)
 	currentLabel.TextStrokeTransparency = 0.15
 	currentLabel.TextXAlignment = Enum.TextXAlignment.Left
 	currentLabel.TextYAlignment = Enum.TextYAlignment.Bottom
-	applyTextSize(currentLabel, 24, 48)
+	currentLabel.TextScaled = false
+	currentLabel.TextSize = 48
 
 	return column, currentLabel
 end
@@ -494,9 +554,19 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	root.Size = UDim2.fromScale(1, 1)
 	root.Parent = screenGui
 
+	local moveLayer = Instance.new("Frame")
+	moveLayer.Name = "SummonMoveLayer"
+	moveLayer.BackgroundTransparency = 1
+	moveLayer.BorderSizePixel = 0
+	moveLayer.Size = UDim2.fromScale(1, 1)
+	moveLayer.ClipsDescendants = false
+	moveLayer.ZIndex = 35
+	moveLayer.Active = false
+	moveLayer.Parent = screenGui
+
 	local safePadding = Instance.new("UIPadding")
-	safePadding.PaddingBottom = UDim.new(0.015, 8)
-	safePadding.PaddingLeft = UDim.new(0.02, 10)
+	safePadding.PaddingBottom = ROOT_PAD_BOTTOM
+	safePadding.PaddingLeft = ROOT_PAD_LEFT
 	safePadding.Parent = root
 
 	local timerChip = createTopChip(
@@ -574,6 +644,35 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local energyValues, energyCurrentLabel = createEnergyCurrentColumn(deckRow)
 
+	local upgradeWidgets = createCard("EnergyUpgradeButton", energyValues, false)
+	local upgradeButton = upgradeWidgets.Button
+	upgradeButton.AnchorPoint = Vector2.new(1, 1)
+	upgradeButton.Position = UDim2.new(0, -CARD_SLOT_GAP_PX, 1, 0)
+	upgradeButton.Active = false
+	upgradeButton.Visible = false
+	upgradeButton.AutoButtonColor = false
+	upgradeButton.BackgroundTransparency = 1
+	upgradeButton.ImageTransparency = 1
+	upgradeButton.ZIndex = 4
+	upgradeWidgets.EmptyLabel.Visible = false
+	upgradeWidgets.CostBadge.Visible = false
+	upgradeWidgets.Portrait.Visible = false
+	local upgradeSelection = upgradeButton:FindFirstChild("SelectionStroke")
+	if upgradeSelection ~= nil and upgradeSelection:IsA("UIStroke") then
+		upgradeSelection.Enabled = false
+	end
+
+	local upgradeScale = Instance.new("UIScale")
+	upgradeScale.Parent = upgradeButton
+
+	local upgradeCard = if unitTemplate ~= nil
+		then UnitTemplateUtil.createItemCostCard(upgradeButton, unitTemplate, UnitTemplateUtil.ITEM_ID_ENERGY, 0, {
+			FillParent = true,
+			Active = false,
+			ShowLevel = false,
+		})
+		else nil
+
 	local nextSpacer = Instance.new("Frame")
 	nextSpacer.Name = "NextSpacer"
 	nextSpacer.BackgroundTransparency = 1
@@ -610,13 +709,22 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	cardsLayout.Parent = cardsColumn
 
 	local cards: { CardWidgets } = {}
+	local cardScales: { UIScale } = {}
 	for index = 1, CARD_SLOT_COUNT do
 		local card = createCard(`Card_{index}`, cardsColumn, false)
 		card.Button.LayoutOrder = index
+		local cardScale = Instance.new("UIScale")
+		cardScale.Parent = card.Button
+		cardScales[index] = cardScale
 		table.insert(cards, card)
 	end
 
 	local energySection, energyRow, energyFill, energyChargeFill, energyMaxLabel = createEnergyBar(tray)
+
+	local energyValueScale = Instance.new("UIScale")
+	energyValueScale.Parent = energyCurrentLabel
+	local energySectionScale = Instance.new("UIScale")
+	energySectionScale.Parent = energySection
 	local energyMaxCaption = ""
 	local displayedMaxEnergy = ENERGY_SEGMENT_COUNT
 	local displayedOwnedEnergy = 0
@@ -836,31 +944,117 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		return Vector2.new(1280, 720)
 	end
 
+	local layoutScale = 1
+	local refreshSelection: () -> () = function() end
+
+	local function setTextBounds(label: TextLabel, minSize: number, maxSize: number)
+		local constraint = label:FindFirstChildOfClass("UITextSizeConstraint")
+		if constraint == nil then
+			return
+		end
+
+		if DesignViewport.isReferenceScale(layoutScale) then
+			constraint.MinTextSize = minSize
+			constraint.MaxTextSize = maxSize
+			return
+		end
+
+		local minScaled = math.max(1, math.floor(minSize * layoutScale + 0.5))
+		local maxScaled = math.max(minScaled, math.floor(maxSize * layoutScale + 0.5))
+		constraint.MinTextSize = minScaled
+		constraint.MaxTextSize = maxScaled
+	end
+
+	local function setDesignStroke(parent: Instance, designThickness: number)
+		local stroke = parent:FindFirstChildOfClass("UIStroke")
+		if stroke ~= nil then
+			stroke.Thickness = designThickness * layoutScale
+		end
+	end
+
 	-- 카드·Next 는 정사각형(기준 대비 64%)이며, 슬롯 하단과 에너지 게이지 사이는 5px 입니다.
+	-- 픽셀 값은 1920x1080 에서 계산한 뒤, 짧은 축 비율로만 줄이거나 늘립니다.
 	local function layoutTray()
 		local viewport = getViewportSize()
-		local cardsHeight = CARD_AREA_HEIGHT_SCALE * viewport.Y
-		local cardSize = math.floor(cardsHeight * CARD_SLOT_SIZE_SCALE)
-		local cardsWidth = cardSize * CARD_SLOT_COUNT + CARD_SLOT_GAP_PX * (CARD_SLOT_COUNT - 1)
-		local nextSize = math.floor(cardsHeight * NEXT_AREA_SCALE * CARD_SLOT_SIZE_SCALE)
-		local spacerWidth = nextSize + NEXT_SPACER_EXTRA_PX
+		layoutScale = DesignViewport.getScale(viewport)
+
+		local function sx(pixels: number): number
+			if DesignViewport.isReferenceScale(layoutScale) then
+				return pixels
+			end
+
+			return math.floor(pixels * layoutScale + 0.5)
+		end
+
+		local design = computeDesignTrayLayout()
+		local cardSize = math.max(1, sx(design.cardSize))
+		local nextSize = math.max(1, sx(design.nextSize))
+		local cardGap = math.max(0, sx(CARD_SLOT_GAP_PX))
+		local trayGap = math.max(0, sx(TRAY_GAP_PX))
+		local energyGap = math.max(0, sx(DECK_ENERGY_GAP_PX))
+		local spacerExtra = math.max(0, sx(NEXT_SPACER_EXTRA_PX))
+		local cardsWidth = cardSize * CARD_SLOT_COUNT + cardGap * (CARD_SLOT_COUNT - 1)
+		local spacerWidth = nextSize + spacerExtra
 		local deckRowHeight = cardSize
-		local previousCardsWidth = CARD_AREA_WIDTH_SCALE * viewport.X
-		local previousNextWidth = NEXT_COL_WIDTH_SCALE * viewport.X
-		local previousContentWidth = previousNextWidth + TRAY_GAP_PX + previousCardsWidth
-		local previousDeckWidth = previousNextWidth * NEXT_AREA_SCALE + TRAY_GAP_PX + previousCardsWidth
-		local previousEnergyWidth = math.min(previousContentWidth * ENERGY_WIDTH_SCALE, previousDeckWidth)
-		local energyWidth = previousEnergyWidth * ENERGY_WIDTH_MULTIPLIER
-		local energyHeight = ENERGY_ROW_HEIGHT_SCALE * viewport.Y * ENERGY_HEIGHT_MULTIPLIER
-		local cardRowWidth = spacerWidth + TRAY_GAP_PX + cardsWidth
-		local energyLabelWidth = math.max(energyWidth - cardRowWidth - TRAY_GAP_PX, 56)
-		local deckWidth = energyLabelWidth + TRAY_GAP_PX + cardRowWidth
+		local energyWidth = math.max(1, sx(design.energyWidth))
+		local energyHeight = math.max(1, sx(design.energyHeight))
+		local energyLabelWidth = math.max(1, sx(design.energyLabelWidth))
+		local cardRowWidth = spacerWidth + trayGap + cardsWidth
+		local deckWidth = energyLabelWidth + trayGap + cardRowWidth
 		local trayWidth = math.max(deckWidth, energyWidth)
-		local leftPad = safePadding.PaddingLeft.Scale * viewport.X + safePadding.PaddingLeft.Offset
+		local leftPad = sx(design.leftPad)
+		local bottomPad = sx(design.bottomPad)
+		local currentInset = sx(ENERGY_CURRENT_INSET_PX)
+
+		if DesignViewport.isReferenceScale(layoutScale) then
+			safePadding.PaddingLeft = ROOT_PAD_LEFT
+			safePadding.PaddingBottom = ROOT_PAD_BOTTOM
+		else
+			safePadding.PaddingLeft = UDim.new(0, leftPad)
+			safePadding.PaddingBottom = UDim.new(0, bottomPad)
+		end
+
+		trayLayout.Padding = UDim.new(0, energyGap)
+		deckLayout.Padding = UDim.new(0, trayGap)
+		cardsLayout.Padding = UDim.new(0, cardGap)
 
 		nextCard.Button.Size = UDim2.fromOffset(nextSize, nextSize)
+		setDesignStroke(nextCard.CostBadge, COST_STROKE_THICKNESS)
+		setTextBounds(nextCard.CostLabel, 10, 22)
+		setTextBounds(nextCard.EmptyLabel, 10, 18)
 		for _, card in cards do
 			card.Button.Size = UDim2.fromOffset(cardSize, cardSize)
+			setDesignStroke(card.CostBadge, COST_STROKE_THICKNESS)
+			setTextBounds(card.CostLabel, 10, 22)
+			setTextBounds(card.EmptyLabel, 10, 18)
+		end
+
+		local upgradeSize = math.max(1, math.floor(cardSize * ENERGY_UPGRADE_SIZE_SCALE + 0.5))
+		upgradeButton.Size = UDim2.fromOffset(upgradeSize, upgradeSize)
+		upgradeButton.Position = UDim2.new(0, -cardGap, 1, 0)
+
+		nextCaption.Position = UDim2.new(0.5, 0, 0, sx(NEXT_CAPTION_OVERLAP_PX))
+		setTextBounds(nextCaption, 8, 14)
+
+		energyCurrentLabel.Position = UDim2.new(0, currentInset, 1, 0)
+		energyCurrentLabel.Size = UDim2.new(1, -currentInset * 2, 0.58, 0)
+		energyCurrentLabel.TextScaled = false
+		local energyNumberSize = if DesignViewport.isReferenceScale(layoutScale)
+			then 48
+			else math.max(1, math.floor(48 * layoutScale + 0.5))
+		energyCurrentLabel.TextSize = energyNumberSize
+
+		local overlay = energyRow:FindFirstChild("LabelOverlay")
+		local overlayPadding = if overlay ~= nil then overlay:FindFirstChildOfClass("UIPadding") else nil
+		if overlayPadding ~= nil then
+			overlayPadding.PaddingLeft = UDim.new(0, sx(ENERGY_OVERLAY_PAD_PX))
+		end
+		energyMaxLabel.Position = UDim2.new(0, 0, 0.5, -sx(MAX_LABEL_UP_OFFSET_PX))
+		setTextBounds(energyMaxLabel, 10, 18)
+
+		local outline = energyRow:FindFirstChild("Outline")
+		if outline ~= nil then
+			setDesignStroke(outline, ENERGY_OUTLINE_THICKNESS)
 		end
 
 		energyValues.Size = UDim2.fromOffset(energyLabelWidth, deckRowHeight)
@@ -869,9 +1063,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		deckRow.Size = UDim2.fromOffset(deckWidth, deckRowHeight)
 		energyRow.Size = UDim2.fromOffset(energyWidth, energyHeight)
 		energySection.Size = UDim2.fromOffset(energyWidth, energyHeight)
-		tray.Size = UDim2.fromOffset(trayWidth, deckRowHeight + DECK_ENERGY_GAP_PX + energyHeight)
+		tray.Size = UDim2.fromOffset(trayWidth, deckRowHeight + energyGap + energyHeight)
 		tray.Position = UDim2.new(0.5, -math.floor(leftPad * 0.5 + 0.5), 1, 0)
 
+		refreshSelection()
 	end
 
 	layoutTray()
@@ -895,6 +1090,108 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local topRightUiVisible = true
 	local inputEnabled = true
 	local timerVisibleByMatch = false
+	local upgradeAvailable = false
+	local upgradeAffordable = false
+	local upgradeDismissToken = 0
+	local energyPulseToken = 0
+	local upgradeShrinkTween: Tween? = nil
+	local energyPulseTweens: { Tween } = {}
+	local upgradeActivated: (() -> ())? = nil
+	local slotSummonable: { boolean } = table.create(CARD_SLOT_COUNT, true)
+	local scaleTweenTokens: { [UIScale]: number } = {}
+	local scaleTweens: { [UIScale]: { Tween } } = {}
+	local moveTokens: { [number]: number } = {}
+	local moveTweens: { [number]: Tween } = {}
+	local moveClones: { [number]: Frame } = {}
+	local energyLabelPulseScale = SummonFeedbackData.getEnergyLabelPulseScale()
+	local availableButtonPulseScale = SummonFeedbackData.getAvailableButtonPulseScale()
+	local PULSE_GROW_SECONDS = 0.08
+	local PULSE_SETTLE_SECONDS = 0.1
+
+	local function stopUpgradeShrink()
+		local tween = upgradeShrinkTween
+		if tween == nil then
+			return
+		end
+
+		upgradeShrinkTween = nil
+		tween:Cancel()
+	end
+
+	local function stopEnergyPulse()
+		for _, tween in energyPulseTweens do
+			tween:Cancel()
+		end
+		table.clear(energyPulseTweens)
+		energySectionScale.Scale = 1
+	end
+
+	local function cancelScaleTweens(scaleObject: UIScale)
+		scaleTweenTokens[scaleObject] = (scaleTweenTokens[scaleObject] or 0) + 1
+		local tweens = scaleTweens[scaleObject]
+		if tweens == nil then
+			return
+		end
+
+		for _, tween in tweens do
+			tween:Cancel()
+		end
+		table.clear(tweens)
+	end
+
+	local function pulseScale(scaleObject: UIScale, peak: number)
+		cancelScaleTweens(scaleObject)
+		local token = scaleTweenTokens[scaleObject]
+		local tweens: { Tween } = {}
+		scaleTweens[scaleObject] = tweens
+		scaleObject.Scale = 1
+		local grow = TweenService:Create(
+			scaleObject,
+			TweenInfo.new(PULSE_GROW_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Scale = peak }
+		)
+		table.insert(tweens, grow)
+		grow.Completed:Connect(function(playbackState: Enum.PlaybackState)
+			if scaleTweenTokens[scaleObject] ~= token or playbackState ~= Enum.PlaybackState.Completed then
+				return
+			end
+
+			local settle = TweenService:Create(
+				scaleObject,
+				TweenInfo.new(PULSE_SETTLE_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Scale = 1 }
+			)
+			table.insert(tweens, settle)
+			settle:Play()
+		end)
+		grow:Play()
+	end
+
+	local function destroySummonMove(slotIndex: number)
+		moveTokens[slotIndex] = (moveTokens[slotIndex] or 0) + 1
+		local tween = moveTweens[slotIndex]
+		moveTweens[slotIndex] = nil
+		if tween ~= nil then
+			tween:Cancel()
+		end
+
+		local clone = moveClones[slotIndex]
+		moveClones[slotIndex] = nil
+		if clone ~= nil then
+			clone:Destroy()
+		end
+	end
+
+	local function cancelSummonMoves()
+		for index = 1, CARD_SLOT_COUNT do
+			destroySummonMove(index)
+		end
+	end
+
+	local function offsetInLayer(gui: GuiObject): UDim2
+		local delta = gui.AbsolutePosition - moveLayer.AbsolutePosition
+		return UDim2.fromOffset(delta.X, delta.Y)
+	end
 
 	local function refreshEnergyFill()
 		local maxEnergy = math.max(1, displayedMaxEnergy)
@@ -916,15 +1213,21 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	end
 
 	local function refreshInputEnabled()
-		for _, card in cards do
-			card.Button.Active = inputEnabled
+		for index, card in cards do
+			card.Button.Active = inputEnabled and slotSummonable[index] == true
 		end
+
+		upgradeButton.Active = inputEnabled and upgradeAvailable and upgradeAffordable
 	end
 
-	local function refreshSelection()
+	refreshSelection = function()
 		for index, card in cards do
 			if card.UnitCard ~= nil then
 				UnitTemplateUtil.applySelection(card.UnitCard, selectedIndex == index)
+				local unitStroke = card.UnitCard.Stroke
+				if unitStroke ~= nil and not DesignViewport.isReferenceScale(layoutScale) then
+					unitStroke.Thickness *= layoutScale
+				end
 			end
 
 			local stroke = card.Button:FindFirstChild("SelectionStroke")
@@ -937,11 +1240,12 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 				local isSelected = selectedIndex == index
 				stroke.Enabled = true
 				stroke.Color = if isSelected then COLOR.CardSelected else COLOR.CardIdleStroke
-				stroke.Thickness = if isSelected then 2.5 else 2
+				stroke.Thickness = (if isSelected then 2.5 else 2) * layoutScale
 				stroke.Transparency = if isSelected then CARD_SELECTED_STROKE_TRANSPARENCY else CARD_IDLE_STROKE_TRANSPARENCY
 			end
 		end
 	end
+	refreshSelection()
 
 	for index, card in cards do
 		card.Button.InputBegan:Connect(function(input: InputObject)
@@ -972,6 +1276,17 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			end
 		end)
 	end
+
+	upgradeButton.Activated:Connect(function()
+		if not inputEnabled or not upgradeAvailable or not upgradeAffordable then
+			return
+		end
+
+		local callback = upgradeActivated
+		if callback ~= nil then
+			callback()
+		end
+	end)
 
 	local hud: BattleHud = {
 		ScreenGui = screenGui,
@@ -1041,11 +1356,177 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		onCardPressed = function(callback: (number, InputObject) -> ())
 			cardPressed = callback
 		end,
+		setEnergyUpgrade = function(cost: number, affordable: boolean)
+			local showAgain = not upgradeButton.Visible or upgradeScale.Scale < 1
+			upgradeDismissToken += 1
+			stopUpgradeShrink()
+			if showAgain then
+				cancelScaleTweens(upgradeScale)
+				upgradeScale.Scale = 1
+			end
+			upgradeAvailable = true
+			upgradeAffordable = affordable
+			upgradeButton.Visible = true
+			if upgradeCard ~= nil then
+				UnitTemplateUtil.setCardCost(upgradeCard, cost)
+				UnitTemplateUtil.applyAffordable(upgradeCard, affordable)
+			end
+			refreshInputEnabled()
+		end,
+		hideEnergyUpgrade = function()
+			upgradeDismissToken += 1
+			stopUpgradeShrink()
+			cancelScaleTweens(upgradeScale)
+			upgradeScale.Scale = 1
+			upgradeAvailable = false
+			upgradeAffordable = false
+			upgradeButton.Active = false
+			upgradeButton.Visible = false
+		end,
+		dismissEnergyUpgrade = function()
+			upgradeAvailable = false
+			upgradeAffordable = false
+			upgradeButton.Active = false
+			upgradeDismissToken += 1
+			stopUpgradeShrink()
+			cancelScaleTweens(upgradeScale)
+			local token = upgradeDismissToken
+			local shrink = TweenService:Create(
+				upgradeScale,
+				TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Scale = 0 }
+			)
+			upgradeShrinkTween = shrink
+			shrink.Completed:Connect(function(playbackState: Enum.PlaybackState)
+				if token ~= upgradeDismissToken or playbackState ~= Enum.PlaybackState.Completed then
+					return
+				end
+
+				upgradeButton.Visible = false
+				upgradeScale.Scale = 1
+			end)
+			shrink:Play()
+		end,
+		pulseEnergy = function()
+			energyPulseToken += 1
+			local token = energyPulseToken
+			stopEnergyPulse()
+			local downInfo = TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+			local upInfo = TweenInfo.new(0.09, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+			local function pulseGauge(scaleObject: UIScale)
+				scaleObject.Scale = 1
+				local down = TweenService:Create(scaleObject, downInfo, { Scale = 0.9 })
+				table.insert(energyPulseTweens, down)
+				down.Completed:Connect(function(playbackState: Enum.PlaybackState)
+					if token ~= energyPulseToken then
+						return
+					end
+					if playbackState ~= Enum.PlaybackState.Completed then
+						scaleObject.Scale = 1
+						return
+					end
+
+					local up = TweenService:Create(scaleObject, upInfo, { Scale = 1 })
+					table.insert(energyPulseTweens, up)
+					up.Completed:Connect(function()
+						if token ~= energyPulseToken then
+							return
+						end
+						scaleObject.Scale = 1
+					end)
+					up:Play()
+				end)
+				down:Play()
+			end
+
+			pulseGauge(energyValueScale)
+			pulseGauge(energySectionScale)
+		end,
+		pulseEnergyLabel = function()
+			pulseScale(energyValueScale, energyLabelPulseScale)
+		end,
+		pulseSummonCard = function(index: number)
+			local cardScale = cardScales[index]
+			if cardScale == nil then
+				return
+			end
+
+			pulseScale(cardScale, availableButtonPulseScale)
+		end,
+		pulseUpgradeButton = function()
+			if not upgradeButton.Visible then
+				return
+			end
+
+			pulseScale(upgradeScale, availableButtonPulseScale)
+		end,
+		setSlotSummonable = function(index: number, summonable: boolean)
+			slotSummonable[index] = summonable
+			refreshInputEnabled()
+		end,
+		playSummonMove = function(unitId: number, level: number, slotIndex: number, duration: number, onComplete: () -> ())
+			local target = cards[slotIndex]
+			if target == nil or unitTemplate == nil then
+				onComplete()
+				return
+			end
+
+			destroySummonMove(slotIndex)
+			local token = moveTokens[slotIndex]
+			local clone = Instance.new("Frame")
+			clone.Name = "SummonMoveClone"
+			clone.BackgroundTransparency = 1
+			clone.BorderSizePixel = 0
+			clone.AnchorPoint = Vector2.zero
+			clone.Position = offsetInLayer(nextCard.Button)
+			clone.Size = UDim2.fromOffset(nextCard.Button.AbsoluteSize.X, nextCard.Button.AbsoluteSize.Y)
+			clone.ZIndex = 36
+			clone.Parent = moveLayer
+			moveClones[slotIndex] = clone
+
+			UnitTemplateUtil.createCard(clone, unitTemplate, unitId, level, {
+				FillParent = true,
+				Active = false,
+				ShowLevel = false,
+			})
+
+			local goal = target.Button
+			local move = TweenService:Create(
+				clone,
+				TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{
+					Position = offsetInLayer(goal),
+					Size = UDim2.fromOffset(goal.AbsoluteSize.X, goal.AbsoluteSize.Y),
+				}
+			)
+			moveTweens[slotIndex] = move
+			move.Completed:Connect(function(playbackState: Enum.PlaybackState)
+				if moveTokens[slotIndex] ~= token then
+					return
+				end
+
+				moveTweens[slotIndex] = nil
+				moveClones[slotIndex] = nil
+				clone:Destroy()
+				if playbackState == Enum.PlaybackState.Completed then
+					onComplete()
+				end
+			end)
+			move:Play()
+		end,
+		cancelSummonMoves = function()
+			cancelSummonMoves()
+		end,
+		onEnergyUpgradeActivated = function(callback: () -> ())
+			upgradeActivated = callback
+		end,
 		showKickoffOverlay = showKickoffOverlay,
 		playKickoffCue = playKickoffCue,
 		hideKickoff = hideKickoff,
 		destroy = function()
 			kickoffToken += 1
+			cancelSummonMoves()
 			energyFillHeartbeat:Disconnect()
 			screenGui:Destroy()
 		end,

@@ -51,6 +51,8 @@ export type ImpactContext = {
 	AttackType: Enums.AttackType,
 	StatusEffectId: string?,
 	ImpactMode: ProjectileEnums.ProjectileImpactMode,
+	ElementPower: number,
+	OwnerPosition: Vector3,
 }
 
 type ActiveImpact = {
@@ -68,6 +70,8 @@ type ActiveImpact = {
 	AttackType: Enums.AttackType,
 	StatusEffectId: string?,
 	ImpactMode: ProjectileEnums.ProjectileImpactMode,
+	ElementPower: number,
+	OwnerPosition: Vector3,
 	Cancelled: boolean,
 }
 
@@ -317,6 +321,8 @@ local function resolveImpact(impact: ActiveImpact)
 		AttackType = impact.AttackType,
 		StatusEffectId = impact.StatusEffectId,
 		ImpactMode = impact.ImpactMode,
+		ElementPower = impact.ElementPower,
+		OwnerPosition = impact.OwnerPosition,
 	})
 end
 
@@ -430,6 +436,8 @@ function ProjectileService.Fire(
 			AttackType = stats.AttackType,
 			StatusEffectId = stats.StatusEffectId,
 			ImpactMode = ProjectileEnums.ImpactMode.Target,
+			ElementPower = attacker.ElementPower,
+			OwnerPosition = attacker.Position,
 			Cancelled = false,
 		})
 		return nil
@@ -493,6 +501,8 @@ function ProjectileService.Fire(
 		AttackType = stats.AttackType,
 		StatusEffectId = stats.StatusEffectId,
 		ImpactMode = projectileStats.ImpactMode,
+		ElementPower = attacker.ElementPower,
+		OwnerPosition = attacker.Position,
 		Cancelled = false,
 	})
 

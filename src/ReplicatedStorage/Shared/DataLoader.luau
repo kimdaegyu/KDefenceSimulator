@@ -96,6 +96,25 @@ local function parseNumber(value: string, fieldName: string, rowId: string): num
 	return numberValue
 end
 
+-- 빈 칸은 0. 속성 강도처럼 아직 비어 있을 수 있는 숫자 열에 사용합니다.
+local function parseNonNegativeOrZero(value: string?, fieldName: string, rowId: string): number
+	if value == nil then
+		return 0
+	end
+
+	local trimmed = trimField(value)
+	if trimmed == "" then
+		return 0
+	end
+
+	local parsed = parseNumber(trimmed, fieldName, rowId)
+	if parsed < 0 then
+		error(`[DataLoader] Invalid {fieldName} in row '{rowId}': {value} (expected >= 0)`)
+	end
+
+	return parsed
+end
+
 local function parseId(value: string, fieldName: string, rowId: string): number
 	local id = parseNumber(value, fieldName, rowId)
 	if id ~= math.floor(id) then
@@ -546,6 +565,7 @@ function DataLoader.loadGradeRows(): { [string]: {
 	ColorHex: string,
 	MinLevel: number,
 	MaxLevel: number,
+	ElementValues: { [Enums.ElementType]: number },
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Grade)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -553,12 +573,23 @@ function DataLoader.loadGradeRows(): { [string]: {
 
 	for _, row in parsedRows do
 		local id = requireField(row, "Id", "unknown")
+		-- 20 = 20%. Lightning 은 초, Earth 는 studs. 빈 칸은 0.
+		local elementValues: { [Enums.ElementType]: number } = {
+			[Enums.ElementTypes.Fire] = parseNonNegativeOrZero(row.FireElementValue, "FireElementValue", id),
+			[Enums.ElementTypes.Water] = parseNonNegativeOrZero(row.WaterElementValue, "WaterElementValue", id),
+			[Enums.ElementTypes.Lightning] = parseNonNegativeOrZero(row.LightningElementValue, "LightningElementValue", id),
+			[Enums.ElementTypes.Nature] = parseNonNegativeOrZero(row.NatureElementValue, "NatureElementValue", id),
+			[Enums.ElementTypes.Earth] = parseNonNegativeOrZero(row.EarthElementValue, "EarthElementValue", id),
+			[Enums.ElementTypes.Light] = parseNonNegativeOrZero(row.LightElementValue, "LightElementValue", id),
+			[Enums.ElementTypes.Dark] = parseNonNegativeOrZero(row.DarkElementValue, "DarkElementValue", id),
+		}
 
 		grades[id] = {
 			NameKey = requireField(row, "NameKey", id),
 			ColorHex = requireField(row, "ColorHex", id),
 			MinLevel = parseNumber(requireField(row, "MinLevel", id), "MinLevel", id),
 			MaxLevel = parseNumber(requireField(row, "MaxLevel", id), "MaxLevel", id),
+			ElementValues = elementValues,
 		}
 	end
 
@@ -615,7 +646,47 @@ export type AreaStageEntry = {
 	UnitLevel: number,
 	RewardGold: number,
 	ReqOrb: number,
+	RedTower: number,
+	SummonUnits: { number },
+	RedStartEnergy: number,
+	EnergyGetSec: number,
+	ControlAbility: number,
 }
+
+local function parseNonNegativeInteger(value: string, fieldName: string, rowId: string): number
+	local numberValue = parseId(value, fieldName, rowId)
+	if numberValue < 0 then
+		error(`[DataLoader] Invalid {fieldName} in row '{rowId}': {value} (expected >= 0)`)
+	end
+
+	return numberValue
+end
+
+-- SummonUnits: "101;102;103"
+local function parseSemicolonPositiveIntegers(value: string, fieldName: string, rowId: string): { number }
+	local ids: { number } = {}
+	for token in string.gmatch(value, "[^;]+") do
+		local trimmed = trimField(token)
+		if trimmed ~= "" then
+			table.insert(ids, parsePositiveInteger(trimmed, fieldName, rowId))
+		end
+	end
+
+	if #ids < 1 then
+		error(`[DataLoader] Invalid {fieldName} in row '{rowId}': {value} (expected UnitId list separated by ';')`)
+	end
+
+	return ids
+end
+
+local function parseControlAbility(value: string, rowId: string): number
+	local ability = parsePositiveInteger(value, "ControlAbility", rowId)
+	if ability > 10 then
+		error(`[DataLoader] Invalid ControlAbility in row '{rowId}': {value} (expected 1-10)`)
+	end
+
+	return ability
+end
 
 function DataLoader.loadAreaStageRows(): { [number]: AreaStageEntry }
 	local csvContent = getCsvContent(DATA_INSTANCES.AreaStage)
@@ -644,6 +715,11 @@ function DataLoader.loadAreaStageRows(): { [number]: AreaStageEntry }
 			UnitLevel = parsePositiveInteger(requireField(row, "UnitLevel", rowId), "UnitLevel", rowId),
 			RewardGold = parseNonNegative(requireField(row, "RewardGold", rowId), "RewardGold", rowId),
 			ReqOrb = parseNonNegative(requireField(row, "ReqOrb", rowId), "ReqOrb", rowId),
+			RedTower = parsePositiveInteger(requireField(row, "RedTower", rowId), "RedTower", rowId),
+			SummonUnits = parseSemicolonPositiveIntegers(requireField(row, "SummonUnits", rowId), "SummonUnits", rowId),
+			RedStartEnergy = parseNonNegativeInteger(requireField(row, "RedStartEnergy", rowId), "RedStartEnergy", rowId),
+			EnergyGetSec = parsePositiveNumber(requireField(row, "EnergyGetSec", rowId), "EnergyGetSec", rowId),
+			ControlAbility = parseControlAbility(requireField(row, "ControlAbility", rowId), rowId),
 		}
 	end
 

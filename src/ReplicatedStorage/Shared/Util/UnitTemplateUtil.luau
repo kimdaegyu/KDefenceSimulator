@@ -83,6 +83,7 @@ UnitTemplateUtil.ITEM_ID_ENERGY = ITEM_ID_ENERGY
 local trackedChargeCards: { UnitCardRefs } = {}
 local chargeHeartbeat: RBXScriptConnection? = nil
 local syncedEnergy = 0
+local syncedMaxEnergy = Constants.Energy.Max
 local energySyncClock = 0
 local lastRegenActive = false
 
@@ -129,11 +130,15 @@ local function getPredictedEnergy(): number
 	return math.clamp(
 		syncedEnergy + (os.clock() - energySyncClock) * regenPerSecond,
 		Constants.Energy.Min,
-		Constants.Energy.Max
+		syncedMaxEnergy
 	)
 end
 
-function UnitTemplateUtil.syncEnergy(energy: number)
+function UnitTemplateUtil.syncEnergy(energy: number, maxEnergy: number?)
+	if typeof(maxEnergy) == "number" and maxEnergy > 0 then
+		syncedMaxEnergy = maxEnergy
+	end
+
 	if energy == syncedEnergy then
 		return
 	end
@@ -752,6 +757,92 @@ function UnitTemplateUtil.createCard(
 
 	setupUnitCardVisuals(rowRefs, unitId)
 	UnitTemplateUtil.applyOwned(rowRefs, level)
+	rowRefs.LevelText.Visible = showLevel
+	rowRefs.ColorRestores = captureColorRestores(rowRefs.Frame)
+	createPortraitCharge(rowRefs)
+	trackChargeCard(rowRefs)
+	if active ~= nil then
+		rowRefs.Frame.Active = active
+	end
+	return rowRefs
+end
+
+function UnitTemplateUtil.setCardCost(row: UnitCardRefs, cost: number)
+	row.ReqEnergy = cost
+	row.EnergyText.Text = tostring(cost)
+	updateChargeFill(row, getPredictedEnergy())
+end
+
+local function resolveItemRow(template: Frame, cost: number): UnitCardRefs?
+	local energyIcon, energyText, portraitImage, levelText = UnitTemplateUtil.resolveParts(template)
+	if energyIcon == nil or energyText == nil or portraitImage == nil or levelText == nil then
+		return nil
+	end
+
+	local stroke = template:FindFirstChildOfClass("UIStroke")
+	return {
+		Frame = template,
+		EnergyIcon = energyIcon,
+		EnergyText = energyText,
+		PortraitImage = portraitImage,
+		LevelText = levelText,
+		Stroke = stroke,
+		DefaultBackgroundTransparency = template.BackgroundTransparency,
+		DefaultStrokeColor = if stroke ~= nil then stroke.Color else nil,
+		DefaultStrokeThickness = if stroke ~= nil then stroke.Thickness else 1,
+		DefaultStrokeTransparency = if stroke ~= nil then stroke.Transparency else 0,
+		DefaultLevelTextColor = levelText.TextColor3,
+		DefaultLevelTextTransparency = levelText.TextTransparency,
+		DefaultPortraitTransparency = portraitImage.ImageTransparency,
+		DefaultEnergyTextColor = energyText.TextColor3,
+		DefaultEnergyTextTransparency = energyText.TextTransparency,
+		DefaultEnergyIconTransparency = energyIcon.ImageTransparency,
+		ColorRestores = {},
+		IsAffordable = true,
+		UnitId = 0,
+		ReqEnergy = cost,
+		ChargeClip = nil,
+		ChargeFill = nil,
+	}
+end
+
+function UnitTemplateUtil.createItemCostCard(
+	slotParent: Instance,
+	template: Frame,
+	itemId: number,
+	cost: number,
+	options: CreateCardOptions?
+): UnitCardRefs?
+	local fillParent = if options ~= nil then options.FillParent == true else false
+	local active = if options ~= nil then options.Active else true
+	local showLevel = if options ~= nil then options.ShowLevel ~= false else true
+
+	local card = template:Clone()
+	card.Name = UNIT_TEMPLATE_NAME
+	card.Visible = true
+	if fillParent and card:IsA("GuiObject") then
+		local gui = card :: GuiObject
+		gui.AnchorPoint = Vector2.new(0.5, 0.5)
+		gui.Position = UDim2.fromScale(0.5, 0.5)
+		gui.Size = UDim2.fromScale(1, 1)
+	end
+	if active ~= nil then
+		card.Active = active
+	end
+	card.Parent = slotParent
+
+	local rowRefs = resolveItemRow(card, cost)
+	if rowRefs == nil then
+		card:Destroy()
+		return nil
+	end
+
+	rowRefs.EnergyText.Text = tostring(cost)
+	applyItemIcon(rowRefs.EnergyIcon, ITEM_ID_ENERGY, `{rowRefs.Frame.Name}.Energy.ImageLabel`)
+	rowRefs.DefaultEnergyIconTransparency = rowRefs.EnergyIcon.ImageTransparency
+	applyItemIcon(rowRefs.PortraitImage, itemId, `{rowRefs.Frame.Name}.ImageLabel`)
+	rowRefs.DefaultPortraitTransparency = rowRefs.PortraitImage.ImageTransparency
+
 	rowRefs.LevelText.Visible = showLevel
 	rowRefs.ColorRestores = captureColorRestores(rowRefs.Frame)
 	createPortraitCharge(rowRefs)

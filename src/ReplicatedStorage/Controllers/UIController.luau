@@ -24,12 +24,16 @@ local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitT
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local Data = Shared:WaitForChild("Data")
 local UnitData = require(Data:WaitForChild("UnitData"))
+local EnergyUpgradeData = require(Data:WaitForChild("EnergyUpgradeData"))
+local SummonFeedbackData = require(Data:WaitForChild("SummonFeedbackData"))
 local HudBuilder = require(Controllers:WaitForChild("HudBuilder"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 
 export type BattleHud = HudBuilder.BattleHud
 
 local MATCH_STATE_NAME = "MatchState"
+local ENERGY_REMOTE_FOLDER_NAME = "EnergyRemotes"
+local REQUEST_ENERGY_MAX_UPGRADE_REMOTE_NAME = "RequestEnergyMaxUpgrade"
 local DECK_SLOT_COUNT = HudBuilder.CardSlotCount
 
 local UIController = {}
@@ -40,6 +44,22 @@ UIController.SelectedUnitId = 101
 local hud: BattleHud? = nil
 local deckUnitIds: { number? } = {}
 local nextDeckUnitId: number? = nil
+
+type SlotPhase = "Ready" | "Awaiting" | "EmptyWait" | "MovingNext"
+
+local slotPhase: { SlotPhase } = {}
+local slotToken: { number } = {}
+local awaitingUnitId: { number? } = {}
+local flyUnitId: { number? } = {}
+local slotWasAvailable: { boolean? } = {}
+local transitionOrder: { number } = {}
+local upgradeWasAvailable: boolean? = nil
+local lastSeenEnergy: number? = nil
+
+for slotIndex = 1, DECK_SLOT_COUNT do
+	slotPhase[slotIndex] = "Ready"
+	slotToken[slotIndex] = 0
+end
 local lastDisplayedSecond: number? = nil
 local hasShownMatchHud = false
 local isMatchResultPlaying = false
@@ -56,6 +76,13 @@ export type HudDeckBridge = {
 
 local refreshCards: (player: Player) -> ()
 local refreshMatchChrome: (player: Player) -> ()
+local tryConfirmSummons: (player: Player) -> ()
+local resetSummonPresentation: () -> ()
+local upgradeRequestLevel: number? = nil
+local upgradeDismissed = false
+local seenUpgradeLevel: number? = nil
+local seenMaxEnergy: number? = nil
+local energyUpgradeRemote: RemoteEvent? = nil
 
 local hudDeckBridge: HudDeckBridge? = nil
 
@@ -103,12 +130,14 @@ local function bindDeckAttributes(player: Player)
 	for index = 1, DECK_SLOT_COUNT do
 		player:GetAttributeChangedSignal(IngameDeckUtil.getHandAttributeName(index)):Connect(function()
 			syncDeckFromAttributes(player)
+			tryConfirmSummons(player)
 			refreshCards(player)
 		end)
 	end
 
 	player:GetAttributeChangedSignal(IngameDeckUtil.ATTRIBUTE_NEXT):Connect(function()
 		syncDeckFromAttributes(player)
+		tryConfirmSummons(player)
 		refreshCards(player)
 	end)
 end
@@ -120,6 +149,83 @@ local function getCurrentEnergy(player: Player): number
 	end
 
 	return energy
+end
+
+local function readMaxEnergy(player: Player): number
+	local maxEnergy = player:GetAttribute("MaxEnergy")
+	if typeof(maxEnergy) == "number" and maxEnergy > 0 then
+		return maxEnergy
+	end
+
+	return Constants.Energy.Max
+end
+
+local function readUpgradeLevel(player: Player): number
+	local level = player:GetAttribute("EnergyUpgradeLevel")
+	if typeof(level) ~= "number" then
+		return 0
+	end
+
+	return math.clamp(math.floor(level), 0, EnergyUpgradeData.MaxLevel)
+end
+
+local function refreshEnergyUpgrade(player: Player)
+	local currentHud = hud
+	if currentHud == nil then
+		return
+	end
+
+	local level = readUpgradeLevel(player)
+	local previousLevel = seenUpgradeLevel
+	seenUpgradeLevel = level
+	local offer = EnergyUpgradeData.getOffer(level)
+	if offer == nil then
+		if not upgradeDismissed then
+			upgradeDismissed = true
+			if previousLevel ~= nil and previousLevel < EnergyUpgradeData.MaxLevel then
+				currentHud.dismissEnergyUpgrade()
+			else
+				currentHud.hideEnergyUpgrade()
+			end
+		end
+		upgradeWasAvailable = false
+		return
+	end
+
+	local affordable = getCurrentEnergy(player) >= offer.Cost and upgradeRequestLevel == nil
+	upgradeDismissed = false
+	currentHud.setEnergyUpgrade(offer.Cost, affordable)
+	local wasAvailable = upgradeWasAvailable
+	upgradeWasAvailable = affordable
+	if wasAvailable == false and affordable then
+		currentHud.pulseUpgradeButton()
+	end
+end
+
+function UIController.requestEnergyMaxUpgrade()
+	if upgradeDismissed or upgradeRequestLevel ~= nil then
+		return
+	end
+
+	local player = Players.LocalPlayer
+	local level = readUpgradeLevel(player)
+	local offer = EnergyUpgradeData.getOffer(level)
+	if offer == nil or getCurrentEnergy(player) < offer.Cost then
+		return
+	end
+
+	local remote = energyUpgradeRemote
+	if remote == nil then
+		return
+	end
+
+	upgradeRequestLevel = level
+	remote:FireServer()
+	task.delay(0.6, function()
+		if upgradeRequestLevel == level then
+			upgradeRequestLevel = nil
+		end
+	end)
 end
 
 local function getMatchState(): Folder?
@@ -313,7 +419,7 @@ local function beginKickoffSequence(player: Player)
 		local preloadDeadline = startUnix + Constants.Match.AnimPreloadTimeoutSeconds
 		local now = TimeUtil.getCurrentUnixTime()
 
-		while now < overlayEndsAt or (not isAnimPreloadReady() and now < preloadDeadline) do
+		while now < overlayEndsAt do
 			if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
 				return
 			end
@@ -326,24 +432,32 @@ local function beginKickoffSequence(player: Player)
 		end
 
 		local readyPlayedAt = TimeUtil.getCurrentUnixTime()
+		local readyEndsAt = readyPlayedAt + Constants.Match.PrepReadySeconds
 		currentHud.playKickoffCue(
 			"Ready",
 			Localization.getTextAsync(LocalizationKeys.UI.HUD.Ready, player)
 		)
-		if not waitUntilUnix(generation, readyPlayedAt + Constants.Match.PrepReadySeconds) then
-			return
+
+		now = TimeUtil.getCurrentUnixTime()
+		while now < readyEndsAt or (not isAnimPreloadReady() and now < preloadDeadline) do
+			if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
+				return
+			end
+			task.wait()
+			now = TimeUtil.getCurrentUnixTime()
 		end
 
 		if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
 			return
 		end
 
+		local goPlayedAt = TimeUtil.getCurrentUnixTime()
 		currentHud.playKickoffCue(
 			"Go",
 			Localization.getTextAsync(LocalizationKeys.UI.HUD.Go, player)
 		)
 
-		if not waitUntilUnix(generation, readyPlayedAt + Constants.Match.PrepReadySeconds + Constants.Match.PrepGoSeconds) then
+		if not waitUntilUnix(generation, goPlayedAt + Constants.Match.PrepGoSeconds) then
 			return
 		end
 
@@ -436,6 +550,97 @@ local function makeCardView(player: Player, unitId: number?, energy: number): Hu
 	}
 end
 
+local function removeTransition(slotIndex: number)
+	for index, stored in transitionOrder do
+		if stored == slotIndex then
+			table.remove(transitionOrder, index)
+			return
+		end
+	end
+end
+
+local function displayedNextUnitId(): number?
+	for _, slotIndex in transitionOrder do
+		if slotPhase[slotIndex] == "EmptyWait" then
+			return flyUnitId[slotIndex]
+		end
+	end
+
+	for _, slotIndex in transitionOrder do
+		if slotPhase[slotIndex] == "MovingNext" then
+			return nil
+		end
+	end
+
+	return nextDeckUnitId
+end
+
+resetSummonPresentation = function()
+	table.clear(transitionOrder)
+	for index = 1, DECK_SLOT_COUNT do
+		slotToken[index] += 1
+		slotPhase[index] = "Ready"
+		awaitingUnitId[index] = nil
+		flyUnitId[index] = nil
+		slotWasAvailable[index] = nil
+	end
+	upgradeWasAvailable = nil
+	local currentHud = hud
+	if currentHud ~= nil then
+		currentHud.cancelSummonMoves()
+	end
+end
+
+local function beginSlotReplacement(player: Player, slotIndex: number, arrivedUnitId: number)
+	local currentHud = hud
+	if currentHud == nil then
+		return
+	end
+
+	slotToken[slotIndex] += 1
+	local token = slotToken[slotIndex]
+	slotPhase[slotIndex] = "EmptyWait"
+	flyUnitId[slotIndex] = arrivedUnitId
+	table.insert(transitionOrder, slotIndex)
+	local level = getUnitLevel(arrivedUnitId)
+
+	task.delay(SummonFeedbackData.getEmptyDuration(), function()
+		if slotToken[slotIndex] ~= token or slotPhase[slotIndex] ~= "EmptyWait" then
+			return
+		end
+
+		slotPhase[slotIndex] = "MovingNext"
+		refreshCards(player)
+		currentHud.playSummonMove(arrivedUnitId, level, slotIndex, SummonFeedbackData.getMoveDuration(), function()
+			if slotToken[slotIndex] ~= token then
+				return
+			end
+
+			slotPhase[slotIndex] = "Ready"
+			flyUnitId[slotIndex] = nil
+			awaitingUnitId[slotIndex] = nil
+			removeTransition(slotIndex)
+			refreshCards(player)
+		end)
+	end)
+end
+
+tryConfirmSummons = function(player: Player)
+	for index = 1, DECK_SLOT_COUNT do
+		if slotPhase[index] ~= "Awaiting" then
+			continue
+		end
+
+		local arrived = deckUnitIds[index]
+		local sent = awaitingUnitId[index]
+		if arrived == nil or sent == nil or arrived == sent then
+			continue
+		end
+
+		beginSlotReplacement(player, index, arrived)
+	end
+end
+
 function refreshCards(player: Player)
 	local currentHud = hud
 	if currentHud == nil then
@@ -443,14 +648,76 @@ function refreshCards(player: Player)
 	end
 
 	local energy = getCurrentEnergy(player)
-	UnitTemplateUtil.syncEnergy(energy)
+	local maxEnergy = readMaxEnergy(player)
+	UnitTemplateUtil.syncEnergy(energy, maxEnergy)
 	for index = 1, DECK_SLOT_COUNT do
-		currentHud.setCard(index, makeCardView(player, deckUnitIds[index], energy))
+		local phase = slotPhase[index]
+		if phase == "EmptyWait" or phase == "MovingNext" then
+			currentHud.setCard(index, nil)
+			currentHud.setSlotSummonable(index, false)
+			slotWasAvailable[index] = false
+		elseif phase == "Awaiting" then
+			currentHud.setCard(index, makeCardView(player, awaitingUnitId[index], energy))
+			currentHud.setSlotSummonable(index, false)
+			slotWasAvailable[index] = false
+		else
+			local view = makeCardView(player, deckUnitIds[index], energy)
+			local available = view ~= nil and view.Affordable
+			currentHud.setCard(index, view)
+			currentHud.setSlotSummonable(index, view ~= nil)
+			local wasAvailable = slotWasAvailable[index]
+			slotWasAvailable[index] = available
+			if wasAvailable == false and available then
+				currentHud.pulseSummonCard(index)
+			end
+		end
 	end
 
-	currentHud.setNextCard(makeCardView(player, nextDeckUnitId, energy))
-	currentHud.setEnergy(energy, Constants.Energy.Max)
+	currentHud.setNextCard(makeCardView(player, displayedNextUnitId(), energy))
+	currentHud.setEnergy(energy, maxEnergy)
+	refreshEnergyUpgrade(player)
 	refreshHudDeckSlots()
+end
+
+function UIController.tryBeginSummon(slotIndex: number): number?
+	if isMatchInputLocked then
+		return nil
+	end
+	if slotIndex < 1 or slotIndex > DECK_SLOT_COUNT or slotPhase[slotIndex] ~= "Ready" then
+		return nil
+	end
+
+	local unitId = deckUnitIds[slotIndex]
+	if unitId == nil then
+		return nil
+	end
+
+	local stats = UnitData.getUnit(unitId)
+	local player = Players.LocalPlayer
+	if stats == nil or getCurrentEnergy(player) < stats.ReqEnergy then
+		return nil
+	end
+
+	slotToken[slotIndex] += 1
+	local token = slotToken[slotIndex]
+	slotPhase[slotIndex] = "Awaiting"
+	awaitingUnitId[slotIndex] = unitId
+	local currentHud = hud
+	if currentHud ~= nil then
+		currentHud.setSlotSummonable(slotIndex, false)
+	end
+
+	task.delay(SummonFeedbackData.getEmptyDuration(), function()
+		if slotToken[slotIndex] ~= token or slotPhase[slotIndex] ~= "Awaiting" then
+			return
+		end
+
+		slotPhase[slotIndex] = "Ready"
+		awaitingUnitId[slotIndex] = nil
+		refreshCards(player)
+	end)
+
+	return unitId
 end
 
 refreshMatchChrome = function(player: Player)
@@ -544,6 +811,7 @@ function UIController.init()
 
 	if hud ~= nil then
 		hud.destroy()
+		hud = nil
 	end
 
 	hasShownMatchHud = false
@@ -551,6 +819,12 @@ function UIController.init()
 	isMatchInputLocked = false
 	lastDisplayedSecond = nil
 	kickoffGeneration += 1
+	upgradeRequestLevel = nil
+	upgradeDismissed = false
+	seenUpgradeLevel = nil
+	seenMaxEnergy = nil
+	lastSeenEnergy = nil
+	resetSummonPresentation()
 
 	local created = HudBuilder.create(playerGui)
 	hud = created
@@ -565,6 +839,7 @@ function UIController.init()
 	created.onCardPressed(function(index: number, input: InputObject)
 		UIController.pressCard(index, input)
 	end)
+	created.onEnergyUpgradeActivated(UIController.requestEnergyMaxUpgrade)
 	local selectedIndex: number? = nil
 	for index = 1, DECK_SLOT_COUNT do
 		if deckUnitIds[index] == UIController.SelectedUnitId then
@@ -578,8 +853,45 @@ function UIController.init()
 	refreshCards(player)
 	refreshTimer()
 
+	seenMaxEnergy = readMaxEnergy(player)
+	lastSeenEnergy = getCurrentEnergy(player)
+
 	player:GetAttributeChangedSignal("CurrentEnergy"):Connect(function()
+		local energy = getCurrentEnergy(player)
+		local currentHud = hud
+		if currentHud ~= nil and lastSeenEnergy ~= nil and energy > lastSeenEnergy then
+			currentHud.pulseEnergyLabel()
+		end
+		lastSeenEnergy = energy
 		refreshCards(player)
+	end)
+
+	player:GetAttributeChangedSignal("EnergyUpgradeLevel"):Connect(function()
+		upgradeRequestLevel = nil
+		refreshCards(player)
+	end)
+
+	player:GetAttributeChangedSignal("MaxEnergy"):Connect(function()
+		local maxEnergy = readMaxEnergy(player)
+		local previousMax = seenMaxEnergy
+		seenMaxEnergy = maxEnergy
+		refreshCards(player)
+		local currentHud = hud
+		if currentHud ~= nil and previousMax ~= nil and maxEnergy > previousMax then
+			currentHud.pulseEnergy()
+		end
+	end)
+
+	task.spawn(function()
+		local remotesFolder = ReplicatedStorage:WaitForChild(ENERGY_REMOTE_FOLDER_NAME, 30)
+		if remotesFolder == nil or not remotesFolder:IsA("Folder") then
+			return
+		end
+
+		local remote = remotesFolder:WaitForChild(REQUEST_ENERGY_MAX_UPGRADE_REMOTE_NAME, 30)
+		if remote ~= nil and remote:IsA("RemoteEvent") then
+			energyUpgradeRemote = remote
+		end
 	end)
 
 	PlayerDataController.onChanged(function(_data)
@@ -617,9 +929,15 @@ function UIController.init()
 		matchState:GetAttributeChangedSignal("MatchPhase"):Connect(function()
 			local phase = getMatchPhase()
 			if phase == Enums.MatchPhase.Preparation then
+				resetSummonPresentation()
+				refreshCards(player)
 				beginKickoffSequence(player)
 			elseif phase == Enums.MatchPhase.Playing or phase == Enums.MatchPhase.Ended then
 				kickoffGeneration += 1
+				if phase == Enums.MatchPhase.Ended then
+					resetSummonPresentation()
+					refreshCards(player)
+				end
 				if phase == Enums.MatchPhase.Ended and hasShownMatchHud then
 					lockMatchInput()
 				end

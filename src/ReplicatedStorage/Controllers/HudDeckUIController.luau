@@ -231,7 +231,8 @@ local function refreshSlots()
 	end
 
 	local energy = getCurrentEnergy(player)
-	UnitTemplateUtil.syncEnergy(energy)
+	local maxEnergy = player:GetAttribute("MaxEnergy")
+	UnitTemplateUtil.syncEnergy(energy, if typeof(maxEnergy) == "number" then maxEnergy else nil)
 	for _, slot in handSlots do
 		local slotIndex = slot.SlotIndex
 		local unitId = if slotIndex ~= nil

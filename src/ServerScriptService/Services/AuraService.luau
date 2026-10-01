@@ -18,10 +18,12 @@ local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
 local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
+local ElementService = require(Services:WaitForChild("ElementService"))
 local AuraAttributeService = require(Services:WaitForChild("AuraAttributeService"))
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 
 type AuraBuffUnit = {
+	Id: number,
 	Model: Model?,
 	MoveType: Enums.MoveType,
 	BaseDamage: number,
@@ -34,6 +36,8 @@ type AuraBuffUnit = {
 	TeamType: Enums.TeamType?,
 	Position: Vector3,
 	State: Enums.UnitState,
+	MoveSpeed: number,
+	BaseMoveSpeed: number,
 }
 
 type UnitManagerModule = {
@@ -41,6 +45,7 @@ type UnitManagerModule = {
 	setDamage: (AuraBuffUnit, number) -> (),
 	setFireRate: (AuraBuffUnit, number) -> (),
 	setDamageReduction: (AuraBuffUnit, number) -> (),
+	setMoveSpeed: (AuraBuffUnit, number) -> (),
 	syncModelHealth: (AuraBuffUnit) -> (),
 }
 
@@ -72,6 +77,8 @@ local SET_AURA_TYPE_REMOTE_NAME = "SetAuraType"
 local POWER_UP_AURA_REMOTE_NAME = "PowerUpAura"
 local REQUEST_COOLDOWN_SECONDS = 0.15
 local BUFF_TICK_SECONDS = 1
+-- 일시 정지나 긴 히치에서 한 틱에 여러 초치 회복이 몰리지 않게 제한합니다.
+local MAX_REGEN_STEP_SECONDS = BUFF_TICK_SECONDS * 2
 local MATCH_STATE_NAME = "MatchState"
 
 type ActiveAura = {
@@ -87,6 +94,7 @@ type BestPowersByType = { [string]: number }
 local AuraService = {}
 
 local lastRequestAt: { [Player]: number } = {}
+local regenFractionByUnitId: { [number]: number } = {}
 local isInitialized = false
 local isRequestHandlingInitialized = false
 
@@ -202,7 +210,8 @@ local function setRuntimeStats(
 	unit: AuraBuffUnit,
 	damage: number,
 	fireRate: number,
-	damageReduction: number
+	damageReduction: number,
+	moveSpeed: number
 )
 	if unit.Damage ~= damage then
 		unitManagerModule.setDamage(unit, damage)
@@ -213,12 +222,17 @@ local function setRuntimeStats(
 	if unit.DamageReduction ~= damageReduction then
 		unitManagerModule.setDamageReduction(unit, damageReduction)
 	end
+	if unit.MoveSpeed ~= moveSpeed then
+		unitManagerModule.setMoveSpeed(unit, moveSpeed)
+	end
 end
 
 local function applyBestAuras(
 	unitManagerModule: UnitManagerModule,
 	unit: AuraBuffUnit,
-	bestPowers: BestPowersByType?
+	bestPowers: BestPowersByType?,
+	applyRegen: boolean,
+	elapsedSeconds: number
 )
 	local damage = unit.BaseDamage
 	local fireRate = unit.BaseFireRate
@@ -243,17 +257,38 @@ local function applyBestAuras(
 		end
 
 		local regenPower = bestPowers[Enums.AuraType.HealthRegen]
-		if regenPower ~= nil and unit.Health > 0 and unit.Health < unit.MaxHealth then
+		if applyRegen and regenPower ~= nil and unit.Health > 0 and unit.Health < unit.MaxHealth then
 			local percent = AuraPowerUtil.getAuraTypeValue(regenPower, Enums.AuraType.HealthRegen)
-			local heal = AuraPowerUtil.calculateHeal(unit.MaxHealth, percent)
-			if heal > 0 then
-				unit.Health = math.min(unit.MaxHealth, unit.Health + heal)
-				unitManagerModule.syncModelHealth(unit)
+			local exactHeal = AuraPowerUtil.calculateHeal(unit.MaxHealth, percent, elapsedSeconds)
+			local savedFraction = regenFractionByUnitId[unit.Id] or 0
+			local wholeHeal, fraction = AuraPowerUtil.applyHealFraction(savedFraction, exactHeal)
+			if fraction > 1e-6 then
+				regenFractionByUnitId[unit.Id] = fraction
+			else
+				regenFractionByUnitId[unit.Id] = nil
 			end
+			if wholeHeal > 0 then
+				local healthBefore = unit.Health
+				unit.Health = math.min(unit.MaxHealth, unit.Health + wholeHeal)
+				unitManagerModule.syncModelHealth(unit)
+				local modelName = if unit.Model ~= nil then unit.Model.Name else "?"
+				print(
+					`[AuraService] 오오라 회복 unit={unit.Id}({modelName}) power={regenPower} 시트={percent}% 경과={string.format("%.3f", elapsedSeconds)}초 계산={string.format("%.2f", exactHeal)} 적용={wholeHeal} HP {healthBefore}->{unit.Health}/{unit.MaxHealth}`
+				)
+			end
+		elseif applyRegen then
+			regenFractionByUnitId[unit.Id] = nil
 		end
+	elseif applyRegen then
+		regenFractionByUnitId[unit.Id] = nil
 	end
 
-	setRuntimeStats(unitManagerModule, unit, damage, fireRate, damageReduction)
+	local damageMultiplier, attackPeriodMultiplier, moveSpeedMultiplier = ElementService.getStatMultipliers(unit.Id)
+	damage *= damageMultiplier
+	fireRate *= attackPeriodMultiplier
+	local moveSpeed = unit.BaseMoveSpeed * moveSpeedMultiplier
+
+	setRuntimeStats(unitManagerModule, unit, damage, fireRate, damageReduction, moveSpeed)
 	-- Replicate only changes to actual server-applied buffs.
 	local model = unit.Model
 	if model ~= nil then
@@ -267,51 +302,81 @@ local function applyBestAuras(
 	end
 end
 
-function AuraService.refreshBuffs()
+local function refreshOne(
+	unitManagerModule: UnitManagerModule,
+	unit: AuraBuffUnit,
+	activeAuras: { ActiveAura },
+	applyRegen: boolean,
+	elapsedSeconds: number
+)
+	local bestPowers: BestPowersByType? = nil
+
+	if
+		not isTower(unit)
+		and unit.TeamType ~= nil
+		and unit.Health > 0
+		and unit.State ~= Enums.UnitState.Dead
+	then
+		for _, aura in activeAuras do
+			if aura.TeamType == unit.TeamType and isWithinRadiusXZ(aura.Position, unit.Position, aura.Radius) then
+				local unitBestPowers: BestPowersByType
+				if bestPowers == nil then
+					unitBestPowers = {}
+					bestPowers = unitBestPowers
+				else
+					unitBestPowers = bestPowers
+				end
+
+				local currentPower = unitBestPowers[aura.AuraType]
+				if currentPower == nil or aura.AuraPower > currentPower then
+					unitBestPowers[aura.AuraType] = aura.AuraPower
+				end
+			end
+		end
+	end
+
+	applyBestAuras(unitManagerModule, unit, bestPowers, applyRegen, elapsedSeconds)
+end
+
+function AuraService.refreshUnit(unit: AuraBuffUnit)
+	local unitManagerModule = getUnitManager()
+	if unitManagerModule == nil then
+		return
+	end
+	-- 속성 스탯만 즉시 맞춥니다. 체력 재생은 기존 1초 주기를 유지합니다.
+	refreshOne(unitManagerModule, unit, collectActiveAuras(), false, 0)
+end
+
+function AuraService.refreshBuffs(elapsedSeconds: number?)
 	local unitManagerModule = getUnitManager()
 	if unitManagerModule == nil then
 		return
 	end
 
+	local elapsed = if typeof(elapsedSeconds) == "number" then elapsedSeconds else BUFF_TICK_SECONDS
+	elapsed = math.clamp(elapsed, 0, MAX_REGEN_STEP_SECONDS)
+
 	local activeAuras = collectActiveAuras()
-
+	local aliveIds: { [number]: boolean } = {}
 	for _, unit in unitManagerModule.AliveUnits do
-		local bestPowers: BestPowersByType? = nil
+		aliveIds[unit.Id] = true
+		refreshOne(unitManagerModule, unit, activeAuras, true, elapsed)
+	end
 
-		if
-			not isTower(unit)
-			and unit.TeamType ~= nil
-			and unit.Health > 0
-			and unit.State ~= Enums.UnitState.Dead
-		then
-			for _, aura in activeAuras do
-				if
-					aura.TeamType == unit.TeamType
-					and isWithinRadiusXZ(aura.Position, unit.Position, aura.Radius)
-				then
-					local unitBestPowers: BestPowersByType
-					if bestPowers == nil then
-						unitBestPowers = {}
-						bestPowers = unitBestPowers
-					else
-						unitBestPowers = bestPowers
-					end
-
-					local currentPower = unitBestPowers[aura.AuraType]
-					if currentPower == nil or aura.AuraPower > currentPower then
-						unitBestPowers[aura.AuraType] = aura.AuraPower
-					end
-				end
-			end
+	for unitId in regenFractionByUnitId do
+		if not aliveIds[unitId] then
+			regenFractionByUnitId[unitId] = nil
 		end
-
-		applyBestAuras(unitManagerModule, unit, bestPowers)
 	end
 end
 
 local function runBuffLoop()
+	local lastRegenAt = os.clock()
 	while isInitialized do
-		AuraService.refreshBuffs()
+		local now = os.clock()
+		local elapsed = now - lastRegenAt
+		lastRegenAt = now
+		AuraService.refreshBuffs(elapsed)
 		task.wait(BUFF_TICK_SECONDS)
 	end
 end

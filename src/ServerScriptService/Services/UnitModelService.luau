@@ -3,6 +3,7 @@
 	UnitModelService
 	역할: 서버 전용 유닛 모델 풀·충돌·배치·전투 런타임 관리.
 	      모델 생성·표시는 UnitModelBuilder 에 위임합니다.
+	      매치 준비 중 덱·스테이지 유닛을 미리 만들어, 첫 소환에서 모델 생성과 에셋 로딩이 일어나지 않게 합니다.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,6 +21,7 @@ local UnitData = require(Data:WaitForChild("UnitData"))
 local ProjectileData = require(Data:WaitForChild("ProjectileData"))
 local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
 local UnitModelBuilder = require(Util:WaitForChild("UnitModelBuilder"))
+local UnitAnimationUtil = require(Util:WaitForChild("UnitAnimationUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local CollisionService = require(Services:WaitForChild("CollisionService"))
@@ -38,9 +40,11 @@ local TEMPLATE_ROOT_NAME = "UnitModelTemplates"
 local POOL_IDLE_ROOT_NAME = "UnitModelPool"
 local TEMPLATE_MODEL_NAME = "Template"
 local POOL_READY_ATTRIBUTE = "PoolReady"
+local PRELOAD_TEMPLATE_ATTRIBUTE = "PreloadTemplate"
+local CLIENT_PRELOAD_FOLDER_NAME = "UnitModelPreload"
+local WARM_STAGING_FOLDER_NAME = "UnitModelWarmStaging"
 local UNIT_ASSET_ROOT_NAME = "UnitAssets"
 local UNIT_ASSET_NAME_PREFIX = "Unit"
-local USES_UNIT_ASSET_ATTRIBUTE = "UsesUnitAsset"
 local POOL_WARM_CONCURRENCY = 4
 local POOL_MAX_IDLE_PER_UNIT = 12
 
@@ -50,10 +54,14 @@ type PoolEntry = {
 }
 
 local unitModelPools: { [number]: PoolEntry } = {}
+local warmingUnitIds: { [number]: boolean } = {}
+local warmFailedUnitIds: { [number]: boolean } = {}
 local poolWarmCompleted = 0
 local poolWarmTarget = 0
 local templateRoot: Folder? = nil
 local poolIdleRoot: Folder? = nil
+local warmStagingFolder: Folder? = nil
+local clientPreloadFolder: Folder? = nil
 
 local RECOIL_DURATION = 0.12
 local RECOIL_PITCH = math.rad(-16)
@@ -112,6 +120,42 @@ local function getPoolIdleRoot(): Folder
 	return folder
 end
 
+local function getWarmStagingFolder(): Folder
+	if warmStagingFolder ~= nil and warmStagingFolder.Parent ~= nil then
+		return warmStagingFolder
+	end
+
+	local existing = Workspace:FindFirstChild(WARM_STAGING_FOLDER_NAME)
+	if existing ~= nil and existing:IsA("Folder") then
+		warmStagingFolder = existing
+		return existing
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = WARM_STAGING_FOLDER_NAME
+	folder.Parent = Workspace
+	warmStagingFolder = folder
+	return folder
+end
+
+local function getClientPreloadFolder(): Folder
+	if clientPreloadFolder ~= nil and clientPreloadFolder.Parent ~= nil then
+		return clientPreloadFolder
+	end
+
+	local existing = ReplicatedStorage:FindFirstChild(CLIENT_PRELOAD_FOLDER_NAME)
+	if existing ~= nil and existing:IsA("Folder") then
+		clientPreloadFolder = existing
+		return existing
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = CLIENT_PRELOAD_FOLDER_NAME
+	folder.Parent = ReplicatedStorage
+	clientPreloadFolder = folder
+	return folder
+end
+
 local function getUnitTypeFolder(parent: Folder, unitId: number): Folder
 	local name = tostring(unitId)
 	local existing = parent:FindFirstChild(name)
@@ -164,6 +208,9 @@ local function getMapGroundSurfaceY(standX: number, standZ: number): number
 		if placementQuery ~= nil then
 			table.insert(excluded, placementQuery)
 		end
+		if warmStagingFolder ~= nil then
+			table.insert(excluded, warmStagingFolder)
+		end
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		params.FilterDescendantsInstances = excluded
 	end
@@ -190,9 +237,9 @@ function UnitModelService.placeUnitOnGround(
 end
 
 local function resetPooledModelRuntime(model: Model)
+	UnitAnimationUtil.stopUnitAnimation(model)
 	model:SetAttribute("UnitState", Enums.UnitState.Idle)
 	model:SetAttribute("AttackSwing", 0)
-	model:SetAttribute(USES_UNIT_ASSET_ATTRIBUTE, nil)
 	model:SetAttribute("TeamType", nil)
 	model:SetAttribute("Health", nil)
 	model:SetAttribute("MaxHealth", nil)
@@ -257,36 +304,6 @@ local function releasePooledModel(model: Model)
 	table.insert(entry.Idle, model)
 end
 
-local function warmUnitTemplate(unitId: number): boolean
-	if unitModelPools[unitId] ~= nil then
-		return true
-	end
-
-	if UnitModelData.getModel(unitId) == nil then
-		warn(`[UnitModelService] No model data for pool warm unit '{unitId}'.`)
-		return false
-	end
-
-	local model = UnitModelBuilder.createUnitModel(unitId, 0)
-	if model == nil then
-		return false
-	end
-
-	local stagingX, stagingZ, stagingY = getPoolStagingPosition(unitId)
-	UnitModelService.publishUnitModel(model, stagingX, stagingZ, 0, stagingY)
-	model.Name = TEMPLATE_MODEL_NAME
-	model:SetAttribute("InstanceId", 0)
-	model:SetAttribute(POOL_READY_ATTRIBUTE, true)
-	model.Parent = getUnitTypeFolder(getTemplateRoot(), unitId)
-
-	unitModelPools[unitId] = {
-		Template = model,
-		Idle = {},
-	}
-
-	return true
-end
-
 local function getImportedUnitAsset(unitId: number): Model?
 	local assetRoot = ServerStorage:FindFirstChild(UNIT_ASSET_ROOT_NAME)
 	if assetRoot == nil then
@@ -349,16 +366,157 @@ local function createImportedUnitModel(unitId: number, instanceId: number): Mode
 	return model
 end
 
+local function getWarmIdleCount(unitId: number): number
+	local stats = UnitData.getUnit(unitId)
+	local count = 1
+	if stats ~= nil then
+		count = math.max(1, math.floor(stats.SummonUnitCount))
+	end
+	return math.min(count, POOL_MAX_IDLE_PER_UNIT)
+end
+
+local function seedIdleModels(unitId: number, template: Model)
+	local entry = unitModelPools[unitId]
+	if entry == nil then
+		return
+	end
+
+	local targetCount = getWarmIdleCount(unitId)
+	while #entry.Idle < targetCount do
+		local clonedOk, cloned = pcall(function()
+			return template:Clone()
+		end)
+		if not clonedOk or typeof(cloned) ~= "Instance" or not cloned:IsA("Model") then
+			warn(`[UnitModelService] Failed to seed pooled model for unit '{unitId}'.`)
+			break
+		end
+
+		local idleModel = cloned :: Model
+		resetPooledModelRuntime(idleModel)
+		idleModel.Name = "Pooled"
+		idleModel:SetAttribute("InstanceId", 0)
+		idleModel.Parent = getUnitTypeFolder(getPoolIdleRoot(), unitId)
+		table.insert(entry.Idle, idleModel)
+	end
+end
+
+local function publishClientPreloadClone(unitId: number, template: Model)
+	local folder = getClientPreloadFolder()
+	local name = tostring(unitId)
+	if folder:FindFirstChild(name) ~= nil then
+		return
+	end
+
+	UnitModelBuilder.makeCloneable(template)
+	local clonedOk, cloned = pcall(function()
+		return template:Clone()
+	end)
+	if not clonedOk or typeof(cloned) ~= "Instance" or not cloned:IsA("Model") then
+		warn(`[UnitModelService] Failed to publish preload model for unit '{unitId}'.`)
+		return
+	end
+
+	local preloadModel = cloned :: Model
+	preloadModel.Name = name
+	preloadModel:SetAttribute("InstanceId", 0)
+	preloadModel:SetAttribute(PRELOAD_TEMPLATE_ATTRIBUTE, true)
+	preloadModel.Parent = folder
+end
+
+local function storeWarmTemplate(unitId: number): boolean
+	local model = createImportedUnitModel(unitId, 0)
+	if model == nil then
+		if UnitModelData.getModel(unitId) == nil then
+			warn(`[UnitModelService] No model data for pool warm unit '{unitId}'.`)
+			return false
+		end
+		model = UnitModelBuilder.createUnitModel(unitId, 0)
+	end
+	if model == nil then
+		warn(`[UnitModelService] Failed to warm unit model '{unitId}'.`)
+		return false
+	end
+
+	-- ApplyDescriptionAsync 는 Humanoid 가 Workspace 에 있을 때만 동작합니다.
+	-- Units 폴더가 아니므로 전투·연출은 이 임시 모델을 유닛으로 보지 않습니다.
+	local stagingX, stagingZ, stagingY = getPoolStagingPosition(unitId)
+	UnitModelBuilder.presentModel(model, getWarmStagingFolder(), {
+		surfaceY = stagingY,
+		yawDegrees = 0,
+		standX = stagingX,
+		standZ = stagingZ,
+	})
+
+	model.Name = TEMPLATE_MODEL_NAME
+	model:SetAttribute("InstanceId", 0)
+	model:SetAttribute(POOL_READY_ATTRIBUTE, true)
+	UnitModelBuilder.makeCloneable(model)
+	model.Parent = getUnitTypeFolder(getTemplateRoot(), unitId)
+
+	unitModelPools[unitId] = {
+		Template = model,
+		Idle = {},
+	}
+	seedIdleModels(unitId, model)
+	publishClientPreloadClone(unitId, model)
+	return true
+end
+
+local function warmUnitTemplate(unitId: number): boolean
+	local existing = unitModelPools[unitId]
+	if existing ~= nil then
+		publishClientPreloadClone(unitId, existing.Template)
+		return true
+	end
+
+	if warmFailedUnitIds[unitId] then
+		return false
+	end
+
+	if warmingUnitIds[unitId] then
+		while warmingUnitIds[unitId] do
+			task.wait()
+		end
+		local warmed = unitModelPools[unitId]
+		if warmed ~= nil then
+			publishClientPreloadClone(unitId, warmed.Template)
+			return true
+		end
+		return false
+	end
+
+	warmingUnitIds[unitId] = true
+	local built = false
+	local ok, err = pcall(function()
+		built = storeWarmTemplate(unitId)
+	end)
+	warmingUnitIds[unitId] = nil
+
+	if not ok then
+		warmFailedUnitIds[unitId] = true
+		warn(`[UnitModelService] Pool warm error for unit '{unitId}': {err}`)
+		return false
+	end
+	if not built then
+		warmFailedUnitIds[unitId] = true
+	end
+	return built
+end
+
 function UnitModelService.createUnitModel(unitId: number, instanceId: number): Model?
-	-- Asset 선택은 서버가 이미 검증한 UnitType/Id만 사용하며, 실패 시 기존 풀/생성 경로로 내려갑니다.
-	local imported = createImportedUnitModel(unitId, instanceId)
-	if imported ~= nil then
-		return imported
+	-- 준비 중에 만들어 둔 템플릿을 먼저 씁니다. 첫 소환에서 리그 생성·ApplyDescription 이 돌지 않습니다.
+	if unitModelPools[unitId] == nil and not warmFailedUnitIds[unitId] then
+		warmUnitTemplate(unitId)
 	end
 
 	local pooled = acquirePooledModel(unitId, instanceId)
 	if pooled ~= nil then
 		return pooled
+	end
+
+	local imported = createImportedUnitModel(unitId, instanceId)
+	if imported ~= nil then
+		return imported
 	end
 
 	return UnitModelBuilder.createUnitModel(unitId, instanceId)
@@ -418,9 +576,7 @@ function UnitModelService.warmPool(unitIds: { number }?)
 				break
 			end
 
-			if unitModelPools[unitId] == nil then
-				warmUnitTemplate(unitId)
-			end
+			warmUnitTemplate(unitId)
 			poolWarmCompleted += 1
 		end
 	end
@@ -437,6 +593,13 @@ function UnitModelService.warmPool(unitIds: { number }?)
 	print(
 		`[UnitModelService] Pool warmed {poolWarmCompleted}/{poolWarmTarget} templates in {string.format("%.2f", os.clock() - startedAt)}s`
 	)
+end
+
+function UnitModelService.prepareMatchUnitPreload(unitIds: { number }): number
+	local folder = getClientPreloadFolder()
+	folder:ClearAllChildren()
+	UnitModelService.warmPool(unitIds)
+	return #folder:GetChildren()
 end
 
 function UnitModelService.publishUnitModel(
@@ -590,12 +753,12 @@ function UnitModelService.destroyUnitModel(model: Model?)
 		return
 	end
 
+	if model:GetAttribute(PRELOAD_TEMPLATE_ATTRIBUTE) == true then
+		return
+	end
+
 	local unitType = model:GetAttribute("UnitType")
-	if
-		model:GetAttribute(USES_UNIT_ASSET_ATTRIBUTE) ~= true
-		and typeof(unitType) == "number"
-		and unitModelPools[unitType] ~= nil
-	then
+	if typeof(unitType) == "number" and unitModelPools[unitType] ~= nil then
 		releasePooledModel(model)
 		return
 	end

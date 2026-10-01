@@ -9,9 +9,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameDeckUtil = require(Util:WaitForChild("IngameDeckUtil"))
+local SummonFeedbackData = require(Data:WaitForChild("SummonFeedbackData"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -21,8 +23,33 @@ type DeckState = IngameDeckUtil.DeckState
 local DeckManager = {}
 
 local playerStates: { [Player]: DeckState } = {}
+local slotUnlockAt: { [Player]: { [number]: number } } = {}
 local matchRandom = Random.new()
 local isInitialized = false
+
+local function clearSlotLocks(player: Player)
+	slotUnlockAt[player] = nil
+end
+
+local function isSlotLocked(player: Player, slotIndex: number): boolean
+	local locks = slotUnlockAt[player]
+	if locks == nil then
+		return false
+	end
+
+	local unlockAt = locks[slotIndex]
+	return unlockAt ~= nil and os.clock() < unlockAt
+end
+
+local function lockSlotForTransition(player: Player, slotIndex: number)
+	local locks = slotUnlockAt[player]
+	if locks == nil then
+		locks = {}
+		slotUnlockAt[player] = locks
+	end
+
+	locks[slotIndex] = os.clock() + SummonFeedbackData.getEmptyDuration() + SummonFeedbackData.getMoveDuration()
+end
 
 local function publishState(player: Player, state: DeckState)
 	for slotIndex = 1, IngameDeckUtil.HAND_SLOT_COUNT do
@@ -61,6 +88,7 @@ function DeckManager.initMatchForPlayer(player: Player)
 	local state = IngameDeckUtil.createInitialState(shuffledOrder)
 
 	playerStates[player] = state
+	clearSlotLocks(player)
 	publishState(player, state)
 end
 
@@ -72,6 +100,7 @@ end
 
 function DeckManager.clearMatch()
 	table.clear(playerStates)
+	table.clear(slotUnlockAt)
 
 	for _, player in Players:GetPlayers() do
 		clearPublishedState(player)
@@ -80,6 +109,7 @@ end
 
 function DeckManager.cleanupPlayer(player: Player)
 	playerStates[player] = nil
+	clearSlotLocks(player)
 	clearPublishedState(player)
 end
 
@@ -97,6 +127,10 @@ function DeckManager.validateHandUnit(player: Player, slotIndex: number, unitId:
 		return false
 	end
 
+	if isSlotLocked(player, slotIndex) then
+		return false
+	end
+
 	local handUnitId = DeckManager.getHandUnitId(player, slotIndex)
 	return handUnitId ~= nil and handUnitId == unitId
 end
@@ -109,11 +143,13 @@ function DeckManager.consumeHandSlot(player: Player, slotIndex: number)
 
 	local nextState = IngameDeckUtil.advanceAfterSummon(state, slotIndex)
 	playerStates[player] = nextState
+	lockSlotForTransition(player, slotIndex)
 	publishState(player, nextState)
 end
 
 function DeckManager.init()
 	table.clear(playerStates)
+	table.clear(slotUnlockAt)
 	matchRandom = Random.new()
 
 	if not isInitialized then

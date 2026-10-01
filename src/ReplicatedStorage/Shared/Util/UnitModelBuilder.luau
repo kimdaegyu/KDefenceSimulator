@@ -1471,7 +1471,9 @@ function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: 
 	local modelStats = if typeof(unitType) == "number" then UnitModelData.getModel(unitType) else nil
 	local usesUnitAsset = model:GetAttribute("UsesUnitAsset") == true
 	local preservedWeapons: { HandWeaponSnapshot }? = nil
-	if usesUnitAsset then
+	-- ApplyDescription 이 손 무기를 지우므로, 설명을 다시 입힐 때만 떼었다가 붙입니다.
+	-- 미리 만든 풀 복제본은 무기가 이미 붙어 있어 소환 때 다시 맞추지 않습니다.
+	if usesUnitAsset and description ~= nil then
 		preservedWeapons = detachImportedHandWeapons(model)
 	end
 

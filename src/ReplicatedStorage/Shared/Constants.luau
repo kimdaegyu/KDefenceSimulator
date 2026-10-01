@@ -21,7 +21,7 @@ export type MatchConstants = {
 	PrepReadySeconds: number,
 	-- GO! 큐 표시 시간 (초). 종료 직후 7분 타이머가 시작됩니다.
 	PrepGoSeconds: number,
-	-- 초반 등장 유닛 Walk/Attack 프리로드를 기다리는 최대 시간 (초)
+	-- Ready 이후 Go 전까지 유닛 모델·Walk/Attack 프리로드를 기다리는 최대 시간 (초)
 	AnimPreloadTimeoutSeconds: number,
 	-- 이 시간 이내 소환되는 유닛의 Walk/Attack 을 매치 시작 전에 받습니다.
 	EarlySummonPreloadSeconds: number,
@@ -86,7 +86,7 @@ Constants.Match = {
 	PrepOverlaySeconds = 3,
 	PrepReadySeconds = 2,
 	PrepGoSeconds = 1,
-	AnimPreloadTimeoutSeconds = 8,
+	AnimPreloadTimeoutSeconds = 15,
 	EarlySummonPreloadSeconds = 15,
 } :: MatchConstants
 

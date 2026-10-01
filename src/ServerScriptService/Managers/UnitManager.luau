@@ -14,6 +14,10 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local UnitData = require(Data:WaitForChild("UnitData"))
+local GradeData = require(Data:WaitForChild("GradeData"))
+local ConstData = require(Data:WaitForChild("ConstData"))
+local FacingUtil = require(Util:WaitForChild("FacingUtil"))
+local UnitAnimationUtil = require(Util:WaitForChild("UnitAnimationUtil"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
@@ -46,6 +50,8 @@ export type SpawnedUnit = {
 	-- Level 배율만 적용된 기본 스탯. 오오라는 항상 이 값을 기준으로 다시 계산합니다.
 	BaseDamage: number,
 	ElementType: Enums.ElementType,
+	-- 소환 시점 GradeData 속성 강도. 전투 중 시트를 다시 찾지 않습니다.
+	ElementPower: number,
 	BaseFireRate: number,
 	-- 오오라가 반영된 런타임 스탯
 	Damage: number,
@@ -66,6 +72,9 @@ export type SpawnedUnit = {
 	IsAirborne: boolean?,
 	IsLanded: boolean,
 	MoveSpeed: number,
+	BaseMoveSpeed: number,
+	-- 데드존을 통과한 목표 방향. 시각 방향은 이 값으로 보간합니다.
+	TargetFacing: Vector3,
 	-- 모델이 바라보는 XZ 단위 방향. Fly 의 pitch 는 sync 시점에 적용합니다.
 	FacingDirection: Vector3,
 	-- XZ 충돌 반지름. 공격 사거리는 (중심거리 - CollisionRadius) 기준.
@@ -86,6 +95,12 @@ function UnitManager.init()
 	table.clear(unitsById)
 	stateUpdatesFrozen = false
 	nextInstanceId = 0
+
+	local elementServiceModule = Services:FindFirstChild("ElementService")
+	if elementServiceModule ~= nil and elementServiceModule:IsA("ModuleScript") then
+		local ElementService = require(elementServiceModule)
+		ElementService.clearAll()
+	end
 end
 
 function UnitManager.allocateInstanceId(): number
@@ -217,6 +232,13 @@ function UnitManager.setDamageReduction(unit: SpawnedUnit, percent: number)
 	end
 end
 
+function UnitManager.setMoveSpeed(unit: SpawnedUnit, moveSpeed: number)
+	unit.MoveSpeed = math.max(0, moveSpeed)
+	if unit.Model ~= nil then
+		unit.Model:SetAttribute("MoveSpeed", unit.MoveSpeed)
+	end
+end
+
 local function getFlatFacing(direction: Vector3): Vector3
 	local flat = Vector3.new(direction.X, 0, direction.Z)
 	if flat.Magnitude > 1e-4 then
@@ -335,17 +357,89 @@ function UnitManager.syncModelFacing(unit: SpawnedUnit)
 	model:PivotTo(buildUnitModelCFrame(unit, pivotPosition))
 end
 
+local rotationDeadzoneCos: number? = nil
+local rotationSmoothSpeed: number? = nil
+
+local function getRotationTuning(): (number, number)
+	if rotationDeadzoneCos ~= nil and rotationSmoothSpeed ~= nil then
+		return rotationDeadzoneCos, rotationSmoothSpeed
+	end
+
+	local degrees = ConstData.getNumber("UnitRotationDeadzoneDegree")
+	local speed = ConstData.getNumber("UnitRotationSmoothSpeed")
+	if degrees == nil or speed == nil then
+		error("[UnitManager] Const.xlsx 에 UnitRotationDeadzoneDegree / UnitRotationSmoothSpeed 가 없습니다.")
+	end
+
+	rotationDeadzoneCos = FacingUtil.deadzoneCosine(degrees)
+	rotationSmoothSpeed = speed
+	return rotationDeadzoneCos, rotationSmoothSpeed
+end
+
+-- 목표 지점 방향으로 TargetFacing 만 갱신합니다. 몸 방향은 smoothFacing 이 따라갑니다.
 function UnitManager.setFacingPosition(unit: SpawnedUnit, targetPosition: Vector3)
-	local direction = Vector3.new(
-		targetPosition.X - unit.Position.X,
-		0,
-		targetPosition.Z - unit.Position.Z
-	)
-	if direction.Magnitude <= 1e-4 then
+	if unit.State == Enums.UnitState.Stunned then
 		return
 	end
 
-	unit.FacingDirection = direction.Unit
+	local desiredX, desiredZ = FacingUtil.normalizeXZ(
+		targetPosition.X - unit.Position.X,
+		targetPosition.Z - unit.Position.Z
+	)
+	if desiredX == nil or desiredZ == nil then
+		return
+	end
+
+	local currentX, currentZ = FacingUtil.normalizeXZ(unit.TargetFacing.X, unit.TargetFacing.Z)
+	if currentX == nil or currentZ == nil then
+		unit.TargetFacing = Vector3.new(desiredX, 0, desiredZ)
+		return
+	end
+
+	local deadzoneCos = getRotationTuning()
+	local dot = currentX * desiredX + currentZ * desiredZ
+	if FacingUtil.shouldReplaceFacing(dot, deadzoneCos) then
+		unit.TargetFacing = Vector3.new(desiredX, 0, desiredZ)
+	end
+end
+
+function UnitManager.smoothFacing(unit: SpawnedUnit, deltaTime: number)
+	if unit.State == Enums.UnitState.Stunned or unit.State == Enums.UnitState.Dead then
+		return
+	end
+
+	local currentX, currentZ = FacingUtil.normalizeXZ(unit.FacingDirection.X, unit.FacingDirection.Z)
+	local targetX, targetZ = FacingUtil.normalizeXZ(unit.TargetFacing.X, unit.TargetFacing.Z)
+	if currentX == nil or currentZ == nil or targetX == nil or targetZ == nil then
+		return
+	end
+
+	local dot = currentX * targetX + currentZ * targetZ
+	if dot > 0.9999 then
+		if unit.FacingDirection.X ~= targetX or unit.FacingDirection.Z ~= targetZ then
+			unit.FacingDirection = Vector3.new(targetX, 0, targetZ)
+		end
+		return
+	end
+
+	local _, smoothSpeed = getRotationTuning()
+	local blendedX, blendedZ = FacingUtil.blendYaw(
+		currentX,
+		currentZ,
+		targetX,
+		targetZ,
+		FacingUtil.smoothAlpha(smoothSpeed, deltaTime)
+	)
+	unit.FacingDirection = Vector3.new(blendedX, 0, blendedZ)
+end
+
+function UnitManager.syncModelAnimation(unit: SpawnedUnit)
+	local model = unit.Model
+	if model == nil then
+		return
+	end
+
+	UnitAnimationUtil.ensureStateAnimation(model, unit.State)
 end
 
 function UnitManager.syncModelHealth(unit: SpawnedUnit)
@@ -400,6 +494,11 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		end
 	end
 
+	local elementType = if unitStats ~= nil then unitStats.ElementType else Enums.ElementTypes.None
+	local elementPower = if unitStats ~= nil then GradeData.getElementValue(unitStats.Grade, elementType) else 0
+
+	local isTower = moveType == Enums.MoveType.Base or moveType == Enums.MoveType.Fix
+	local spawnState = if isTower then Enums.UnitState.Idle else Enums.UnitState.Moving
 	local isFly = moveType == Enums.MoveType.Fly
 	local spawnPosition = params.Position
 	if isFly then
@@ -417,14 +516,15 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		Health = maxHealth,
 		MaxHealth = maxHealth,
 		BaseDamage = damage,
-		ElementType = if unitStats ~= nil then unitStats.ElementType else Enums.ElementTypes.None,
+		ElementType = elementType,
+		ElementPower = elementPower,
 		BaseFireRate = if unitStats ~= nil then unitStats.AttackSpeed else 1,
 		Damage = damage,
 		DamageReduction = 0,
 		Level = level,
 		MoveType = moveType,
 		TeamType = params.TeamType,
-		State = Enums.UnitState.Idle,
+		State = spawnState,
 		Model = model,
 		TargetId = nil,
 		FireRate = if unitStats ~= nil then unitStats.AttackSpeed else 1,
@@ -435,12 +535,14 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		IsAirborne = isFly,
 		IsLanded = isFly or params.WaitForLanding ~= true,
 		MoveSpeed = moveSpeed,
+		BaseMoveSpeed = moveSpeed,
+		TargetFacing = facingDirection,
 		FacingDirection = facingDirection,
 		CollisionRadius = params.CollisionRadius or 0,
 	}
 
 	if model ~= nil then
-		model:SetAttribute("UnitState", Enums.UnitState.Idle)
+		model:SetAttribute("UnitState", spawnState)
 		model:SetAttribute("UnitLevel", level)
 		model:SetAttribute("Health", maxHealth)
 		model:SetAttribute("MaxHealth", maxHealth)
@@ -465,6 +567,11 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 			spawnedUnit.UnitType,
 			spawnedUnit.TeamType
 		)
+	end
+
+	if model ~= nil then
+		-- 전투 틱 전에도 포즈가 비지 않게, 타워는 Idle, 그 외는 Walk 를 바로 재생합니다.
+		UnitAnimationUtil.ensureStateAnimation(model, spawnState)
 	end
 
 	unitsById[spawnedUnit.Id] = spawnedUnit

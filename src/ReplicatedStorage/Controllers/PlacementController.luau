@@ -8,11 +8,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
-local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local UIController = require(Controllers:WaitForChild("UIController"))
-local Data = Shared:WaitForChild("Data")
-local UnitData = require(Data:WaitForChild("UnitData"))
 
 local MATCH_STATE_NAME = "MatchState"
 local REMOTE_FOLDER_NAME = "PlacementRemotes"
@@ -53,8 +50,13 @@ local function isPlacementAllowed(): boolean
 	return phase == "Preparation" or phase == "Playing"
 end
 
-local function requestSummon(unitId: number, deckIndex: number)
-	if UnitData.getUnit(unitId) == nil or not isPlacementAllowed() then
+local function requestSummon(deckIndex: number)
+	if not isPlacementAllowed() then
+		return
+	end
+
+	local unitId = UIController.tryBeginSummon(deckIndex)
+	if unitId == nil then
 		return
 	end
 
@@ -72,27 +74,19 @@ function PlacementController.cancelPlacement()
 	UIController.clearSelectedUnit()
 end
 
-function PlacementController.startPlacement(unitId: number, deckIndex: number?)
+function PlacementController.startPlacement(_unitId: number, deckIndex: number?)
 	if deckIndex == nil then
 		return
 	end
-	requestSummon(unitId, deckIndex)
+	requestSummon(deckIndex)
 end
 
 local function beginCardInteraction(index: number, _input: InputObject)
-	local unitId = UIController.getDeckUnitId(index)
-	if unitId == nil then
-		return
-	end
-	requestSummon(unitId, index)
+	requestSummon(index)
 end
 
 local function selectKeyboardSlot(index: number)
-	local unitId = UIController.getDeckUnitId(index)
-	if unitId == nil then
-		return
-	end
-	requestSummon(unitId, index)
+	requestSummon(index)
 end
 
 local function bindInput()
@@ -111,6 +105,12 @@ local function bindInput()
 			selectKeyboardSlot(3)
 		elseif input.KeyCode == Enum.KeyCode.Four then
 			selectKeyboardSlot(4)
+		elseif input.KeyCode == Enum.KeyCode.Q then
+			if UIController.isMatchInputLocked() then
+				return
+			end
+
+			UIController.requestEnergyMaxUpgrade()
 		end
 	end)
 end

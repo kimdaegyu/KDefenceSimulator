@@ -1,3 +1,22 @@
 Id,Value,Type,Desc
 DefaultFreeOrb,300,Number,계정 생성시 지급 하는 초기 구슬 수
 AddFreeOrbPerMinute,1,Number,분당 회복 구슬
+ElementFireDelay,1,Number,Fire 추가 피해 발동 지연(초)
+ElementFireMaxStack,5,Number,대상에게 적용 가능한 Fire 최대 중첩
+ElementWaterDuration,2,Number,Water 둔화 지속시간(초)
+ElementNatureDuration,2,Number,Nature 쇠약 지속시간(초)
+ElementEarthKnockbackDuration,0.5,Number,Earth 넉백 이동시간(초)
+ElementDarkMaxStack,5,Number,Dark 흡수 최대 중첩
+ElementHardCCImmunityDuration,0.5,Number,강경 CC 종료 후 Stun/Knockback 면역시간(초)
+ElementAdvantageDamageRate,20,Number,일반 속성 우위 추가 피해(%)
+ElementLightDarkDamageRate,30,Number,Light와 Dark 상호 우위 추가 피해(%)
+UnitRotationDeadzoneDegree,7,Number,이동 방향과 몸 방향 차이가 이 각도 이하면 TargetFacing을 유지(도)
+UnitRotationSmoothSpeed,10,Number,TargetFacing으로 몸 방향을 보간하는 프레임 독립 속도
+ENERGY_MAX_UPGRADE_COST_1,8,Number,전투 중 최대 에너지 1차 증가 비용
+ENERGY_MAX_UPGRADE_COST_2,12,Number,전투 중 최대 에너지 2차 증가 비용
+ENERGY_MAX_UPGRADE_COST_3,16,Number,전투 중 최대 에너지 3차 증가 비용
+ENERGY_MAX_UPGRADE_COST_4,20,Number,전투 중 최대 에너지 4차 증가 비용
+SUMMON_SLOT_EMPTY_DURATION,0.5,Number,소환 성공 후 다음 유닛 이동 전까지 슬롯을 비우는 시간(초)
+SUMMON_NEXT_MOVE_DURATION,0.2,Number,Next 유닛이 빈 소환 슬롯까지 이동하는 시간(초)
+ENERGY_LABEL_PULSE_SCALE,1.1,Number,에너지가 증가할 때 숫자 라벨이 커지는 배율
+AVAILABLE_BUTTON_PULSE_SCALE,1.03,Number,소환 또는 최대 에너지 버튼이 사용 가능해질 때 커지는 배율

@@ -21,6 +21,7 @@ local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
 local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
+local IngameDeckUtil = require(Util:WaitForChild("IngameDeckUtil"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
 local AreaSummonData = require(Data:WaitForChild("AreaSummonData"))
@@ -58,6 +59,8 @@ local MATCH_STATE_NAME = "MatchState"
 local MATCH_EARNED_STARS_ATTRIBUTE = "MatchEarnedStars"
 local ANIM_PRELOAD_READY_REMOTE_NAME = "AnimationPreloadReady"
 local ANIM_PRELOAD_READY_ATTRIBUTE = "AnimPreloadReady"
+local UNIT_MODEL_PRELOAD_READY_ATTRIBUTE = "UnitModelPreloadReady"
+local UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE = "UnitModelPreloadCount"
 local TOWER_STAND_SURFACE_Y = 5
 local DEFAULT_TOWER_HP = 1000
 local animationPreloadReadyPlayers: { [Player]: boolean } = {}
@@ -100,6 +103,8 @@ local function ensureMatchState(): Folder
 	folder:SetAttribute("EnergyRegenActive", false)
 	folder:SetAttribute("EnergyGetSec", 1)
 	folder:SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, false)
+	folder:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, false)
+	folder:SetAttribute(UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE, 0)
 	return folder
 end
 
@@ -139,25 +144,65 @@ local function registerListeners()
 	end)
 end
 
-local function waitForAnimations()
-	local deadline = os.clock() + Constants.Match.AnimPreloadTimeoutSeconds
+local function areMatchPreloadsReady(): boolean
+	local state = ensureMatchState()
+	if state:GetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE) ~= true then
+		return false
+	end
+
+	local players = Players:GetPlayers()
+	if #players == 0 then
+		return false
+	end
+
+	for _, player in players do
+		if not animationPreloadReadyPlayers[player] then
+			return false
+		end
+	end
+
+	return true
+end
+
+local function waitForMatchPreload(deadline: number)
 	while os.clock() < deadline do
-		local players = Players:GetPlayers()
-		if #players > 0 then
-			local allReady = true
-			for _, player in players do
-				if not animationPreloadReadyPlayers[player] then
-					allReady = false
-					break
-				end
-			end
-			if allReady then
-				break
-			end
+		if areMatchPreloadsReady() then
+			break
 		end
 		task.wait()
 	end
-	ensureMatchState():SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, true)
+end
+
+local function addPreloadUnitId(unitIds: { number }, seen: { [number]: boolean }, unitId: number)
+	if unitId <= 0 or seen[unitId] then
+		return
+	end
+
+	seen[unitId] = true
+	table.insert(unitIds, unitId)
+end
+
+local function collectMatchPreloadUnitIds(areaId: number): { number }
+	local unitIds: { number } = {}
+	local seen: { [number]: boolean } = {}
+
+	for _, unitId in AreaSummonData.getAllUnitIds(areaId) do
+		addPreloadUnitId(unitIds, seen, unitId)
+	end
+
+	for _, player in Players:GetPlayers() do
+		local playerData = PlayerDataService.get(player)
+		if playerData == nil then
+			playerData = PlayerDataService.waitFor(player, 2)
+		end
+		if playerData ~= nil then
+			for _, unitId in IngameDeckUtil.extractDeckUnitIds(playerData.Deck) do
+				addPreloadUnitId(unitIds, seen, unitId)
+			end
+		end
+	end
+
+	return unitIds
 end
 
 local function waitForMap(): boolean
@@ -428,14 +473,29 @@ function InGameService.init(areaId: number, stage: number?)
 	local state = ensureMatchState()
 	state:SetAttribute("Stage", InGameService.CurrentStage); state:SetAttribute("Winner", ""); state:SetAttribute("MatchResultPhase", "")
 	state:SetAttribute("MatchPhase", Enums.MatchPhase.Preparation); state:SetAttribute("MatchPrepStartUnix", TimeUtil.getCurrentUnixTime()); state:SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, false)
+	state:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, false)
+	state:SetAttribute(UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE, 0)
 	-- 입장 준비 화면부터 결과 화면 전까지 단일 전장 카메라를 고정합니다.
 	publishMatchState(false); publishMapActive(true)
 	CostManager.setRegen(false); CombatService.setEnabled(false); DeckManager.initMatchForAllPlayers()
 	local summons = AreaSummonData.getAreaSummons(areaId)
 	if summons == nil then
 		warn(`[InGameService] Area '{areaId}' has no summon data.`)
+		ensureMatchState():SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, true)
 		return
 	end
+	task.spawn(function()
+		local preloadCount = 0
+		local warmed, warmErr = pcall(function()
+			preloadCount = UnitModelService.prepareMatchUnitPreload(collectMatchPreloadUnitIds(areaId))
+		end)
+		if not warmed then
+			warn(`[InGameService] Unit model preload failed: {warmErr}`)
+		end
+		local state = ensureMatchState()
+		state:SetAttribute(UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE, preloadCount)
+		state:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, true)
+	end)
 	if not callbackRegistered then
 		UnitManager.onUnitRemoved(onUnitRemoved)
 		callbackRegistered = true
@@ -455,16 +515,22 @@ function InGameService.init(areaId: number, stage: number?)
 		end
 	end)
 	prepCountdownThread = task.spawn(function()
-		waitForAnimations()
+		local preloadDeadline = os.clock() + Constants.Match.AnimPreloadTimeoutSeconds
 		local mapDeadline = os.clock() + Constants.Match.MapLoadTimeoutSeconds
 		while not isMapPrepared and os.clock() < mapDeadline do task.wait() end
 		if not isMapPrepared then return end
-		local endsAt = (ensureMatchState():GetAttribute("MatchPrepStartUnix") :: number) + Constants.Match.PrepOverlaySeconds
-		while TimeUtil.getCurrentUnixTime() < endsAt do task.wait() end
-		task.wait(Constants.Match.PrepReadySeconds)
+		-- Ready 는 오버레이가 끝나면 바로 나갑니다. Go 는 Ready 최소 시간 이후, 프리로드가 끝난 뒤에 시작합니다.
+		local prepStart = ensureMatchState():GetAttribute("MatchPrepStartUnix")
+		if typeof(prepStart) ~= "number" then
+			return
+		end
+		local readyEndsAt = prepStart + Constants.Match.PrepOverlaySeconds + Constants.Match.PrepReadySeconds
+		while TimeUtil.getCurrentUnixTime() < readyEndsAt do task.wait() end
+		waitForMatchPreload(preloadDeadline)
 		if not consumeStageOrbsOrReturnToLobby() then
 			return
 		end
+		ensureMatchState():SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, true)
 		task.wait(Constants.Match.PrepGoSeconds)
 		startPlaying(summons)
 	end)
