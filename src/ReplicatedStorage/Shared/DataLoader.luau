@@ -252,7 +252,7 @@ local function parseRewardType(value: string, rowId: string): Enums.RewardType
 end
 
 local function parseUnitAcquisitionType(value: string, rowId: string): Enums.UnitAcquisitionType
-	return requireParsedEnum(Enums.parseUnitAcquisitionType(value), `[DataLoader] Invalid UnitAcquisitionType in row '{rowId}': {value} (expected Default | StageReward | GoldPurchase | RobuxPurchase)`) :: Enums.UnitAcquisitionType
+	return requireParsedEnum(Enums.parseUnitAcquisitionType(value), `[DataLoader] Invalid UnitAcquisitionType in row '{rowId}': {value} (expected Default | StageReward | GoldPurchase | RobuxPurchase | Gacha)`) :: Enums.UnitAcquisitionType
 end
 
 local function parseProjectileDamageRange(

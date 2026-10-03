@@ -1,13 +1,23 @@
 Id,NameKey,Concept,UnitAsset,Grade,ElementType,ReqEnergy,SummonUnitCount,Range,AggroRadius,Damage,Hp,AttackSpeed,AttackIdleTime,AttackType,MoveType,Speed,RangeType,ProjectileID,ProjectileScale,ProjectileSpeed,ProjectileDamageRange,DamageType,UnitAcquisitionType,Price,BattleRole,Material,MaterialColor
-1,Unit.MainTower.Name,MainTower,User,Common,None,0,1,24,25,450,18000,1.5,0,All,Base,0,Ranged,1,1,40,0,Single,Default,0,1,,
-2,Unit.SubTower.Name,SubTower,User,Common,None,0,1,24,25,450,18000,1.5,0,All,Base,0,Ranged,1,1,40,0,Single,Default,0,1,,
-101,Tower.Fighter.Name,01_스켈레톤,Skeleton,Common,None,3,1,5,10,1091,6600,2,0,Ground,Walk,3,Melee,,1,0,0,Single,Default,0,1.1,,
-102,Tower.Sniper.Name,05_미라,Mummy,Common,Dark,5,1,15,20,1786,8000,2.5,0,All,Walk,5,Ranged,8,0.5,40,0,Single,Default,0,1,,
-103,Tower.Knight.Name,02_드라큘라,Dracula,Common,Dark,4,1,5,10,1128,8000,1.5,0,Ground,Walk,5,Melee,,1,0,0,Single,Default,0,1,,
-104,Tower.Scout.Name,07_도플갱어,Doppelganger,Common,Dark,3,3,5,10,296,1600,1.5,0,Ground,Walk,10,Melee,,1,0,0,Single,Default,0,0.8,,
-105,Tower.Archer.Name,09_리치,Lich,Common,Dark,3,1,16,15,1053,4320,2,0,Ground,Walk,3,Ranged,1,1,40,0,Single,Default,0,0.9,,
-106,Tower.Giant.Name,04_무덤 골렘,GraveGolem,Rare,Earth,6,1,5,10,4200,18900,4,2,Tower,Walk,3,Melee,,1,0,0,Single,Default,0,1.5,,
-107,Tower.Wizard.Name,08_사신,Reaper,Rare,Dark,4,1,17,20,539,5141,1.5,0,All,Fly,5,Ranged,6,0.5,30,4,Multi,Default,0,0.9,,
-108,Tower.Balloon.Name,10_가고일,Gargoyle,Common,Earth,5,1,8,10,1136,8160,2,0,All,Fly,4,Ranged,10,0.5,30,0,Single,Default,0,1.2,,
-109,Tower.Cannon.Name,03_늑대인간,Werewolf,Common,Fire,4,1,5,10,836,7200,1,0,Ground,Walk,5,Melee,,1,0,0,Single,GoldPurchase,3000,0.9,,
-110,Tower.Rocket.Name,06_프랑켄슈타인 몬스터,Franken,Rare,Lightning,5,1,5,10,1138,12600,2,0,Ground,Walk,3,Melee,,1,0,0,Multi,GoldPurchase,5000,1.2,,
+1,Unit1.Name,MainTower,User,Common,None,0,1,24,25,450,18000,1.5,0,All,Base,0,Ranged,1,1,40,0,Single,Default,0,1,,
+2,Unit2.Name,SubTower,User,Common,None,0,1,24,25,450,18000,1.5,0,All,Base,0,Ranged,1,1,40,0,Single,Default,0,1,,
+101,Unit101.Name,01_스켈레톤,Skeleton,Common,None,3,1,5,10,1091,6600,2,0,Ground,Walk,3,Melee,,1,0,0,Single,Default,0,1.1,,
+102,Unit102.Name,05_미라,Mummy,Common,Dark,5,1,15,20,1786,8000,2.5,0,All,Walk,5,Ranged,8,0.5,40,0,Single,Default,0,1,,
+103,Unit103.Name,02_드라큘라,Dracula,Common,Dark,4,1,5,10,1128,8000,1.5,0,Ground,Walk,5,Melee,,1,0,0,Single,Default,0,1,,
+104,Unit104.Name,07_도플갱어,Doppelganger,Common,Dark,3,3,5,10,296,1600,1.5,0,Ground,Walk,10,Melee,,1,0,0,Single,Default,0,0.8,,
+105,Unit105.Name,09_리치,Lich,Common,Dark,3,1,14,15,1053,4320,2,0,Ground,Walk,3,Ranged,1,1,40,0,Single,Default,0,0.9,,
+106,Unit106.Name,04_무덤 골렘,GraveGolem,Rare,None,6,1,5,10,4200,18900,4,2,Tower,Walk,3,Melee,,1,0,0,Single,Default,0,1.5,,
+107,Unit107.Name,08_사신,Reaper,Rare,None,4,1,13,20,539,5141,1.5,0,All,Fly,5,Ranged,6,0.5,30,4,Multi,Default,0,0.9,,
+108,Unit108.Name,10_가고일,Gargoyle,Common,Earth,5,1,8,10,1136,8160,2,0,All,Fly,4,Ranged,10,0.5,30,0,Single,Default,0,1.2,,
+109,Unit109.Name,03_늑대인간,Werewolf,Common,Fire,4,1,5,10,836,7200,1,0,Ground,Walk,5,Melee,,1,0,0,Single,GoldPurchase,3000,0.9,,
+110,Unit110.Name,06_프랑켄슈타인 몬스터,Franken,Rare,Lightning,5,1,5,10,1138,12600,2,0,Ground,Walk,3,Melee,,1,0,0,Multi,GoldPurchase,5000,1.2,,
+111,Unit111.Name,01_스켈레톤_Sand,Skeleton,Common,None,2,1,5,10,1091,6600,2,0,Ground,Walk,4,Melee,,1,0,0,Single,Default,0,1,Sand,199;172;120
+112,Unit112.Name,05_미라_Sand,Mummy,Common,None,3,1,13,20,1786,8000,2.5,0,All,Walk,5,Ranged,8,0.5,40,0,Single,Default,0,0.9,Sand,199;172;120
+113,Unit113.Name,02_드라큘라_Neon,Dracula,Common,None,3,1,5,10,1128,8000,1.5,0,Ground,Walk,6,Melee,,1,0,0,Single,Default,0,0.9,Neon,125;35;65
+114,Unit114.Name,07_도플갱어_Neon,Doppelganger,Common,Dark,3,3,5,10,296,1600,1.5,0,Ground,Walk,10,Melee,,1,0,0,Single,Default,0,0.8,Neon,75;105;155
+115,Unit115.Name,09_리치_Ice,Lich,Common,Water,4,1,16,15,1053,4320,2,0,Ground,Walk,3,Ranged,1,1,40,0,Single,Default,0,1.1,Ice,145;195;215
+116,Unit116.Name,04_무덤 골렘_Metal,GraveGolem,Rare,None,5,1,5,10,4200,18900,4,2,Tower,Walk,3,Melee,,1,0,0,Single,Default,0,1.7,Metal,100;95;85
+117,Unit117.Name,08_사신_Neon,Reaper,Rare,Dark,4,1,13,20,539,5141,1.5,0,All,Fly,5,Ranged,6,0.5,30,4,Multi,Default,0,0.8,Neon,100;55;145
+118,Unit118.Name,10_가고일_Stone,Gargoyle,Common,None,6,1,8,10,1136,8160,2,0,All,Fly,4,Ranged,10,0.5,30,0,Single,Default,0,1,Rock,115;115;105
+119,Unit119.Name,03_늑대인간_Glacier,Werewolf,Common,Water,3,1,5,10,836,7200,1,0,Ground,Walk,5,Melee,,1,0,0,Single,GoldPurchase,3000,0.8,Glacier,105;115;120
+120,Unit120.Name,06_프랑켄슈타인 몬스터_Metal,Franken,Rare,Earth,6,1,5,10,1138,12600,2,0,Ground,Walk,3,Melee,,1,0,0,Multi,GoldPurchase,5000,1,Metal,85;105;90

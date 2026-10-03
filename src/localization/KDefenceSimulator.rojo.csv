@@ -44,17 +44,7 @@ Item.ShardTicket.Rare.Desc,Exchange 1:1 for any Rare grade unit shard,Item descr
 Item.ShardTicket.Rare.Name,Rare Shard Ticket,Item display name,,Rare 등급 유닛 조각 교환권
 Item.SpecialSummonTicket.Desc,Summons Rare Epic or Legendary grade units,Item description,,유닛 소환에서 Rare Epic Legendary 등급 유닛이 나옵니다.
 Item.SpecialSummonTicket.Name,Special Summon Ticket,Item display name,,특수 소환권
-Tower.Archer.Name,Archer,Tower display name,,궁수
-Tower.Balloon.Name,Balloon,Tower display name,,열기구
 Tower.Basic.Name,Basic Tower,Tower display name,,기본 타워
-Tower.Cannon.Name,Cannon,Tower display name,,대포
-Tower.Fighter.Name,Fighter,Tower display name,,파이터
-Tower.Giant.Name,Giant,Tower display name,,거인
-Tower.Knight.Name,Knight,Tower display name,,기사
-Tower.Rocket.Name,Rocket,Tower display name,,로켓
-Tower.Scout.Name,Scout,Tower display name,,정찰병
-Tower.Sniper.Name,Sniper Tower,Tower display name,,저격 타워
-Tower.Wizard.Name,Wizard,Tower display name,,마법사
 UI.AreaEntry.Condition1,Clear the stage,Area entry star condition 1,,스테이지를 클리어하세요
 UI.AreaEntry.Condition2,Clear with 2 minutes remaining,Area entry star condition 2,,2분 이상 남기고 클리어
 UI.AreaEntry.Condition3,Clear with 2 minutes 30 seconds remaining,Area entry star condition 3,,2분 30초 이상 남기고 클리어
@@ -105,5 +95,25 @@ UI.Result.Defeated,Defeated,Match defeat title,,Defeated
 UI.Result.PlayAgain,Play Again,Match result play again button,,다시 플레이
 UI.Result.PlayNext,Play Next,Match result play next button,,다음 플레이
 UI.Result.StageClear,Stage Clear,Match victory title,,Stage Clear
-Unit.MainTower.Name,Unit.MainTower.Name,,,Unit.MainTower.Name
-Unit.SubTower.Name,Unit.SubTower.Name,,,Unit.SubTower.Name
+Unit1.Name,Unit.MainTower.Name,,,Unit.MainTower.Name
+Unit101.Name,Fighter,Tower display name,,파이터
+Unit102.Name,Sniper Tower,Tower display name,,저격 타워
+Unit103.Name,Knight,Tower display name,,기사
+Unit104.Name,Scout,Tower display name,,정찰병
+Unit105.Name,Archer,Tower display name,,궁수
+Unit106.Name,Giant,Tower display name,,거인
+Unit107.Name,Wizard,Tower display name,,마법사
+Unit108.Name,Balloon,Tower display name,,열기구
+Unit109.Name,Cannon,Tower display name,,대포
+Unit110.Name,Rocket,Tower display name,,로켓
+Unit111.Name,Fighter,Tower display name,,파이터
+Unit112.Name,Sniper Tower,Tower display name,,저격 타워
+Unit113.Name,Knight,Tower display name,,기사
+Unit114.Name,Scout,Tower display name,,정찰병
+Unit115.Name,Archer,Tower display name,,궁수
+Unit116.Name,Giant,Tower display name,,거인
+Unit117.Name,Wizard,Tower display name,,마법사
+Unit118.Name,Balloon,Tower display name,,열기구
+Unit119.Name,Cannon,Tower display name,,대포
+Unit120.Name,Rocket,Tower display name,,로켓
+Unit2.Name,Unit.SubTower.Name,,,Unit.SubTower.Name

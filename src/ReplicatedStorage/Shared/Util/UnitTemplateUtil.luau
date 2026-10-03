@@ -17,7 +17,7 @@ local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local GradeData = require(Data:WaitForChild("GradeData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
-local UnitPortraitUtil = require(Util:WaitForChild("UnitPortraitUtil"))
+local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
 
 local UI_FOLDER_NAME = "ui"
 local UNIT_TEMPLATE_NAME = "UnitTemplate"
@@ -655,7 +655,7 @@ local function setupUnitCardVisuals(rowRefs: UnitCardRefs, unitId: number)
 	applyItemIcon(rowRefs.EnergyIcon, ITEM_ID_ENERGY, `{rowRefs.Frame.Name}.Energy.ImageLabel`)
 	rowRefs.DefaultEnergyIconTransparency = rowRefs.EnergyIcon.ImageTransparency
 
-	local applied = UnitPortraitUtil.apply(rowRefs.PortraitImage, unitId)
+	local applied = UnitIconUtil.apply(rowRefs.PortraitImage, unitId)
 	rowRefs.PortraitImage.ImageTransparency = if applied then rowRefs.DefaultPortraitTransparency else 1
 end
 

@@ -16,7 +16,7 @@ export type DamageType = "Single" | "Multi"
 export type Grade = "Common" | "Rare" | "Epic" | "Legendary" | "Champion"
 export type MatchPhase = "Preparation" | "Playing" | "Ended"
 export type AreaType = "Normal" | "Event"
-export type UnitAcquisitionType = "Default" | "StageReward" | "GoldPurchase" | "RobuxPurchase"
+export type UnitAcquisitionType = "Default" | "StageReward" | "GoldPurchase" | "RobuxPurchase" | "Gacha"
 export type RewardType = "Gold" | "Unit" | "AuraPower"
 export type AuraType = "AttackBonus" | "AttackSpeedBonus" | "DamageReduction" | "HealthRegen"
 export type ElementType = "None" | "Fire" | "Water" | "Lightning" | "Nature" | "Earth" | "Light" | "Dark"
@@ -108,6 +108,7 @@ Enums.UnitAcquisitionType = {
 	StageReward = "StageReward" :: UnitAcquisitionType, -- 스테이지 별 획득 보상
 	GoldPurchase = "GoldPurchase" :: UnitAcquisitionType, -- 골드 구매
 	RobuxPurchase = "RobuxPurchase" :: UnitAcquisitionType, -- 로벅스 구매
+	Gacha = "Gacha" :: UnitAcquisitionType, -- 가챠 획득
 }
 
 -- 보상 타입
@@ -227,6 +228,7 @@ local VALID_UNIT_ACQUISITION_TYPES: { [string]: UnitAcquisitionType } = {
 	StageReward = "StageReward",
 	GoldPurchase = "GoldPurchase",
 	RobuxPurchase = "RobuxPurchase",
+	Gacha = "Gacha",
 }
 
 local VALID_REWARD_TYPES: { [string]: RewardType } = {

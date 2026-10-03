@@ -122,38 +122,8 @@ local LocalizationKeys = {
 			},
 		},
 		Tower = {
-			Archer = {
-				Name = "Tower.Archer.Name",
-			},
-			Balloon = {
-				Name = "Tower.Balloon.Name",
-			},
 			Basic = {
 				Name = "Tower.Basic.Name",
-			},
-			Cannon = {
-				Name = "Tower.Cannon.Name",
-			},
-			Fighter = {
-				Name = "Tower.Fighter.Name",
-			},
-			Giant = {
-				Name = "Tower.Giant.Name",
-			},
-			Knight = {
-				Name = "Tower.Knight.Name",
-			},
-			Rocket = {
-				Name = "Tower.Rocket.Name",
-			},
-			Scout = {
-				Name = "Tower.Scout.Name",
-			},
-			Sniper = {
-				Name = "Tower.Sniper.Name",
-			},
-			Wizard = {
-				Name = "Tower.Wizard.Name",
 			},
 		},
 		UI = {
@@ -222,13 +192,71 @@ local LocalizationKeys = {
 				StageClear = "UI.Result.StageClear",
 			},
 		},
-		Unit = {
-			MainTower = {
-				Name = "Unit.MainTower.Name",
-			},
-			SubTower = {
-				Name = "Unit.SubTower.Name",
-			},
+		Unit1 = {
+			Name = "Unit1.Name",
+		},
+		Unit101 = {
+			Name = "Unit101.Name",
+		},
+		Unit102 = {
+			Name = "Unit102.Name",
+		},
+		Unit103 = {
+			Name = "Unit103.Name",
+		},
+		Unit104 = {
+			Name = "Unit104.Name",
+		},
+		Unit105 = {
+			Name = "Unit105.Name",
+		},
+		Unit106 = {
+			Name = "Unit106.Name",
+		},
+		Unit107 = {
+			Name = "Unit107.Name",
+		},
+		Unit108 = {
+			Name = "Unit108.Name",
+		},
+		Unit109 = {
+			Name = "Unit109.Name",
+		},
+		Unit110 = {
+			Name = "Unit110.Name",
+		},
+		Unit111 = {
+			Name = "Unit111.Name",
+		},
+		Unit112 = {
+			Name = "Unit112.Name",
+		},
+		Unit113 = {
+			Name = "Unit113.Name",
+		},
+		Unit114 = {
+			Name = "Unit114.Name",
+		},
+		Unit115 = {
+			Name = "Unit115.Name",
+		},
+		Unit116 = {
+			Name = "Unit116.Name",
+		},
+		Unit117 = {
+			Name = "Unit117.Name",
+		},
+		Unit118 = {
+			Name = "Unit118.Name",
+		},
+		Unit119 = {
+			Name = "Unit119.Name",
+		},
+		Unit120 = {
+			Name = "Unit120.Name",
+		},
+		Unit2 = {
+			Name = "Unit2.Name",
 		},
 }
 

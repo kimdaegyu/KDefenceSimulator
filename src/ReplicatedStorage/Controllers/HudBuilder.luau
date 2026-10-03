@@ -14,7 +14,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local DesignViewport = require(Shared:WaitForChild("Util"):WaitForChild("DesignViewport"))
-local UnitPortraitUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitPortraitUtil"))
+local UnitIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitIconUtil"))
 local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitTemplateUtil"))
 local SummonFeedbackData = require(Shared:WaitForChild("Data"):WaitForChild("SummonFeedbackData"))
 
@@ -320,7 +320,7 @@ local function applyLegacyCardView(widgets: CardWidgets, card: CardView?, emptyT
 	end
 
 	if not hasUnit or card == nil then
-		UnitPortraitUtil.clear(widgets.Portrait)
+		UnitIconUtil.clear(widgets.Portrait)
 		widgets.Portrait.BackgroundColor3 = COLOR.CardEmpty
 		widgets.Portrait.BackgroundTransparency = 0
 		widgets.Portrait.ImageTransparency = 1
@@ -329,7 +329,7 @@ local function applyLegacyCardView(widgets: CardWidgets, card: CardView?, emptyT
 		return
 	end
 
-	local applied = UnitPortraitUtil.apply(widgets.Portrait, card.UnitId)
+	local applied = UnitIconUtil.apply(widgets.Portrait, card.UnitId)
 	widgets.Portrait.BackgroundColor3 = COLOR.CardEmpty
 	widgets.Portrait.BackgroundTransparency = if applied then 1 else 0
 	widgets.Portrait.ImageTransparency = if card.Affordable then 0 else 0.28

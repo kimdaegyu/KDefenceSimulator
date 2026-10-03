@@ -19,7 +19,7 @@ local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
-local UnitPortraitUtil = require(Util:WaitForChild("UnitPortraitUtil"))
+local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -227,14 +227,14 @@ end
 
 local function applyUnitSlot(slotRefs: UnitSlotRefs, unitId: number, units: PlayerDataSchema.UnitsData)
 	if unitId <= 0 then
-		UnitPortraitUtil.clear(slotRefs.PortraitImage)
+		UnitIconUtil.clear(slotRefs.PortraitImage)
 		slotRefs.PortraitImage.ImageTransparency = 1
 		slotRefs.UnitLevelText.Text = ""
 		slotRefs.Stroke.Color = slotRefs.DefaultStrokeColor
 		return
 	end
 
-	local applied = UnitPortraitUtil.apply(slotRefs.PortraitImage, unitId)
+	local applied = UnitIconUtil.apply(slotRefs.PortraitImage, unitId)
 	slotRefs.PortraitImage.ImageTransparency = if applied then 0 else 1
 
 	local unitRecord = units[PlayerDataSchema.unitKey(unitId)]

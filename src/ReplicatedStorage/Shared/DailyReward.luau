@@ -16,7 +16,7 @@ local RewardData = require(Data:WaitForChild("RewardData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local GradeData = require(Data:WaitForChild("GradeData"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
-local UnitPortraitUtil = require(Util:WaitForChild("UnitPortraitUtil"))
+local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -165,7 +165,7 @@ function DailyReward.applySlot(
 	countLabel.Text = ""
 
 	if reward.RewardType == Enums.RewardType.Unit then
-		local applied = UnitPortraitUtil.apply(icon, reward.RewardValue)
+		local applied = UnitIconUtil.apply(icon, reward.RewardValue)
 		icon.ImageTransparency = if applied then 0 else 1
 		return
 	end

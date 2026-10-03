@@ -28,7 +28,7 @@ local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
-local UnitPortraitUtil = require(Util:WaitForChild("UnitPortraitUtil"))
+local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
 local UnitViewportPreviewUtil = require(Util:WaitForChild("UnitViewportPreviewUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
@@ -1415,7 +1415,7 @@ local function setupUnitCardVisuals(rowRefs: UnitRowRefs, unitId: number)
 	applyItemIcon(rowRefs.EnergyIcon, ITEM_ID_ENERGY, `{rowRefs.Frame.Name}.Energy.ImageLabel`)
 	rowRefs.DefaultEnergyIconTransparency = rowRefs.EnergyIcon.ImageTransparency
 
-	local applied = UnitPortraitUtil.apply(rowRefs.PortraitImage, unitId)
+	local applied = UnitIconUtil.apply(rowRefs.PortraitImage, unitId)
 	rowRefs.PortraitImage.ImageTransparency = if applied then rowRefs.DefaultPortraitTransparency else 1
 end
 
