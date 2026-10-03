@@ -48,6 +48,12 @@ export type UnitStats = {
 	StatusEffectId: string?,
 	-- 전투 역할. 빈 칸은 0.
 	BattleRole: number,
+	-- Enum.Material 이름. 빈 칸이면 모델 원본 Material 을 유지합니다.
+	Material: Enum.Material?,
+	-- Material 이 있을 때 MeshPart 에 칠하는 Color3. 빈 칸이면 색은 유지합니다.
+	MaterialColor: Color3?,
+	-- ServerStorage.UnitAssets 모델 이름. User 면 유저 캐릭터 외형을 복사합니다.
+	UnitAsset: string,
 }
 
 local UnitData = {}

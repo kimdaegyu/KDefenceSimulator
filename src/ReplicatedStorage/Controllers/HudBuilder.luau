@@ -56,7 +56,13 @@ local CARD_IDLE_STROKE_TRANSPARENCY = 0.35
 local CARD_SELECTED_STROKE_TRANSPARENCY = 0.05
 local CARD_SLOT_SIZE_SCALE = 0.64
 local ENERGY_UPGRADE_SIZE_SCALE = 0.8
-local NEXT_CAPTION_OVERLAP_PX = 3
+local NEXT_CAPTION_TEXT_MAX = 14
+local NEXT_CAPTION_TEXT_SCALE = 2.7
+local ENERGY_CURRENT_TEXT_SIZE = 48
+local ENERGY_CURRENT_TEXT_SCALE = 1.44
+local ENERGY_MAX_TEXT_MIN = 10
+local ENERGY_MAX_TEXT_MAX = 18
+local ENERGY_MAX_TEXT_SCALE = 2
 local MAX_LABEL_UP_OFFSET_PX = 2
 local NEXT_SPACER_EXTRA_PX = 12
 local ENERGY_LABEL_MIN_WIDTH = 56
@@ -397,7 +403,7 @@ local function createEnergyCurrentColumn(parent: Instance): (Frame, TextLabel)
 	currentLabel.TextXAlignment = Enum.TextXAlignment.Left
 	currentLabel.TextYAlignment = Enum.TextYAlignment.Bottom
 	currentLabel.TextScaled = false
-	currentLabel.TextSize = 48
+	currentLabel.TextSize = ENERGY_CURRENT_TEXT_SIZE * ENERGY_CURRENT_TEXT_SCALE
 
 	return column, currentLabel
 end
@@ -499,7 +505,7 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, Frame, T
 	maxLabel.TextStrokeTransparency = 0
 	maxLabel.TextXAlignment = Enum.TextXAlignment.Left
 	maxLabel.TextYAlignment = Enum.TextYAlignment.Center
-	applyTextSize(maxLabel, 10, 18)
+	applyTextSize(maxLabel, ENERGY_MAX_TEXT_MIN * ENERGY_MAX_TEXT_SCALE, ENERGY_MAX_TEXT_MAX * ENERGY_MAX_TEXT_SCALE)
 
 	return section, row, fill, chargeFill, maxLabel
 end
@@ -706,16 +712,19 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local nextCard = createCard("NextCard", nextSpacer, true)
 	nextCard.Button.Active = false
 
-	local nextCaption = createShadowText("NextCaption", nextCard.Button)
+	-- 카드 안에 두면 TextScaled 가 슬롯 너비에 맞춰져 'Next' 끝이 잘립니다.
+	local nextCaption = createShadowText("NextCaption", nextSpacer)
 	nextCaption.AnchorPoint = Vector2.new(0.5, 1)
-	nextCaption.Position = UDim2.new(0.5, 0, 0, NEXT_CAPTION_OVERLAP_PX)
+	nextCaption.Position = UDim2.new(0.5, 0, 1, 0)
 	nextCaption.AutomaticSize = Enum.AutomaticSize.XY
 	nextCaption.Size = UDim2.fromOffset(0, 0)
 	nextCaption.Text = ""
 	nextCaption.TextColor3 = COLOR.TextMuted
+	nextCaption.TextScaled = false
+	nextCaption.TextTruncate = Enum.TextTruncate.None
+	nextCaption.TextSize = NEXT_CAPTION_TEXT_MAX * NEXT_CAPTION_TEXT_SCALE
 	nextCaption.TextXAlignment = Enum.TextXAlignment.Center
-	nextCaption.ZIndex = 5
-	applyTextSize(nextCaption, 8, 14)
+	nextCaption.ZIndex = 6
 
 	local cardsColumn = Instance.new("Frame")
 	cardsColumn.Name = "CardsColumn"
@@ -1056,15 +1065,19 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		upgradeButton.Size = UDim2.fromOffset(upgradeSize, upgradeSize)
 		upgradeButton.Position = UDim2.new(0, -cardGap, 1, 0)
 
-		nextCaption.Position = UDim2.new(0.5, 0, 0, sx(NEXT_CAPTION_OVERLAP_PX))
-		setTextBounds(nextCaption, 8, 14)
+		local nextCaptionSize = if DesignViewport.isReferenceScale(layoutScale)
+			then NEXT_CAPTION_TEXT_MAX * NEXT_CAPTION_TEXT_SCALE
+			else math.max(1, math.floor(NEXT_CAPTION_TEXT_MAX * NEXT_CAPTION_TEXT_SCALE * layoutScale + 0.5))
+		nextCaption.TextSize = nextCaptionSize
+		nextCaption.Position = UDim2.new(0.5, 0, 1, -nextSize)
 
 		energyCurrentLabel.Position = UDim2.new(0, currentInset, 1, 0)
 		energyCurrentLabel.Size = UDim2.new(1, -currentInset * 2, 0.58, 0)
 		energyCurrentLabel.TextScaled = false
+		local energyNumberDesign = ENERGY_CURRENT_TEXT_SIZE * ENERGY_CURRENT_TEXT_SCALE
 		local energyNumberSize = if DesignViewport.isReferenceScale(layoutScale)
-			then 48
-			else math.max(1, math.floor(48 * layoutScale + 0.5))
+			then energyNumberDesign
+			else math.max(1, math.floor(energyNumberDesign * layoutScale + 0.5))
 		energyCurrentLabel.TextSize = energyNumberSize
 
 		local overlay = energyRow:FindFirstChild("LabelOverlay")
@@ -1073,7 +1086,11 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			overlayPadding.PaddingLeft = UDim.new(0, sx(ENERGY_OVERLAY_PAD_PX))
 		end
 		energyMaxLabel.Position = UDim2.new(0, 0, 0.5, -sx(MAX_LABEL_UP_OFFSET_PX))
-		setTextBounds(energyMaxLabel, 10, 18)
+		setTextBounds(
+			energyMaxLabel,
+			ENERGY_MAX_TEXT_MIN * ENERGY_MAX_TEXT_SCALE,
+			ENERGY_MAX_TEXT_MAX * ENERGY_MAX_TEXT_SCALE
+		)
 
 		local outline = energyRow:FindFirstChild("Outline")
 		if outline ~= nil then

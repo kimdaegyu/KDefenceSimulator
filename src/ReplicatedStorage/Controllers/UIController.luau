@@ -832,7 +832,7 @@ function UIController.init()
 	bindDeckAttributes(player)
 
 	created.setCaptions(
-		`{Localization.getTextAsync(LocalizationKeys.UI.HUD.Next, player)}:`,
+		Localization.getTextAsync(LocalizationKeys.UI.HUD.Next, player),
 		Localization.getTextAsync(LocalizationKeys.UI.HUD.EnergyMax, player)
 	)
 

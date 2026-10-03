@@ -96,15 +96,31 @@ local function parseGroundMaterial(text: string): Enum.Material?
 	return nil
 end
 
-local function applyGroundTheme(gameplayCore: Instance, areaId: number)
+function AreaVisualService.getGroundAppearance(areaId: number): (Enum.Material?, Color3?)
 	local area = AreaData.getArea(areaId)
 	if area == nil then
-		return
+		return nil, nil
 	end
 
-	local colorText = area.GroundColor
-	local materialText = area.GroundMaterial
-	if colorText == "" and materialText == "" then
+	local color: Color3? = nil
+	if area.GroundColor ~= "" then
+		color = parseGroundColor(area.GroundColor, areaId)
+	end
+
+	local material: Enum.Material? = nil
+	if area.GroundMaterial ~= "" then
+		material = parseGroundMaterial(area.GroundMaterial)
+		if material == nil then
+			warn(`[AreaVisualService] Area {areaId} GroundMaterial '{area.GroundMaterial}' 를 찾지 못했습니다.`)
+		end
+	end
+
+	return material, color
+end
+
+local function applyGroundTheme(gameplayCore: Instance, areaId: number)
+	local material, color = AreaVisualService.getGroundAppearance(areaId)
+	if material == nil and color == nil then
 		return
 	end
 
@@ -114,20 +130,11 @@ local function applyGroundTheme(gameplayCore: Instance, areaId: number)
 		return
 	end
 
-	if colorText ~= "" then
-		local color = parseGroundColor(colorText, areaId)
-		if color ~= nil then
-			ground.Color = color
-		end
+	if color ~= nil then
+		ground.Color = color
 	end
-
-	if materialText ~= "" then
-		local material = parseGroundMaterial(materialText)
-		if material == nil then
-			warn(`[AreaVisualService] Area {areaId} GroundMaterial '{materialText}' 를 찾지 못했습니다.`)
-		else
-			ground.Material = material
-		end
+	if material ~= nil then
+		ground.Material = material
 	end
 end
 

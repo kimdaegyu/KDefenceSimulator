@@ -29,7 +29,7 @@ export type MatchConstants = {
 
 export type UnitConstants = {
 	DefaultLevel: number,
-	-- 스테이지 Blue MainTower 로 배치하는 유저 외형 유닛. 스탯·애니메이션은 이 Id 를 사용합니다.
+	-- 스테이지 Blue MainTower 로 배치하는 유닛 Id. 외형은 UnitDataSheet.UnitAsset 을 따릅니다.
 	BluePlayerTowerUnitId: number,
 }
 

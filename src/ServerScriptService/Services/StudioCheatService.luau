@@ -25,14 +25,14 @@ local MAX_INTEGER_VALUE = 2_147_483_647
 local DECK_PRESET: PlayerDataSchema.DeckData = {
 	MainTower = 1,
 	SubTower = 2,
-	UnitSlot1 = 101,
-	UnitSlot2 = 102,
-	UnitSlot3 = 103,
-	UnitSlot4 = 104,
-	UnitSlot5 = 105,
-	UnitSlot6 = 106,
-	UnitSlot7 = 107,
-	UnitSlot8 = 108,
+	UnitSlot1 = 103,
+	UnitSlot2 = 104,
+	UnitSlot3 = 105,
+	UnitSlot4 = 106,
+	UnitSlot5 = 107,
+	UnitSlot6 = 108,
+	UnitSlot7 = 109,
+	UnitSlot8 = 110,
 }
 
 type CheatResult = {
@@ -152,7 +152,7 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 		PlayerDataService.update(player, function(data)
 			data.Deck = table.clone(DECK_PRESET)
 		end)
-		return result(true, "코드에 지정된 Deck 프리셋을 적용했습니다.")
+		return result(true, "Deck을 103, 104, 105, 106, 107, 108, 109, 110으로 적용했습니다.")
 	elseif cheatId == "F" then
 		local ProjectileTestService = require(Services:WaitForChild("ProjectileTestService"))
 		local results = ProjectileTestService.runAll()

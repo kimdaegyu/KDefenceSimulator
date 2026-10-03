@@ -357,6 +357,65 @@ local function parseOptionalString(value: string): string?
 	return normalizedValue
 end
 
+-- UnitDataSheet.Material. 빈 칸/None 이면 모델 원본 Material 을 유지합니다.
+local function parseOptionalMaterial(value: string?, rowId: string): Enum.Material?
+	local optional = parseOptionalString(if value == nil then "" else value)
+	if optional == nil then
+		return nil
+	end
+
+	local direct = (Enum.Material :: any)[optional]
+	if typeof(direct) == "EnumItem" then
+		return direct :: Enum.Material
+	end
+
+	local lower = string.lower(optional)
+	for _, item in Enum.Material:GetEnumItems() do
+		if string.lower(item.Name) == lower then
+			return item
+		end
+	end
+
+	warn(
+		`[DataLoader] Invalid Material in row '{rowId}': {optional}. The unit keeps its original material.`
+	)
+	return nil
+end
+
+-- UnitDataSheet.MaterialColor. 빈 칸이면 색을 바꾸지 않습니다. 형식은 0~255 r;g;b 입니다.
+local function parseOptionalColor3(value: string?, rowId: string, fieldName: string): Color3?
+	local optional = parseOptionalString(if value == nil then "" else value)
+	if optional == nil then
+		return nil
+	end
+
+	local channels = {}
+	for token in string.gmatch(optional, "[^;,]+") do
+		local trimmed = string.gsub(token, "^%s+", ""):gsub("%s+$", "")
+		local channel = tonumber(trimmed)
+		if channel == nil or channel < 0 or channel > 255 then
+			warn(
+				`[DataLoader] Invalid {fieldName} in row '{rowId}': {optional}. Expected 0-255 r;g;b. The unit keeps its original color.`
+			)
+			return nil
+		end
+		table.insert(channels, channel)
+	end
+
+	if #channels ~= 3 then
+		warn(
+			`[DataLoader] Invalid {fieldName} in row '{rowId}': {optional}. Expected 0-255 r;g;b. The unit keeps its original color.`
+		)
+		return nil
+	end
+
+	return Color3.fromRGB(channels[1], channels[2], channels[3])
+end
+
+local function parseUnitAsset(value: string?): string
+	return string.gsub(if value == nil then "" else value, "^%s*(.-)%s*$", "%1")
+end
+
 -- UnitDataSheet.ProjectileID -> ProjectileDataSheet.Id. 0/None/빈 값이면 발사체 없음.
 local function parseOptionalProjectileSheetId(value: string, rowId: string): number?
 	local optional = parseOptionalString(value)
@@ -452,6 +511,10 @@ function DataLoader.loadUnitRows(): { [number]: {
 	ElementType: Enums.ElementType,
 	StatusEffectId: string?,
 	BattleRole: number,
+	Material: Enum.Material?,
+	MaterialColor: Color3?,
+	-- ServerStorage.UnitAssets 의 모델 이름. User 면 유저 캐릭터를 복사합니다.
+	UnitAsset: string,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Unit)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -495,6 +558,9 @@ function DataLoader.loadUnitRows(): { [number]: {
 			StatusEffectId = parseOptionalString(row.StatusEffectId or ""),
 			-- 전투 역할. 빈 칸은 0.
 			BattleRole = parseNonNegativeOrZero(row.BattleRole, "BattleRole", rowId),
+			Material = parseOptionalMaterial(row.Material, rowId),
+			MaterialColor = parseOptionalColor3(row.MaterialColor, rowId, "MaterialColor"),
+			UnitAsset = parseUnitAsset(row.UnitAsset),
 		}
 	end
 

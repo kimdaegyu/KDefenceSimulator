@@ -181,6 +181,21 @@ local function executeCheat(definition: CheatDefinition, parameter1: TextBox, pa
 	end)
 end
 
+local function bindVerticalCanvas(scrollingFrame: ScrollingFrame, listLayout: UIListLayout)
+	local function updateCanvas()
+		local extraHeight = 0
+		local padding = scrollingFrame:FindFirstChildOfClass("UIPadding")
+		if padding ~= nil then
+			extraHeight = padding.PaddingTop.Offset + padding.PaddingBottom.Offset
+		end
+
+		scrollingFrame.CanvasSize = UDim2.new(0, 0, 0, listLayout.AbsoluteContentSize.Y + extraHeight)
+	end
+
+	listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateCanvas)
+	updateCanvas()
+end
+
 local function createColumnHeader(parent: Instance, text: string, position: UDim2, width: number)
 	local label = createTextLabel(parent, text, UDim2.new(0, width, 0, 24), position)
 	label.Font = Enum.Font.GothamBold
@@ -263,17 +278,31 @@ local function createWindow(playerGui: PlayerGui): ScreenGui
 	createColumnHeader(window, "파라미터 2", UDim2.new(0, 427, 0, 67), 150)
 	createColumnHeader(window, "실행", UDim2.new(1, -94, 0, 67), 70)
 
-	local rows = Instance.new("Frame")
+	local rows = Instance.new("ScrollingFrame")
 	rows.Name = "CheatRows"
+	rows.Active = true
 	rows.BackgroundTransparency = 1
+	rows.BorderSizePixel = 0
+	rows.AutomaticCanvasSize = Enum.AutomaticSize.None
+	rows.CanvasSize = UDim2.new(0, 0, 0, 0)
+	rows.ScrollBarImageColor3 = COLORS.MutedText
+	rows.ScrollBarThickness = 8
+	rows.ScrollingDirection = Enum.ScrollingDirection.Y
+	rows.ScrollingEnabled = true
+	rows.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
 	rows.Size = UDim2.new(1, -24, 0, 318)
 	rows.Position = UDim2.new(0, 12, 0, 92)
 	rows.Parent = window
+
+	local rowsPadding = Instance.new("UIPadding")
+	rowsPadding.PaddingBottom = UDim.new(0, 8)
+	rowsPadding.Parent = rows
 
 	local listLayout = Instance.new("UIListLayout")
 	listLayout.Padding = UDim.new(0, 7)
 	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	listLayout.Parent = rows
+	bindVerticalCanvas(rows, listLayout)
 
 	for index, definition in CHEATS do
 		createCheatRow(rows, definition, index)

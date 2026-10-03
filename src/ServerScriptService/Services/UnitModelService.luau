@@ -9,6 +9,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 local ServerStorage = game:GetService("ServerStorage")
+local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -44,7 +45,8 @@ local PRELOAD_TEMPLATE_ATTRIBUTE = "PreloadTemplate"
 local CLIENT_PRELOAD_FOLDER_NAME = "UnitModelPreload"
 local WARM_STAGING_FOLDER_NAME = "UnitModelWarmStaging"
 local UNIT_ASSET_ROOT_NAME = "UnitAssets"
-local UNIT_ASSET_NAME_PREFIX = "Unit"
+local USER_UNIT_ASSET_NAME = "user"
+local APPEARANCE_WAIT_SECONDS = 8
 local POOL_WARM_CONCURRENCY = 4
 local POOL_MAX_IDLE_PER_UNIT = 12
 
@@ -304,7 +306,98 @@ local function releasePooledModel(model: Model)
 	table.insert(entry.Idle, model)
 end
 
+local function getUnitAssetName(unitId: number): string?
+	local stats = UnitData.getUnit(unitId)
+	if stats == nil then
+		return nil
+	end
+	if stats.UnitAsset == "" then
+		return nil
+	end
+	return stats.UnitAsset
+end
+
+local function isUserUnitAsset(unitId: number): boolean
+	local assetName = getUnitAssetName(unitId)
+	return assetName ~= nil and string.lower(assetName) == USER_UNIT_ASSET_NAME
+end
+
+local function getAppearancePlayer(): Player?
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
+			return player
+		end
+	end
+	local players = Players:GetPlayers()
+	return players[1]
+end
+
+local function waitForAppearanceDescription(player: Player): HumanoidDescription?
+	if not player:HasAppearanceLoaded() then
+		local loaded = false
+		local connection = player.CharacterAppearanceLoaded:Connect(function()
+			loaded = true
+		end)
+		local deadline = os.clock() + APPEARANCE_WAIT_SECONDS
+		while not loaded and player.Parent ~= nil and os.clock() < deadline do
+			task.wait(0.1)
+		end
+		connection:Disconnect()
+	end
+
+	local character = player.Character
+	if character ~= nil then
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid ~= nil then
+			local appliedOk, applied = pcall(function()
+				return humanoid:GetAppliedDescription()
+			end)
+			if appliedOk and typeof(applied) == "Instance" and applied:IsA("HumanoidDescription") then
+				return applied
+			end
+		end
+	end
+
+	if player.UserId > 0 then
+		local userOk, fromUser = pcall(function()
+			return Players:GetHumanoidDescriptionFromUserId(player.UserId)
+		end)
+		if userOk and typeof(fromUser) == "Instance" and fromUser:IsA("HumanoidDescription") then
+			return fromUser
+		end
+	end
+
+	return nil
+end
+
+local function createUserAppearanceModel(unitId: number, instanceId: number): Model?
+	local player = getAppearancePlayer()
+	if player ~= nil then
+		local description = waitForAppearanceDescription(player)
+		if description ~= nil then
+			local model = UnitModelBuilder.createPlayerAppearanceModel(description, unitId, instanceId)
+			description:Destroy()
+			if model ~= nil then
+				return model
+			end
+		end
+	end
+
+	warn(`[UnitModelService] Unit '{unitId}' UnitAsset User 외형을 만들지 못했습니다.`)
+	return nil
+end
+
 local function getImportedUnitAsset(unitId: number): Model?
+	if isUserUnitAsset(unitId) then
+		return nil
+	end
+
+	local assetName = getUnitAssetName(unitId)
+	if assetName == nil then
+		warn(`[UnitModelService] Unit '{unitId}' UnitAsset 가 비어 있습니다. 기본 모델을 사용합니다.`)
+		return nil
+	end
+
 	local assetRoot = ServerStorage:FindFirstChild(UNIT_ASSET_ROOT_NAME)
 	if assetRoot == nil then
 		return nil
@@ -316,9 +409,11 @@ local function getImportedUnitAsset(unitId: number): Model?
 		return nil
 	end
 
-	local assetName = `{UNIT_ASSET_NAME_PREFIX}{unitId}`
 	local asset = assetRoot:FindFirstChild(assetName)
 	if asset == nil then
+		warn(
+			`[UnitModelService] ServerStorage.{UNIT_ASSET_ROOT_NAME}.{assetName} 를 찾지 못했습니다. Unit '{unitId}' 는 기본 모델을 사용합니다.`
+		)
 		return nil
 	end
 	if not asset:IsA("Model") then
@@ -352,14 +447,14 @@ local function createImportedUnitModel(unitId: number, instanceId: number): Mode
 		return asset:Clone()
 	end)
 	if not clonedSuccessfully or not clonedAsset:IsA("Model") then
-		warn(`[UnitModelService] Failed to clone unit asset 'Unit{unitId}'; using legacy model.`)
+		warn(`[UnitModelService] Failed to clone unit asset '{getUnitAssetName(unitId) or unitId}'; using legacy model.`)
 		return nil
 	end
 
 	local model = clonedAsset :: Model
 	if not UnitModelBuilder.prepareImportedUnitModel(model, unitId, instanceId) then
 		model:Destroy()
-		warn(`[UnitModelService] Unit asset 'Unit{unitId}' failed R15 preparation; using legacy model.`)
+		warn(`[UnitModelService] Unit asset '{getUnitAssetName(unitId) or unitId}' failed R15 preparation; using legacy model.`)
 		return nil
 	end
 
@@ -424,8 +519,10 @@ local function publishClientPreloadClone(unitId: number, template: Model)
 end
 
 local function storeWarmTemplate(unitId: number): boolean
-	local model = createImportedUnitModel(unitId, 0)
-	if model == nil then
+	local model = if isUserUnitAsset(unitId)
+		then createUserAppearanceModel(unitId, 0)
+		else createImportedUnitModel(unitId, 0)
+	if model == nil and not isUserUnitAsset(unitId) then
 		if UnitModelData.getModel(unitId) == nil then
 			warn(`[UnitModelService] No model data for pool warm unit '{unitId}'.`)
 			return false
@@ -520,6 +617,14 @@ function UnitModelService.createUnitModel(unitId: number, instanceId: number): M
 	local pooled = acquirePooledModel(unitId, instanceId)
 	if pooled ~= nil then
 		return pooled
+	end
+
+	if isUserUnitAsset(unitId) then
+		local appearance = createUserAppearanceModel(unitId, instanceId)
+		if appearance ~= nil then
+			return appearance
+		end
+		return UnitModelBuilder.createUnitModel(unitId, instanceId)
 	end
 
 	local imported = createImportedUnitModel(unitId, instanceId)
@@ -762,6 +867,14 @@ function UnitModelService.destroyUnitModel(model: Model?)
 	end
 
 	if model:GetAttribute(PRELOAD_TEMPLATE_ATTRIBUTE) == true then
+		return
+	end
+
+	-- 유저 외형과 지역 바닥 테마는 SurfaceAppearance·텍스처를 지우므로 풀에 되돌리지 않습니다.
+	if model:GetAttribute("PlayerAppearance") == true or model:GetAttribute("AreaThemeAppearance") == true then
+		if model.Parent ~= nil then
+			model:Destroy()
+		end
 		return
 	end
 

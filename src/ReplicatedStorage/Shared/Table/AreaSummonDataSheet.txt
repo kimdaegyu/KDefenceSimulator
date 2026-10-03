@@ -1,13 +1,1 @@
 Id,SummonSec,TeamType,BaseTowerType,UnitId,SummonPositionType
-1,0,Red,MainTower,"1",
-1,0,Blue,MainTower,"1",
-1,1,Red,Unit,"101",RedPosition
-1,2,Red,Unit,"101",RedPosition
-1,6,Red,Unit,"101",RedPosition
-1,7,Red,Unit,"101",RedPosition
-1,11.2,Red,Unit,"101",RedPosition
-1,11.4,Red,Unit,"101",RedPosition
-1,12,Red,Unit,"101",RedPosition
-1,13,Red,Unit,"101",RedPosition
-1,14,Red,Unit,"101",RedPosition
-1,15,Red,Unit,"101",RedPosition

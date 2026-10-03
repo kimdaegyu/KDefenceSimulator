@@ -1399,6 +1399,9 @@ local function applyPlayerBodyScale(model: Model, scale: number)
 	if scale <= 0 or math.abs(scale - 1) <= 1e-4 then
 		return
 	end
+	if model:GetAttribute("PlayerBodyScaleApplied") == true then
+		return
+	end
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if humanoid == nil then
 		return
@@ -1412,6 +1415,7 @@ local function applyPlayerBodyScale(model: Model, scale: number)
 			scaleValue.Value *= scale
 		end
 	end
+	model:SetAttribute("PlayerBodyScaleApplied", true)
 end
 
 function UnitModelBuilder.placeAtHover(
@@ -1567,6 +1571,159 @@ local function applyPresentPlacement(model: Model, opts: PresentOptions)
 	UnitModelBuilder.alignFeetToSurface(model, standX, standZ, yawDegrees, opts.surfaceY or 0)
 end
 
+local surfaceWatchers: { [Model]: RBXScriptConnection } = {}
+
+local function clearBasePartTextures(part: BasePart)
+	local appearances: { SurfaceAppearance } = {}
+	local specialMeshes: { SpecialMesh } = {}
+	for _, child in part:GetDescendants() do
+		if child:IsA("SurfaceAppearance") then
+			table.insert(appearances, child)
+		elseif child:IsA("SpecialMesh") then
+			table.insert(specialMeshes, child)
+		end
+	end
+	for _, appearance in appearances do
+		appearance:Destroy()
+	end
+	for _, mesh in specialMeshes do
+		pcall(function()
+			mesh.TextureId = ""
+		end)
+	end
+
+	part.MaterialVariant = ""
+	if part:IsA("MeshPart") then
+		part.TextureID = ""
+		pcall(function()
+			(part :: any).TextureContent = (Content :: any).none
+		end)
+	end
+end
+
+local function paintBasePart(part: BasePart, material: Enum.Material?, color: Color3?)
+	if part.Name == "HumanoidRootPart" then
+		return
+	end
+
+	clearBasePartTextures(part)
+	if material ~= nil then
+		part.Material = material
+		if material == Enum.Material.Glass and part.Transparency == 0 then
+			part.Transparency = 0.4
+		end
+	end
+	if color ~= nil then
+		part.Color = color
+	end
+end
+
+-- Shirt/Pants 는 MeshPart.Material 위에 그려져 재질이 보이지 않습니다.
+local function stripCoveringClothing(model: Model)
+	local clothing: { Instance } = {}
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("Shirt") or descendant:IsA("Pants") or descendant:IsA("ShirtGraphic") then
+			table.insert(clothing, descendant)
+		end
+	end
+	for _, item in clothing do
+		item:Destroy()
+	end
+end
+
+local function paintBodyColors(model: Model, color: Color3)
+	local bodyColors = model:FindFirstChildOfClass("BodyColors")
+	if bodyColors == nil then
+		return
+	end
+
+	bodyColors.HeadColor3 = color
+	bodyColors.TorsoColor3 = color
+	bodyColors.LeftArmColor3 = color
+	bodyColors.RightArmColor3 = color
+	bodyColors.LeftLegColor3 = color
+	bodyColors.RightLegColor3 = color
+end
+
+local function watchLateSurfaces(model: Model, material: Enum.Material?, color: Color3?)
+	local previous = surfaceWatchers[model]
+	if previous ~= nil then
+		previous:Disconnect()
+	end
+
+	surfaceWatchers[model] = model.DescendantAdded:Connect(function(descendant)
+		if descendant:IsA("Shirt") or descendant:IsA("Pants") or descendant:IsA("ShirtGraphic") then
+			descendant:Destroy()
+			return
+		end
+		if descendant:IsA("SurfaceAppearance") then
+			local parent = descendant.Parent
+			descendant:Destroy()
+			if parent ~= nil and parent:IsA("BasePart") then
+				paintBasePart(parent, material, color)
+			end
+			return
+		end
+		if descendant:IsA("BasePart") then
+			paintBasePart(descendant, material, color)
+			return
+		end
+		if descendant:IsA("SpecialMesh") then
+			local parent = descendant.Parent
+			if parent ~= nil and parent:IsA("BasePart") then
+				paintBasePart(parent, material, color)
+			end
+		end
+	end)
+
+	if previous == nil then
+		model.Destroying:Once(function()
+			local connection = surfaceWatchers[model]
+			if connection ~= nil then
+				connection:Disconnect()
+				surfaceWatchers[model] = nil
+			end
+		end)
+	end
+end
+
+local function applyMeshSurface(model: Model, material: Enum.Material?, color: Color3?)
+	if material == nil and color == nil then
+		return
+	end
+
+	stripCoveringClothing(model)
+	if color ~= nil then
+		paintBodyColors(model, color)
+	end
+
+	local parts: { BasePart } = {}
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			table.insert(parts, descendant)
+		end
+	end
+	for _, part in parts do
+		paintBasePart(part, material, color)
+	end
+
+	watchLateSurfaces(model, material, color)
+end
+
+function UnitModelBuilder.applyMeshSurface(model: Model, material: Enum.Material?, color: Color3?)
+	applyMeshSurface(model, material, color)
+end
+
+local function applySheetMaterial(model: Model, unitId: number)
+	local unitStats = UnitData.getUnit(unitId)
+	-- 빈 칸이면 TextureID, SurfaceAppearance, Material, Color 를 그대로 둡니다.
+	if unitStats == nil or unitStats.Material == nil then
+		return
+	end
+
+	applyMeshSurface(model, unitStats.Material, unitStats.MaterialColor)
+end
+
 function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: PresentOptions?)
 	local opts: PresentOptions = if options ~= nil then options else {}
 	local hasPlacement = opts.standX ~= nil and opts.standZ ~= nil
@@ -1624,6 +1781,10 @@ function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: 
 	if playerAppearance and modelStats ~= nil then
 		applyPlayerBodyScale(model, modelStats.Scale)
 		repairLayeredClothingWelds(model)
+	end
+
+	if typeof(unitType) == "number" then
+		applySheetMaterial(model, unitType)
 	end
 
 	if hasPlacement then
