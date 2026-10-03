@@ -29,6 +29,7 @@ local PlayerDataController = require(Controllers:WaitForChild("PlayerDataControl
 local AnimationController = {}
 
 local trackedModels: { [Model]: boolean } = {}
+local poseHidden: { [Model]: boolean } = {}
 local UNIT_READY_TIMEOUT = 10
 local MATCH_STATE_NAME = "MatchState"
 local ANIM_PRELOAD_READY_REMOTE_NAME = "AnimationPreloadReady"
@@ -78,11 +79,42 @@ local function readAnimationId(unitModel: Model, attributeName: string): number?
 	return nil
 end
 
+local function readWalkAnimSpeed(unitModel: Model): number?
+	local speed = unitModel:GetAttribute("Anim_Walk_Speed")
+	if typeof(speed) == "string" then
+		speed = tonumber(speed)
+	end
+	if typeof(speed) == "number" and speed > 0 then
+		return speed
+	end
+	return nil
+end
+
+-- 서버 AdjustSpeed 는 클라이언트 재생 속도에 복제되지 않습니다.
+local function applyWalkAnimSpeed(unitModel: Model, animator: Animator)
+	local walkId = readAnimationId(unitModel, "Anim_Walk")
+	local speed = readWalkAnimSpeed(unitModel)
+	if walkId == nil or speed == nil then
+		return
+	end
+
+	local walkAsset = `rbxassetid://{walkId}`
+	for _, track in animator:GetPlayingAnimationTracks() do
+		local animation = track.Animation
+		if animation == nil or animation.AnimationId ~= walkAsset then
+			continue
+		end
+		if math.abs(track.Speed - speed) > 0.01 then
+			track:AdjustSpeed(speed)
+		end
+	end
+end
+
 local function isTowerMoveType(moveType: unknown): boolean
 	return moveType == "Base" or moveType == "Fix"
 end
 
-local function loadCoverTrack(animator: Animator, animationId: number): (AnimationTrack?, Animation?)
+local function loadCoverTrack(animator: Animator, animationId: number, speed: number?): (AnimationTrack?, Animation?)
 	local animation = Instance.new("Animation")
 	animation.AnimationId = `rbxassetid://{animationId}`
 	local loadedOk, loadedTrack = pcall(function()
@@ -106,7 +138,7 @@ local function loadCoverTrack(animator: Animator, animationId: number): (Animati
 
 	track.Looped = true
 	track.Priority = Enum.AnimationPriority.Core
-	track:Play(0)
+	track:Play(0, 1, speed or 1)
 	return track, animation
 end
 
@@ -119,12 +151,47 @@ local function stopCover(track: AnimationTrack?, animation: Animation?)
 	end
 end
 
+local function setPoseHidden(unitModel: Model, hidden: boolean)
+	poseHidden[unitModel] = hidden
+	for _, descendant in unitModel:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			descendant.LocalTransparencyModifier = if hidden then 1 else 0
+		end
+	end
+end
+
+local function revealIfPosing(unitModel: Model, animator: Animator, coverTrack: AnimationTrack?)
+	if poseHidden[unitModel] ~= true then
+		return
+	end
+
+	local posing = false
+	if coverTrack ~= nil then
+		local ok, playing = pcall(function()
+			return coverTrack.IsPlaying and coverTrack.Length > 0
+		end)
+		posing = ok and playing == true
+	end
+	if not posing then
+		posing = hasReplicatedAnimation(animator, nil)
+	end
+	if posing then
+		setPoseHidden(unitModel, false)
+	end
+end
+
 local function playCoverUntilServerAnimation(unitModel: Model, animator: Animator)
 	local coverTrack: AnimationTrack? = nil
 	local coverAnimation: Animation? = nil
 	local coverId: number? = nil
 
+	local hiddenAt = os.clock()
 	while unitModel.Parent ~= nil do
+		applyWalkAnimSpeed(unitModel, animator)
+		revealIfPosing(unitModel, animator, coverTrack)
+		if poseHidden[unitModel] == true and os.clock() - hiddenAt > 2.5 then
+			setPoseHidden(unitModel, false)
+		end
 		if hasReplicatedAnimation(animator, coverTrack) then
 			if coverTrack ~= nil then
 				stopCover(coverTrack, coverAnimation)
@@ -158,10 +225,11 @@ local function playCoverUntilServerAnimation(unitModel: Model, animator: Animato
 			continue
 		end
 
+		local coverSpeed = if desiredId == walkId then readWalkAnimSpeed(unitModel) else nil
 		stopCover(coverTrack, coverAnimation)
-		coverTrack, coverAnimation = loadCoverTrack(animator, desiredId)
+		coverTrack, coverAnimation = loadCoverTrack(animator, desiredId, coverSpeed)
 		if coverTrack == nil and fallbackId ~= nil and fallbackId ~= desiredId then
-			coverTrack, coverAnimation = loadCoverTrack(animator, fallbackId)
+			coverTrack, coverAnimation = loadCoverTrack(animator, fallbackId, if fallbackId == walkId then readWalkAnimSpeed(unitModel) else nil)
 			desiredId = fallbackId
 		end
 		coverId = if coverTrack ~= nil then desiredId else nil
@@ -186,15 +254,27 @@ local function trackUnitModel(unitModel: Model)
 	end
 
 	trackedModels[unitModel] = true
+	-- 첫 소환은 클립이 로드되기 전에 T-Pose 가 보입니다. 포즈가 잡히기 전까지 숨깁니다.
+	setPoseHidden(unitModel, true)
+	local descendantConnection = unitModel.DescendantAdded:Connect(function(descendant)
+		if poseHidden[unitModel] == true and descendant:IsA("BasePart") then
+			descendant.LocalTransparencyModifier = 1
+		end
+	end)
 
 	task.spawn(function()
 		if unitModel.Parent == nil then
+			descendantConnection:Disconnect()
+			poseHidden[unitModel] = nil
 			trackedModels[unitModel] = nil
 			return
 		end
 
 		local humanoid = waitForUnitHumanoid(unitModel)
 		if humanoid == nil then
+			descendantConnection:Disconnect()
+			setPoseHidden(unitModel, false)
+			poseHidden[unitModel] = nil
 			trackedModels[unitModel] = nil
 			return
 		end
@@ -208,13 +288,18 @@ local function trackUnitModel(unitModel: Model)
 		UnitFaceUtil.applySmileExpression(unitModel)
 
 		unitModel.Destroying:Connect(function()
+			descendantConnection:Disconnect()
+			poseHidden[unitModel] = nil
 			UnitFaceUtil.stopSmileExpression(unitModel)
 			trackedModels[unitModel] = nil
 		end)
 
 		if animator ~= nil and animator:IsA("Animator") then
 			playCoverUntilServerAnimation(unitModel, animator)
+		else
+			setPoseHidden(unitModel, false)
 		end
+		descendantConnection:Disconnect()
 	end)
 end
 
@@ -293,6 +378,7 @@ local function collectEarlyMatchUnitIds(areaId: number): { number }
 	end
 	]]
 	appendStageSummonIds(unitIds, seen, areaId)
+	addUniqueUnitId(unitIds, seen, Constants.Unit.BluePlayerTowerUnitId)
 
 	return unitIds
 end

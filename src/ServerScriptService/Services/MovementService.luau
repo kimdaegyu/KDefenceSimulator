@@ -206,6 +206,8 @@ type DetourWaypoint = {
 	GoalZ: number,
 }
 local unitDetours: { [number]: DetourWaypoint } = {}
+-- 공격 자리로 갈 때만 같은 팀도 우회 장애물로 봅니다. 평소 진군에서는 밀 수 있는 아군을 막힘으로 치지 않습니다.
+local unitSolidAllyDetour: { [number]: boolean } = {}
 
 local BASE_TOWER_INDICES: { [Enums.BaseTowerType]: number } = {
 	MainTower = 1,
@@ -916,6 +918,25 @@ function MovementService.canPushOccupant(
 	return false
 end
 
+-- Scale 이 더 크면 아군·적 모두 밀고 지나갑니다. 우회는 같은 크기의 아군에게만 적용합니다.
+local function pushesThrough(unitId: number, pusher: Occupant?, occupant: Occupant): boolean
+	if pusher == nil then
+		return false
+	end
+	if occupantScale(pusher) > occupantScale(occupant) + 1e-5 then
+		return true
+	end
+	if
+		unitSolidAllyDetour[unitId] == true
+		and occupant.TeamType ~= nil
+		and pusher.TeamType ~= nil
+		and occupant.TeamType == pusher.TeamType
+	then
+		return false
+	end
+	return MovementService.canPushOccupant(pusher.Id, pusher.TeamType, occupantScale(pusher), occupant)
+end
+
 local function isSlotFree(x: number, z: number, unitId: number, occupants: { Occupant }): boolean
 	local layer = getUnitOccupancyLayer(unitId)
 	for _, occupant in occupants do
@@ -1119,7 +1140,7 @@ local function collectBlockingOccupantIds(
 		if not isSameOccupancyLayer(unitId, occupant) then
 			continue
 		end
-		if pusher ~= nil and MovementService.canPushOccupant(pusher.Id, pusher.TeamType, occupantScale(pusher), occupant) then
+		if pushesThrough(unitId, pusher, occupant) then
 			continue
 		end
 
@@ -1151,6 +1172,10 @@ local function collectBlockingOccupantIds(
 		table.insert(ids, entry.Id)
 	end
 	return ids
+end
+
+function MovementService.setSolidAllyDetour(unitId: number, enabled: boolean)
+	unitSolidAllyDetour[unitId] = if enabled then true else nil
 end
 
 function MovementService.findBlockingOccupantIds(
@@ -2085,7 +2110,7 @@ local function nearestOccupantSeparationSq(
 		if not isSameOccupancyLayer(unitId, occupant) then
 			continue
 		end
-		if pusher ~= nil and MovementService.canPushOccupant(pusher.Id, pusher.TeamType, occupantScale(pusher), occupant) then
+		if pushesThrough(unitId, pusher, occupant) then
 			continue
 		end
 
@@ -2392,13 +2417,14 @@ function MovementService.stepToward(
 
 	if occupants ~= nil and unitId ~= nil then
 		local avoidThresholdSq = if unitAvoiding[unitId] then AVOID_EXIT_SPACING_SQ else UNIT_SPACING_SQ
+		local skipPushable = true
 		local unpushableSepSq = nearestOccupantSeparationSq(
 			unitId,
 			nextPosition.X,
 			nextPosition.Z,
 			occupants,
 			ignoreUnitId,
-			true
+			skipPushable
 		)
 		if unpushableSepSq < avoidThresholdSq then
 			unitAvoiding[unitId] = true
@@ -2410,7 +2436,7 @@ function MovementService.stepToward(
 				requireWalkable,
 				occupants,
 				ignoreUnitId,
-				true
+				skipPushable
 			)
 			if avoided == nil then
 				return current

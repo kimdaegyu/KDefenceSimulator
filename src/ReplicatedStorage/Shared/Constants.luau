@@ -29,6 +29,8 @@ export type MatchConstants = {
 
 export type UnitConstants = {
 	DefaultLevel: number,
+	-- 스테이지 Blue MainTower 로 배치하는 유저 외형 유닛. 스탯·애니메이션은 이 Id 를 사용합니다.
+	BluePlayerTowerUnitId: number,
 }
 
 export type SoundIds = {
@@ -98,6 +100,7 @@ end
 
 Constants.Unit = {
 	DefaultLevel = 1,
+	BluePlayerTowerUnitId = 2,
 } :: UnitConstants
 
 -- SoundId 는 Studio 에 업로드한 에셋 ID 로 교체하세요. 0 이면 재생하지 않습니다.

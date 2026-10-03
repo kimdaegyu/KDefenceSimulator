@@ -733,7 +733,7 @@ refreshMatchChrome = function(player: Player)
 		local areaId = getAreaId()
 		if areaId ~= nil then
 			local stage = getStage() or 1
-			currentHud.setStageName(AreaDisplayTextUtil.getEntryTitle(areaId, stage, player))
+			currentHud.setStageName(AreaDisplayTextUtil.getHudAreaStage(areaId, stage, player))
 		end
 		return
 	end

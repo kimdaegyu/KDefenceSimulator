@@ -503,6 +503,14 @@ local function warmUnitTemplate(unitId: number): boolean
 	return built
 end
 
+function UnitModelService.createPlayerAppearanceUnitModel(
+	description: HumanoidDescription,
+	unitId: number,
+	instanceId: number
+): Model?
+	return UnitModelBuilder.createPlayerAppearanceModel(description, unitId, instanceId)
+end
+
 function UnitModelService.createUnitModel(unitId: number, instanceId: number): Model?
 	-- 준비 중에 만들어 둔 템플릿을 먼저 씁니다. 첫 소환에서 리그 생성·ApplyDescription 이 돌지 않습니다.
 	if unitModelPools[unitId] == nil and not warmFailedUnitIds[unitId] then

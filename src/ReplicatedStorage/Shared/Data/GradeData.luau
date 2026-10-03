@@ -18,6 +18,8 @@ export type GradeStats = {
 	MaxLevel: number,
 	-- 등급별 속성 강도. 퍼센트 계열은 20 = 20%. Lightning 은 초, Earth 는 studs.
 	ElementValues: { [Enums.ElementType]: number },
+	-- 등급별 능력 수치. 빈 칸은 0.
+	AbilityValue: number,
 }
 
 local GradeData = {}
@@ -35,6 +37,7 @@ local function buildGrades()
 			MinLevel = grade.MinLevel,
 			MaxLevel = grade.MaxLevel,
 			ElementValues = grade.ElementValues,
+			AbilityValue = grade.AbilityValue,
 		}
 	end
 end
@@ -56,6 +59,15 @@ function GradeData.getElementValue(gradeId: string, element: Enums.ElementType):
 	end
 
 	return grade.ElementValues[element] or 0
+end
+
+function GradeData.getAbilityValue(gradeId: string): number
+	local grade = GradeData.Grades[gradeId]
+	if grade == nil then
+		return 0
+	end
+
+	return grade.AbilityValue
 end
 
 function GradeData.getGradeByLevel(level: number): GradeStats?

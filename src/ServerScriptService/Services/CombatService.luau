@@ -609,7 +609,8 @@ local function stepAttack(
 
 	local animDuration = UnitData.getAttackAnimDuration(attacker.FireRate, attacker.AttackIdleTime)
 	local cycleDuration = UnitData.getAttackCycleDuration(attacker.FireRate)
-	local hitTime = stats.HitTime
+	local modelStats = UnitModelData.getModel(attacker.UnitType)
+	local hitTime = if modelStats ~= nil then modelStats.HitTime else 0
 	local damageAt = animDuration * hitTime
 	if stats.RangeType == Enums.RangeType.Ranged and stats.ProjectileFireDelay > 0 then
 		damageAt = stats.ProjectileFireDelay
@@ -914,6 +915,10 @@ local function stepUnit(
 		if moveGoal == nil and target ~= nil then
 			moveGoal = target.Position
 		end
+		local flankAllies = attackPosition ~= nil
+		if flankAllies then
+			MovementService.setSolidAllyDetour(unit.Id, true)
+		end
 		if moveGoal ~= nil then
 			newPosition = MovementService.stepToward(
 				unit.Position,
@@ -940,6 +945,9 @@ local function stepUnit(
 				occupants,
 				contactPushes
 			)
+		end
+		if flankAllies then
+			MovementService.setSolidAllyDetour(unit.Id, false)
 		end
 		applyContactPushes(contactPushes, occupants, target, deltaTime)
 		if target ~= nil then
@@ -988,6 +996,10 @@ local function stepUnit(
 			local previousPosition = unit.Position
 			local flyGoal = MovementService.applyFlyAltitude(goal)
 			local contactPushes: { [number]: Vector3 } = {}
+			local flankAllies = attackPosition ~= nil
+			if flankAllies then
+				MovementService.setSolidAllyDetour(unit.Id, true)
+			end
 			local newPosition = MovementService.stepToward(
 				unit.Position,
 				flyGoal,
@@ -1001,6 +1013,9 @@ local function stepUnit(
 				if target ~= nil then target.Position else nil,
 				if target ~= nil then target.CollisionRadius + COLLISION_STANDOFF else nil
 			)
+			if flankAllies then
+				MovementService.setSolidAllyDetour(unit.Id, false)
+			end
 			applyContactPushes(contactPushes, occupants, target, deltaTime)
 			if target ~= nil then
 				newPosition = clampOutsideCollision(newPosition, target)

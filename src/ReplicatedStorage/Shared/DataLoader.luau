@@ -443,7 +443,6 @@ function DataLoader.loadUnitRows(): { [number]: {
 	ProjectileSpeed: number,
 	DamageType: string,
 	ProjectileDamageRange: number,
-	HitTime: number,
 	ProjectileID: number?,
 	ProjectileScale: number,
 	UnitAcquisitionType: Enums.UnitAcquisitionType,
@@ -452,6 +451,7 @@ function DataLoader.loadUnitRows(): { [number]: {
 	ProjectileFireDelay: number,
 	ElementType: Enums.ElementType,
 	StatusEffectId: string?,
+	BattleRole: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Unit)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -485,7 +485,6 @@ function DataLoader.loadUnitRows(): { [number]: {
 				rowId,
 				damageType
 			),
-			HitTime = parseHitTime(requireField(row, "HitTime", rowId), rowId),
 			ProjectileID = parseOptionalProjectileSheetId(row.ProjectileID or "", rowId),
 			ProjectileScale = parsePositiveNumber(row.ProjectileScale or "1", "ProjectileScale", rowId),
 			UnitAcquisitionType = parseUnitAcquisitionType(requireField(row, "UnitAcquisitionType", rowId), rowId),
@@ -494,6 +493,8 @@ function DataLoader.loadUnitRows(): { [number]: {
 			ProjectileFireDelay = parseNonNegative(row.ProjectileFireDelay or "0", "ProjectileFireDelay", rowId),
 			ElementType = parseOptionalElementType(row.ElementType or row.DamageElement or "", rowId),
 			StatusEffectId = parseOptionalString(row.StatusEffectId or ""),
+			-- 전투 역할. 빈 칸은 0.
+			BattleRole = parseNonNegativeOrZero(row.BattleRole, "BattleRole", rowId),
 		}
 	end
 
@@ -510,6 +511,7 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 	Anim_Walk: number,
 	Anim_Walk_Speed: number,
 	Anim_Attack: number,
+	HitTime: number,
 	Anim_Death: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.UnitModel)
@@ -530,6 +532,7 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 			Anim_Walk = parseAssetId(requireField(row, "Anim_Walk", rowId), "Anim_Walk", rowId),
 			Anim_Walk_Speed = parseAnimWalkSpeed(requireField(row, "Anim_Walk_Speed", rowId), rowId),
 			Anim_Attack = parseAssetId(requireField(row, "Anim_Attack", rowId), "Anim_Attack", rowId),
+			HitTime = parseHitTime(requireField(row, "HitTime", rowId), rowId),
 			Anim_Death = parseAssetId(requireField(row, "Anim_Death", rowId), "Anim_Death", rowId),
 		}
 	end
@@ -566,6 +569,7 @@ function DataLoader.loadGradeRows(): { [string]: {
 	MinLevel: number,
 	MaxLevel: number,
 	ElementValues: { [Enums.ElementType]: number },
+	AbilityValue: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Grade)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -590,6 +594,8 @@ function DataLoader.loadGradeRows(): { [string]: {
 			MinLevel = parseNumber(requireField(row, "MinLevel", id), "MinLevel", id),
 			MaxLevel = parseNumber(requireField(row, "MaxLevel", id), "MaxLevel", id),
 			ElementValues = elementValues,
+			-- 등급별 능력 수치. 빈 칸은 0.
+			AbilityValue = parseNonNegativeOrZero(row.AbilityValue, "AbilityValue", id),
 		}
 	end
 
@@ -602,9 +608,40 @@ export type AreaRewardEntry = {
 	AchievementId: number,
 }
 
+-- AreaDataSheet.Distance. 빈 칸은 0, 음수는 데이터 오류로 보고 0으로 맞춥니다.
+local function parseAreaDistance(value: string?, rowId: string): number
+	if value == nil then
+		return 0
+	end
+
+	local trimmed = trimField(value)
+	if trimmed == "" then
+		return 0
+	end
+
+	local parsed = parseNumber(trimmed, "Distance", rowId)
+	if parsed < 0 then
+		warn(`[DataLoader] Invalid Distance in row '{rowId}': {value} (expected >= 0). Using 0.`)
+		return 0
+	end
+
+	return parsed
+end
+
+local function parseAreaText(value: string?): string
+	if value == nil then
+		return ""
+	end
+
+	return trimField(value)
+end
+
 function DataLoader.loadAreaRows(): { [number]: {
 	NameKey: string,
 	AreaType: Enums.AreaType,
+	Distance: number,
+	GroundColor: string,
+	GroundMaterial: string,
 	Rewards: { AreaRewardEntry },
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Area)
@@ -631,6 +668,9 @@ function DataLoader.loadAreaRows(): { [number]: {
 		areas[id] = {
 			NameKey = requireField(row, "NameKey", rowId),
 			AreaType = parseAreaType(requireField(row, "AreaType", rowId), rowId),
+			Distance = parseAreaDistance(row.Distance, rowId),
+			GroundColor = parseAreaText(row.GroundColor),
+			GroundMaterial = parseAreaText(row.GroundMaterial),
 			Rewards = rewards,
 		}
 	end

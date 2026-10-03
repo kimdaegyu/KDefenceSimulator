@@ -396,6 +396,78 @@ local function onUnitRemoved(unit: UnitManager.SpawnedUnit)
 	end
 end
 
+local APPEARANCE_WAIT_SECONDS = 8
+
+local function getBluePlayer(): Player?
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
+			return player
+		end
+	end
+	local players = Players:GetPlayers()
+	return players[1]
+end
+
+local function waitForAppearanceDescription(player: Player): HumanoidDescription?
+	if not player:HasAppearanceLoaded() then
+		local loaded = false
+		local connection = player.CharacterAppearanceLoaded:Connect(function()
+			loaded = true
+		end)
+		local deadline = os.clock() + APPEARANCE_WAIT_SECONDS
+		while not loaded and player.Parent ~= nil and os.clock() < deadline do
+			task.wait(0.1)
+		end
+		connection:Disconnect()
+	end
+
+	local character = player.Character
+	if character ~= nil then
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid ~= nil then
+			local appliedOk, applied = pcall(function()
+				return humanoid:GetAppliedDescription()
+			end)
+			if appliedOk and typeof(applied) == "Instance" and applied:IsA("HumanoidDescription") then
+				return applied
+			end
+		end
+	end
+
+	if player.UserId > 0 then
+		local userOk, fromUser = pcall(function()
+			return Players:GetHumanoidDescriptionFromUserId(player.UserId)
+		end)
+		if userOk and typeof(fromUser) == "Instance" and fromUser:IsA("HumanoidDescription") then
+			return fromUser
+		end
+	end
+
+	return nil
+end
+
+local function createBluePlayerTowerModel(instanceId: number): Model?
+	local unitId = Constants.Unit.BluePlayerTowerUnitId
+	local player = getBluePlayer()
+	if player ~= nil then
+		local description = waitForAppearanceDescription(player)
+		if description ~= nil then
+			local model = UnitModelService.createPlayerAppearanceUnitModel(description, unitId, instanceId)
+			description:Destroy()
+			if model ~= nil then
+				return model
+			end
+		end
+	end
+
+	warn("[InGameService] Blue 타워에 유저 외형을 적용하지 못했습니다. 유닛 2 기본 모델을 사용합니다.")
+	local fallback = UnitModelService.createUnitModel(unitId, instanceId)
+	if fallback ~= nil then
+		fallback:SetAttribute("ProjectileSpawnAttachment", "RightHand")
+	end
+	return fallback
+end
+
 local function spawnMainTower(unitId: number, teamType: TeamType, token: number): boolean
 	if token ~= matchToken then
 		return false
@@ -406,7 +478,12 @@ local function spawnMainTower(unitId: number, teamType: TeamType, token: number)
 	end
 	local id = UnitManager.allocateInstanceId()
 	local level = getTowerLevel(teamType)
-	local model = UnitModelService.createUnitModel(unitId, id)
+	local model = if teamType == Enums.TeamType.Blue
+		then createBluePlayerTowerModel(id)
+		else UnitModelService.createUnitModel(unitId, id)
+	if teamType == Enums.TeamType.Blue then
+		unitId = Constants.Unit.BluePlayerTowerUnitId
+	end
 	if model == nil or token ~= matchToken then
 		if model ~= nil then
 			UnitModelService.destroyUnitModel(model)
@@ -759,12 +836,8 @@ function InGameService.init(areaId: number, stage: number?)
 			return
 		end
 	end
-	local blueFromSummon = findMainTowerUnitId(summons, Enums.TeamType.Blue)
-	local blueTowerId = if smartMode then (blueFromSummon or SmartSummonConfig.DefaultBlueTowerId) else (blueFromSummon or 0)
+	local blueTowerId = Constants.Unit.BluePlayerTowerUnitId
 	local redTowerId = if smartMode and stageEntry ~= nil then stageEntry.RedTower else (findMainTowerUnitId(summons, Enums.TeamType.Red) or 0)
-	if smartMode and blueFromSummon == nil then
-		warn(`[InGameService] Area '{areaId}' Blue MainTower 설정이 없어 기본 타워 {SmartSummonConfig.DefaultBlueTowerId} 을 사용합니다.`)
-	end
 	task.spawn(function()
 		if token ~= matchToken then
 			return
@@ -792,6 +865,7 @@ function InGameService.init(areaId: number, stage: number?)
 			return
 		end
 		AreaVisualService.apply(areaId)
+		PlacementGeometryUtil.invalidateCaches()
 		local redOk = false
 		local blueOk = false
 		if smartMode and stageEntry ~= nil then

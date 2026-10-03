@@ -6,6 +6,8 @@
 	      Game Place 진입~결과 화면까지 지정 위치/각도로 고정하고,
 	      마우스 휠·터치 스와이프로 FieldOfView 를 기본값 기준 ±30% 줌합니다.
 	      기본값보다 줌인하면 각도와 Y 를 유지한 채 X·Z 가 로컬 캐릭터를 따라갑니다.
+	      줌인하지 않은 고정 카메라에서는 Area Distance 범위 안에서 캐릭터 Z 만큼
+	      Camera/Focus Z 만 기존 Follow smoothing 으로 이동합니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -17,6 +19,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
 local MapLayoutUtil = require(Shared:WaitForChild("Util"):WaitForChild("MapLayoutUtil"))
 
 local player = Players.LocalPlayer
@@ -61,6 +64,9 @@ local phaseFov: number? = nil
 local phaseFollowXOffset = 0
 local phaseFollowZOffset = 0
 local lastPhaseFollowClock: number? = nil
+-- Phase 시작/AreaId 변경 시 한 번만 읽습니다. 카메라 루프에서는 이 값만 사용합니다.
+local phaseAreaDistance = 0
+local isPhaseAreaDistanceBound = false
 local cameraTween: {
 	StartPitch: number,
 	StartYaw: number,
@@ -181,15 +187,93 @@ local function getClampedPhaseFov(): number
 	return phaseFov :: number
 end
 
-local function resetPhaseFov()
-	phaseFov = getPhaseBaseFov()
-	phaseFollowXOffset = 0
-	phaseFollowZOffset = 0
-	lastPhaseFollowClock = nil
+local function refreshPhaseAreaDistance()
+	local matchState = MapLayoutUtil.getMatchState()
+	if matchState == nil then
+		phaseAreaDistance = 0
+		return
+	end
+
+	local areaId = matchState:GetAttribute("AreaId")
+	if typeof(areaId) ~= "number" then
+		phaseAreaDistance = 0
+		return
+	end
+
+	local area = AreaData.getArea(areaId)
+	local distance = if area ~= nil then area.Distance or 0 else 0
+	phaseAreaDistance = math.max(distance, 0)
+end
+
+local function bindPhaseAreaDistance(matchState: Folder)
+	if isPhaseAreaDistanceBound then
+		return
+	end
+
+	isPhaseAreaDistanceBound = true
+	matchState:GetAttributeChangedSignal("AreaId"):Connect(refreshPhaseAreaDistance)
+	refreshPhaseAreaDistance()
+end
+
+local function watchPhaseAreaDistance()
+	local existing = ReplicatedStorage:FindFirstChild("MatchState")
+	if existing ~= nil and existing:IsA("Folder") then
+		bindPhaseAreaDistance(existing)
+		return
+	end
+
+	ReplicatedStorage.ChildAdded:Connect(function(child)
+		if child.Name == "MatchState" and child:IsA("Folder") then
+			bindPhaseAreaDistance(child)
+		end
+	end)
 end
 
 local function isPhaseZoomedIn(): boolean
 	return getClampedPhaseFov() < getPhaseBaseFov() - PHASE_ZOOM_IN_FOV_EPSILON
+end
+
+-- Zoom-In 은 기존처럼 X·Z 를 따라가고, 그 외 고정 카메라는 Distance 범위의 Z 만 이동합니다.
+local function computePhaseFollowTarget(): (number, number)
+	local zoomedIn = isPhaseZoomedIn()
+	if not zoomedIn and phaseAreaDistance <= 0 then
+		return 0, 0
+	end
+
+	local focus = getFocusPosition()
+	if focus == nil then
+		if zoomedIn then
+			return 0, 0
+		end
+		return phaseFollowXOffset, phaseFollowZOffset
+	end
+
+	local phaseCamera = IngameConstants.PhaseCamera
+	local lockZ = phaseCamera.PhaseZ[1]
+	if zoomedIn then
+		local desiredZ = 0
+		if lockZ ~= nil then
+			desiredZ = focus.Z - lockZ
+		end
+		return focus.X - phaseCamera.CenterX, desiredZ
+	end
+
+	if lockZ == nil then
+		return 0, 0
+	end
+
+	return 0, math.clamp(focus.Z - lockZ, -phaseAreaDistance, phaseAreaDistance)
+end
+
+local function resetPhaseFov()
+	refreshPhaseAreaDistance()
+	phaseFov = getPhaseBaseFov()
+	phaseFollowXOffset = 0
+	phaseFollowZOffset = 0
+	local desiredX, desiredZ = computePhaseFollowTarget()
+	phaseFollowXOffset = desiredX
+	phaseFollowZOffset = desiredZ
+	lastPhaseFollowClock = nil
 end
 
 local function updatePhaseFollowOffset()
@@ -198,19 +282,7 @@ local function updatePhaseFollowOffset()
 	lastPhaseFollowClock = now
 	local dt = if last ~= nil then math.clamp(now - last, 0, 0.1) else 1 / 60
 
-	local desiredX = 0
-	local desiredZ = 0
-	if isPhaseZoomedIn() then
-		local focus = getFocusPosition()
-		local lockZ = IngameConstants.PhaseCamera.PhaseZ[1]
-		if focus ~= nil then
-			desiredX = focus.X - IngameConstants.PhaseCamera.CenterX
-			if lockZ ~= nil then
-				desiredZ = focus.Z - lockZ
-			end
-		end
-	end
-
+	local desiredX, desiredZ = computePhaseFollowTarget()
 	local alpha = 1 - math.exp(-PHASE_FOLLOW_SMOOTH * dt)
 	phaseFollowXOffset += (desiredX - phaseFollowXOffset) * alpha
 	phaseFollowZOffset += (desiredZ - phaseFollowZOffset) * alpha
@@ -617,6 +689,7 @@ function CameraController.init()
 
 	resetToDefaultValues()
 	bindInput()
+	watchPhaseAreaDistance()
 
 	RunService:BindToRenderStep("IngameCamera", Enum.RenderPriority.Camera.Value + 1, applyCamera)
 

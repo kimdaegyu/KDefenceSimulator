@@ -298,7 +298,9 @@ local function spawnVisual(payload: { [string]: any })
 	if typeof(attackerNetId) == "number" then
 		local attackerModel = findUnitModel(attackerNetId)
 		if attackerModel ~= nil then
-			local liveStart = UnitModelBuilder.getProjectileSpawnWorldPosition(attackerModel, nil)
+			local preferredSpawn = attackerModel:GetAttribute("ProjectileSpawnAttachment")
+			local preferredName = if typeof(preferredSpawn) == "string" and preferredSpawn ~= "" then preferredSpawn else nil
+			local liveStart = UnitModelBuilder.getProjectileSpawnWorldPosition(attackerModel, preferredName)
 			if liveStart ~= nil then
 				startPosition = liveStart
 			end

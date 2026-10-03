@@ -14,6 +14,12 @@ export type AreaRewardEntry = DataLoader.AreaRewardEntry
 export type AreaStats = {
 	NameKey: string,
 	AreaType: Enums.AreaType,
+	-- 기본 전투영역을 Z축으로 양 진영에 추가 확장하는 studs. 없으면 0.
+	Distance: number,
+	-- "r;g;b" (0~255). 빈 칸이면 Ground Color 를 바꾸지 않습니다.
+	GroundColor: string,
+	-- Enum.Material 이름. 빈 칸이면 Ground Material 을 바꾸지 않습니다.
+	GroundMaterial: string,
 	Rewards: { AreaRewardEntry },
 }
 

@@ -2,10 +2,16 @@
 --[[
 	AreaVisualService
 	역할: 단일 GamePlace 전장에 지역 에셋과 양 진영 메인 타워 외형을 배치합니다.
+	      AreaDataSheet.Distance 만큼 양 진영 기준점 Z 를 최초 위치 기준으로 벌립니다.
+	      GroundColor / GroundMaterial 이 있으면 GameplayCore.Ground 에 적용합니다.
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
 
 local AREA_ASSETS_ROOT_NAME = "AreaAssets"
 local AREA_FOLDER_PREFIX = "Area"
@@ -16,6 +22,7 @@ local GAMEPLAY_CORE_NAME = "GameplayCore"
 local MAP_ORIGIN_NAME = "MapOrigin"
 local PLACED_FOLDER_NAME = "AreaVisuals"
 local MAIN_TOWER_NAME = "MainTower"
+local GROUND_PART_NAME = "Ground"
 local TOWER_PLACEMENT_Y = -0.5
 local RED_TOWER_NAME = "RedTeam_Tower"
 local BLUE_TOWER_NAME = "BlueTeam_Tower"
@@ -41,6 +48,155 @@ local TOWER_PLACEMENTS: { TowerPlacement } = {
 
 local AreaVisualService = {}
 local placedFolder: Folder? = nil
+-- 최초 월드 배치의 Z. Area 재적용 때 Distance 가 누적되지 않도록 이 값만 기준으로 씁니다.
+local baseZByPart: { [BasePart]: number } = {}
+
+local function getAreaDistance(areaId: number): number
+	local area = AreaData.getArea(areaId)
+	if area == nil then
+		return 0
+	end
+
+	return math.max(area.Distance or 0, 0)
+end
+
+local function parseGroundColor(text: string, areaId: number): Color3?
+	local channels = {}
+	for token in string.gmatch(text, "[^;]+") do
+		local trimmed = string.gsub(token, "^%s+", ""):gsub("%s+$", "")
+		local value = tonumber(trimmed)
+		if value == nil or value < 0 or value > 255 then
+			warn(`[AreaVisualService] Area {areaId} GroundColor '{text}' 는 0~255 r;g;b 형식이 아닙니다.`)
+			return nil
+		end
+		table.insert(channels, value)
+	end
+
+	if #channels ~= 3 then
+		warn(`[AreaVisualService] Area {areaId} GroundColor '{text}' 는 0~255 r;g;b 형식이 아닙니다.`)
+		return nil
+	end
+
+	return Color3.fromRGB(channels[1], channels[2], channels[3])
+end
+
+local function parseGroundMaterial(text: string): Enum.Material?
+	local direct = (Enum.Material :: any)[text]
+	if typeof(direct) == "EnumItem" then
+		return direct :: Enum.Material
+	end
+
+	local lower = string.lower(text)
+	for _, item in Enum.Material:GetEnumItems() do
+		if string.lower(item.Name) == lower then
+			return item
+		end
+	end
+
+	return nil
+end
+
+local function applyGroundTheme(gameplayCore: Instance, areaId: number)
+	local area = AreaData.getArea(areaId)
+	if area == nil then
+		return
+	end
+
+	local colorText = area.GroundColor
+	local materialText = area.GroundMaterial
+	if colorText == "" and materialText == "" then
+		return
+	end
+
+	local ground = gameplayCore:FindFirstChild(GROUND_PART_NAME)
+	if ground == nil or not ground:IsA("BasePart") then
+		warn(`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME}.{GROUND_PART_NAME} Part 를 찾지 못했습니다.`)
+		return
+	end
+
+	if colorText ~= "" then
+		local color = parseGroundColor(colorText, areaId)
+		if color ~= nil then
+			ground.Color = color
+		end
+	end
+
+	if materialText ~= "" then
+		local material = parseGroundMaterial(materialText)
+		if material == nil then
+			warn(`[AreaVisualService] Area {areaId} GroundMaterial '{materialText}' 를 찾지 못했습니다.`)
+		else
+			ground.Material = material
+		end
+	end
+end
+
+local function findBasePart(parent: Instance?, childName: string, label: string): BasePart?
+	if parent == nil then
+		warn(`[AreaVisualService] {label} Part 를 찾지 못했습니다.`)
+		return nil
+	end
+
+	local child = parent:FindFirstChild(childName)
+	if child ~= nil and child:IsA("BasePart") then
+		return child
+	end
+
+	warn(`[AreaVisualService] {label} Part 를 찾지 못했습니다.`)
+	return nil
+end
+
+local function applyPartZOffset(part: BasePart, zOffset: number)
+	local baseZ = baseZByPart[part]
+	if baseZ == nil then
+		baseZ = part.Position.Z
+		baseZByPart[part] = baseZ
+	end
+
+	local deltaZ = (baseZ + zOffset) - part.Position.Z
+	if deltaZ == 0 then
+		return
+	end
+
+	part.CFrame = part.CFrame + Vector3.new(0, 0, deltaZ)
+end
+
+local function applyBattlefieldDistance(gameplayCore: Instance, distance: number)
+	local spawn = findBasePart(Workspace, "SpawnLocation", "Workspace.SpawnLocation")
+	if spawn ~= nil then
+		applyPartZOffset(spawn, distance)
+	end
+
+	local wall = gameplayCore:FindFirstChild("Wall")
+	local blueWall = findBasePart(wall, "BlueBackPart", "Workspace.Map.GameplayCore.Wall.BlueBackPart")
+	if blueWall ~= nil then
+		applyPartZOffset(blueWall, distance)
+	end
+	local redWall = findBasePart(wall, "RedBackPart", "Workspace.Map.GameplayCore.Wall.RedBackPart")
+	if redWall ~= nil then
+		applyPartZOffset(redWall, -distance)
+	end
+
+	local blueFaction = gameplayCore:FindFirstChild("BlueFaction")
+	local blueTower = findBasePart(blueFaction, MAIN_TOWER_NAME, "Workspace.Map.GameplayCore.BlueFaction.MainTower")
+	if blueTower ~= nil then
+		applyPartZOffset(blueTower, distance)
+	end
+	local blueSummon = findBasePart(blueFaction, "SummonPosition", "Workspace.Map.GameplayCore.BlueFaction.SummonPosition")
+	if blueSummon ~= nil then
+		applyPartZOffset(blueSummon, distance)
+	end
+
+	local redFaction = gameplayCore:FindFirstChild("RedFaction")
+	local redTower = findBasePart(redFaction, MAIN_TOWER_NAME, "Workspace.Map.GameplayCore.RedFaction.MainTower")
+	if redTower ~= nil then
+		applyPartZOffset(redTower, -distance)
+	end
+	local redSummon = findBasePart(redFaction, "SummonPosition", "Workspace.Map.GameplayCore.RedFaction.SummonPosition")
+	if redSummon ~= nil then
+		applyPartZOffset(redSummon, -distance)
+	end
+end
 
 local function orientationToCFrame(position: Vector3, orientationDegrees: Vector3): CFrame
 	return CFrame.new(position)
@@ -139,6 +295,8 @@ function AreaVisualService.apply(areaId: number)
 		warn(`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME} 을 찾지 못했습니다.`)
 		return
 	end
+	applyBattlefieldDistance(gameplayCore, getAreaDistance(areaId))
+	applyGroundTheme(gameplayCore, areaId)
 	local mapOrigin = gameplayCore:FindFirstChild(MAP_ORIGIN_NAME)
 	if mapOrigin == nil or not mapOrigin:IsA("BasePart") then
 		warn(`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME}.{MAP_ORIGIN_NAME} Part 를 찾지 못했습니다.`)

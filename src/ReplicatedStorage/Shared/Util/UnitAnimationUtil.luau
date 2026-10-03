@@ -81,6 +81,12 @@ end
 
 local function getWalkAnimSpeed(unitModel: Model): number
 	local walkSpeed = unitModel:GetAttribute("Anim_Walk_Speed")
+	if typeof(walkSpeed) == "string" then
+		local parsed = tonumber(walkSpeed)
+		if parsed ~= nil and parsed > 0 then
+			return parsed
+		end
+	end
 	if typeof(walkSpeed) == "number" and walkSpeed > 0 then
 		return walkSpeed
 	end

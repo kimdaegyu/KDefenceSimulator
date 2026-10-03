@@ -1304,6 +1304,116 @@ local function applySheetScaleToImportedModel(model: Model, scale: number)
 	model:ScaleTo(scale)
 end
 
+local function jointBindsHandle(joint: Instance, handle: BasePart): boolean
+	if joint:IsA("JointInstance") or joint:IsA("WeldConstraint") then
+		local part0 = (joint :: any).Part0
+		local part1 = (joint :: any).Part1
+		return part0 ~= nil and part1 ~= nil and part0 ~= part1 and (part0 == handle or part1 == handle)
+	end
+	return false
+end
+
+local function handleHasValidWeld(model: Model, handle: BasePart): boolean
+	for _, descendant in model:GetDescendants() do
+		if jointBindsHandle(descendant, handle) then
+			return true
+		end
+	end
+	return false
+end
+
+local function findBodyAttachment(model: Model, attachmentName: string, accessory: Instance): Attachment?
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("Attachment") and descendant.Name == attachmentName and not descendant:IsDescendantOf(accessory) then
+			local parent = descendant.Parent
+			if parent ~= nil and parent:IsA("BasePart") and R15_BODY_PART_NAMES[parent.Name] == true then
+				return descendant
+			end
+		end
+	end
+	return nil
+end
+
+local function prepareAccessoryHandle(handle: BasePart)
+	handle.Anchored = false
+	handle.Massless = true
+	handle.CanCollide = false
+	handle.CanTouch = false
+	handle.CanQuery = false
+end
+
+local repairingClothingWelds: { [Model]: boolean } = {}
+
+-- ScaleTo 와 배치 이후에도 3D 하의·액세서리가 중력으로 떨어지지 않게 용접을 복구합니다.
+local function repairLayeredClothingWelds(model: Model)
+	if repairingClothingWelds[model] then
+		return
+	end
+	repairingClothingWelds[model] = true
+
+	for _, descendant in model:GetDescendants() do
+		if not descendant:IsA("Accessory") then
+			continue
+		end
+		local handle = descendant:FindFirstChild("Handle")
+		if handle == nil or not handle:IsA("BasePart") then
+			continue
+		end
+		prepareAccessoryHandle(handle)
+
+		local handleAttachment: Attachment? = nil
+		for _, child in handle:GetChildren() do
+			if child:IsA("Attachment") then
+				handleAttachment = child
+				break
+			end
+		end
+
+		local bodyPart: BasePart? = nil
+		local bodyAttachment: Attachment? = nil
+		if handleAttachment ~= nil then
+			bodyAttachment = findBodyAttachment(model, handleAttachment.Name, descendant)
+			local attachmentParent = if bodyAttachment ~= nil then bodyAttachment.Parent else nil
+			if attachmentParent ~= nil and attachmentParent:IsA("BasePart") then
+				bodyPart = attachmentParent
+			end
+		end
+
+		if handleHasValidWeld(model, handle) or bodyPart == nil or bodyAttachment == nil or handleAttachment == nil then
+			continue
+		end
+
+		local weld = Instance.new("Weld")
+		weld.Name = "AccessoryWeld"
+		weld.Part0 = bodyPart
+		weld.Part1 = handle
+		weld.C0 = bodyAttachment.CFrame
+		weld.C1 = handleAttachment.CFrame
+		weld.Parent = handle
+	end
+
+	repairingClothingWelds[model] = nil
+end
+
+local function applyPlayerBodyScale(model: Model, scale: number)
+	if scale <= 0 or math.abs(scale - 1) <= 1e-4 then
+		return
+	end
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if humanoid == nil then
+		return
+	end
+	-- ScaleTo 는 이 리그의 다리만 늘리고, 설명 배율을 1.5배로 곱하면 몸이 흩어집니다.
+	-- Humanoid 몸 배율을 같은 값으로 곱해 유저 비율을 유지한 채 시트 Scale 을 적용합니다.
+	humanoid.AutomaticScalingEnabled = true
+	for _, scaleName in { "BodyDepthScale", "BodyHeightScale", "BodyWidthScale", "HeadScale" } do
+		local scaleValue = humanoid:FindFirstChild(scaleName)
+		if scaleValue ~= nil and scaleValue:IsA("NumberValue") then
+			scaleValue.Value *= scale
+		end
+	end
+end
+
 function UnitModelBuilder.placeAtHover(
 	model: Model,
 	standX: number,
@@ -1470,6 +1580,7 @@ function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: 
 	local unitType = model:GetAttribute("UnitType")
 	local modelStats = if typeof(unitType) == "number" then UnitModelData.getModel(unitType) else nil
 	local usesUnitAsset = model:GetAttribute("UsesUnitAsset") == true
+	local playerAppearance = model:GetAttribute("PlayerAppearance") == true
 	local preservedWeapons: { HandWeaponSnapshot }? = nil
 	-- ApplyDescription 이 손 무기를 지우므로, 설명을 다시 입힐 때만 떼었다가 붙입니다.
 	-- 미리 만든 풀 복제본은 무기가 이미 붙어 있어 소환 때 다시 맞추지 않습니다.
@@ -1497,17 +1608,22 @@ function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: 
 		restoreImportedHandWeapons(model, preservedWeapons)
 	end
 
-	if modelStats ~= nil and UnitModelBuilder.getHandGrip(model) == nil then
+	if modelStats ~= nil and not playerAppearance and UnitModelBuilder.getHandGrip(model) == nil then
 		attachHandTools(model, modelStats.AccessoryIDs)
 	end
 
 	-- UnitAssets 는 HumanoidDescription 스케일을 쓰지 않으므로 시트 Scale 을 Model:ScaleTo 로 적용합니다.
-	if usesUnitAsset and modelStats ~= nil then
+	-- 유저 외형 타워는 ScaleTo 대신 Humanoid 몸 배율을 사용해 관절이 흩어지지 않게 합니다.
+	if usesUnitAsset and modelStats ~= nil and not playerAppearance then
 		applySheetScaleToImportedModel(model, modelStats.Scale)
 		local gripMotor = UnitModelBuilder.getHandGrip(model)
 		if gripMotor ~= nil then
 			saveRestGripC0(gripMotor)
 		end
+	end
+	if playerAppearance and modelStats ~= nil then
+		applyPlayerBodyScale(model, modelStats.Scale)
+		repairLayeredClothingWelds(model)
 	end
 
 	if hasPlacement then
@@ -1556,6 +1672,37 @@ function UnitModelBuilder.preloadUnit(unitId: number): Model?
 	buildingTemplates[unitId] = nil
 
 	return rawModel
+end
+
+-- 유저 HumanoidDescription 으로 R15 모델을 만들고, 전투 메타데이터만 unitId 시트를 사용합니다.
+-- 매치 중 로컬 투명도는 설명에 없으므로 원본 불투명 외형이 됩니다.
+function UnitModelBuilder.createPlayerAppearanceModel(
+	description: HumanoidDescription,
+	unitId: number,
+	instanceId: number
+): Model?
+	local createdOk, created = pcall(function()
+		return createR15MeshModel(description)
+	end)
+	if not createdOk or typeof(created) ~= "Instance" or not created:IsA("Model") then
+		warn(`[UnitModelBuilder] Failed to create player appearance model for unit '{unitId}'.`)
+		return nil
+	end
+
+	local model = created :: Model
+	if not UnitModelBuilder.prepareImportedUnitModel(model, unitId, instanceId) then
+		model:Destroy()
+		return nil
+	end
+
+	model:SetAttribute("PlayerAppearance", true)
+	model:SetAttribute("ProjectileSpawnAttachment", "RightHand")
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			descendant.LocalTransparencyModifier = 0
+		end
+	end
+	return model
 end
 
 function UnitModelBuilder.createUnitModel(unitId: number, instanceId: number): Model?

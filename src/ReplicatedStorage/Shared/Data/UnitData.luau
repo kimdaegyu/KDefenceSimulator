@@ -34,8 +34,6 @@ export type UnitStats = {
 	DamageType: Enums.DamageType,
 	-- 발사체 광역 데미지 범위. DamageType=Single 이면 0
 	ProjectileDamageRange: number,
-	-- 공격 애니메이션 진행률(0~1). Melee 데미지 적용 / Ranged 발사 시점
-	HitTime: number,
 	-- ProjectileDataSheet.Id. 없으면 발사체 없음
 	ProjectileID: number?,
 	-- 투사체 메시 배율. 1 = 원본, 0.1 = 10%, 2 = 200%
@@ -44,10 +42,12 @@ export type UnitStats = {
 	Price: number,
 	-- 발사 Attachment 이름. 없으면 ProjectileOrigin fallback
 	ProjectileSpawnAttachment: string?,
-	-- 공격 시작 후 발사까지 대기(초). 0 이면 HitTime 사용
+	-- 공격 시작 후 발사까지 대기(초). 0 이면 UnitModelData.HitTime 사용
 	ProjectileFireDelay: number,
 	ElementType: Enums.ElementType,
 	StatusEffectId: string?,
+	-- 전투 역할. 빈 칸은 0.
+	BattleRole: number,
 }
 
 local UnitData = {}

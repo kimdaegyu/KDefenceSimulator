@@ -6,9 +6,12 @@
 	노출 규칙:
 	  - MoveType Base / Fix: 항상 표시
 	  - MoveType Walk / Fly: HP 변동 시점부터 표시
+	  - Fly 는 타워를 내려다보며 모델이 기울어도 게이지는 피벗 위(월드 업)에 둔다.
+	  - 게이지가 파괴되어도 다음 HP 변동에서 다시 만든다.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -32,10 +35,21 @@ type BarWidgets = {
 	ShowHealthValue: boolean,
 	Revealed: boolean,
 	LastHealth: number?,
+	Anchor: BasePart?,
+	UprightOffsetY: number?,
+	Releasing: boolean,
+	RebuildScheduled: boolean,
+	ModelHidden: boolean,
 }
+
+local ANCHOR_FOLDER_NAME = "UnitHealthBarAnchors"
 
 local trackedModels: { [Model]: boolean } = {}
 local barWidgets: { [Model]: BarWidgets } = {}
+local revealedBars: { [Model]: boolean } = {}
+local uprightModels: { Model } = {}
+local uprightListed: { [Model]: boolean } = {}
+local uprightRenderConnection: RBXScriptConnection? = nil
 
 local function resolveMoveType(model: Model): Enums.MoveType?
 	local moveTypeValue = model:GetAttribute("MoveType")
@@ -234,6 +248,11 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 		ShowHealthValue = showHealthValue,
 		Revealed = alwaysVisible,
 		LastHealth = nil,
+		Anchor = nil,
+		UprightOffsetY = nil,
+		Releasing = false,
+		RebuildScheduled = false,
+		ModelHidden = false,
 	}
 end
 
@@ -245,9 +264,26 @@ local function getHealthRatio(health: number, maxHealth: number): number
 	return math.clamp(health / maxHealth, 0, 1)
 end
 
+local rebuildToken: { [Model]: number } = {}
+
+local function isInstanceAlive(instance: Instance?): boolean
+	if instance == nil then
+		return false
+	end
+
+	local ok, parent = pcall(function()
+		return instance.Parent
+	end)
+	return ok and parent ~= nil
+end
+
 local function applyVisibility(widgets: BarWidgets, model: Model)
+	if not isInstanceAlive(widgets.Billboard) then
+		return
+	end
+
 	local unitState = model:GetAttribute("UnitState")
-	if unitState == Enums.UnitState.Dead then
+	if unitState == Enums.UnitState.Dead or model.Parent == nil then
 		widgets.Billboard.Enabled = false
 		return
 	end
@@ -255,17 +291,187 @@ local function applyVisibility(widgets: BarWidgets, model: Model)
 	widgets.Billboard.Enabled = widgets.AlwaysVisible or widgets.Revealed
 end
 
-local function refreshHealthBar(model: Model)
-	local widgets = barWidgets[model]
-	if widgets == nil then
+local function measureUprightOffsetY(model: Model): number
+	local pivot = model:GetPivot()
+	-- 임포트 모델은 피벗이 발밑이다. 루트 기준 머리 차이만 더하면 게이지가 머리 높이에 붙는다.
+	local head = model:FindFirstChild("Head", true)
+	if head ~= nil and head:IsA("BasePart") then
+		local localHead = pivot:PointToObjectSpace(head.Position)
+		return localHead.Y + HEAD_OFFSET.Y
+	end
+
+	return HEAD_OFFSET.Y
+end
+
+local function getAnchorFolder(): Folder
+	local existing = Workspace:FindFirstChild(ANCHOR_FOLDER_NAME)
+	if existing ~= nil and existing:IsA("Folder") then
+		return existing
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = ANCHOR_FOLDER_NAME
+	folder.Parent = Workspace
+	return folder
+end
+
+local function removeUprightModel(model: Model)
+	uprightListed[model] = nil
+	for index = #uprightModels, 1, -1 do
+		if uprightModels[index] == model then
+			table.remove(uprightModels, index)
+		end
+	end
+
+	if #uprightModels == 0 and uprightRenderConnection ~= nil then
+		uprightRenderConnection:Disconnect()
+		uprightRenderConnection = nil
+	end
+end
+
+local function stepUprightAnchors()
+	for index = #uprightModels, 1, -1 do
+		local model = uprightModels[index]
+		local widgets = barWidgets[model]
+		local anchor = if widgets ~= nil then widgets.Anchor else nil
+		if widgets == nil or anchor == nil or not isInstanceAlive(anchor) then
+			uprightListed[model] = nil
+			table.remove(uprightModels, index)
+			continue
+		end
+
+		if model.Parent == nil then
+			if not widgets.ModelHidden and isInstanceAlive(widgets.Billboard) then
+				widgets.ModelHidden = true
+				widgets.Billboard.Enabled = false
+			end
+			continue
+		end
+
+		local offsetY = widgets.UprightOffsetY or HEAD_OFFSET.Y
+		anchor.CFrame = CFrame.new(model:GetPivot().Position + Vector3.new(0, offsetY, 0))
+		local shouldShow = widgets.AlwaysVisible or widgets.Revealed
+		if model:GetAttribute("UnitState") == Enums.UnitState.Dead then
+			shouldShow = false
+		end
+		if widgets.ModelHidden or (isInstanceAlive(widgets.Billboard) and widgets.Billboard.Enabled ~= shouldShow) then
+			widgets.ModelHidden = false
+			applyVisibility(widgets, model)
+		end
+	end
+
+	if #uprightModels == 0 and uprightRenderConnection ~= nil then
+		uprightRenderConnection:Disconnect()
+		uprightRenderConnection = nil
+	end
+end
+
+local function ensureUprightRender()
+	if uprightRenderConnection ~= nil or #uprightModels == 0 then
 		return
 	end
+
+	uprightRenderConnection = RunService.PreRender:Connect(stepUprightAnchors)
+end
+
+-- 비행 유닛은 공격 시 타워를 내려다보며 머리가 기울어진다. 게이지를 그 머리에 두면 타워 안으로 파묻힌다.
+local function useUprightAnchor(model: Model, widgets: BarWidgets)
+	if not isInstanceAlive(widgets.Anchor) then
+		local offsetY = measureUprightOffsetY(model)
+		local anchor = Instance.new("Part")
+		anchor.Name = "HealthBarAnchor"
+		anchor.Anchored = true
+		anchor.CanCollide = false
+		anchor.CanQuery = false
+		anchor.CanTouch = false
+		anchor.CastShadow = false
+		anchor.Transparency = 1
+		anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+		anchor.CFrame = CFrame.new(model:GetPivot().Position + Vector3.new(0, offsetY, 0))
+		anchor.Parent = getAnchorFolder()
+		widgets.Anchor = anchor
+		widgets.UprightOffsetY = offsetY
+	end
+
+	local anchor = widgets.Anchor
+	if anchor == nil or not isInstanceAlive(widgets.Billboard) then
+		return
+	end
+
+	widgets.Billboard.StudsOffset = Vector3.zero
+	widgets.Billboard.Adornee = anchor
+	widgets.Billboard.Parent = anchor
+	if not uprightListed[model] then
+		uprightListed[model] = true
+		table.insert(uprightModels, model)
+		ensureUprightRender()
+	end
+end
+
+local function ensureHeadAdornee(model: Model, widgets: BarWidgets)
+	if widgets.Anchor ~= nil then
+		if isInstanceAlive(widgets.Anchor) and widgets.Billboard.Adornee ~= widgets.Anchor then
+			widgets.Billboard.Adornee = widgets.Anchor
+			widgets.Billboard.Parent = widgets.Anchor
+		end
+		return
+	end
+
+	local current = widgets.Billboard.Adornee
+	if current ~= nil and isInstanceAlive(current) and current:IsA("BasePart") and current:IsDescendantOf(model) then
+		return
+	end
+
+	local nextAdornee = findAdornee(model)
+	if nextAdornee ~= nil then
+		widgets.Billboard.Adornee = nextAdornee
+	end
+end
+
+local function widgetsNeedRebuild(widgets: BarWidgets): boolean
+	if not isInstanceAlive(widgets.Billboard) then
+		return true
+	end
+
+	if widgets.Anchor ~= nil and not isInstanceAlive(widgets.Anchor) then
+		return true
+	end
+
+	return false
+end
+
+local function releaseWidgets(model: Model)
+	local widgets = barWidgets[model]
+	if widgets == nil then
+		removeUprightModel(model)
+		return
+	end
+
+	widgets.Releasing = true
+	removeUprightModel(model)
+	if isInstanceAlive(widgets.Anchor) then
+		widgets.Anchor:Destroy()
+	elseif isInstanceAlive(widgets.Billboard) then
+		widgets.Billboard:Destroy()
+	end
+	barWidgets[model] = nil
+end
+
+local function updateHealthBar(model: Model, widgets: BarWidgets)
+	if not isInstanceAlive(widgets.Billboard) then
+		return
+	end
+
+	if resolveMoveType(model) == Enums.MoveType.Fly then
+		useUprightAnchor(model, widgets)
+	end
+	ensureHeadAdornee(model, widgets)
 
 	local healthValue = model:GetAttribute("Health")
 	local maxHealthValue = model:GetAttribute("MaxHealth")
 	local levelValue = model:GetAttribute("UnitLevel")
-
 	if typeof(healthValue) ~= "number" or typeof(maxHealthValue) ~= "number" then
+		applyVisibility(widgets, model)
 		return
 	end
 
@@ -282,25 +488,115 @@ local function refreshHealthBar(model: Model)
 	end
 
 	if not widgets.AlwaysVisible then
-		if widgets.LastHealth ~= nil and healthValue ~= widgets.LastHealth then
+		if revealedBars[model] == true then
+			widgets.Revealed = true
+		elseif widgets.LastHealth ~= nil and healthValue ~= widgets.LastHealth then
 			widgets.Revealed = true
 		elseif healthValue < maxHealthValue then
 			widgets.Revealed = true
 		end
 		widgets.LastHealth = healthValue
+		if widgets.Revealed then
+			revealedBars[model] = true
+		end
 	end
 
 	applyVisibility(widgets, model)
 end
 
-local function destroyHealthBar(model: Model)
-	local widgets = barWidgets[model]
-	if widgets ~= nil then
-		widgets.Billboard:Destroy()
-		barWidgets[model] = nil
+local rebuildHealthBar: (Model) -> ()
+local scheduleRebuild: (Model, BarWidgets) -> ()
+
+scheduleRebuild = function(model: Model, widgets: BarWidgets)
+	if widgets.Releasing or widgets.RebuildScheduled then
+		return
 	end
 
+	widgets.RebuildScheduled = true
+	task.defer(function()
+		if barWidgets[model] ~= widgets then
+			return
+		end
+		widgets.RebuildScheduled = false
+		if model.Parent == nil then
+			return
+		end
+		rebuildHealthBar(model)
+	end)
+end
+
+local function bindBillboardLifetime(model: Model, widgets: BarWidgets)
+	widgets.Billboard.Destroying:Connect(function()
+		scheduleRebuild(model, widgets)
+	end)
+	widgets.Billboard.AncestryChanged:Connect(function(_, parent)
+		if parent == nil then
+			scheduleRebuild(model, widgets)
+		end
+	end)
+end
+
+rebuildHealthBar = function(model: Model)
+	local token = (rebuildToken[model] or 0) + 1
+	rebuildToken[model] = token
+
+	local previous = barWidgets[model]
+	local revealed = revealedBars[model] == true or (previous ~= nil and previous.Revealed)
+	local lastHealth = if previous ~= nil then previous.LastHealth else nil
+	releaseWidgets(model)
+
+	if model.Parent == nil or rebuildToken[model] ~= token then
+		return
+	end
+
+	local moveType = resolveMoveType(model)
+	local ok, widgetsOrErr = pcall(createHealthBar, model, moveType)
+	if rebuildToken[model] ~= token or model.Parent == nil then
+		if ok and widgetsOrErr ~= nil then
+			local discarded = widgetsOrErr :: BarWidgets
+			discarded.Releasing = true
+			if isInstanceAlive(discarded.Billboard) then
+				discarded.Billboard:Destroy()
+			end
+		end
+		return
+	end
+
+	if not ok or widgetsOrErr == nil then
+		if not ok then
+			warn(`[HealthBarController] Failed to recreate health bar for '{model.Name}': {widgetsOrErr}`)
+		end
+		return
+	end
+
+	local widgets = widgetsOrErr :: BarWidgets
+	widgets.Revealed = revealed
+	widgets.LastHealth = lastHealth
+	barWidgets[model] = widgets
+	bindBillboardLifetime(model, widgets)
+	updateHealthBar(model, widgets)
+end
+
+local function refreshHealthBar(model: Model)
+	if not trackedModels[model] or model.Parent == nil then
+		return
+	end
+
+	local widgets = barWidgets[model]
+	if widgets == nil or widgetsNeedRebuild(widgets) then
+		rebuildHealthBar(model)
+		return
+	end
+
+	updateHealthBar(model, widgets)
+end
+
+local function destroyHealthBar(model: Model)
+	rebuildToken[model] = (rebuildToken[model] or 0) + 1
+	releaseWidgets(model)
 	trackedModels[model] = nil
+	revealedBars[model] = nil
+	rebuildToken[model] = nil
 end
 
 local function trackUnitModel(unitModel: Model)
@@ -309,20 +605,38 @@ local function trackUnitModel(unitModel: Model)
 	end
 
 	trackedModels[unitModel] = true
+	local alive = true
+	unitModel.Destroying:Connect(function()
+		alive = false
+		destroyHealthBar(unitModel)
+	end)
 
 	task.spawn(function()
-		if unitModel.Parent == nil then
+		if not alive or unitModel.Parent == nil then
 			trackedModels[unitModel] = nil
 			return
 		end
 
-		if not waitForUnitReady(unitModel) then
-			trackedModels[unitModel] = nil
+		if not waitForUnitReady(unitModel) or not alive or unitModel.Parent == nil then
+			if alive then
+				trackedModels[unitModel] = nil
+			end
 			return
 		end
 
 		local moveType = resolveMoveType(unitModel)
 		local ok, widgetsOrErr = pcall(createHealthBar, unitModel, moveType :: Enums.MoveType?)
+		if not alive or unitModel.Parent == nil then
+			if ok and widgetsOrErr ~= nil then
+				local discarded = widgetsOrErr :: BarWidgets
+				discarded.Releasing = true
+				if isInstanceAlive(discarded.Billboard) then
+					discarded.Billboard:Destroy()
+				end
+			end
+			return
+		end
+
 		if not ok then
 			warn(`[HealthBarController] Failed to create health bar for '{unitModel.Name}': {widgetsOrErr}`)
 			trackedModels[unitModel] = nil
@@ -336,6 +650,7 @@ local function trackUnitModel(unitModel: Model)
 		end
 
 		barWidgets[unitModel] = widgets
+		bindBillboardLifetime(unitModel, widgets)
 
 		local initialHealth = unitModel:GetAttribute("Health")
 		if typeof(initialHealth) == "number" then
@@ -359,11 +674,17 @@ local function trackUnitModel(unitModel: Model)
 		end)
 
 		unitModel:GetAttributeChangedSignal("UnitState"):Connect(function()
-			applyVisibility(widgets, unitModel)
+			refreshHealthBar(unitModel)
 		end)
 
-		unitModel.Destroying:Connect(function()
-			destroyHealthBar(unitModel)
+		unitModel:GetAttributeChangedSignal("MoveType"):Connect(function()
+			refreshHealthBar(unitModel)
+		end)
+
+		unitModel.AncestryChanged:Connect(function(_, parent)
+			if parent ~= nil then
+				refreshHealthBar(unitModel)
+			end
 		end)
 
 		refreshHealthBar(unitModel)

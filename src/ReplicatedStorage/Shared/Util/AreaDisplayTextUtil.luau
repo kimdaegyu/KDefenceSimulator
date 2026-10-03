@@ -35,4 +35,18 @@ function AreaDisplayTextUtil.getEntryTitle(areaId: number, stage: number, player
 	return `{areaName}[{stageDisplayName}]`
 end
 
+function AreaDisplayTextUtil.getHudAreaStage(areaId: number, stage: number, player: Player?): string
+	local areaName = AreaDisplayTextUtil.getLocalizedAreaName(areaId, player)
+	if areaName == nil or areaName == "" then
+		areaName = Localization.getTextAsync(LocalizationKeys.UI.HUD.Area, player)
+	end
+
+	local stageNo = stage
+	if typeof(stageNo) ~= "number" or stageNo < 1 then
+		stageNo = 1
+	end
+
+	return `{areaName}-{math.floor(stageNo)}`
+end
+
 return AreaDisplayTextUtil

@@ -40,7 +40,6 @@ SmartSummonConfig.MaxCandidateOrders = 32
 SmartSummonConfig.MaxPendingPlanOrders = 3
 SmartSummonConfig.SnapshotHistorySeconds = 4
 SmartSummonConfig.FailedCandidateRetrySeconds = 2
-SmartSummonConfig.DefaultBlueTowerId = 1
 SmartSummonConfig.EnableFinalMinuteDefenseBias = true
 SmartSummonConfig.FinalMinuteSeconds = 60
 SmartSummonConfig.FinalMinuteMinAbility = 7

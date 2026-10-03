@@ -448,10 +448,17 @@ function ProjectileService.Fire(
 	if attacker.Model ~= nil then
 		UnitManager.syncModelPosition(attacker)
 	end
+	local preferredSpawn = stats.ProjectileSpawnAttachment
+	if attacker.Model ~= nil then
+		local fromModel = attacker.Model:GetAttribute("ProjectileSpawnAttachment")
+		if typeof(fromModel) == "string" and fromModel ~= "" then
+			preferredSpawn = fromModel
+		end
+	end
 	local startPosition = ProjectileService.resolveStartPosition(
 		attacker.Model,
 		fallbackStart,
-		stats.ProjectileSpawnAttachment,
+		preferredSpawn,
 		attacker.UnitType
 	)
 	local targetPosition = ProjectileService.resolveTargetPosition(target.Model, fallbackTarget)

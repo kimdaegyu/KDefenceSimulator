@@ -23,20 +23,19 @@ local CARD_ASPECT_RATIO = 1
 local ENERGY_SEGMENT_COUNT = 10
 local ENERGY_CHARGE_FILL_TRANSPARENCY = 0.52
 
--- 중앙 상단 / 우상단 패널이 같은 값을 씁니다. 0 = 불투명, 1 = 완전 투명
-local PANEL_BACKGROUND_TRANSPARENCY = 0.22
-
--- 중앙 상단 · 우상단 칩의 화면 상단 여백
-local HUD_PAD_TOP = UDim.new(0.01, 2)
--- 우상단 칩·카메라 리셋 버튼의 화면 우측 여백
-local HUD_PAD_RIGHT = UDim.new(0.01, 2)
-
-local TOP_CHIP_WIDTH_SCALE = 0.22
-local TOP_CHIP_HEIGHT_SCALE = 0.075
-local TOP_CHIP_MAX_WIDTH = 420
-local TOP_CHIP_MIN_WIDTH = 140
--- 스테이지 이름 + 남은 시간을 한 칩에 넣습니다.
-local TIMER_CHIP_WIDTH_SCALE = 0.3
+-- 상단 스테이지 정보. 높이는 화면 비율, 너무 크거나 작아지지 않게 최소·최대만 제한합니다.
+local STAGE_INFO_HEIGHT_SCALE = 0.046
+-- 화면 맨 위(Y=0)에서 얼마나 떨어질지. 0.04는 화면 높이의 4%입니다.
+local STAGE_INFO_TOP_SCALE = 0.04
+local STAGE_INFO_MIN_HEIGHT = 30
+local STAGE_INFO_MAX_HEIGHT = 48
+local STAGE_INFO_MAX_WIDTH_SCALE = 0.92
+local STAGE_INFO_BACKGROUND_TRANSPARENCY = 0.68
+local STAGE_INFO_TEXT_MIN = 12
+local STAGE_INFO_TEXT_MAX = 22
+local STAGE_INFO_TEXT_HEIGHT_RATIO = 0.52
+-- MM:SS 는 글자 수가 같아서, 숫자 폭만큼 고정해 매초 가로로 흔들리지 않게 합니다.
+local STAGE_TIME_WIDTH_EM = 3.2
 
 -- 하단 덱 트레이: 카드 슬롯 영역은 기존 화면 비율을 유지합니다.
 -- 이전 트레이(0.344 x 0.33, 패딩 좌우 1.8% / 상하 4%, 덱 행 70%, 카드 열 82%, 게이지 행 18%)에서 환산했습니다.
@@ -212,34 +211,6 @@ local function createShadowText(name: string, parent: Instance): TextLabel
 	label.TextYAlignment = Enum.TextYAlignment.Center
 	label.Parent = parent
 	return label
-end
-
-local function createTopChip(name: string, parent: Instance, anchor: Vector2, position: UDim2, widthScale: number): Frame
-	local chip = Instance.new("Frame")
-	chip.Name = name
-	chip.AnchorPoint = anchor
-	chip.Position = position
-	chip.Size = UDim2.fromScale(widthScale, TOP_CHIP_HEIGHT_SCALE)
-	chip.BackgroundColor3 = COLOR.TopChip
-	chip.BackgroundTransparency = PANEL_BACKGROUND_TRANSPARENCY
-	chip.BorderSizePixel = 0
-	chip.Parent = parent
-
-	local widthRatio = widthScale / TOP_CHIP_WIDTH_SCALE
-	local sizeConstraint = Instance.new("UISizeConstraint")
-	sizeConstraint.MinSize = Vector2.new(math.floor(TOP_CHIP_MIN_WIDTH * widthRatio), 36)
-	sizeConstraint.MaxSize = Vector2.new(math.floor(TOP_CHIP_MAX_WIDTH * widthRatio), 64)
-	sizeConstraint.Parent = chip
-
-	applyCorner(chip, 0.22)
-	applyStroke(chip, ColorConstants.Common.White, 1, 0.82)
-
-	local padding = Instance.new("UIPadding")
-	padding.PaddingLeft = UDim.new(0.06, 0)
-	padding.PaddingRight = UDim.new(0.06, 0)
-	padding.Parent = chip
-
-	return chip
 end
 
 local function createCard(name: string, parent: Instance, isPreview: boolean): CardWidgets
@@ -569,48 +540,100 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	safePadding.PaddingLeft = ROOT_PAD_LEFT
 	safePadding.Parent = root
 
-	local timerChip = createTopChip(
-		"TimerChip",
-		root,
-		Vector2.new(1, 0),
-		UDim2.new(1 - HUD_PAD_RIGHT.Scale, -HUD_PAD_RIGHT.Offset, HUD_PAD_TOP.Scale, HUD_PAD_TOP.Offset),
-		TIMER_CHIP_WIDTH_SCALE
-	)
-	timerChip.Visible = false
+	-- Root 의 좌측 패딩에 끌려가지 않도록, 화면 전체 기준인 ScreenGui 에 둡니다.
+	local stageInfo = Instance.new("Frame")
+	stageInfo.Name = "TopStageInfoFrame"
+	stageInfo.AnchorPoint = Vector2.new(0.5, 0)
+	stageInfo.Position = UDim2.fromScale(0.5, STAGE_INFO_TOP_SCALE)
+	stageInfo.Size = UDim2.fromScale(0, STAGE_INFO_HEIGHT_SCALE)
+	stageInfo.AutomaticSize = Enum.AutomaticSize.X
+	stageInfo.BackgroundColor3 = COLOR.TopChip
+	stageInfo.BackgroundTransparency = STAGE_INFO_BACKGROUND_TRANSPARENCY
+	stageInfo.BorderSizePixel = 0
+	stageInfo.Active = false
+	stageInfo.ClipsDescendants = false
+	stageInfo.Visible = false
+	stageInfo.ZIndex = 4
+	stageInfo.Parent = screenGui
+	applyCorner(stageInfo, 0.4)
 
-	local timerLabels = Instance.new("Frame")
-	timerLabels.Name = "Labels"
-	timerLabels.BackgroundTransparency = 1
-	timerLabels.AnchorPoint = Vector2.new(0.5, 0.5)
-	timerLabels.Position = UDim2.fromScale(0.5, 0.5)
-	timerLabels.Size = UDim2.fromScale(0.92, 1)
-	timerLabels.Parent = timerChip
+	local stageInfoConstraint = Instance.new("UISizeConstraint")
+	stageInfoConstraint.MinSize = Vector2.new(0, STAGE_INFO_MIN_HEIGHT)
+	stageInfoConstraint.MaxSize = Vector2.new(1920, STAGE_INFO_MAX_HEIGHT)
+	stageInfoConstraint.Parent = stageInfo
 
-	local timerText = createShadowText("TimerText", timerLabels)
-	timerText.Size = UDim2.fromScale(1, 1)
-	timerText.Text = ""
-	timerText.TextXAlignment = Enum.TextXAlignment.Center
-	timerText.TextWrapped = false
-	timerText.RichText = false
-	timerText.TextTruncate = Enum.TextTruncate.AtEnd
-	applyHeightLockedTextSize(timerText, 12, 22, 0.45)
+	local stagePadding = Instance.new("UIPadding")
+	stagePadding.PaddingLeft = UDim.new(0, 10)
+	stagePadding.PaddingRight = UDim.new(0, 10)
+	stagePadding.Parent = stageInfo
 
-	local timerStageTitle = ""
-	local timerRemainingText = ""
+	local stageLayout = Instance.new("UIListLayout")
+	stageLayout.FillDirection = Enum.FillDirection.Horizontal
+	stageLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	stageLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	stageLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	stageLayout.Padding = UDim.new(0, 12)
+	stageLayout.Parent = stageInfo
 
-	local function refreshTimerText()
-		if timerRemainingText == "" then
-			timerText.Text = timerStageTitle
+	local areaStageLabel = createShadowText("AreaStageLabel", stageInfo)
+	areaStageLabel.LayoutOrder = 1
+	areaStageLabel.Active = false
+	areaStageLabel.AutomaticSize = Enum.AutomaticSize.X
+	areaStageLabel.Size = UDim2.fromScale(0, 1)
+	areaStageLabel.Text = ""
+	areaStageLabel.TextXAlignment = Enum.TextXAlignment.Left
+	areaStageLabel.TextWrapped = false
+	areaStageLabel.RichText = false
+	areaStageLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	applyHeightLockedTextSize(areaStageLabel, STAGE_INFO_TEXT_MIN, STAGE_INFO_TEXT_MAX, STAGE_INFO_TEXT_HEIGHT_RATIO)
+
+	local areaStageConstraint = Instance.new("UISizeConstraint")
+	areaStageConstraint.MaxSize = Vector2.new(640, STAGE_INFO_MAX_HEIGHT)
+	areaStageConstraint.Parent = areaStageLabel
+
+	local remainTimeLabel = createShadowText("RemainTimeLabel", stageInfo)
+	remainTimeLabel.LayoutOrder = 2
+	remainTimeLabel.Active = false
+	remainTimeLabel.Size = UDim2.fromOffset(72, 0)
+	remainTimeLabel.Text = ""
+	remainTimeLabel.TextXAlignment = Enum.TextXAlignment.Center
+	remainTimeLabel.TextWrapped = false
+	remainTimeLabel.RichText = false
+	applyHeightLockedTextSize(remainTimeLabel, STAGE_INFO_TEXT_MIN, STAGE_INFO_TEXT_MAX, STAGE_INFO_TEXT_HEIGHT_RATIO)
+
+	local function layoutStageInfo()
+		if stageInfo.Parent == nil then
 			return
 		end
 
-		if timerStageTitle == "" then
-			timerText.Text = timerRemainingText
-			return
-		end
+		local camera = workspace.CurrentCamera
+		local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(1920, 1080)
+		local viewX = math.max(viewport.X, 1)
+		local viewY = math.max(viewport.Y, 1)
+		stageInfo.Position = UDim2.fromScale(0.5, STAGE_INFO_TOP_SCALE)
 
-		timerText.Text = `{timerStageTitle} {timerRemainingText}`
+		local height = math.clamp(viewY * STAGE_INFO_HEIGHT_SCALE, STAGE_INFO_MIN_HEIGHT, STAGE_INFO_MAX_HEIGHT)
+		local textSize = math.clamp(
+			math.floor(height * STAGE_INFO_TEXT_HEIGHT_RATIO + 0.5),
+			STAGE_INFO_TEXT_MIN,
+			STAGE_INFO_TEXT_MAX
+		)
+		local timeWidth = math.ceil(textSize * STAGE_TIME_WIDTH_EM)
+		local pad = math.clamp(math.floor(height * 0.22), 8, 14)
+		local gap = math.clamp(math.floor(height * 0.28), 10, 18)
+		local maxWidth = math.floor(viewX * STAGE_INFO_MAX_WIDTH_SCALE)
+		local maxAreaWidth = math.max(48, maxWidth - timeWidth - pad * 2 - gap)
+
+		stageInfoConstraint.MinSize = Vector2.new(0, STAGE_INFO_MIN_HEIGHT)
+		stageInfoConstraint.MaxSize = Vector2.new(maxWidth, STAGE_INFO_MAX_HEIGHT)
+		areaStageConstraint.MaxSize = Vector2.new(maxAreaWidth, STAGE_INFO_MAX_HEIGHT)
+		stagePadding.PaddingLeft = UDim.new(0, pad)
+		stagePadding.PaddingRight = UDim.new(0, pad)
+		stageLayout.Padding = UDim.new(0, gap)
+		remainTimeLabel.Size = UDim2.new(0, timeWidth, 1, 0)
 	end
+
+	layoutStageInfo()
 
 	local tray = Instance.new("Frame")
 	tray.Name = "DeckTray"
@@ -1069,20 +1092,24 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		refreshSelection()
 	end
 
-	layoutTray()
+	local function layoutViewport()
+		layoutTray()
+		layoutStageInfo()
+	end
+
+	layoutViewport()
 
 	local camera = workspace.CurrentCamera
 	if camera ~= nil then
-		camera:GetPropertyChangedSignal("ViewportSize"):Connect(layoutTray)
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(layoutViewport)
 	end
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 		local nextCamera = workspace.CurrentCamera
 		if nextCamera ~= nil then
-			nextCamera:GetPropertyChangedSignal("ViewportSize"):Connect(layoutTray)
-			layoutTray()
+			nextCamera:GetPropertyChangedSignal("ViewportSize"):Connect(layoutViewport)
+			layoutViewport()
 		end
 	end)
-
 	local selectedIndex: number? = nil
 	local cardActivated: ((number) -> ())? = nil
 	local cardPressed: ((number, InputObject) -> ())? = nil
@@ -1101,8 +1128,8 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local scaleTweenTokens: { [UIScale]: number } = {}
 	local scaleTweens: { [UIScale]: { Tween } } = {}
 	local moveTokens: { [number]: number } = {}
-	local moveTweens: { [number]: Tween } = {}
-	local moveClones: { [number]: Frame } = {}
+	local moveTweens: { [number]: Tween? } = {}
+	local moveClones: { [number]: Frame? } = {}
 	local energyLabelPulseScale = SummonFeedbackData.getEnergyLabelPulseScale()
 	local availableButtonPulseScale = SummonFeedbackData.getAvailableButtonPulseScale()
 	local PULSE_GROW_SECONDS = 0.08
@@ -1205,7 +1232,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local energyFillHeartbeat = RunService.Heartbeat:Connect(refreshEnergyFill)
 
 	local function refreshTopRightUiVisibility()
-		timerChip.Visible = topRightUiVisible and timerVisibleByMatch
+		stageInfo.Visible = topRightUiVisible and timerVisibleByMatch
 	end
 
 	local function refreshBottomUiVisibility()
@@ -1311,15 +1338,19 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			refreshInputEnabled()
 		end,
 		setStageName = function(name: string)
-			timerStageTitle = string.gsub(name, "[\r\n]+", " ")
-			refreshTimerText()
+			local title = if typeof(name) == "string" then name else ""
+			areaStageLabel.Text = string.gsub(title, "[\r\n]+", " ")
 		end,
 		setRemainingSeconds = function(seconds: number)
+			if typeof(seconds) ~= "number" then
+				remainTimeLabel.Text = ""
+				return
+			end
+
 			local remaining = math.max(0, math.floor(seconds + 0.5))
 			local minutes = math.floor(remaining / 60)
 			local secs = remaining % 60
-			timerRemainingText = string.format("%02d:%02d", minutes, secs)
-			refreshTimerText()
+			remainTimeLabel.Text = string.format("%02d:%02d", minutes, secs)
 		end,
 		setEnergy = function(current: number, maxEnergy: number)
 			local clampedMax = math.max(1, math.floor(maxEnergy))
@@ -1447,7 +1478,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			pulseScale(energyValueScale, energyLabelPulseScale)
 		end,
 		pulseSummonCard = function(index: number)
-			local cardScale = cardScales[index]
+			local cardScale: UIScale? = cardScales[index]
 			if cardScale == nil then
 				return
 			end
