@@ -1,9 +1,9 @@
 Id,GroundTextureAssetId,Duration,StartScale,EndScale,GroundTransparencyStart,GroundTransparencyEnd,ParticlePresetId,BurstCount
-None,"124223818678157",0.3,1,1,0.35,1,"None_Burst",6
-Fire,"124223818678157",0.4,1,1,0.35,1,"Fire_Burst",8
-Water,"124223818678157",0.5,1,1,0.35,1,"Water_Burst",8
-Lightning,"124223818678157",0.25,1,1,0.35,1,"Lightning_Burst",6
-Nature,"124223818678157",0.5,1,1,0.35,1,"Nature_Burst",8
-Earth,"124223818678157",0.4,1,1,0.35,1,"Earth_Burst",10
-Light,"124223818678157",0.45,1,1,0.35,1,"Light_Burst",8
-Dark,"124223818678157",0.5,1,1,0.35,1,"Dark_Burst",8
+None,"90522919354842",0.3,1,1,0.35,1,"None_Burst",6
+Fire,"90522919354842",0.4,1,1,0.35,1,"Fire_Burst",8
+Water,"90522919354842",0.5,1,1,0.35,1,"Water_Burst",8
+Lightning,"90522919354842",0.25,1,1,0.35,1,"Lightning_Burst",6
+Nature,"90522919354842",0.5,1,1,0.35,1,"Nature_Burst",8
+Earth,"90522919354842",0.4,1,1,0.35,1,"Earth_Burst",10
+Light,"90522919354842",0.45,1,1,0.35,1,"Light_Burst",8
+Dark,"90522919354842",0.5,1,1,0.35,1,"Dark_Burst",8

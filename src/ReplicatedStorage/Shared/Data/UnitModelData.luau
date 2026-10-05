@@ -23,7 +23,6 @@ export type UnitModelStats = {
 	Anim_Attack: number,
 	-- 공격 애니메이션 진행률(0~1). Melee 데미지 적용 / Ranged 발사 시점
 	HitTime: number,
-	Anim_Death: number,
 }
 
 local UnitModelData = {}

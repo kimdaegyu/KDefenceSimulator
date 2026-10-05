@@ -255,6 +255,66 @@ local LocalizationKeys = {
 		Unit120 = {
 			Name = "Unit120.Name",
 		},
+		Unit121 = {
+			Name = "Unit121.Name",
+		},
+		Unit122 = {
+			Name = "Unit122.Name",
+		},
+		Unit123 = {
+			Name = "Unit123.Name",
+		},
+		Unit124 = {
+			Name = "Unit124.Name",
+		},
+		Unit125 = {
+			Name = "Unit125.Name",
+		},
+		Unit126 = {
+			Name = "Unit126.Name",
+		},
+		Unit127 = {
+			Name = "Unit127.Name",
+		},
+		Unit128 = {
+			Name = "Unit128.Name",
+		},
+		Unit129 = {
+			Name = "Unit129.Name",
+		},
+		Unit130 = {
+			Name = "Unit130.Name",
+		},
+		Unit131 = {
+			Name = "Unit131.Name",
+		},
+		Unit132 = {
+			Name = "Unit132.Name",
+		},
+		Unit133 = {
+			Name = "Unit133.Name",
+		},
+		Unit134 = {
+			Name = "Unit134.Name",
+		},
+		Unit135 = {
+			Name = "Unit135.Name",
+		},
+		Unit136 = {
+			Name = "Unit136.Name",
+		},
+		Unit137 = {
+			Name = "Unit137.Name",
+		},
+		Unit138 = {
+			Name = "Unit138.Name",
+		},
+		Unit139 = {
+			Name = "Unit139.Name",
+		},
+		Unit140 = {
+			Name = "Unit140.Name",
+		},
 		Unit2 = {
 			Name = "Unit2.Name",
 		},

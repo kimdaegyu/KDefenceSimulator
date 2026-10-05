@@ -30,14 +30,11 @@ export type UnitStats = {
 	MoveType: Enums.MoveType,
 	Speed: number,
 	RangeType: Enums.RangeType,
-	ProjectileSpeed: number,
 	DamageType: Enums.DamageType,
 	-- 발사체 광역 데미지 범위. DamageType=Single 이면 0
 	ProjectileDamageRange: number,
-	-- ProjectileDataSheet.Id. 없으면 발사체 없음
+	-- ProjectileDataSheet.Id. 속도와 크기는 그 행의 Speed, Scale 을 사용합니다. 없으면 발사체 없음
 	ProjectileID: number?,
-	-- 투사체 메시 배율. 1 = 원본, 0.1 = 10%, 2 = 200%
-	ProjectileScale: number,
 	UnitAcquisitionType: Enums.UnitAcquisitionType,
 	Price: number,
 	-- 발사 Attachment 이름. 없으면 ProjectileOrigin fallback

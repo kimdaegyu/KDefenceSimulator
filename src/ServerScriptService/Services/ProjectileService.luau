@@ -251,12 +251,9 @@ local function resolveProjectileKey(stats: UnitData.UnitStats, unitType: number)
 	return DEFAULT_PROJECTILE_KEY
 end
 
-local function resolveSpeed(unitSpeed: number, projectileStats: ProjectileData.ProjectileStats): number
-	if unitSpeed > 0 then
-		return unitSpeed
-	end
-	if projectileStats.DefaultSpeed > 0 then
-		return projectileStats.DefaultSpeed
+local function resolveSpeed(projectileStats: ProjectileData.ProjectileStats): number
+	if projectileStats.Speed > 0 then
+		return projectileStats.Speed
 	end
 	return IngameConstants.Projectile.FallbackSpeed
 end
@@ -480,10 +477,10 @@ function ProjectileService.Fire(
 		targetPosition = raycastOnce(startPosition, targetPosition, attacker.Model)
 	end
 
-	local speed = resolveSpeed(stats.ProjectileSpeed, projectileStats)
+	local speed = resolveSpeed(projectileStats)
 	if speed <= 0 then
 		speed = IngameConstants.Projectile.FallbackSpeed
-		warnOnce(`speed:{projectileKey}`, `[ProjectileService] ProjectileSpeed <= 0 이라 FallbackSpeed 를 사용합니다. ({projectileKey})`)
+		warnOnce(`speed:{projectileKey}`, `[ProjectileService] Speed <= 0 이라 FallbackSpeed 를 사용합니다. ({projectileKey})`)
 	end
 
 	local distance = (targetPosition - startPosition).Magnitude
@@ -524,7 +521,7 @@ function ProjectileService.Fire(
 		LaunchServerTime = launchTime,
 		FlightTime = flightTime,
 		FallbackTargetPosition = targetPosition,
-		Scale = math.max(0.01, projectileStats.Scale * stats.ProjectileScale),
+		Scale = math.max(0.01, projectileStats.Scale),
 	})
 
 	return {

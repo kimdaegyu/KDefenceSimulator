@@ -499,11 +499,9 @@ function DataLoader.loadUnitRows(): { [number]: {
 	MoveType: Enums.MoveType,
 	Speed: number,
 	RangeType: Enums.RangeType,
-	ProjectileSpeed: number,
 	DamageType: string,
 	ProjectileDamageRange: number,
 	ProjectileID: number?,
-	ProjectileScale: number,
 	UnitAcquisitionType: Enums.UnitAcquisitionType,
 	Price: number,
 	ProjectileSpawnAttachment: string?,
@@ -541,7 +539,6 @@ function DataLoader.loadUnitRows(): { [number]: {
 			MoveType = parseMoveType(requireField(row, "MoveType", rowId), rowId),
 			Speed = parseNumber(requireField(row, "Speed", rowId), "Speed", rowId),
 			RangeType = parseRangeType(requireField(row, "RangeType", rowId), rowId),
-			ProjectileSpeed = parseNumber(requireField(row, "ProjectileSpeed", rowId), "ProjectileSpeed", rowId),
 			DamageType = damageType,
 			ProjectileDamageRange = parseProjectileDamageRange(
 				requireField(row, "ProjectileDamageRange", rowId),
@@ -549,7 +546,6 @@ function DataLoader.loadUnitRows(): { [number]: {
 				damageType
 			),
 			ProjectileID = parseOptionalProjectileSheetId(row.ProjectileID or "", rowId),
-			ProjectileScale = parsePositiveNumber(row.ProjectileScale or "1", "ProjectileScale", rowId),
 			UnitAcquisitionType = parseUnitAcquisitionType(requireField(row, "UnitAcquisitionType", rowId), rowId),
 			Price = parseNonNegative(requireField(row, "Price", rowId), "Price", rowId),
 			ProjectileSpawnAttachment = parseOptionalString(row.ProjectileSpawnAttachment or ""),
@@ -578,7 +574,6 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 	Anim_Walk_Speed: number,
 	Anim_Attack: number,
 	HitTime: number,
-	Anim_Death: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.UnitModel)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -599,7 +594,6 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 			Anim_Walk_Speed = parseAnimWalkSpeed(requireField(row, "Anim_Walk_Speed", rowId), rowId),
 			Anim_Attack = parseAssetId(requireField(row, "Anim_Attack", rowId), "Anim_Attack", rowId),
 			HitTime = parseHitTime(requireField(row, "HitTime", rowId), rowId),
-			Anim_Death = parseAssetId(requireField(row, "Anim_Death", rowId), "Anim_Death", rowId),
 		}
 	end
 
@@ -1089,7 +1083,7 @@ function DataLoader.loadProjectileRows(): { [number]: {
 	ElementType: Enums.ElementType,
 	MoveType: ProjectileEnums.ProjectileMoveType,
 	ImpactMode: ProjectileEnums.ProjectileImpactMode,
-	DefaultSpeed: number,
+	Speed: number,
 	ArcHeight: number,
 	Scale: number,
 	RotationMode: ProjectileEnums.ProjectileRotationMode,
@@ -1103,9 +1097,9 @@ function DataLoader.loadProjectileRows(): { [number]: {
 		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
 		local rowId = tostring(id)
 		local key = requireField(row, "Key", rowId)
-		local defaultSpeed = parseNumber(requireField(row, "DefaultSpeed", rowId), "DefaultSpeed", rowId)
-		if defaultSpeed <= 0 then
-			error(`[DataLoader] Invalid DefaultSpeed in row '{rowId}': {defaultSpeed} (expected > 0)`)
+		local speed = parseNumber(requireField(row, "Speed", rowId), "Speed", rowId)
+		if speed <= 0 then
+			error(`[DataLoader] Invalid Speed in row '{rowId}': {speed} (expected > 0)`)
 		end
 
 		local maxLifeTime = parseNumber(requireField(row, "MaxLifeTime", rowId), "MaxLifeTime", rowId)
@@ -1119,7 +1113,7 @@ function DataLoader.loadProjectileRows(): { [number]: {
 			ElementType = parseElementType(requireField(row, "ElementType", rowId), rowId),
 			MoveType = parseProjectileMoveType(requireField(row, "MoveType", rowId), rowId),
 			ImpactMode = parseImpactMode(requireField(row, "ImpactMode", rowId), rowId),
-			DefaultSpeed = defaultSpeed,
+			Speed = speed,
 			ArcHeight = parseNonNegative(requireField(row, "ArcHeight", rowId), "ArcHeight", rowId),
 			Scale = parseNumber(requireField(row, "Scale", rowId), "Scale", rowId),
 			RotationMode = parseRotationMode(requireField(row, "RotationMode", rowId), rowId),

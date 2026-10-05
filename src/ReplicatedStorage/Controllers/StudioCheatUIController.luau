@@ -64,14 +64,21 @@ local CHEATS: { CheatDefinition } = {
 	},
 	{
 		Id = "E",
-		Description = "E. 코드 지정 Deck 적용",
+		Description = "E. 유닛 목록으로 Deck 적용",
+		Parameter1Placeholder = "103;104;105;106",
+		Parameter2Placeholder = "사용 안 함",
+		ParameterCount = 1,
+	},
+	{
+		Id = "F",
+		Description = "F. Projectile 시스템 테스트 10종",
 		Parameter1Placeholder = "사용 안 함",
 		Parameter2Placeholder = "사용 안 함",
 		ParameterCount = 0,
 	},
 	{
-		Id = "F",
-		Description = "F. Projectile 시스템 테스트 10종",
+		Id = "H",
+		Description = "H. 미보유 유닛 1레벨 지급",
 		Parameter1Placeholder = "사용 안 함",
 		Parameter2Placeholder = "사용 안 함",
 		ParameterCount = 0,
@@ -220,6 +227,11 @@ local function createCheatRow(parent: Instance, definition: CheatDefinition, lay
 
 	local parameter2 = createParameterInput(row, definition.Parameter2Placeholder, definition.ParameterCount >= 2)
 	parameter2.Position = UDim2.new(0, 419, 0.5, -19)
+
+	if definition.Id == "E" then
+		parameter2.Visible = false
+		parameter1.Size = UDim2.new(0, 312, 0, 38)
+	end
 
 	local confirmButton = Instance.new("TextButton")
 	confirmButton.BackgroundColor3 = COLORS.Button

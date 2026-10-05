@@ -12,7 +12,12 @@ local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Data = Shared:WaitForChild("Data")
+local Util = Shared:WaitForChild("Util")
+local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
+local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local UnitData = require(Data:WaitForChild("UnitData"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -20,20 +25,7 @@ local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local REMOTE_FOLDER_NAME = "StudioCheatRemotes"
 local EXECUTE_REMOTE_NAME = "ExecuteCheat"
 local MAX_INTEGER_VALUE = 2_147_483_647
-
--- E 치트가 적용할 덱입니다. 덱 구성이 확정되면 이 값만 수정하면 됩니다.
-local DECK_PRESET: PlayerDataSchema.DeckData = {
-	MainTower = 1,
-	SubTower = 2,
-	UnitSlot1 = 103,
-	UnitSlot2 = 104,
-	UnitSlot3 = 105,
-	UnitSlot4 = 106,
-	UnitSlot5 = 107,
-	UnitSlot6 = 108,
-	UnitSlot7 = 109,
-	UnitSlot8 = 110,
-}
+local DECK_SLOT_COUNT = DeckDataUtil.SLOT_COUNT
 
 type CheatResult = {
 	Success: boolean,
@@ -67,6 +59,62 @@ local function parseInteger(value: unknown, parameterName: string, minimum: numb
 	end
 
 	return integer, nil
+end
+
+local function parseDeckUnitIds(value: unknown): ({ number }?, CheatResult?)
+	if typeof(value) ~= "string" then
+		return nil, result(false, "파라미터 1에 유닛 번호를 ';'로 구분해 입력해 주세요.")
+	end
+
+	local unitIds: { number } = {}
+	local seenUnitIds: { [number]: boolean } = {}
+
+	for token in string.gmatch(value, "[^;]+") do
+		local trimmed = string.match(token, "^%s*(.-)%s*$")
+		if trimmed == nil or trimmed == "" then
+			continue
+		end
+
+		local unitId, parseError = parseInteger(trimmed, "유닛 번호", 1)
+		if unitId == nil then
+			return nil, parseError
+		end
+
+		local stats = UnitData.getUnit(unitId)
+		if stats == nil then
+			return nil, result(false, `UnitDataSheet에 Unit ID {unitId}이(가) 없습니다.`)
+		end
+
+		if stats.MoveType == Enums.MoveType.Base then
+			return nil, result(false, `Unit ID {unitId}은(는) 타워라 덱 유닛 슬롯에 넣을 수 없습니다.`)
+		end
+
+		if seenUnitIds[unitId] == true then
+			return nil, result(false, `Unit ID {unitId}이(가) 중복되었습니다.`)
+		end
+
+		seenUnitIds[unitId] = true
+		table.insert(unitIds, unitId)
+	end
+
+	if #unitIds == 0 then
+		return nil, result(false, "파라미터 1에 유닛 번호를 ';'로 구분해 입력해 주세요.")
+	end
+
+	if #unitIds > DECK_SLOT_COUNT then
+		return nil, result(false, `덱 유닛 슬롯은 {DECK_SLOT_COUNT}개입니다.`)
+	end
+
+	return unitIds, nil
+end
+
+local function formatUnitIdList(unitIds: { number }): string
+	local labels: { string } = {}
+	for _, unitId in unitIds do
+		table.insert(labels, tostring(unitId))
+	end
+
+	return table.concat(labels, ", ")
 end
 
 local function executeCheat(player: Player, cheatId: unknown, parameter1: unknown, parameter2: unknown): CheatResult
@@ -149,10 +197,74 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 		end)
 		return result(true, `Unit ID {unitId}의 Level을 {level}(으)로 변경했습니다.`)
 	elseif cheatId == "E" then
-		PlayerDataService.update(player, function(data)
-			data.Deck = table.clone(DECK_PRESET)
+		local unitIds, parseError = parseDeckUnitIds(parameter1)
+		if unitIds == nil then
+			return parseError :: CheatResult
+		end
+
+		local grantedCount = 0
+		local updated = PlayerDataService.update(player, function(data)
+			for slotIndex = 1, DECK_SLOT_COUNT do
+				local unitId = unitIds[slotIndex] or 0
+				DeckDataUtil.setSlotUnitId(data.Deck, slotIndex, unitId)
+				if unitId <= 0 then
+					continue
+				end
+
+				local unitKey = PlayerDataSchema.unitKey(unitId)
+				if data.Units[unitKey] ~= nil then
+					continue
+				end
+
+				data.Units[unitKey] = {
+					Level = 1,
+					TotalFragments = 0,
+					RemainingFragments = 0,
+				}
+				grantedCount += 1
+			end
 		end)
-		return result(true, "Deck을 103, 104, 105, 106, 107, 108, 109, 110으로 적용했습니다.")
+		if updated == nil then
+			return result(false, "Deck 적용에 실패했습니다.")
+		end
+
+		local deckMessage = `Deck을 {formatUnitIdList(unitIds)}(으)로 적용했습니다.`
+		if grantedCount > 0 then
+			return result(true, `{deckMessage} 미보유 유닛 {grantedCount}종을 1레벨로 지급했습니다.`)
+		end
+
+		return result(true, deckMessage)
+	elseif cheatId == "H" then
+		local grantedCount = 0
+		local updated = PlayerDataService.update(player, function(data)
+			for _, unitId in UnitData.getAllUnitIds() do
+				local stats = UnitData.getUnit(unitId)
+				if stats == nil or stats.MoveType == Enums.MoveType.Base then
+					continue
+				end
+
+				local unitKey = PlayerDataSchema.unitKey(unitId)
+				if data.Units[unitKey] ~= nil then
+					continue
+				end
+
+				data.Units[unitKey] = {
+					Level = 1,
+					TotalFragments = 0,
+					RemainingFragments = 0,
+				}
+				grantedCount += 1
+			end
+		end)
+		if updated == nil then
+			return result(false, "미보유 유닛 지급에 실패했습니다.")
+		end
+
+		if grantedCount == 0 then
+			return result(true, "지급할 미보유 유닛이 없습니다.")
+		end
+
+		return result(true, `미보유 유닛 {grantedCount}종을 1레벨로 지급했습니다.`)
 	elseif cheatId == "F" then
 		local ProjectileTestService = require(Services:WaitForChild("ProjectileTestService"))
 		local results = ProjectileTestService.runAll()

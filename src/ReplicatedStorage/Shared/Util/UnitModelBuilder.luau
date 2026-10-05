@@ -1247,7 +1247,6 @@ local function applyModelMetadata(model: Model, unitId: number, modelStats: Unit
 	model:SetAttribute("Anim_Walk", pickPlayableClip(model, modelStats.Anim_Walk, "walk"))
 	model:SetAttribute("Anim_Walk_Speed", modelStats.Anim_Walk_Speed)
 	model:SetAttribute("Anim_Attack", pickPlayableClip(model, modelStats.Anim_Attack, nil))
-	model:SetAttribute("Anim_Death", pickPlayableClip(model, modelStats.Anim_Death, nil))
 
 	local unitStats = UnitData.getUnit(unitId)
 	if unitStats ~= nil and unitStats.ProjectileID ~= nil then
@@ -1573,18 +1572,26 @@ end
 
 local surfaceWatchers: { [Model]: RBXScriptConnection } = {}
 
+local HEAD_MATERIAL_SHELL_NAME = "HeadMaterialShell"
+
 local function clearBasePartTextures(part: BasePart)
-	local appearances: { SurfaceAppearance } = {}
 	local specialMeshes: { SpecialMesh } = {}
+	local blockers: { Instance } = {}
+	local isHead = part.Name == "Head"
 	for _, child in part:GetDescendants() do
+		if child.Name == HEAD_MATERIAL_SHELL_NAME then
+			continue
+		end
 		if child:IsA("SurfaceAppearance") then
-			table.insert(appearances, child)
+			table.insert(blockers, child)
+		elseif isHead and (child:IsA("Decal") or child:IsA("Texture")) then
+			table.insert(blockers, child)
 		elseif child:IsA("SpecialMesh") then
 			table.insert(specialMeshes, child)
 		end
 	end
-	for _, appearance in appearances do
-		appearance:Destroy()
+	for _, blocker in blockers do
+		blocker:Destroy()
 	end
 	for _, mesh in specialMeshes do
 		pcall(function()
@@ -1618,6 +1625,51 @@ local function paintBasePart(part: BasePart, material: Enum.Material?, color: Co
 	end
 end
 
+-- Humanoid 는 이름이 Head 인 MeshPart 의 Material 표시만 막고 Color 는 적용합니다.
+-- 같은 메시를 복제해 붙이면 그 복제본에는 재질이 보입니다.
+local function mountHeadMaterialShell(head: BasePart, material: Enum.Material, color: Color3?)
+	if not head:IsA("MeshPart") then
+		return
+	end
+
+	local existing = head:FindFirstChild(HEAD_MATERIAL_SHELL_NAME)
+	local shell: BasePart
+	if existing ~= nil and existing:IsA("BasePart") then
+		shell = existing
+	else
+		local cloned = head:Clone()
+		cloned.Name = HEAD_MATERIAL_SHELL_NAME
+		for _, child in cloned:GetChildren() do
+			child:Destroy()
+		end
+		cloned.Anchored = false
+		cloned.CanCollide = false
+		cloned.CanQuery = false
+		cloned.CanTouch = false
+		cloned.Massless = true
+		cloned.CFrame = head.CFrame
+		cloned.Parent = head
+
+		local weld = Instance.new("Weld")
+		weld.Name = "HeadMaterialShellWeld"
+		weld.Part0 = head
+		weld.Part1 = cloned
+		weld.Parent = cloned
+		shell = cloned
+	end
+
+	paintBasePart(shell, material, color)
+	if head:GetAttribute("HeadMaterialHidden") ~= true then
+		head:SetAttribute("HeadMaterialHidden", true)
+		head:GetPropertyChangedSignal("Transparency"):Connect(function()
+			if head.Transparency < 1 then
+				head.Transparency = 1
+			end
+		end)
+	end
+	head.Transparency = 1
+end
+
 -- Shirt/Pants 는 MeshPart.Material 위에 그려져 재질이 보이지 않습니다.
 local function stripCoveringClothing(model: Model)
 	local clothing: { Instance } = {}
@@ -1631,20 +1683,6 @@ local function stripCoveringClothing(model: Model)
 	end
 end
 
-local function paintBodyColors(model: Model, color: Color3)
-	local bodyColors = model:FindFirstChildOfClass("BodyColors")
-	if bodyColors == nil then
-		return
-	end
-
-	bodyColors.HeadColor3 = color
-	bodyColors.TorsoColor3 = color
-	bodyColors.LeftArmColor3 = color
-	bodyColors.RightArmColor3 = color
-	bodyColors.LeftLegColor3 = color
-	bodyColors.RightLegColor3 = color
-end
-
 local function watchLateSurfaces(model: Model, material: Enum.Material?, color: Color3?)
 	local previous = surfaceWatchers[model]
 	if previous ~= nil then
@@ -1652,20 +1690,26 @@ local function watchLateSurfaces(model: Model, material: Enum.Material?, color: 
 	end
 
 	surfaceWatchers[model] = model.DescendantAdded:Connect(function(descendant)
-		if descendant:IsA("Shirt") or descendant:IsA("Pants") or descendant:IsA("ShirtGraphic") then
+		if descendant:IsA("Shirt") or descendant:IsA("Pants") or descendant:IsA("ShirtGraphic") or descendant:IsA("BodyColors") then
 			descendant:Destroy()
 			return
 		end
-		if descendant:IsA("SurfaceAppearance") then
+		if descendant.Name == HEAD_MATERIAL_SHELL_NAME then
+			return
+		end
+		if descendant:IsA("SurfaceAppearance") or descendant:IsA("Decal") or descendant:IsA("Texture") then
 			local parent = descendant.Parent
 			descendant:Destroy()
-			if parent ~= nil and parent:IsA("BasePart") then
+			if parent ~= nil and parent:IsA("BasePart") and parent.Name ~= HEAD_MATERIAL_SHELL_NAME then
 				paintBasePart(parent, material, color)
 			end
 			return
 		end
 		if descendant:IsA("BasePart") then
 			paintBasePart(descendant, material, color)
+			if material ~= nil and descendant.Name == "Head" then
+				mountHeadMaterialShell(descendant, material, color)
+			end
 			return
 		end
 		if descendant:IsA("SpecialMesh") then
@@ -1693,8 +1737,9 @@ local function applyMeshSurface(model: Model, material: Enum.Material?, color: C
 	end
 
 	stripCoveringClothing(model)
-	if color ~= nil then
-		paintBodyColors(model, color)
+	local bodyColors = model:FindFirstChildOfClass("BodyColors")
+	if bodyColors ~= nil then
+		bodyColors:Destroy()
 	end
 
 	local parts: { BasePart } = {}
@@ -1705,6 +1750,18 @@ local function applyMeshSurface(model: Model, material: Enum.Material?, color: C
 	end
 	for _, part in parts do
 		paintBasePart(part, material, color)
+	end
+
+	if material ~= nil then
+		local heads: { BasePart } = {}
+		for _, descendant in model:GetDescendants() do
+			if descendant:IsA("MeshPart") and descendant.Name == "Head" then
+				table.insert(heads, descendant)
+			end
+		end
+		for _, head in heads do
+			mountHeadMaterialShell(head, material, color)
+		end
 	end
 
 	watchLateSurfaces(model, material, color)
