@@ -1,7 +1,9 @@
 --!strict
 --[[
 	RewardGrantUtil
-	역할: RewardDataSheet 보상과 직접 아이템 지급/소모를 PlayerData 에 즉시 반영합니다.
+	역할: ItemDataSheet.Id 기준으로 PlayerData.Items 를 지급·소모하고,
+	      RewardDataSheet 보상을 그 경로로 반영합니다.
+	      AddItem 은 보상·상품 구매 지급, MinusItem 은 아이템 사용입니다.
 ]]
 
 local Shared = script.Parent.Parent
@@ -34,6 +36,10 @@ local function clampItemCount(itemId: number, count: number): number
 	return math.clamp(count, item.MinCount, item.MaxCount)
 end
 
+-- ItemDataSheet.Id -> PlayerData.Items
+-- 1 Gold, 2 Ruby, 11 CommonShardTicket, 12 RareShardTicket, 13 EpicShardTicket,
+-- 14 LegendaryShardTicket, 15 ChampionShardTicket, 16 AuraShard, 17 Orb,
+-- 18 NormalSummonTicket, 19 SpecialSummonTicket
 local function getStoredItemCount(playerData: PlayerData, itemId: number): number?
 	if itemId == Constants.ItemId.Gold then
 		return playerData.Items.Gold
@@ -92,7 +98,8 @@ local function setStoredItemCount(playerData: PlayerData, itemId: number, count:
 	return true
 end
 
-function RewardGrantUtil.grantItem(playerData: PlayerData, itemId: number, amount: number): boolean
+-- ItemDataSheet.Id 만큼 보유 수량을 늘립니다. 보상 지급과 상품 구매에 사용합니다.
+function RewardGrantUtil.AddItem(playerData: PlayerData, itemId: number, amount: number): boolean
 	local current = getStoredItemCount(playerData, itemId)
 	if current == nil then
 		warn(`[RewardGrantUtil] PlayerData.Items 에 ItemDataSheet.Id({itemId}) 가 없습니다.`)
@@ -102,14 +109,20 @@ function RewardGrantUtil.grantItem(playerData: PlayerData, itemId: number, amoun
 	return setStoredItemCount(playerData, itemId, clampItemCount(itemId, current + math.max(0, math.floor(amount))))
 end
 
-function RewardGrantUtil.tryConsumeItem(playerData: PlayerData, itemId: number, amount: number): boolean
-	local consumeAmount = math.max(0, math.floor(amount))
-	if consumeAmount <= 0 then
+-- ItemDataSheet.Id 만큼 보유 수량을 줄입니다. 보유량이 부족하면 바꾸지 않고 false 를 반환합니다.
+-- Orb(17) 은 무료 구슬을 먼저 쓰고, 수량 0 이면 충전 상태만 맞춥니다.
+function RewardGrantUtil.MinusItem(playerData: PlayerData, itemId: number, amount: number): boolean
+	if amount ~= amount or amount < 0 then
 		return false
 	end
 
+	local consumeAmount = math.floor(amount)
 	if itemId == Constants.ItemId.Orb then
 		return Orb.trySpend(playerData, consumeAmount)
+	end
+
+	if consumeAmount <= 0 then
+		return false
 	end
 
 	local current = getStoredItemCount(playerData, itemId)
@@ -118,10 +131,6 @@ function RewardGrantUtil.tryConsumeItem(playerData: PlayerData, itemId: number, 
 	end
 
 	return setStoredItemCount(playerData, itemId, clampItemCount(itemId, current - consumeAmount))
-end
-
-function RewardGrantUtil.grantGold(playerData: PlayerData, amount: number)
-	RewardGrantUtil.grantItem(playerData, Constants.ItemId.Gold, amount)
 end
 
 local function grantUnit(playerData: PlayerData, unitId: number): boolean
@@ -156,18 +165,12 @@ function RewardGrantUtil.apply(playerData: PlayerData, rewardId: number): boolea
 		return false
 	end
 
-	if reward.RewardType == Enums.RewardType.Gold then
-		RewardGrantUtil.grantGold(playerData, reward.RewardValue)
-		return true
+	if reward.RewardType == Enums.RewardType.Item then
+		return RewardGrantUtil.AddItem(playerData, reward.RewardId, reward.RewardValue)
 	end
 
 	if reward.RewardType == Enums.RewardType.Unit then
 		return grantUnit(playerData, reward.RewardValue)
-	end
-
-	if reward.RewardType == Enums.RewardType.AuraPower then
-		-- 오오라 파워는 아직 계정 재화가 없어 수령 기록만 남깁니다.
-		return true
 	end
 
 	warn(`[RewardGrantUtil] 알 수 없는 RewardType({reward.RewardType}) 입니다.`)

@@ -234,9 +234,73 @@ local function newPart(name: string): Part
 	return part
 end
 
-function CombatVFXUtil.burst(presetId: string, count: number, position: Vector3)
+local function burstSkipReason(presetId: string, count: number, position: Vector3): string?
 	local preset = VFXData.Particle[presetId]
-	if preset.ParticleTextureAssetId == "" or count <= 0 or burstCount >= MAX_BURSTS or not nearCamera(position) then return end
+	if preset.ParticleTextureAssetId == "" then
+		return "empty texture"
+	end
+	if CombatVFXUtil.burstCount(count) <= 0 then
+		return "burst count 0"
+	end
+	if burstCount >= MAX_BURSTS then
+		return "burst cap"
+	end
+	if not nearCamera(position) then
+		return "outside camera range"
+	end
+	return nil
+end
+
+local function applyBurstScale(emitter: ParticleEmitter, presetId: string, scale: number)
+	if scale == 1 then
+		return
+	end
+	local preset = VFXData.Particle[presetId]
+	emitter.Size = CombatVFXUtil.sequence(preset.SizeStart * scale, preset.SizeEnd * scale)
+end
+
+local function emitOnPart(presetId: string, count: number, host: BasePart, scale: number): string?
+	local preset = VFXData.Particle[presetId]
+	local amount = CombatVFXUtil.burstCount(count)
+	local skipReason = burstSkipReason(presetId, count, host.Position)
+	if skipReason ~= nil then
+		return skipReason
+	end
+	local origin = Instance.new("Attachment")
+	origin.Name = "ImpactOrigin"
+	origin.Parent = host
+	local emitter = table.remove(emitterPool) or Instance.new("ParticleEmitter")
+	emitter.Name = "ImpactBurst"
+	emitter.Parent = origin
+	CombatVFXUtil.configureEmitter(emitter, presetId)
+	applyBurstScale(emitter, presetId, scale)
+	emitter.LockedToPart = true
+	emitter:Emit(amount)
+	burstCount += 1
+	schedule(preset.LifetimeMax, function()
+		burstCount -= 1
+		if emitter.Parent == nil then
+			emitter:Destroy()
+			return
+		end
+		emitter:Clear()
+		emitter.Parent = nil
+		origin:Destroy()
+		if #emitterPool < MAX_POOL then
+			table.insert(emitterPool, emitter)
+		else
+			emitter:Destroy()
+		end
+	end)
+	return nil
+end
+
+function CombatVFXUtil.burst(presetId: string, count: number, position: Vector3, scale: number?): string?
+	local preset = VFXData.Particle[presetId]
+	local skipReason = burstSkipReason(presetId, count, position)
+	if skipReason ~= nil then
+		return skipReason
+	end
 	local part = table.remove(burstPool) or newPart("Burst")
 	part.CFrame = CFrame.new(position)
 	part.Parent = folder()
@@ -244,6 +308,7 @@ function CombatVFXUtil.burst(presetId: string, count: number, position: Vector3)
 	local emitter = origin:FindFirstChildWhichIsA("ParticleEmitter") or Instance.new("ParticleEmitter")
 	emitter.Parent = origin
 	CombatVFXUtil.configureEmitter(emitter, presetId)
+	applyBurstScale(emitter, presetId, if scale ~= nil then scale else 1)
 	emitter:Emit(CombatVFXUtil.burstCount(count))
 	burstCount += 1
 	schedule(preset.LifetimeMax, function()
@@ -254,9 +319,20 @@ function CombatVFXUtil.burst(presetId: string, count: number, position: Vector3)
 	end)
 end
 
-function CombatVFXUtil.impact(element: Enums.ElementType, position: Vector3)
+function CombatVFXUtil.impact(element: Enums.ElementType, position: Vector3, follow: BasePart?, scale: number?): string
 	local row = VFXData.Impact[element]
-	CombatVFXUtil.burst(row.ParticlePresetId, row.BurstCount, position)
+	local preset = VFXData.Particle[row.ParticlePresetId]
+	local sizeScale = if scale ~= nil and scale > 0 then scale else 1
+	local host = if follow ~= nil and follow.Parent ~= nil then follow else nil
+	local skipReason = if host ~= nil
+		then emitOnPart(row.ParticlePresetId, row.BurstCount, host, sizeScale)
+		else CombatVFXUtil.burst(row.ParticlePresetId, row.BurstCount, position, sizeScale)
+	if skipReason ~= nil then
+		return `skipped {skipReason}`
+	end
+	local amount = CombatVFXUtil.burstCount(row.BurstCount)
+	local hostName = if host ~= nil then host.Name else "World"
+	return `preset={row.ParticlePresetId} count={amount} host={hostName} scale={sizeScale} size={preset.SizeStart * sizeScale}->{preset.SizeEnd * sizeScale} life={preset.LifetimeMin}-{preset.LifetimeMax}s`
 end
 
 function CombatVFXUtil.area(element: Enums.ElementType, position: Vector3, radius: number)
@@ -324,7 +400,7 @@ function CombatVFXUtil.area(element: Enums.ElementType, position: Vector3, radiu
 		surfaceGui.Enabled = false
 		if #groundPool < MAX_POOL then table.insert(groundPool, part) else part:Destroy() end
 	end, { fade, grow })
-	CombatVFXUtil.burst(row.ParticlePresetId, row.BurstCount, position)
+	CombatVFXUtil.burst(row.ParticlePresetId, row.BurstCount, groundPosition)
 end
 
 function CombatVFXUtil.clear()

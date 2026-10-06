@@ -10,6 +10,9 @@ local Enums = require(Shared:WaitForChild("Enums"))
 
 export type RewardStats = {
 	RewardType: Enums.RewardType,
+	-- Item: ItemDataSheet.Id. Unit: 사용하지 않습니다.
+	RewardId: number,
+	-- Item: 수량. Unit: UnitDataSheet.Id.
 	RewardValue: number,
 	desc: string,
 }

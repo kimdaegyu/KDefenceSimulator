@@ -214,8 +214,12 @@ local function findUnitModel(netId: number?): Model?
 	return nil
 end
 
+local function tracksLiveTarget(moveType: ProjectileEnums.ProjectileMoveType): boolean
+	return moveType == ProjectileEnums.MoveType.Homing or moveType == ProjectileEnums.MoveType.Arc
+end
+
 local function resolveLiveGoal(visual: ActiveVisual): Vector3
-	if visual.MoveType ~= ProjectileEnums.MoveType.Homing then
+	if not tracksLiveTarget(visual.MoveType) then
 		return visual.Goal
 	end
 

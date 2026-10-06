@@ -89,8 +89,9 @@ function AuraPowerUtil.canPowerUp(auraPower: number, auraShard: number, gold: nu
 	return AuraPowerData.getAuraPower(auraPower + 1) ~= nil
 end
 
--- 공격력, 공격 속도, 피해 감소는 현재값이 아닌 기본값을 기준으로 하며,
+-- 공격력과 피해 감소는 현재값이 아닌 기본값을 기준으로 하며,
 -- 퍼센트로 계산된 변화량을 먼저 올림한 뒤 정수로 적용합니다.
+-- 공격 속도는 AttackSpeed(초)를 비율로 줄입니다. 20%면 전체 시간·Idle·애니 창이 모두 0.8배가 됩니다.
 -- 체력 재생은 예외입니다. 매 초 올림하면 시트에 적은 전체 HP 비율보다
 -- 많이 회복되므로, 초당 비율을 그대로 적립하고 정수 HP만 반영합니다.
 function AuraPowerUtil.applyAttackBonus(baseDamage: number, percent: number): number
@@ -99,9 +100,10 @@ function AuraPowerUtil.applyAttackBonus(baseDamage: number, percent: number): nu
 end
 
 function AuraPowerUtil.applyAttackSpeedBonus(baseFireRate: number, percent: number): number
-	local base = toNonNegativeInteger(baseFireRate)
-	local reduction = math.ceil(base * math.max(0, percent) / 100)
-	return math.max(1, base - reduction)
+	local base = math.max(0, baseFireRate)
+	local bonus = math.clamp(percent, 0, 100)
+	-- 20% 상승 → 주기 1초가 0.8초. Idle 시간도 같은 비율로 줄어듭니다.
+	return math.max(0.05, base * (1 - bonus / 100))
 end
 
 function AuraPowerUtil.applyDamageReduction(incomingDamage: number, percent: number): number

@@ -70,6 +70,7 @@ type ActiveImpact = {
 	AttackType: Enums.AttackType,
 	StatusEffectId: string?,
 	ImpactMode: ProjectileEnums.ProjectileImpactMode,
+	MoveType: ProjectileEnums.ProjectileMoveType,
 	ElementPower: number,
 	OwnerPosition: Vector3,
 	Cancelled: boolean,
@@ -297,11 +298,17 @@ local function resolveImpact(impact: ActiveImpact)
 		return
 	end
 
+	local target = if impact.TargetId ~= nil then UnitManager.getUnit(impact.TargetId) else nil
 	if impact.TargetId ~= nil then
-		local target = UnitManager.getUnit(impact.TargetId)
 		if target == nil or target.Health <= 0 or target.State == Enums.UnitState.Dead then
 			return
 		end
+	end
+
+	local position = impact.TargetPosition
+	if impact.MoveType == ProjectileEnums.MoveType.Arc and impact.ImpactMode == ProjectileEnums.ImpactMode.Target and target ~= nil then
+		local fallback = target.Position + Vector3.new(0, IngameConstants.Projectile.TargetHeightOffset, 0)
+		position = ProjectileService.resolveTargetPosition(target.Model, fallback)
 	end
 
 	applier({
@@ -311,7 +318,7 @@ local function resolveImpact(impact: ActiveImpact)
 		OwnerId = impact.OwnerId,
 		OwnerTeam = impact.OwnerTeam,
 		TargetId = impact.TargetId,
-		Position = impact.TargetPosition,
+		Position = position,
 		Damage = impact.Damage,
 		DamageType = impact.DamageType,
 		SplashRange = impact.SplashRange,
@@ -433,6 +440,7 @@ function ProjectileService.Fire(
 			AttackType = stats.AttackType,
 			StatusEffectId = stats.StatusEffectId,
 			ImpactMode = ProjectileEnums.ImpactMode.Target,
+			MoveType = ProjectileEnums.MoveType.Linear,
 			ElementPower = attacker.ElementPower,
 			OwnerPosition = attacker.Position,
 			Cancelled = false,
@@ -505,6 +513,7 @@ function ProjectileService.Fire(
 		AttackType = stats.AttackType,
 		StatusEffectId = stats.StatusEffectId,
 		ImpactMode = projectileStats.ImpactMode,
+		MoveType = projectileStats.MoveType,
 		ElementPower = attacker.ElementPower,
 		OwnerPosition = attacker.Position,
 		Cancelled = false,

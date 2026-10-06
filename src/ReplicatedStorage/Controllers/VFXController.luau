@@ -33,6 +33,22 @@ local function findUnit(id: number): Model?
 	return if model ~= nil and model:IsA("Model") then model else nil
 end
 
+local function findImpactHost(targetId: number): BasePart?
+	local model = findUnit(targetId)
+	if model == nil then
+		return nil
+	end
+	local torso = model:FindFirstChild("UpperTorso")
+	if torso ~= nil and torso:IsA("BasePart") then
+		return torso
+	end
+	local root = model:FindFirstChild("HumanoidRootPart")
+	if root ~= nil and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
 local function syncDebuffs(model: Model, now: number)
 	local identity = model:GetAttribute("InstanceId")
 	if identities[model] ~= identity then
@@ -92,13 +108,32 @@ local function handleCombatEvent(payload: any)
 		return
 	end
 	local element = if typeof(payload.ElementType) == "string" then Enums.parseElementType(payload.ElementType) else nil
-	if element == nil or typeof(payload.Position) ~= "Vector3" then return end
 	if payload.Action == "Impact" and typeof(payload.InstanceId) == "string" then
-		if seenImpacts[payload.InstanceId] ~= nil then return end
+		if element == nil or typeof(payload.Position) ~= "Vector3" then
+			print(`[ImpactVFX] {payload.InstanceId} skipped invalid payload element={payload.ElementType}`)
+			return
+		end
+		if seenImpacts[payload.InstanceId] ~= nil then
+			print(`[ImpactVFX] {payload.InstanceId} skipped duplicate`)
+			return
+		end
 		seenImpacts[payload.InstanceId] = now + 10
-		CombatVFXUtil.impact(element, payload.Position)
-	elseif payload.Action == "Area" and typeof(payload.Radius) == "number" then
-		CombatVFXUtil.area(element, payload.Position, payload.Radius)
+		local follow = if typeof(payload.TargetId) == "number" then findImpactHost(payload.TargetId) else nil
+		local scale = if typeof(payload.Scale) == "number" then payload.Scale else nil
+		local detail = CombatVFXUtil.impact(element, payload.Position, follow, scale)
+		print(`[ImpactVFX] {payload.InstanceId} element={element} target={payload.TargetId} {detail}`)
+		return
+	end
+	if element == nil or typeof(payload.Position) ~= "Vector3" then return end
+	if payload.Action == "Area" and typeof(payload.Radius) == "number" then
+		local position = payload.Position
+		if typeof(payload.TargetId) == "number" then
+			local model = findUnit(payload.TargetId)
+			if model ~= nil then
+				position = model:GetPivot().Position
+			end
+		end
+		CombatVFXUtil.area(element, position, payload.Radius)
 	end
 end
 

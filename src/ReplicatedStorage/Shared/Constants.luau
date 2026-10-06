@@ -136,6 +136,21 @@ Constants.ItemId = {
 	SpecialSummonTicket = 19,
 } :: ItemIdConstants
 
+-- PlayerData.Items 에 저장되는 ItemDataSheet.Id 인지 확인합니다.
+function Constants.isStoredItemId(itemId: number): boolean
+	return itemId == Constants.ItemId.Gold
+		or itemId == Constants.ItemId.Ruby
+		or itemId == Constants.ItemId.CommonShardTicket
+		or itemId == Constants.ItemId.RareShardTicket
+		or itemId == Constants.ItemId.EpicShardTicket
+		or itemId == Constants.ItemId.LegendaryShardTicket
+		or itemId == Constants.ItemId.ChampionShardTicket
+		or itemId == Constants.ItemId.AuraShard
+		or itemId == Constants.ItemId.Orb
+		or itemId == Constants.ItemId.NormalSummonTicket
+		or itemId == Constants.ItemId.SpecialSummonTicket
+end
+
 -- Play 버튼·결과창 OK 가 오가는 Place ID.
 Constants.PlaceId = {
 	Lobby = 98623438739756,

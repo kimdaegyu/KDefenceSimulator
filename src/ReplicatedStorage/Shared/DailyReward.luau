@@ -23,16 +23,12 @@ export type PlayerData = PlayerDataSchema.PlayerData
 -- RewardDataSheet.Id. StageClear 회차와 1:1 로 지급됩니다.
 local DAILY_REWARD_IDS: { number } = { 1, 2, 3, 4 }
 
--- ItemDataSheet.Id
-local ITEM_ID_GOLD = 1
-local ITEM_ID_AURA_POWER = 10009
+-- ItemDataSheet.Id. 수령 완료 체크 아이콘
 local ITEM_ID_CLAIMED = 10013
 
 local DailyReward = {}
 
 DailyReward.Ids = DAILY_REWARD_IDS
-DailyReward.ItemIdGold = ITEM_ID_GOLD
-DailyReward.ItemIdAuraPower = ITEM_ID_AURA_POWER
 DailyReward.ItemIdClaimed = ITEM_ID_CLAIMED
 
 local function rewardKey(rewardId: number): string
@@ -153,10 +149,10 @@ function DailyReward.applySlot(
 		return
 	end
 
-	if reward.RewardType == Enums.RewardType.Gold then
+	if reward.RewardType == Enums.RewardType.Item then
 		countLabel.Visible = true
 		countLabel.Text = `x{math.floor(reward.RewardValue)}`
-		local applied = ItemIconUtil.apply(icon, ITEM_ID_GOLD)
+		local applied = ItemIconUtil.apply(icon, reward.RewardId)
 		icon.ImageTransparency = if applied then 0 else 1
 		return
 	end
@@ -166,12 +162,6 @@ function DailyReward.applySlot(
 
 	if reward.RewardType == Enums.RewardType.Unit then
 		local applied = UnitIconUtil.apply(icon, reward.RewardValue)
-		icon.ImageTransparency = if applied then 0 else 1
-		return
-	end
-
-	if reward.RewardType == Enums.RewardType.AuraPower then
-		local applied = ItemIconUtil.apply(icon, ITEM_ID_AURA_POWER)
 		icon.ImageTransparency = if applied then 0 else 1
 		return
 	end

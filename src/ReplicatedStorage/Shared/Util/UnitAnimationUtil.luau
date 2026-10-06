@@ -28,7 +28,6 @@ type PistolPose = {
 local activePistolPoses: { [Model]: PistolPose } = {}
 local nextPoseToken = 0
 
-local DEFAULT_WALK_ANIM_SPEED = 1
 local PISTOL_POSE_DURATION = 0.58
 local PISTOL_RAISE_TIME = 0.25
 local PISTOL_KICK_TIME = 0.42
@@ -91,11 +90,7 @@ local function getWalkAnimSpeed(unitModel: Model): number
 		return walkSpeed
 	end
 
-	return DEFAULT_WALK_ANIM_SPEED
-end
-
-local function applyWalkAnimSpeed(track: AnimationTrack, unitModel: Model)
-	track:AdjustSpeed(getWalkAnimSpeed(unitModel))
+	return 1
 end
 
 local function getAttackSwing(unitModel: Model): number
@@ -516,13 +511,11 @@ local function playLoadedTrack(unitModel: Model, unitState: Enums.UnitState, tra
 		elseif unitState == "Moving" then Enum.AnimationPriority.Movement
 		else Enum.AnimationPriority.Idle
 
-	-- Play() 기본 speed=1 이라, 배율은 재생 시작 후에 적용합니다.
-	local startSpeed = if unitState == "Moving" then getWalkAnimSpeed(unitModel) else 1
-	track:Play(0.1, 1, startSpeed)
+	-- 서버가 1배로 재생하면 복제된 시간이 클라이언트의 배율을 끌어내립니다. 걷기 클립은 시트 배율로 재생합니다.
+	local playSpeed = if unitState == "Moving" then getWalkAnimSpeed(unitModel) else 1
+	track:Play(0.1, 1, playSpeed)
 	if unitState == "Attacking" then
 		applyAttackAnimSpeed(track, unitModel)
-	elseif unitState == "Moving" then
-		applyWalkAnimSpeed(track, unitModel)
 	end
 	activeTracks[unitModel] = track
 	activeTrackStates[unitModel] = unitState
@@ -594,9 +587,6 @@ function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: Enums
 			end
 		elseif currentTrack ~= nil and currentTrack.IsPlaying and currentState == requested then
 			-- 같은 Looped 상태(Moving, Idle)이고 이미 재생 중이면 불필요한 재로드를 방지합니다.
-			if requested == "Moving" then
-				applyWalkAnimSpeed(currentTrack, unitModel)
-			end
 			return currentTrack
 		end
 

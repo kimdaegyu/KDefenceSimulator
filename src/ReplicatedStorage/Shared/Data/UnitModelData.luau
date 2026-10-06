@@ -10,6 +10,13 @@
 local Shared = script.Parent.Parent
 local DataLoader = require(Shared:WaitForChild("DataLoader"))
 
+export type MaterialMeshTarget = {
+	-- true 이면 R15 부위와 관계없이 유닛 전체에 재질을 입힙니다.
+	All: boolean,
+	-- MeshPart 이름(소문자). 중첩 모델 안의 같은 이름도 포함합니다. All 이 아니면 이 이름만 바꿉니다.
+	Parts: { [string]: boolean },
+}
+
 export type UnitModelStats = {
 	ShirtID: number,
 	PantsID: number,
@@ -18,11 +25,19 @@ export type UnitModelStats = {
 	Scale: number,
 	Anim_Idle: number,
 	Anim_Walk: number,
-	-- Anim_Walk 재생 배율. 1 = 기본, 2 = 2배속
+	-- Anim_Walk 클립 재생 배율. 1.5면 150% 속도로 재생합니다. 유닛 이동 속도는 Speed 입니다.
 	Anim_Walk_Speed: number,
 	Anim_Attack: number,
-	-- 공격 애니메이션 진행률(0~1). Melee 데미지 적용 / Ranged 발사 시점
+	-- 공격 애니 재생 중 데미지가 들어가는 비율(0~1). 0.5면 애니의 중간입니다.
 	HitTime: number,
+	-- 빈 칸이면 근거리 임팩트 없음. 양수면 그 값을 파티클 크기에 곱합니다. 0 이면 재생하지 않습니다.
+	HitImpact: number?,
+	-- Enum.Material 이름. 빈 칸이면 모델 원본 Material 을 유지합니다.
+	Material: Enum.Material?,
+	-- Material 이 있을 때 대상 MeshPart 에 칠하는 Color3. 빈 칸이면 색은 유지합니다.
+	MaterialColor: Color3?,
+	-- 재질을 입힐 MeshPart 이름. 빈 칸이면 재질을 적용하지 않습니다.
+	MaterialMesh: MaterialMeshTarget?,
 }
 
 local UnitModelData = {}

@@ -135,7 +135,8 @@ local function syncAttackDuration(unit: SpawnedUnit)
 		return
 	end
 
-	model:SetAttribute("AttackDuration", UnitData.getAttackAnimDuration(unit.FireRate, unit.AttackIdleTime))
+	local idleTime = UnitData.scaleAttackIdleTime(unit.BaseFireRate, unit.FireRate, unit.AttackIdleTime)
+	model:SetAttribute("AttackDuration", UnitData.getAttackAnimDuration(unit.FireRate, idleTime))
 end
 
 function UnitManager.setState(unit: SpawnedUnit, state: Enums.UnitState)

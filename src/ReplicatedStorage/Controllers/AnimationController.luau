@@ -21,6 +21,7 @@ local Constants = require(Shared:WaitForChild("Constants"))
 -- AreaSummonDataSheet 시간표 유닛 소환이 보류되어 해당 프리로드는 사용하지 않습니다.
 -- local AreaSummonData = require(Data:WaitForChild("AreaSummonData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
+local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local UnitAnimationUtil = require(Util:WaitForChild("UnitAnimationUtil"))
 local UnitFaceUtil = require(Util:WaitForChild("UnitFaceUtil"))
@@ -79,7 +80,16 @@ local function readAnimationId(unitModel: Model, attributeName: string): number?
 	return nil
 end
 
+-- 시트는 클라이언트에 있습니다. 서버가 재생 속도를 보낼 필요는 없습니다.
 local function readWalkAnimSpeed(unitModel: Model): number?
+	local unitType = unitModel:GetAttribute("UnitType")
+	if typeof(unitType) == "number" then
+		local modelStats = UnitModelData.getModel(unitType)
+		if modelStats ~= nil and modelStats.Anim_Walk_Speed > 0 then
+			return modelStats.Anim_Walk_Speed
+		end
+	end
+
 	local speed = unitModel:GetAttribute("Anim_Walk_Speed")
 	if typeof(speed) == "string" then
 		speed = tonumber(speed)
@@ -90,22 +100,64 @@ local function readWalkAnimSpeed(unitModel: Model): number?
 	return nil
 end
 
--- 서버 AdjustSpeed 는 클라이언트 재생 속도에 복제되지 않습니다.
+local function animationAssetNumber(animationId: string): number?
+	local fromQuery = string.match(animationId, "[%?&]id=(%d+)")
+	if fromQuery ~= nil then
+		return tonumber(fromQuery)
+	end
+	local fromScheme = string.match(animationId, "rbxassetid://(%d+)")
+	if fromScheme ~= nil then
+		return tonumber(fromScheme)
+	end
+	local trailing = string.match(animationId, "(%d+)%s*$")
+	if trailing ~= nil then
+		return tonumber(trailing)
+	end
+	return nil
+end
+
+local function isWalkClip(animation: Animation, walkId: number): boolean
+	if animation.Name == `UnitAnim_{walkId}` then
+		return true
+	end
+	return animationAssetNumber(animation.AnimationId) == walkId
+end
+
+-- 서버가 재생한 트랙은 Animation 이 비어 있는 경우가 있습니다. 걷기만 Movement 우선순위입니다.
+local function isWalkTrack(track: AnimationTrack, walkId: number?): boolean
+	if track.Priority == Enum.AnimationPriority.Movement then
+		return true
+	end
+	if walkId == nil then
+		return false
+	end
+	local animation = track.Animation
+	if animation == nil then
+		return false
+	end
+	return isWalkClip(animation, walkId)
+end
+
+local function setWalkTrackSpeed(track: AnimationTrack, speed: number)
+	pcall(function()
+		if math.abs(track.Speed - speed) <= 0.01 then
+			return
+		end
+		track:AdjustSpeed(speed)
+	end)
+end
+
+-- 서버 Play 는 항상 1배라, 새 트랙이 나오면 배율이 풀립니다. 재생 중인 걷기 클립마다 다시 넣습니다.
 local function applyWalkAnimSpeed(unitModel: Model, animator: Animator)
-	local walkId = readAnimationId(unitModel, "Anim_Walk")
 	local speed = readWalkAnimSpeed(unitModel)
-	if walkId == nil or speed == nil then
+	if speed == nil then
 		return
 	end
 
-	local walkAsset = `rbxassetid://{walkId}`
+	local walkId = readAnimationId(unitModel, "Anim_Walk")
 	for _, track in animator:GetPlayingAnimationTracks() do
-		local animation = track.Animation
-		if animation == nil or animation.AnimationId ~= walkAsset then
-			continue
-		end
-		if math.abs(track.Speed - speed) > 0.01 then
-			track:AdjustSpeed(speed)
+		if isWalkTrack(track, walkId) then
+			setWalkTrackSpeed(track, speed)
 		end
 	end
 end
@@ -185,6 +237,14 @@ local function playCoverUntilServerAnimation(unitModel: Model, animator: Animato
 	local coverAnimation: Animation? = nil
 	local coverId: number? = nil
 
+	local playedConnection = animator.AnimationPlayed:Connect(function(track)
+		local speed = readWalkAnimSpeed(unitModel)
+		local walkId = readAnimationId(unitModel, "Anim_Walk")
+		if speed ~= nil and isWalkTrack(track, walkId) then
+			setWalkTrackSpeed(track, speed)
+		end
+	end)
+
 	local hiddenAt = os.clock()
 	while unitModel.Parent ~= nil do
 		applyWalkAnimSpeed(unitModel, animator)
@@ -199,7 +259,7 @@ local function playCoverUntilServerAnimation(unitModel: Model, animator: Animato
 				coverAnimation = nil
 				coverId = nil
 			end
-			task.wait(0.1)
+			task.wait()
 			continue
 		end
 
@@ -233,9 +293,10 @@ local function playCoverUntilServerAnimation(unitModel: Model, animator: Animato
 			desiredId = fallbackId
 		end
 		coverId = if coverTrack ~= nil then desiredId else nil
-		task.wait(0.1)
+		task.wait()
 	end
 
+	playedConnection:Disconnect()
 	stopCover(coverTrack, coverAnimation)
 end
 

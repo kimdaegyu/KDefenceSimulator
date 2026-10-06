@@ -22,16 +22,16 @@ export type UnitStats = {
 	AggroRadius: number,
 	Damage: number,
 	Hp: number,
-	-- 공격 1회의 전체 시간(초). 애니 재생 + AttackIdleTime 을 포함합니다.
+	-- 공격 1회의 전체 시간(초). 공격 애니 재생과 AttackIdleTime 을 모두 포함합니다.
 	AttackSpeed: number,
-	-- 공격 애니 종료 후 다음 공격까지 가만히 대기하는 시간(초)
+	-- AttackSpeed 안에서 공격 애니가 끝난 뒤 Idle 로 있는 시간(초).
 	AttackIdleTime: number,
 	AttackType: Enums.AttackType,
 	MoveType: Enums.MoveType,
 	Speed: number,
 	RangeType: Enums.RangeType,
 	DamageType: Enums.DamageType,
-	-- 발사체 광역 데미지 범위. DamageType=Single 이면 0
+	-- 광역 반경. Single 이면 0. TargetMulti 이면 피격 대상 중심 반경.
 	ProjectileDamageRange: number,
 	-- ProjectileDataSheet.Id. 속도와 크기는 그 행의 Speed, Scale 을 사용합니다. 없으면 발사체 없음
 	ProjectileID: number?,
@@ -45,10 +45,6 @@ export type UnitStats = {
 	StatusEffectId: string?,
 	-- 전투 역할. 빈 칸은 0.
 	BattleRole: number,
-	-- Enum.Material 이름. 빈 칸이면 모델 원본 Material 을 유지합니다.
-	Material: Enum.Material?,
-	-- Material 이 있을 때 MeshPart 에 칠하는 Color3. 빈 칸이면 색은 유지합니다.
-	MaterialColor: Color3?,
 	-- ServerStorage.UnitAssets 모델 이름. User 면 유저 캐릭터 외형을 복사합니다.
 	UnitAsset: string,
 }
@@ -74,6 +70,15 @@ end
 -- 공격 1회의 전체 시간(초). AttackSpeed 가 너무 짧아도 애니 창은 남깁니다.
 function UnitData.getAttackCycleDuration(attackSpeed: number): number
 	return math.max(MIN_ATTACK_ANIM_DURATION, attackSpeed)
+end
+
+-- 오오라·감속로 주기가 바뀌면 Idle 시간도 같은 비율로 줄이거나 늘립니다.
+function UnitData.scaleAttackIdleTime(baseCycle: number, cycle: number, attackIdleTime: number): number
+	local idle = math.max(0, attackIdleTime)
+	if baseCycle <= 0 then
+		return idle
+	end
+	return idle * (cycle / baseCycle)
 end
 
 -- Anim_Attack 을 1회 재생하는 창(초). AttackSpeed - AttackIdleTime.

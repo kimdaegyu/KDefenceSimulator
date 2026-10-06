@@ -1670,11 +1670,67 @@ local function mountHeadMaterialShell(head: BasePart, material: Enum.Material, c
 	head.Transparency = 1
 end
 
+-- 셔츠가 덮는 R15 부위. 이 부위에 재질을 입힐 때만 Shirt 를 걷습니다.
+local SHIRT_MESH_PARTS: { [string]: boolean } = {
+	uppertorso = true,
+	lowertorso = true,
+	leftupperarm = true,
+	leftlowerarm = true,
+	lefthand = true,
+	rightupperarm = true,
+	rightlowerarm = true,
+	righthand = true,
+}
+
+local PANTS_MESH_PARTS: { [string]: boolean } = {
+	leftupperleg = true,
+	leftlowerleg = true,
+	leftfoot = true,
+	rightupperleg = true,
+	rightlowerleg = true,
+	rightfoot = true,
+}
+
+-- partNames 가 nil 이면 유닛 전체입니다.
+local function isSurfaceTarget(part: BasePart, partNames: { [string]: boolean }?): boolean
+	if part.Name == "HumanoidRootPart" or part.Name == HEAD_MATERIAL_SHELL_NAME then
+		return false
+	end
+	if partNames == nil then
+		return true
+	end
+	return partNames[string.lower(part.Name)] == true
+end
+
+local function clothingCover(partNames: { [string]: boolean }?): (boolean, boolean)
+	if partNames == nil then
+		return true, true
+	end
+
+	local stripShirt = false
+	local stripPants = false
+	for name in partNames do
+		if SHIRT_MESH_PARTS[name] == true then
+			stripShirt = true
+		end
+		if PANTS_MESH_PARTS[name] == true then
+			stripPants = true
+		end
+	end
+	return stripShirt, stripPants
+end
+
 -- Shirt/Pants 는 MeshPart.Material 위에 그려져 재질이 보이지 않습니다.
-local function stripCoveringClothing(model: Model)
+local function stripCoveringClothing(model: Model, stripShirt: boolean, stripPants: boolean)
+	if not stripShirt and not stripPants then
+		return
+	end
+
 	local clothing: { Instance } = {}
 	for _, descendant in model:GetDescendants() do
-		if descendant:IsA("Shirt") or descendant:IsA("Pants") or descendant:IsA("ShirtGraphic") then
+		if stripShirt and (descendant:IsA("Shirt") or descendant:IsA("ShirtGraphic")) then
+			table.insert(clothing, descendant)
+		elseif stripPants and descendant:IsA("Pants") then
 			table.insert(clothing, descendant)
 		end
 	end
@@ -1683,14 +1739,25 @@ local function stripCoveringClothing(model: Model)
 	end
 end
 
-local function watchLateSurfaces(model: Model, material: Enum.Material?, color: Color3?)
+local function watchLateSurfaces(
+	model: Model,
+	material: Enum.Material?,
+	color: Color3?,
+	partNames: { [string]: boolean }?,
+	stripShirt: boolean,
+	stripPants: boolean,
+	clearBodyColors: boolean
+)
 	local previous = surfaceWatchers[model]
 	if previous ~= nil then
 		previous:Disconnect()
 	end
 
 	surfaceWatchers[model] = model.DescendantAdded:Connect(function(descendant)
-		if descendant:IsA("Shirt") or descendant:IsA("Pants") or descendant:IsA("ShirtGraphic") or descendant:IsA("BodyColors") then
+		local removeShirt = stripShirt and (descendant:IsA("Shirt") or descendant:IsA("ShirtGraphic"))
+		local removePants = stripPants and descendant:IsA("Pants")
+		local removeBodyColors = clearBodyColors and descendant:IsA("BodyColors")
+		if removeShirt or removePants or removeBodyColors then
 			descendant:Destroy()
 			return
 		end
@@ -1699,13 +1766,13 @@ local function watchLateSurfaces(model: Model, material: Enum.Material?, color: 
 		end
 		if descendant:IsA("SurfaceAppearance") or descendant:IsA("Decal") or descendant:IsA("Texture") then
 			local parent = descendant.Parent
-			descendant:Destroy()
-			if parent ~= nil and parent:IsA("BasePart") and parent.Name ~= HEAD_MATERIAL_SHELL_NAME then
+			if parent ~= nil and parent:IsA("BasePart") and isSurfaceTarget(parent, partNames) then
+				descendant:Destroy()
 				paintBasePart(parent, material, color)
 			end
 			return
 		end
-		if descendant:IsA("BasePart") then
+		if descendant:IsA("BasePart") and isSurfaceTarget(descendant, partNames) then
 			paintBasePart(descendant, material, color)
 			if material ~= nil and descendant.Name == "Head" then
 				mountHeadMaterialShell(descendant, material, color)
@@ -1714,7 +1781,7 @@ local function watchLateSurfaces(model: Model, material: Enum.Material?, color: 
 		end
 		if descendant:IsA("SpecialMesh") then
 			local parent = descendant.Parent
-			if parent ~= nil and parent:IsA("BasePart") then
+			if parent ~= nil and parent:IsA("BasePart") and isSurfaceTarget(parent, partNames) then
 				paintBasePart(parent, material, color)
 			end
 		end
@@ -1731,20 +1798,25 @@ local function watchLateSurfaces(model: Model, material: Enum.Material?, color: 
 	end
 end
 
-local function applyMeshSurface(model: Model, material: Enum.Material?, color: Color3?)
+local function applyMeshSurface(model: Model, material: Enum.Material?, color: Color3?, partNames: { [string]: boolean }?)
 	if material == nil and color == nil then
 		return
 	end
 
-	stripCoveringClothing(model)
-	local bodyColors = model:FindFirstChildOfClass("BodyColors")
-	if bodyColors ~= nil then
-		bodyColors:Destroy()
+	local stripShirt, stripPants = clothingCover(partNames)
+	-- 전체 적용이거나 색을 바꿀 때는 BodyColors 가 대상 부위의 Color 를 되돌리지 않게 제거합니다.
+	local clearBodyColors = partNames == nil or color ~= nil
+	stripCoveringClothing(model, stripShirt, stripPants)
+	if clearBodyColors then
+		local bodyColors = model:FindFirstChildOfClass("BodyColors")
+		if bodyColors ~= nil then
+			bodyColors:Destroy()
+		end
 	end
 
 	local parts: { BasePart } = {}
 	for _, descendant in model:GetDescendants() do
-		if descendant:IsA("BasePart") then
+		if descendant:IsA("BasePart") and isSurfaceTarget(descendant, partNames) then
 			table.insert(parts, descendant)
 		end
 	end
@@ -1752,7 +1824,7 @@ local function applyMeshSurface(model: Model, material: Enum.Material?, color: C
 		paintBasePart(part, material, color)
 	end
 
-	if material ~= nil then
+	if material ~= nil and (partNames == nil or partNames.head == true) then
 		local heads: { BasePart } = {}
 		for _, descendant in model:GetDescendants() do
 			if descendant:IsA("MeshPart") and descendant.Name == "Head" then
@@ -1764,7 +1836,7 @@ local function applyMeshSurface(model: Model, material: Enum.Material?, color: C
 		end
 	end
 
-	watchLateSurfaces(model, material, color)
+	watchLateSurfaces(model, material, color, partNames, stripShirt, stripPants, clearBodyColors)
 end
 
 function UnitModelBuilder.applyMeshSurface(model: Model, material: Enum.Material?, color: Color3?)
@@ -1772,13 +1844,14 @@ function UnitModelBuilder.applyMeshSurface(model: Model, material: Enum.Material
 end
 
 local function applySheetMaterial(model: Model, unitId: number)
-	local unitStats = UnitData.getUnit(unitId)
-	-- 빈 칸이면 TextureID, SurfaceAppearance, Material, Color 를 그대로 둡니다.
-	if unitStats == nil or unitStats.Material == nil then
+	local modelStats = UnitModelData.getModel(unitId)
+	-- Material 이 없거나 대상 부위가 없으면 TextureID, SurfaceAppearance, Material, Color 를 그대로 둡니다.
+	if modelStats == nil or modelStats.Material == nil or modelStats.MaterialMesh == nil then
 		return
 	end
 
-	applyMeshSurface(model, unitStats.Material, unitStats.MaterialColor)
+	local partNames = if modelStats.MaterialMesh.All then nil else modelStats.MaterialMesh.Parts
+	applyMeshSurface(model, modelStats.Material, modelStats.MaterialColor, partNames)
 end
 
 function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: PresentOptions?)

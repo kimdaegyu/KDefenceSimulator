@@ -474,15 +474,46 @@ local function collectHostileInRadius(
 end
 
 local splashBuffer: { UnitManager.SpawnedUnit } = {}
+local meleeImpactSerial = 0
+
+local function playMeleeHitImpact(attacker: UnitManager.SpawnedUnit, target: UnitManager.SpawnedUnit, scale: number)
+	meleeImpactSerial += 1
+	local instanceId = `melee_{meleeImpactSerial}`
+	print(`[HitImpact] unit={attacker.UnitType} attacker={attacker.Id} target={target.Id} element={attacker.ElementType} scale={scale} id={instanceId}`)
+	CombatService.playCombatVFX({
+		Action = "Impact",
+		InstanceId = instanceId,
+		Position = target.Position,
+		ElementType = attacker.ElementType,
+		TargetId = target.Id,
+		Scale = scale,
+	})
+end
 
 local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitData.UnitStats, primaryTarget: UnitManager.SpawnedUnit)
 	if attacker.TeamType == nil then
 		return
 	end
 
-	if stats.DamageType == Enums.DamageType.Multi then
-		collectHostileInRadius(attacker.Position, stats.Range, attacker.TeamType, stats.AttackType, splashBuffer)
-		CombatService.playCombatVFX({ Action = "Area", Position = attacker.Position, Radius = stats.Range, ElementType = stats.ElementType })
+	local modelStats = UnitModelData.getModel(attacker.UnitType)
+	local impactScale = if modelStats ~= nil then modelStats.HitImpact else nil
+	local showImpact = impactScale ~= nil and impactScale > 0
+
+	local splashCenter = if stats.DamageType == Enums.DamageType.TargetMulti then primaryTarget.Position else attacker.Position
+	local splashRadius = if stats.DamageType == Enums.DamageType.TargetMulti then stats.ProjectileDamageRange else stats.Range
+	if stats.DamageType == Enums.DamageType.Multi or stats.DamageType == Enums.DamageType.TargetMulti then
+		collectHostileInRadius(splashCenter, splashRadius, attacker.TeamType, stats.AttackType, splashBuffer)
+		local effectPosition = splashCenter
+		if stats.DamageType == Enums.DamageType.TargetMulti and primaryTarget.Model ~= nil then
+			effectPosition = primaryTarget.Model:GetPivot().Position
+		end
+		CombatService.playCombatVFX({
+			Action = "Area",
+			Position = effectPosition,
+			Radius = splashRadius,
+			ElementType = stats.ElementType,
+			TargetId = if stats.DamageType == Enums.DamageType.TargetMulti then primaryTarget.Id else nil,
+		})
 		for _, victim in splashBuffer do
 			dealDamageToUnit({
 				Target = victim,
@@ -496,6 +527,9 @@ local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitDa
 				Facing = attacker.FacingDirection,
 				AttackerTeam = attacker.TeamType,
 			})
+			if showImpact and impactScale ~= nil then
+				playMeleeHitImpact(attacker, victim, impactScale)
+			end
 		end
 	else
 		dealDamageToUnit({
@@ -510,6 +544,9 @@ local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitDa
 			Facing = attacker.FacingDirection,
 			AttackerTeam = attacker.TeamType,
 		})
+		if showImpact and impactScale ~= nil then
+			playMeleeHitImpact(attacker, primaryTarget, impactScale)
+		end
 	end
 end
 
@@ -528,7 +565,8 @@ end
 function CombatService.applyProjectileImpact(impact: ProjectileService.ImpactContext)
 	if impact.DamageType == Enums.DamageType.Multi then
 		CombatService.playCombatVFX({ Action = "Impact", InstanceId = impact.InstanceId,
-			Position = impact.Position, ElementType = impact.VisualElementType })
+			Position = impact.Position, ElementType = impact.VisualElementType,
+			TargetId = if impact.ImpactMode == ProjectileEnums.ImpactMode.Target then impact.TargetId else nil })
 		CombatService.playCombatVFX({ Action = "Area", Position = impact.Position,
 			Radius = impact.SplashRange, ElementType = impact.VisualElementType })
 		collectHostileInRadius(
@@ -566,7 +604,8 @@ function CombatService.applyProjectileImpact(impact: ProjectileService.ImpactCon
 	end
 
 	CombatService.playCombatVFX({ Action = "Impact", InstanceId = impact.InstanceId,
-		Position = impact.Position, ElementType = impact.VisualElementType })
+		Position = impact.Position, ElementType = impact.VisualElementType,
+		TargetId = if impact.ImpactMode == ProjectileEnums.ImpactMode.Target then impact.TargetId else nil })
 	dealDamageToUnit({
 		Target = target,
 		Amount = impact.Damage,
@@ -607,9 +646,11 @@ local function stepAttack(
 
 	attacker.AttackElapsed += deltaTime
 
-	local animDuration = UnitData.getAttackAnimDuration(attacker.FireRate, attacker.AttackIdleTime)
 	local cycleDuration = UnitData.getAttackCycleDuration(attacker.FireRate)
+	local idleTime = UnitData.scaleAttackIdleTime(attacker.BaseFireRate, attacker.FireRate, attacker.AttackIdleTime)
+	local animDuration = UnitData.getAttackAnimDuration(attacker.FireRate, idleTime)
 	local modelStats = UnitModelData.getModel(attacker.UnitType)
+	-- HitTime 은 공격 애니 재생 길이의 비율입니다. 0.5면 애니의 중간에서 데미지가 들어갑니다.
 	local hitTime = if modelStats ~= nil then modelStats.HitTime else 0
 	local damageAt = animDuration * hitTime
 	if stats.RangeType == Enums.RangeType.Ranged and stats.ProjectileFireDelay > 0 then

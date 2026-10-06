@@ -12,10 +12,12 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
+local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
 local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
+local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local ElementService = require(Services:WaitForChild("ElementService"))
@@ -437,13 +439,28 @@ local function tryPowerUpAura(player: Player): boolean
 	local reqShard = powerStats.ReqShard
 	local powerUpGold = powerStats.PowerUpGold
 
+	local poweredUp = false
 	local updated = PlayerDataService.update(player, function(draft)
-		draft.Items.AuraShard -= reqShard
-		draft.Items.Gold -= powerUpGold
+		local spentShard = false
+		if reqShard > 0 then
+			if not RewardGrantUtil.MinusItem(draft, Constants.ItemId.AuraShard, reqShard) then
+				return
+			end
+			spentShard = true
+		end
+
+		if powerUpGold > 0 and not RewardGrantUtil.MinusItem(draft, Constants.ItemId.Gold, powerUpGold) then
+			if spentShard then
+				RewardGrantUtil.AddItem(draft, Constants.ItemId.AuraShard, reqShard)
+			end
+			return
+		end
+
 		draft.Account.AuraPower += 1
+		poweredUp = true
 	end)
 
-	if updated == nil then
+	if updated == nil or not poweredUp then
 		return false
 	end
 

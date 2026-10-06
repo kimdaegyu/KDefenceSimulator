@@ -5,6 +5,7 @@
 ]]
 
 local CsvParser = require(script.Parent:WaitForChild("CsvParser"))
+local Constants = require(script.Parent:WaitForChild("Constants"))
 local Enums = require(script.Parent:WaitForChild("Enums"))
 local ProjectileEnums = require(script.Parent:WaitForChild("ProjectileEnums"))
 
@@ -212,6 +213,22 @@ local function parseHitTime(value: string, rowId: string): number
 	return hitTime
 end
 
+-- 빈 칸은 임팩트 없음. 양수는 근거리 타격 임팩트 크기 배율입니다.
+local function parseHitImpact(value: string?, rowId: string): number?
+	if value == nil then
+		return nil
+	end
+	local normalized = trimField(value)
+	if normalized == "" then
+		return nil
+	end
+	local scale = parseNumber(normalized, "HitImpact", rowId)
+	if scale ~= scale or scale < 0 or scale == math.huge then
+		error(`[DataLoader] Invalid HitImpact in row '{rowId}': {value} (expected an empty cell or a number >= 0)`)
+	end
+	return scale
+end
+
 local function parseAnimWalkSpeed(value: string, rowId: string): number
 	local walkSpeed = parseNumber(value, "Anim_Walk_Speed", rowId)
 	if walkSpeed <= 0 then
@@ -230,10 +247,10 @@ local function parseAttackIdleTime(value: string, rowId: string): number
 	return idleTime
 end
 
-local function parseDamageType(value: string, rowId: string): string
-	local damageType: any = Enums.parseDamageType(value)
-	if damageType ~= "Single" and damageType ~= "Multi" then
-		error(`[DataLoader] Invalid DamageType in row '{rowId}': {value} (expected Single | Multi)`)
+local function parseDamageType(value: string, rowId: string): Enums.DamageType
+	local damageType = Enums.parseDamageType(value)
+	if damageType == nil then
+		error(`[DataLoader] Invalid DamageType in row '{rowId}': {value} (expected Single | Multi | TargetMulti)`)
 	end
 
 	return damageType
@@ -248,7 +265,7 @@ local function parseAreaType(value: string, rowId: string): Enums.AreaType
 end
 
 local function parseRewardType(value: string, rowId: string): Enums.RewardType
-	return requireParsedEnum(Enums.parseRewardType(value), `[DataLoader] Invalid RewardType in row '{rowId}': {value} (expected Gold | Unit | AuraPower)`) :: Enums.RewardType
+	return requireParsedEnum(Enums.parseRewardType(value), `[DataLoader] Invalid RewardType in row '{rowId}': {value} (expected Item | Unit)`) :: Enums.RewardType
 end
 
 local function parseUnitAcquisitionType(value: string, rowId: string): Enums.UnitAcquisitionType
@@ -268,6 +285,12 @@ local function parseProjectileDamageRange(
 	if damageType == Enums.DamageType.Single and projectileDamageRange ~= 0 then
 		error(
 			`[DataLoader] ProjectileDamageRange must be 0 when DamageType is Single in row '{rowId}' (got {value})`
+		)
+	end
+
+	if damageType == Enums.DamageType.TargetMulti and projectileDamageRange <= 0 then
+		error(
+			`[DataLoader] ProjectileDamageRange must be > 0 when DamageType is TargetMulti in row '{rowId}' (got {value})`
 		)
 	end
 
@@ -357,7 +380,7 @@ local function parseOptionalString(value: string): string?
 	return normalizedValue
 end
 
--- UnitDataSheet.Material. 빈 칸/None 이면 모델 원본 Material 을 유지합니다.
+-- UnitModelDataSheet.Material. 빈 칸/None 이면 모델 원본 Material 을 유지합니다.
 local function parseOptionalMaterial(value: string?, rowId: string): Enum.Material?
 	local optional = parseOptionalString(if value == nil then "" else value)
 	if optional == nil then
@@ -382,7 +405,7 @@ local function parseOptionalMaterial(value: string?, rowId: string): Enum.Materi
 	return nil
 end
 
--- UnitDataSheet.MaterialColor. 빈 칸이면 색을 바꾸지 않습니다. 형식은 0~255 r;g;b 입니다.
+-- UnitModelDataSheet.MaterialColor. 빈 칸이면 색을 바꾸지 않습니다. 형식은 0~255 r;g;b 입니다.
 local function parseOptionalColor3(value: string?, rowId: string, fieldName: string): Color3?
 	local optional = parseOptionalString(if value == nil then "" else value)
 	if optional == nil then
@@ -410,6 +433,37 @@ local function parseOptionalColor3(value: string?, rowId: string, fieldName: str
 	end
 
 	return Color3.fromRGB(channels[1], channels[2], channels[3])
+end
+
+-- UnitModelDataSheet.MaterialMesh. ';' 로 여러 MeshPart 이름을 적습니다.
+-- Head 같은 R15 부위뿐 아니라 Sword 모델 안의 Sword MeshPart 도 이름으로 찾습니다. All 이면 유닛 전체입니다.
+local function parseMaterialMesh(value: string?, rowId: string): { All: boolean, Parts: { [string]: boolean } }?
+	local optional = parseOptionalString(if value == nil then "" else value)
+	if optional == nil then
+		return nil
+	end
+
+	local all = false
+	local parts: { [string]: boolean } = {}
+	for token in string.gmatch(optional, "[^;]+") do
+		local name = string.gsub(token, "^%s+", ""):gsub("%s+$", "")
+		if name ~= "" then
+			local key = string.lower(name)
+			if key == "all" then
+				all = true
+			else
+				parts[key] = true
+			end
+		end
+	end
+
+	if all then
+		return { All = true, Parts = {} }
+	end
+	if next(parts) == nil then
+		return nil
+	end
+	return { All = false, Parts = parts }
 end
 
 local function parseUnitAsset(value: string?): string
@@ -509,8 +563,6 @@ function DataLoader.loadUnitRows(): { [number]: {
 	ElementType: Enums.ElementType,
 	StatusEffectId: string?,
 	BattleRole: number,
-	Material: Enum.Material?,
-	MaterialColor: Color3?,
 	-- ServerStorage.UnitAssets 의 모델 이름. User 면 유저 캐릭터를 복사합니다.
 	UnitAsset: string,
 } }
@@ -522,6 +574,17 @@ function DataLoader.loadUnitRows(): { [number]: {
 		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
 		local rowId = tostring(id)
 		local damageType = parseDamageType(requireField(row, "DamageType", rowId), rowId)
+		local rangeType = parseRangeType(requireField(row, "RangeType", rowId), rowId)
+		if damageType == Enums.DamageType.TargetMulti and rangeType ~= Enums.RangeType.Melee then
+			error(`[DataLoader] DamageType TargetMulti requires RangeType Melee in row '{rowId}'`)
+		end
+		local attackSpeed = parseNumber(requireField(row, "AttackSpeed", rowId), "AttackSpeed", rowId)
+		local attackIdleTime = parseAttackIdleTime(requireField(row, "AttackIdleTime", rowId), rowId)
+		if attackIdleTime > attackSpeed then
+			error(
+				`[DataLoader] Invalid AttackIdleTime in row '{rowId}': {attackIdleTime} (expected <= AttackSpeed {attackSpeed})`
+			)
+		end
 
 		units[id] = {
 			NameKey = requireField(row, "NameKey", rowId),
@@ -533,12 +596,12 @@ function DataLoader.loadUnitRows(): { [number]: {
 			AggroRadius = parseNumber(requireField(row, "AggroRadius", rowId), "AggroRadius", rowId),
 			Damage = parseNumber(requireField(row, "Damage", rowId), "Damage", rowId),
 			Hp = parseNumber(requireField(row, "Hp", rowId), "Hp", rowId),
-			AttackSpeed = parseNumber(requireField(row, "AttackSpeed", rowId), "AttackSpeed", rowId),
-			AttackIdleTime = parseAttackIdleTime(requireField(row, "AttackIdleTime", rowId), rowId),
+			AttackSpeed = attackSpeed,
+			AttackIdleTime = attackIdleTime,
 			AttackType = parseAttackType(requireField(row, "AttackType", rowId), rowId),
 			MoveType = parseMoveType(requireField(row, "MoveType", rowId), rowId),
 			Speed = parseNumber(requireField(row, "Speed", rowId), "Speed", rowId),
-			RangeType = parseRangeType(requireField(row, "RangeType", rowId), rowId),
+			RangeType = rangeType,
 			DamageType = damageType,
 			ProjectileDamageRange = parseProjectileDamageRange(
 				requireField(row, "ProjectileDamageRange", rowId),
@@ -554,8 +617,6 @@ function DataLoader.loadUnitRows(): { [number]: {
 			StatusEffectId = parseOptionalString(row.StatusEffectId or ""),
 			-- 전투 역할. 빈 칸은 0.
 			BattleRole = parseNonNegativeOrZero(row.BattleRole, "BattleRole", rowId),
-			Material = parseOptionalMaterial(row.Material, rowId),
-			MaterialColor = parseOptionalColor3(row.MaterialColor, rowId, "MaterialColor"),
 			UnitAsset = parseUnitAsset(row.UnitAsset),
 		}
 	end
@@ -574,6 +635,10 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 	Anim_Walk_Speed: number,
 	Anim_Attack: number,
 	HitTime: number,
+	HitImpact: number?,
+	Material: Enum.Material?,
+	MaterialColor: Color3?,
+	MaterialMesh: { All: boolean, Parts: { [string]: boolean } }?,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.UnitModel)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -582,6 +647,17 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 	for _, row in parsedRows do
 		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
 		local rowId = tostring(id)
+		local material = parseOptionalMaterial(row.Material, rowId)
+		local materialMesh = parseMaterialMesh(row.MaterialMesh, rowId)
+		if material ~= nil and materialMesh == nil then
+			warn(
+				`[DataLoader] UnitModel row '{rowId}' has Material but MaterialMesh is empty. The unit keeps its original surface.`
+			)
+		elseif material == nil and materialMesh ~= nil then
+			warn(
+				`[DataLoader] UnitModel row '{rowId}' has MaterialMesh but Material is empty. The unit keeps its original surface.`
+			)
+		end
 
 		models[id] = {
 			ShirtID = parseOptionalAssetId(row.ShirtID, "ShirtID", rowId),
@@ -594,6 +670,10 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 			Anim_Walk_Speed = parseAnimWalkSpeed(requireField(row, "Anim_Walk_Speed", rowId), rowId),
 			Anim_Attack = parseAssetId(requireField(row, "Anim_Attack", rowId), "Anim_Attack", rowId),
 			HitTime = parseHitTime(requireField(row, "HitTime", rowId), rowId),
+			HitImpact = parseHitImpact(row.HitImpact, rowId),
+			Material = material,
+			MaterialColor = parseOptionalColor3(row.MaterialColor, rowId, "MaterialColor"),
+			MaterialMesh = materialMesh,
 		}
 	end
 
@@ -997,6 +1077,7 @@ end
 
 function DataLoader.loadRewardRows(): { [number]: {
 	RewardType: Enums.RewardType,
+	RewardId: number,
 	RewardValue: number,
 	desc: string,
 } }
@@ -1007,9 +1088,21 @@ function DataLoader.loadRewardRows(): { [number]: {
 	for _, row in parsedRows do
 		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
 		local rowId = tostring(id)
+		local rewardType = parseRewardType(requireField(row, "RewardType", rowId), rowId)
+		local rewardId = parseId(requireField(row, "RewardId", rowId), "RewardId", rowId)
+		if rewardId < 0 then
+			error(`[DataLoader] Invalid RewardId in row '{rowId}': {rewardId} (expected >= 0)`)
+		end
+		if rewardType == Enums.RewardType.Item and not Constants.isStoredItemId(rewardId) then
+			error(
+				`[DataLoader] Invalid RewardId in row '{rowId}': {rewardId} `
+					.. "(Item rewards must use a PlayerData.Items ItemDataSheet.Id)"
+			)
+		end
 
 		rewards[id] = {
-			RewardType = parseRewardType(requireField(row, "RewardType", rowId), rowId),
+			RewardType = rewardType,
+			RewardId = rewardId,
 			RewardValue = parseNumber(requireField(row, "RewardValue", rowId), "RewardValue", rowId),
 			desc = row.desc or "",
 		}

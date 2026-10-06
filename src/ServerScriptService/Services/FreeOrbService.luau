@@ -10,7 +10,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Util = Shared:WaitForChild("Util")
+local Constants = require(Shared:WaitForChild("Constants"))
 local Orb = require(Shared:WaitForChild("Orb"))
+local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -69,7 +72,7 @@ function FreeOrbService.trySpendForStage(player: Player, areaId: number, stage: 
 	local reqOrb = Orb.getReqOrb(areaId, stage)
 	local spent = false
 	local updated = PlayerDataService.update(player, function(data)
-		spent = Orb.trySpend(data, reqOrb)
+		spent = RewardGrantUtil.MinusItem(data, Constants.ItemId.Orb, reqOrb)
 	end)
 
 	if updated == nil then

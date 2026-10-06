@@ -287,6 +287,9 @@ local function dedupeIds(ids: { number }): { number }
 end
 
 function SmartSummonPolicy.areaRadius(unit: UnitRecord): number
+	if unit.DamageType == "TargetMulti" then
+		return unit.ProjectileDamageRange
+	end
 	if unit.DamageType ~= "Multi" then
 		return 0
 	end
@@ -405,7 +408,7 @@ local function profileFromUnit(unit: UnitRecord, hpPercentile: number, hpPerEner
 	if count >= 2 then
 		tags.Swarm = true
 	end
-	if unit.DamageType == "Multi" then
+	if unit.DamageType == "Multi" or unit.DamageType == "TargetMulti" then
 		if unit.AttackType == "Tower" then
 			tags.AreaSiege = true
 		elseif unit.AttackType ~= "Tower" then

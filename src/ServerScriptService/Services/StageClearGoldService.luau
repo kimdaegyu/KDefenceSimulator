@@ -10,6 +10,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
+local Constants = require(Shared:WaitForChild("Constants"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 
@@ -39,8 +40,9 @@ function StageClearGoldService.grantAfterStageClear(player: Player, areaId: numb
 	local goldGranted = 0
 
 	local updated = PlayerDataService.update(player, function(data)
-		goldGranted = rewardGold
-		RewardGrantUtil.grantGold(data, goldGranted)
+		if RewardGrantUtil.AddItem(data, Constants.ItemId.Gold, rewardGold) then
+			goldGranted = rewardGold
+		end
 	end)
 
 	if updated == nil then

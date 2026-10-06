@@ -12,12 +12,12 @@ export type UnitState = "Idle" | "Moving" | "Attacking" | "Dead" | "Stunned"
 export type BaseTowerType = "MainTower" | "Unit" | "NormalTower"
 export type SummonPositionType = "RedPosition" | "BluePosition"
 export type RangeType = "Melee" | "Ranged"
-export type DamageType = "Single" | "Multi"
+export type DamageType = "Single" | "Multi" | "TargetMulti"
 export type Grade = "Common" | "Rare" | "Epic" | "Legendary" | "Champion"
 export type MatchPhase = "Preparation" | "Playing" | "Ended"
 export type AreaType = "Normal" | "Event"
 export type UnitAcquisitionType = "Default" | "StageReward" | "GoldPurchase" | "RobuxPurchase" | "Gacha"
-export type RewardType = "Gold" | "Unit" | "AuraPower"
+export type RewardType = "Item" | "Unit"
 export type AuraType = "AttackBonus" | "AttackSpeedBonus" | "DamageReduction" | "HealthRegen"
 export type ElementType = "None" | "Fire" | "Water" | "Lightning" | "Nature" | "Earth" | "Light" | "Dark"
 export type VFXQuality = "Low" | "Medium" | "High"
@@ -74,10 +74,11 @@ Enums.RangeType = {
 	Ranged = "Ranged" :: RangeType, -- 원거리
 }
 
--- 데미지 타입: 단일 / 광역
+-- 데미지 타입: 단일 / 공격자 중심 광역 / 피격 대상 중심 광역
 Enums.DamageType = {
 	Single = "Single" :: DamageType, -- 단일 데미지
-	Multi = "Multi" :: DamageType, -- 광역 데미지
+	Multi = "Multi" :: DamageType, -- 공격자 중심 광역 데미지
+	TargetMulti = "TargetMulti" :: DamageType, -- 피격 대상 중심 광역. RangeType=Melee 만 설정
 }
 
 -- 매치 진행 단계: 준비(3분 타이머 시작 전) → 진행 → 종료
@@ -113,9 +114,8 @@ Enums.UnitAcquisitionType = {
 
 -- 보상 타입
 Enums.RewardType = {
-	Gold = "Gold" :: RewardType, -- 골드
-	Unit = "Unit" :: RewardType, -- 유닛
-	AuraPower = "AuraPower" :: RewardType, -- 오오라 파워
+	Item = "Item" :: RewardType, -- 아이템. RewardId = ItemDataSheet.Id, RewardValue = 수량
+	Unit = "Unit" :: RewardType, -- 유닛. RewardValue = UnitDataSheet.Id
 }
 
 -- 오오라 타입
@@ -208,6 +208,7 @@ local VALID_RANGE_TYPES: { [string]: RangeType } = {
 local VALID_DAMAGE_TYPES: { [string]: DamageType } = {
 	Single = "Single",
 	Multi = "Multi",
+	TargetMulti = "TargetMulti",
 }
 
 local VALID_GRADES: { [string]: Grade } = {
@@ -232,9 +233,8 @@ local VALID_UNIT_ACQUISITION_TYPES: { [string]: UnitAcquisitionType } = {
 }
 
 local VALID_REWARD_TYPES: { [string]: RewardType } = {
-	Gold = "Gold",
+	Item = "Item",
 	Unit = "Unit",
-	AuraPower = "AuraPower",
 }
 
 local VALID_AURA_TYPES: { [string]: AuraType } = {

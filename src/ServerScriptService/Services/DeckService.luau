@@ -11,8 +11,10 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
+local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local UnitLevelData = require(Data:WaitForChild("UnitLevelData"))
 local GradeData = require(Data:WaitForChild("GradeData"))
@@ -144,24 +146,24 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 			return false
 		end
 
+		local purchased = false
 		local updated = PlayerDataService.update(player, function(draft)
 			if draft.Units[unitKey] ~= nil then
 				return
 			end
 
-			if draft.Items.Gold < price then
+			if price > 0 and not RewardGrantUtil.MinusItem(draft, Constants.ItemId.Gold, price) then
 				return
 			end
-
-			draft.Items.Gold -= price
 			draft.Units[unitKey] = {
 				Level = DEFAULT_UNIT_RECORD.Level,
 				TotalFragments = DEFAULT_UNIT_RECORD.TotalFragments,
 				RemainingFragments = DEFAULT_UNIT_RECORD.RemainingFragments,
 			}
+			purchased = true
 		end)
 
-		return updated ~= nil
+		return updated ~= nil and purchased
 	end
 
 	local maxLevel = getUnitMaxLevel(unitStats)
@@ -180,6 +182,7 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 		return false
 	end
 
+	local leveledUp = false
 	local updated = PlayerDataService.update(player, function(draft)
 		local record = draft.Units[unitKey]
 		if record == nil or record.Level >= maxLevel then
@@ -192,16 +195,24 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 		end
 
 		local cost = math.max(math.floor(levelRow.ReqGold), 0)
-		if draft.Items.Gold < cost then
+		if cost > 0 and not RewardGrantUtil.MinusItem(draft, Constants.ItemId.Gold, cost) then
 			return
 		end
 
-		draft.Items.Gold -= cost
 		record.Level += 1
-		draft.Items.AuraShard += math.max(math.floor(levelRow.GetAuraShard), 0)
+		local auraShard = math.max(math.floor(levelRow.GetAuraShard), 0)
+		if auraShard > 0 and not RewardGrantUtil.AddItem(draft, Constants.ItemId.AuraShard, auraShard) then
+			record.Level -= 1
+			if cost > 0 then
+				RewardGrantUtil.AddItem(draft, Constants.ItemId.Gold, cost)
+			end
+			return
+		end
+
+		leveledUp = true
 	end)
 
-	return updated ~= nil
+	return updated ~= nil and leveledUp
 end
 
 local function tryAssignDeckUnit(player: Player, unitIdValue: unknown, slotIndexValue: unknown): boolean
