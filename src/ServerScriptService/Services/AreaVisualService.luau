@@ -240,6 +240,17 @@ local function getAssetFolder(name: string): Folder?
 	return folder
 end
 
+local function getTowerFolder(areaFolder: Folder, areaId: number): Folder?
+	local name = `{AREA_FOLDER_PREFIX}{areaId}{TOWER_FOLDER_SUFFIX}`
+	local folder = areaFolder:FindFirstChild(name)
+	if folder ~= nil and folder:IsA("Folder") then
+		return folder
+	end
+
+	warn(`[AreaVisualService] ServerStorage.{AREA_ASSETS_ROOT_NAME}.{areaFolder.Name}.{name} 폴더가 없습니다.`)
+	return nil
+end
+
 local function getOrCreatePlacedFolder(map: Instance): Folder
 	local existing = map:FindFirstChild(PLACED_FOLDER_NAME)
 	if existing ~= nil and existing:IsA("Folder") then
@@ -311,8 +322,11 @@ function AreaVisualService.apply(areaId: number)
 	end
 
 	local areaFolder = getAssetFolder(`{AREA_FOLDER_PREFIX}{areaId}`)
-	local towerFolder = getAssetFolder(`{AREA_FOLDER_PREFIX}{areaId}{TOWER_FOLDER_SUFFIX}`)
-	if areaFolder == nil or towerFolder == nil then
+	if areaFolder == nil then
+		return
+	end
+	local towerFolder = getTowerFolder(areaFolder, areaId)
+	if towerFolder == nil then
 		return
 	end
 	local towerTemplate = towerFolder:FindFirstChild(TOWER_MODEL_NAME)
@@ -326,6 +340,11 @@ function AreaVisualService.apply(areaId: number)
 	local areaClone = areaFolder:Clone()
 	areaClone.Name = `Area{areaId}`
 	areaClone.Parent = parent
+	-- Area{N}Tower 는 진영 마커에 따로 복제합니다. 지역 배치에 포함되면 원점에 한 번 더 놓입니다.
+	local clonedTowerFolder = areaClone:FindFirstChild(towerFolder.Name)
+	if clonedTowerFolder ~= nil then
+		clonedTowerFolder:Destroy()
+	end
 	-- Area{N} 는 Folder 이므로 자체적으로 PivotTo 할 수 없습니다. 최상위 오브젝트들의
 	-- 에셋 원점 기준 변환을 MapOrigin 에 합성해, 폴더 전체를 한 덩어리처럼 배치합니다.
 	placeFolderContentsAtOrigin(areaClone, mapOrigin.CFrame)

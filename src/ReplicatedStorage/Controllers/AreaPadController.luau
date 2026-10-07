@@ -1,12 +1,12 @@
 --!strict
 --[[
 	AreaPadController (Client)
-	역할: Workspace.Stages.Stage_*.Base 위에 2초간 서 있으면
-	      해당 Base.Value(AreaDataSheet.Id) 로 AreaEntryGui 를 엽니다.
+	역할: Workspace.Areas.Area*.AreaBase (또는 Stage_*.Base) 위에 2초간 서 있으면
+	      해당 AreaBase.Value(AreaDataSheet.Id) 로 AreaEntryGui 를 엽니다.
 	      서 있는 동안 세로 캡슐 게이지가 아래에서 위로 녹색으로 채워지고,
 	      GUI 가 열리거나 발판에서 내려오면 게이지가 사라지며 시간이 리셋됩니다.
-	      AreaEntryGui 가 열린 뒤 해당 Base 와 충돌이 끝나면 GUI 를 닫습니다.
-	      Stage_* 폴더는 이후 스테이지가 추가되어도 ChildAdded 로 자동 바인딩합니다.
+	      AreaEntryGui 가 열린 뒤 해당 발판과 충돌이 끝나면 GUI 를 닫습니다.
+	      Area* / Stage_* 폴더는 이후 추가되어도 ChildAdded 로 자동 바인딩합니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -21,9 +21,12 @@ local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local AreaEntryUIController = require(Controllers:WaitForChild("AreaEntryUIController"))
 
-local STAGES_FOLDER_NAME = "Stages"
-local STAGE_FOLDER_PREFIX = "Stage_"
-local BASE_NAME = "Base"
+local AREAS_FOLDER_NAME = "Areas"
+local STAGE_FOLDER_PREFIXES = { "Area", "Stage_" }
+local BASE_NAMES: { [string]: boolean } = {
+	AreaBase = true,
+	Base = true,
+}
 local VALUE_NAME = "Value"
 local GAUGE_NAME = "StagePadStandGauge"
 local STAND_SECONDS = 2
@@ -135,7 +138,18 @@ local function resolveBasePart(base: Instance): BasePart?
 end
 
 local function isStageFolder(instance: Instance): boolean
-	return string.sub(instance.Name, 1, #STAGE_FOLDER_PREFIX) == STAGE_FOLDER_PREFIX
+	local name = instance.Name
+	for _, prefix in STAGE_FOLDER_PREFIXES do
+		if string.sub(name, 1, #prefix) == prefix then
+			return true
+		end
+	end
+
+	return false
+end
+
+local function isBaseName(name: string): boolean
+	return BASE_NAMES[name] == true
 end
 
 local function destroyStandGauge()
@@ -261,7 +275,7 @@ end
 local function bindPad(stageFolder: Instance, baseInstance: Instance)
 	local basePart = resolveBasePart(baseInstance)
 	if basePart == nil then
-		warn(`[AreaPadController] {stageFolder.Name}.{BASE_NAME} 에서 발판 Part 를 찾지 못했습니다.`)
+		warn(`[AreaPadController] {stageFolder.Name}.{baseInstance.Name} 에서 발판 Part 를 찾지 못했습니다.`)
 		return
 	end
 
@@ -278,7 +292,7 @@ local function bindPad(stageFolder: Instance, baseInstance: Instance)
 				end
 			end)
 		)
-		warn(`[AreaPadController] {stageFolder.Name}.{BASE_NAME}.{VALUE_NAME} AreaDataSheet.Id 를 읽지 못했습니다.`)
+		warn(`[AreaPadController] {stageFolder.Name}.{baseInstance.Name}.{VALUE_NAME} AreaDataSheet.Id 를 읽지 못했습니다.`)
 		return
 	end
 
@@ -326,16 +340,15 @@ local function bindStageFolder(stageFolder: Instance)
 	disconnectFolder(stageFolder)
 
 	local function tryBindBase(child: Instance)
-		if child.Name ~= BASE_NAME then
+		if not isBaseName(child.Name) then
 			return
 		end
 
 		bindPad(stageFolder, child)
 	end
 
-	local existingBase = stageFolder:FindFirstChild(BASE_NAME)
-	if existingBase ~= nil then
-		tryBindBase(existingBase)
+	for _, child in stageFolder:GetChildren() do
+		tryBindBase(child)
 	end
 
 	trackConnection(stageFolder, stageFolder.ChildAdded:Connect(tryBindBase))
@@ -349,12 +362,12 @@ local function bindStageFolder(stageFolder: Instance)
 	)
 end
 
-local function bindStagesFolder(stagesFolder: Instance)
-	for _, child in stagesFolder:GetChildren() do
+local function bindAreasFolder(areasFolder: Instance)
+	for _, child in areasFolder:GetChildren() do
 		bindStageFolder(child)
 	end
 
-	stagesFolder.ChildAdded:Connect(bindStageFolder)
+	areasFolder.ChildAdded:Connect(bindStageFolder)
 end
 
 local function getLocalCharacter(): Model?
@@ -388,7 +401,7 @@ local function isCharacterOnBase(character: Model, base: BasePart): boolean
 		if result.Instance == base or result.Instance:IsDescendantOf(base) then
 			return true
 		end
-		if result.Instance.Name == BASE_NAME and result.Instance.Parent == base.Parent then
+		if isBaseName(result.Instance.Name) and result.Instance.Parent == base.Parent then
 			return true
 		end
 	end
@@ -509,20 +522,20 @@ function AreaPadController.init()
 	isInitialized = true
 
 	task.spawn(function()
-		local stagesFolder = Workspace:FindFirstChild(STAGES_FOLDER_NAME)
-		if stagesFolder == nil then
-			stagesFolder = Workspace:WaitForChild(STAGES_FOLDER_NAME, STAGES_WAIT_SECONDS)
+		local areasFolder = Workspace:FindFirstChild(AREAS_FOLDER_NAME)
+		if areasFolder == nil then
+			areasFolder = Workspace:WaitForChild(AREAS_FOLDER_NAME, STAGES_WAIT_SECONDS)
 		end
 
-		if stagesFolder == nil then
-			warn("[AreaPadController] Workspace.Stages 를 찾지 못했습니다. 이후 추가되면 자동으로 연결합니다.")
+		if areasFolder == nil then
+			warn("[AreaPadController] Workspace.Areas 를 찾지 못했습니다. 이후 추가되면 자동으로 연결합니다.")
 			Workspace.ChildAdded:Connect(function(child: Instance)
-				if child.Name == STAGES_FOLDER_NAME then
-					bindStagesFolder(child)
+				if child.Name == AREAS_FOLDER_NAME then
+					bindAreasFolder(child)
 				end
 			end)
 		else
-			bindStagesFolder(stagesFolder)
+			bindAreasFolder(areasFolder)
 		end
 
 		startPolling()

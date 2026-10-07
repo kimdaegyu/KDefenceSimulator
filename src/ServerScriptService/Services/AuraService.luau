@@ -20,7 +20,6 @@ local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
-local ElementService = require(Services:WaitForChild("ElementService"))
 local AuraAttributeService = require(Services:WaitForChild("AuraAttributeService"))
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 
@@ -51,7 +50,31 @@ type UnitManagerModule = {
 	syncModelHealth: (AuraBuffUnit) -> (),
 }
 
+type ElementStatModule = {
+	getStatMultipliers: (unitId: number) -> (number, number, number),
+}
+
 local unitManager: UnitManagerModule? = nil
+local elementService: ElementStatModule? = nil
+
+local function getElementService(): ElementStatModule?
+	if elementService ~= nil then
+		return elementService
+	end
+
+	-- Lobby 에는 Managers 가 없습니다. 여기서 require 하면 ElementService 가 그 폴더를 계속 기다립니다.
+	if ServerScriptService:FindFirstChild("Managers") == nil then
+		return nil
+	end
+
+	local moduleScript = Services:FindFirstChild("ElementService")
+	if moduleScript == nil or not moduleScript:IsA("ModuleScript") then
+		return nil
+	end
+
+	elementService = require(moduleScript) :: ElementStatModule
+	return elementService
+end
 
 local function getUnitManager(): UnitManagerModule?
 	if unitManager ~= nil then
@@ -285,7 +308,13 @@ local function applyBestAuras(
 		regenFractionByUnitId[unit.Id] = nil
 	end
 
-	local damageMultiplier, attackPeriodMultiplier, moveSpeedMultiplier = ElementService.getStatMultipliers(unit.Id)
+	local damageMultiplier = 1
+	local attackPeriodMultiplier = 1
+	local moveSpeedMultiplier = 1
+	local elementModule = getElementService()
+	if elementModule ~= nil then
+		damageMultiplier, attackPeriodMultiplier, moveSpeedMultiplier = elementModule.getStatMultipliers(unit.Id)
+	end
 	damage *= damageMultiplier
 	fireRate *= attackPeriodMultiplier
 	local moveSpeed = unit.BaseMoveSpeed * moveSpeedMultiplier
