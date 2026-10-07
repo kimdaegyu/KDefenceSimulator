@@ -228,15 +228,19 @@ local function resolveLiveGoal(visual: ActiveVisual): Vector3
 		return visual.Goal
 	end
 
+	local upperTorso = model:FindFirstChild("UpperTorso", true)
+	if upperTorso ~= nil and upperTorso:IsA("BasePart") then
+		return upperTorso.Position
+	end
+	local torso = model:FindFirstChild("Torso", true)
+	if torso ~= nil and torso:IsA("BasePart") then
+		return torso.Position
+	end
 	local attachment = model:FindFirstChild("ProjectileTarget", true)
 	if attachment ~= nil and attachment:IsA("Attachment") then
 		return attachment.WorldCFrame.Position
 	end
-	local upperTorso = model:FindFirstChild("UpperTorso")
-	if upperTorso ~= nil and upperTorso:IsA("BasePart") then
-		return upperTorso.Position
-	end
-	local root = model:FindFirstChild("HumanoidRootPart")
+	local root = model:FindFirstChild("HumanoidRootPart", true)
 	if root ~= nil and root:IsA("BasePart") then
 		return root.Position
 	end
@@ -273,7 +277,8 @@ local function retireVisual(index: number)
 	end
 
 	activeById[visual.InstanceId] = nil
-	local lifetime = CombatVFXUtil.stopProjectile(visual.Part)
+	-- 명중 뒤 남은 발사체 입자가 위로 떠오르지 않게 바로 지웁니다.
+	local lifetime = CombatVFXUtil.stopProjectile(visual.Part, true)
 	table.insert(fading, { Part = visual.Part, ShapeType = visual.ShapeType,
 		EndTime = Workspace:GetServerTimeNow() + lifetime })
 	local last = active[#active]

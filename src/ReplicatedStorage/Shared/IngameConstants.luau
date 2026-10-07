@@ -14,8 +14,10 @@ export type EnergyConstants = {
 export type PhaseCameraConstants = {
 	-- 해상도 비율에 따라 40(핸드폰 874x402)~60(패드 1376x1032)으로 클라이언트에서 할당합니다.
 	FieldOfView: number,
-	-- 고정 카메라 FOV 줌 폭. 0.3 이면 기본 FOV 대비 70%~130%.
+	-- 고정 카메라 FOV 확대 폭. 0.3 이면 기본 FOV 의 130%.
 	FovMaxIncreasePercent: number,
+	-- 고정 카메라 FOV 축소 폭. 0.4 이면 기본 FOV 의 60%.
+	FovMaxDecreasePercent: number,
 	CameraX: number,
 	CameraY: number,
 	FocusX: number,
@@ -85,6 +87,7 @@ local PHASE_CAMERA_FOV_PHONE = 40
 IngameConstants.PhaseCamera = {
 	FieldOfView = PHASE_CAMERA_FOV_PHONE,
 	FovMaxIncreasePercent = 0.3,
+	FovMaxDecreasePercent = 0.4,
 	CameraX = -55,
 	CameraY = 37,
 	FocusX = 0,

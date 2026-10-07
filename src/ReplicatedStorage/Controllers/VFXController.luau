@@ -16,6 +16,8 @@ local WorldVFXUtil = require(Util:WaitForChild("WorldVFXUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local CombatVFXUtil = require(Util:WaitForChild("CombatVFXUtil"))
 local UnitFlashVFX = require(Util:WaitForChild("UnitFlashVFX"))
+local ElementStatusVisualData = require(Shared:WaitForChild("Data"):WaitForChild("ElementStatusVisualData"))
+local ElementStatusVisualController = require(script.Parent:WaitForChild("ElementStatusVisualController"))
 
 local VFXController = {}
 local remoteConnection: RBXScriptConnection? = nil
@@ -38,13 +40,11 @@ local function findImpactHost(targetId: number): BasePart?
 	if model == nil then
 		return nil
 	end
-	local torso = model:FindFirstChild("UpperTorso")
-	if torso ~= nil and torso:IsA("BasePart") then
-		return torso
-	end
-	local root = model:FindFirstChild("HumanoidRootPart")
-	if root ~= nil and root:IsA("BasePart") then
-		return root
+	for _, name in { "UpperTorso", "Torso" } do
+		local torso = model:FindFirstChild(name, true)
+		if torso ~= nil and torso:IsA("BasePart") then
+			return torso
+		end
 	end
 	return nil
 end
@@ -66,6 +66,7 @@ local function syncDebuffs(model: Model, now: number)
 		if ok and typeof(decoded) == "table" then
 			for _, effect in decoded do
 				if typeof(effect) == "table" and typeof(effect.EffectInstanceId) == "string"
+					and not ElementStatusVisualData.isPersistentStatusEffect(effect.EffectInstanceId)
 					and typeof(effect.ElementType) == "string" and Enums.parseElementType(effect.ElementType) ~= nil
 					and typeof(effect.EndTime) == "number" and effect.EndTime < math.huge
 					and typeof(effect.AppliedAt) == "number" and effect.AppliedAt <= now
@@ -87,6 +88,7 @@ function VFXController.clearCombat()
 	require(script.Parent:WaitForChild("ProjectileVisualController")).clear()
 	require(script.Parent:WaitForChild("AuraEffectController")).clear()
 	require(script.Parent:WaitForChild("AuraIndicatorController")).clear()
+	ElementStatusVisualController.clear()
 	CombatVFXUtil.clear()
 end
 
@@ -171,6 +173,7 @@ local function update(dt: number)
 		for id, expiry in seenImpacts do if expiry <= now then seenImpacts[id] = nil end end
 	end
 	UnitFlashVFX.update(now)
+	ElementStatusVisualController.update(dt)
 end
 
 function VFXController.playAtPosition(effectId: string, position: Vector3, scale: number?)
@@ -215,6 +218,7 @@ end
 
 function VFXController.init()
 	if heartbeat ~= nil then return end
+	ElementStatusVisualController.start()
 	heartbeat = RunService.Heartbeat:Connect(update)
 	local remotesFolder = ReplicatedStorage:WaitForChild("CombatRemotes", 30)
 	if remotesFolder == nil then

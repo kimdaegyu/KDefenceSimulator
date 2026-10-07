@@ -252,6 +252,10 @@ local function resetPooledModelRuntime(model: Model)
 	model:SetAttribute("AuraTypes", nil)
 	model:SetAttribute("DebuffVFX", nil)
 	model:SetAttribute("ElementType", nil)
+	model:SetAttribute("ElementFireStacks", nil)
+	model:SetAttribute("ElementDarkStacks", nil)
+	model:SetAttribute("ElementWaterUntil", nil)
+	model:SetAttribute("ElementNatureUntil", nil)
 	recoilUntilClock[model] = nil
 	UnitModelBuilder.freezeUnitPhysics(model)
 

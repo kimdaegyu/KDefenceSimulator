@@ -54,10 +54,13 @@ local CONST_IDS = {
 	LightDarkDamageRate = "ElementLightDarkDamageRate",
 }
 
-local VFX_WATER = "ElementWater"
-local VFX_NATURE = "ElementNature"
 local VFX_LIGHTNING = "ElementLightning"
 local VFX_EARTH = "ElementEarth"
+local VISUAL_FLUSH_INTERVAL = 0.1
+local ATTR_FIRE = "ElementFireStacks"
+local ATTR_DARK = "ElementDarkStacks"
+local ATTR_WATER = "ElementWaterUntil"
+local ATTR_NATURE = "ElementNatureUntil"
 
 local ElementService = {}
 
@@ -69,6 +72,11 @@ local auraService: any = nil
 local healPool: { ElementRules.HealCandidate } = {}
 local healList: { ElementRules.HealCandidate } = {}
 local towerPool: { ElementRules.TowerPoint } = {}
+
+type VisualSnapshot = { Fire: number, Dark: number, WaterUntil: number, NatureUntil: number }
+local visualDirty: { [number]: boolean } = {}
+local visualPublished: { [number]: VisualSnapshot } = {}
+local lastVisualFlush = 0
 
 local function readConfig(): ElementRules.ElementConfig
 	local function must(id: string): number
@@ -122,8 +130,116 @@ local function releaseIfIdle(unitId: number, now: number)
 	states[unitId] = nil
 end
 
+local function readVisual(unitId: number, now: number): VisualSnapshot
+	local state = states[unitId]
+	local fire = 0
+	local dark = 0
+	local waterUntil = 0
+	local natureUntil = 0
+	if state ~= nil then
+		fire = #state.FireStacks
+		dark = state.DarkStack
+		local slow = state.Slow
+		if slow ~= nil and slow.Value > 0 and slow.ExpireTime > now then
+			waterUntil = slow.ExpireTime
+		end
+		local wither = state.Wither
+		if wither ~= nil and wither.Value > 0 and wither.ExpireTime > now then
+			natureUntil = wither.ExpireTime
+		end
+	end
+	return { Fire = fire, Dark = dark, WaterUntil = waterUntil, NatureUntil = natureUntil }
+end
+
+local function writeVisualAttribute(model: Model, name: string, value: number)
+	if model:GetAttribute(name) == value then
+		return
+	end
+	model:SetAttribute(name, value)
+end
+
+local function writeVisual(model: Model, snapshot: VisualSnapshot)
+	writeVisualAttribute(model, ATTR_FIRE, snapshot.Fire)
+	writeVisualAttribute(model, ATTR_DARK, snapshot.Dark)
+	writeVisualAttribute(model, ATTR_WATER, snapshot.WaterUntil)
+	writeVisualAttribute(model, ATTR_NATURE, snapshot.NatureUntil)
+end
+
+local function modelForVisual(unitId: number): Model?
+	local unit = UnitManager.getUnit(unitId)
+	if unit == nil or unit.Model == nil or unit.Health <= 0 or unit.State == Enums.UnitState.Dead then
+		return nil
+	end
+	if unit.Model:GetAttribute("InstanceId") ~= unitId then
+		return nil
+	end
+	return unit.Model
+end
+
+local function publishVisual(unitId: number, now: number, force: boolean)
+	local snapshot = readVisual(unitId, now)
+	local previous = visualPublished[unitId]
+	local unchanged = previous ~= nil
+		and previous.Fire == snapshot.Fire
+		and previous.Dark == snapshot.Dark
+		and previous.WaterUntil == snapshot.WaterUntil
+		and previous.NatureUntil == snapshot.NatureUntil
+	if unchanged and not force then
+		visualDirty[unitId] = nil
+		return
+	end
+	local model = modelForVisual(unitId)
+	if model == nil then
+		return
+	end
+	writeVisual(model, snapshot)
+	visualPublished[unitId] = snapshot
+	visualDirty[unitId] = nil
+end
+
+local function clearVisual(unitId: number)
+	visualDirty[unitId] = nil
+	visualPublished[unitId] = nil
+	local zeros = { Fire = 0, Dark = 0, WaterUntil = 0, NatureUntil = 0 }
+	local unit = UnitManager.getUnit(unitId)
+	if unit ~= nil and unit.Model ~= nil then
+		writeVisual(unit.Model, zeros)
+		return
+	end
+	local units = workspace:FindFirstChild("Units")
+	local model = if units ~= nil then units:FindFirstChild(tostring(unitId)) else nil
+	if model ~= nil and model:IsA("Model") then
+		writeVisual(model, zeros)
+	end
+end
+
+local function markVisualDirty(unitId: number)
+	visualDirty[unitId] = true
+end
+
+local function flushVisuals(now: number, forceAll: boolean)
+	if forceAll then
+		for unitId in states do
+			visualDirty[unitId] = true
+		end
+	end
+	local pending: { number } = {}
+	for unitId in visualDirty do
+		table.insert(pending, unitId)
+	end
+	for _, unitId in pending do
+		local unit = UnitManager.getUnit(unitId)
+		if unit == nil or unit.Health <= 0 or unit.State == Enums.UnitState.Dead then
+			clearVisual(unitId)
+		else
+			publishVisual(unitId, now, false)
+		end
+	end
+end
+
 function ElementService.clearUnit(unitId: number)
 	states[unitId] = nil
+	clearVisual(unitId)
 end
 
 function ElementService.clearAll()
@@ -134,8 +250,12 @@ function ElementService.clearAll()
 				UnitManager.setState(unit, Enums.UnitState.Idle)
 			end
 		end
+		clearVisual(unitId)
 	end
 	table.clear(states)
+	table.clear(visualDirty)
+	table.clear(visualPublished)
+	lastVisualFlush = 0
 end
 
 function ElementService.init()
@@ -303,6 +423,7 @@ local function grantDarkStacks(targetState: ElementRules.StatusState)
 		if updated ~= darkState.DarkStack then
 			darkState.DarkStack = updated
 			requestStatRefresh(source)
+			markVisualDirty(source.Id)
 		end
 	end
 end
@@ -342,12 +463,10 @@ function ElementService.handleDamageResolved(event: DamageEvent)
 	end
 
 	if event.TargetAlive then
-		if result.SlowApplied then
-			showTimedVFX(target.Id, VFX_WATER, event.AttackerId, Enums.ElementTypes.Water, result.SlowDuration)
-			requestStatRefresh(target)
+		if result.FireStacked or result.SlowApplied or result.WitherApplied then
+			markVisualDirty(target.Id)
 		end
-		if result.WitherApplied then
-			showTimedVFX(target.Id, VFX_NATURE, event.AttackerId, Enums.ElementTypes.Nature, result.WitherDuration)
+		if result.SlowApplied or result.WitherApplied then
 			requestStatRefresh(target)
 		end
 		if result.HardCC == "Stun" then
@@ -374,6 +493,7 @@ function ElementService.step(deltaTime: number)
 		local unit = UnitManager.getUnit(unitId)
 		if state == nil or unit == nil then
 			states[unitId] = nil
+			clearVisual(unitId)
 			continue
 		end
 
@@ -393,12 +513,10 @@ function ElementService.step(deltaTime: number)
 			StatusEffectService.remove(unit.Id, VFX_LIGHTNING)
 			StatusEffectService.remove(unit.Id, VFX_EARTH)
 		end
-		if stepped.SlowExpired then
-			StatusEffectService.remove(unit.Id, VFX_WATER)
-			requestStatRefresh(unit)
+		if stepped.SlowExpired or stepped.WitherExpired or #stepped.DueFire > 0 then
+			markVisualDirty(unit.Id)
 		end
-		if stepped.WitherExpired then
-			StatusEffectService.remove(unit.Id, VFX_NATURE)
+		if stepped.SlowExpired or stepped.WitherExpired then
 			requestStatRefresh(unit)
 		end
 
@@ -413,7 +531,20 @@ function ElementService.step(deltaTime: number)
 			end
 		end
 
+		local fireLeft = if states[unitId] ~= nil then #states[unitId].FireStacks else 0
+		if fireLeft == 0 then
+			local previous = visualPublished[unitId]
+			if previous ~= nil and previous.Fire > 0 then
+				publishVisual(unitId, now, true)
+			end
+		end
+
 		releaseIfIdle(unitId, now)
+	end
+
+	if now - lastVisualFlush >= VISUAL_FLUSH_INTERVAL then
+		lastVisualFlush = now
+		flushVisuals(now, false)
 	end
 end
 

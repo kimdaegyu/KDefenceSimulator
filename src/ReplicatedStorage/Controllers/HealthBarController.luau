@@ -18,6 +18,8 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local ElementStatusVisualData = require(Shared:WaitForChild("Data"):WaitForChild("ElementStatusVisualData"))
+local ElementStatusVisualUtil = require(Shared:WaitForChild("Util"):WaitForChild("ElementStatusVisualUtil"))
 
 local HealthBarController = {}
 
@@ -43,12 +45,20 @@ type BarWidgets = {
 	Releasing: boolean,
 	RebuildScheduled: boolean,
 	ModelHidden: boolean,
+	SettledCenter: Vector3?,
+	HasHead: boolean?,
+	BoundsHeight: number?,
+	UseBoundsTop: boolean?,
+	BoundsOffset: Vector3?,
+	BoundsMeasuredAt: number?,
 }
 
 local ANCHOR_FOLDER_NAME = "UnitHealthBarAnchors"
 
 local trackedModels: { [Model]: boolean } = {}
 local barWidgets: { [Model]: BarWidgets } = {}
+local statusForced: { [Model]: boolean } = {}
+local barReadyListener: ((Model) -> ())? = nil
 local revealedBars: { [Model]: boolean } = {}
 local uprightModels: { Model } = {}
 local uprightListed: { [Model]: boolean } = {}
@@ -174,6 +184,16 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 		existing:Destroy()
 	end
 
+	local hasHead = model:FindFirstChild("Head", true) ~= nil
+	local boundsHeight = 0
+	local boundsOk, _boundsCFrame, boundsSize = pcall(model.GetBoundingBox, model)
+	if boundsOk and typeof(boundsSize) == "Vector3" then
+		boundsHeight = boundsSize.Y
+	end
+	local towerProfile = ElementStatusVisualData.useTowerProfile(moveType, hasHead, boundsHeight)
+	local profile = ElementStatusVisualData.profile(towerProfile)
+	local layout = ElementStatusVisualData.widgetLayout(profile.Width - 15)
+
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = BILLBOARD_NAME
 	billboard.Adornee = adornee
@@ -181,7 +201,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	billboard.LightInfluence = 0
 	-- 전장을 멀리 보면 소환 유닛이 120스터드를 넘긴다. 그 거리에서도 게이지가 보여야 한다.
 	billboard.MaxDistance = 10000
-	billboard.Size = UDim2.fromOffset(50, 16)
+	billboard.Size = UDim2.fromOffset(layout.BillboardWidth, layout.BillboardHeight)
 	billboard.StudsOffset = Vector3.zero
 	billboard.StudsOffsetWorldSpace = Vector3.zero
 	billboard.Parent = model
@@ -198,8 +218,8 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	levelBadge.BackgroundColor3 = ColorConstants.HealthBar.Background
 	levelBadge.BackgroundTransparency = 0.45
 	levelBadge.BorderSizePixel = 0
-	levelBadge.Position = UDim2.fromOffset(0, 1)
-	levelBadge.Size = UDim2.fromOffset(15, 14)
+	levelBadge.Position = UDim2.fromOffset(layout.BadgeX, layout.BadgeY)
+	levelBadge.Size = UDim2.fromOffset(layout.BadgeW, layout.BadgeH)
 	levelBadge.Parent = container
 
 	local levelBadgeCorner = Instance.new("UICorner")
@@ -225,9 +245,9 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	barBackground.BackgroundColor3 = ColorConstants.HealthBar.Background
 	barBackground.BackgroundTransparency = 0.45
 	barBackground.BorderSizePixel = 0
-	-- LevelBadge(15px) + HP 게이지(35px) = 50px
-	barBackground.Position = UDim2.fromOffset(15, 4)
-	barBackground.Size = UDim2.new(1, -15, 0, 8)
+	-- 레벨 배지 오른쪽 HP 게이지. 폭은 상태 유무와 상관없이 고정됩니다.
+	barBackground.Position = UDim2.fromOffset(layout.BarX, layout.BarY)
+	barBackground.Size = UDim2.fromOffset(layout.BarW, layout.BarH)
 	barBackground.Parent = container
 
 	local backgroundCorner = Instance.new("UICorner")
@@ -248,6 +268,30 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 
 	local alwaysVisible = shouldAlwaysShowGauge(moveType)
 	local healthValueLabel = createHealthValueLabel(container)
+	healthValueLabel.Position = UDim2.fromOffset(layout.LabelX, layout.LabelY)
+	healthValueLabel.Size = UDim2.fromOffset(layout.LabelW, 16)
+
+	local darkColumn = Instance.new("Frame")
+	darkColumn.Name = "ElementStatusDark"
+	darkColumn.BackgroundTransparency = 1
+	darkColumn.BorderSizePixel = 0
+	darkColumn.Position = UDim2.fromOffset(layout.DarkX, layout.DarkY)
+	darkColumn.Size = UDim2.fromOffset(layout.DarkW, layout.DarkH)
+	darkColumn.Visible = false
+	darkColumn.ZIndex = 2
+	darkColumn.Parent = container
+	ElementStatusVisualUtil.buildDarkColumn(darkColumn)
+
+	local ribbon = Instance.new("Frame")
+	ribbon.Name = "ElementStatusRibbon"
+	ribbon.BackgroundTransparency = 1
+	ribbon.BorderSizePixel = 0
+	ribbon.Position = UDim2.fromOffset(layout.RowX, layout.RowY)
+	ribbon.Size = UDim2.fromOffset(layout.RowW, layout.RowH)
+	ribbon.Visible = false
+	ribbon.ZIndex = 2
+	ribbon.Parent = container
+	ElementStatusVisualUtil.buildRibbon(ribbon, layout.RowW)
 
 	return {
 		Billboard = billboard,
@@ -264,6 +308,12 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 		Releasing = false,
 		RebuildScheduled = false,
 		ModelHidden = false,
+		SettledCenter = nil,
+		HasHead = hasHead,
+		BoundsHeight = boundsHeight,
+		UseBoundsTop = towerProfile,
+		BoundsOffset = nil,
+		BoundsMeasuredAt = nil,
 	}
 end
 
@@ -306,7 +356,7 @@ local function applyVisibility(widgets: BarWidgets, model: Model)
 		return
 	end
 
-	widgets.Billboard.Enabled = widgets.AlwaysVisible or widgets.Revealed
+	widgets.Billboard.Enabled = widgets.AlwaysVisible or widgets.Revealed or statusForced[model] == true
 end
 
 local function getCenterPosition(model: Model): Vector3
@@ -374,13 +424,27 @@ local function stepUprightAnchors()
 		end
 
 		local locomoting = model:GetAttribute("UnitState") == Enums.UnitState.Moving
-		if locomoting or not widgets.AnchorSettled then
-			local offsetY = widgets.UprightOffsetY or HEAD_OFFSET.Y
-			local center = getCenterPosition(model)
-			anchor.CFrame = CFrame.new(center + Vector3.new(0, offsetY, 0))
-			widgets.AnchorSettled = not locomoting
+		local center = getCenterPosition(model)
+		local moved = widgets.SettledCenter == nil
+			or (center - widgets.SettledCenter).Magnitude > ElementStatusVisualData.AnchorMoveThreshold
+		if widgets.UseBoundsTop == true and (widgets.BoundsOffset == nil or os.clock() - (widgets.BoundsMeasuredAt or 0) >= 1) then
+			local ok, boxCFrame, boxSize = pcall(model.GetBoundingBox, model)
+			if ok and typeof(boxCFrame) == "CFrame" and typeof(boxSize) == "Vector3" then
+				local top = boxCFrame.Position + Vector3.new(0, boxSize.Y * 0.5 + ElementStatusVisualData.TowerAnchorPadding, 0)
+				widgets.BoundsOffset = top - center
+				widgets.BoundsHeight = boxSize.Y
+				widgets.BoundsMeasuredAt = os.clock()
+			end
 		end
-		local shouldShow = widgets.AlwaysVisible or widgets.Revealed
+		if locomoting or not widgets.AnchorSettled or moved then
+			local offset = if widgets.UseBoundsTop == true and widgets.BoundsOffset ~= nil
+				then widgets.BoundsOffset
+				else Vector3.new(0, widgets.UprightOffsetY or HEAD_OFFSET.Y, 0)
+			anchor.CFrame = CFrame.new(center + offset)
+			widgets.AnchorSettled = not locomoting
+			widgets.SettledCenter = center
+		end
+		local shouldShow = widgets.AlwaysVisible or widgets.Revealed or statusForced[model] == true
 		if widgets.ModelHidden or (isInstanceAlive(widgets.Billboard) and widgets.Billboard.Enabled ~= shouldShow) then
 			widgets.ModelHidden = false
 			applyVisibility(widgets, model)
@@ -405,10 +469,52 @@ local function ensureUprightRender()
 	uprightRenderConnection = RunService.PreRender:Connect(stepUprightAnchors)
 end
 
--- 게이지는 머리 파트가 아니라 HumanoidRootPart 중심축 위에 둔다.
+local function findNamedStatusAnchor(model: Model): Instance?
+	local healthAnchor = model:FindFirstChild("HealthStatusAnchor", true)
+	if healthAnchor ~= nil and (healthAnchor:IsA("BasePart") or healthAnchor:IsA("Attachment")) then
+		return healthAnchor
+	end
+	local statusAnchor = model:FindFirstChild("StatusAnchor", true)
+	if statusAnchor ~= nil and (statusAnchor:IsA("BasePart") or statusAnchor:IsA("Attachment")) then
+		return statusAnchor
+	end
+	return nil
+end
+
+-- 일반 유닛은 중심축 위 고정 높이, 대형 모델은 시각 바운드 상단 또는 지정 앵커를 씁니다.
 local function useUprightAnchor(model: Model, widgets: BarWidgets)
+	local named = findNamedStatusAnchor(model)
+	if named ~= nil then
+		if isInstanceAlive(widgets.Anchor) then
+			widgets.Anchor:Destroy()
+			widgets.Anchor = nil
+		end
+		removeUprightModel(model)
+		widgets.UseBoundsTop = false
+		widgets.Billboard.Adornee = named
+		widgets.Billboard.Parent = if named:IsA("Attachment") then named.Parent else named
+		widgets.Billboard.StudsOffset = Vector3.zero
+		widgets.Billboard.StudsOffsetWorldSpace = Vector3.zero
+		return
+	end
+
+	local hasHead = if widgets.HasHead ~= nil then widgets.HasHead else model:FindFirstChild("Head", true) ~= nil
+	local boundsHeight = widgets.BoundsHeight or 0
+	widgets.UseBoundsTop = ElementStatusVisualData.useTowerProfile(resolveMoveType(model), hasHead == true, boundsHeight)
 	if not isInstanceAlive(widgets.Anchor) then
 		local offsetY = measureUprightOffsetY(model)
+		local center = getCenterPosition(model)
+		local offset = Vector3.new(0, offsetY, 0)
+		if widgets.UseBoundsTop == true then
+			local ok, boxCFrame, boxSize = pcall(model.GetBoundingBox, model)
+			if ok and typeof(boxCFrame) == "CFrame" and typeof(boxSize) == "Vector3" then
+				local topY = ElementStatusVisualData.towerAnchorY(boxCFrame.Position.Y, boxSize.Y)
+				offset = Vector3.new(boxCFrame.Position.X - center.X, topY - center.Y, boxCFrame.Position.Z - center.Z)
+				widgets.BoundsOffset = offset
+				widgets.BoundsHeight = boxSize.Y
+				widgets.BoundsMeasuredAt = os.clock()
+			end
+		end
 		local anchor = Instance.new("Part")
 		anchor.Name = "HealthBarAnchor"
 		anchor.Anchored = true
@@ -418,11 +524,12 @@ local function useUprightAnchor(model: Model, widgets: BarWidgets)
 		anchor.CastShadow = false
 		anchor.Transparency = 1
 		anchor.Size = Vector3.new(0.2, 0.2, 0.2)
-		anchor.CFrame = CFrame.new(getCenterPosition(model) + Vector3.new(0, offsetY, 0))
+		anchor.CFrame = CFrame.new(center + offset)
 		anchor.Parent = getAnchorFolder()
 		widgets.Anchor = anchor
 		widgets.UprightOffsetY = offsetY
 		widgets.AnchorSettled = model:GetAttribute("UnitState") ~= Enums.UnitState.Moving
+		widgets.SettledCenter = center
 	end
 
 	local anchor = widgets.Anchor
@@ -615,6 +722,9 @@ rebuildHealthBar = function(model: Model)
 	widgets.LastHealth = lastHealth
 	barWidgets[model] = widgets
 	bindBillboardLifetime(model, widgets)
+	if barReadyListener ~= nil then
+		barReadyListener(model)
+	end
 	updateHealthBar(model, widgets)
 end
 
@@ -637,6 +747,7 @@ destroyHealthBar = function(model: Model)
 	rebuildToken[model] = (rebuildToken[model] or 0) + 1
 	releaseWidgets(model)
 	trackedModels[model] = nil
+	statusForced[model] = nil
 	revealedBars[model] = nil
 	rebuildToken[model] = nil
 end
@@ -702,6 +813,9 @@ local function trackUnitModel(unitModel: Model)
 
 		barWidgets[unitModel] = widgets
 		bindBillboardLifetime(unitModel, widgets)
+		if barReadyListener ~= nil then
+			barReadyListener(unitModel)
+		end
 
 		local initialHealth = unitModel:GetAttribute("Health")
 		if typeof(initialHealth) == "number" then
@@ -740,7 +854,7 @@ local function trackUnitModel(unitModel: Model)
 
 		unitModel:GetAttributeChangedSignal("MoveType"):Connect(function()
 			if isCurrentWatch() then
-				refreshHealthBar(unitModel)
+				rebuildHealthBar(unitModel)
 			end
 		end)
 
@@ -773,6 +887,53 @@ local function watchUnitsFolder(unitsFolder: Folder)
 			trackUnitModel(child)
 		end
 	end)
+end
+
+function HealthBarController.setElementStatusActive(model: Model, active: boolean)
+	if active then
+		statusForced[model] = true
+	else
+		statusForced[model] = nil
+	end
+	local widgets = barWidgets[model]
+	if widgets ~= nil then
+		applyVisibility(widgets, model)
+	end
+end
+
+function HealthBarController.getStatusRibbon(model: Model): Frame?
+	local widgets = barWidgets[model]
+	if widgets == nil or not isInstanceAlive(widgets.Billboard) then
+		return nil
+	end
+	local container = widgets.Billboard:FindFirstChild("Container")
+	local ribbon = if container ~= nil then container:FindFirstChild("ElementStatusRibbon") else nil
+	if ribbon ~= nil and ribbon:IsA("Frame") then
+		return ribbon
+	end
+	return nil
+end
+
+function HealthBarController.getAnchorPosition(model: Model): Vector3?
+	local widgets = barWidgets[model]
+	if widgets == nil then
+		return nil
+	end
+	if isInstanceAlive(widgets.Anchor) then
+		return widgets.Anchor.Position
+	end
+	local adornee = widgets.Billboard.Adornee
+	if adornee ~= nil and adornee:IsA("BasePart") then
+		return adornee.Position
+	end
+	if adornee ~= nil and adornee:IsA("Attachment") then
+		return adornee.WorldPosition
+	end
+	return nil
+end
+
+function HealthBarController.setBarReadyListener(listener: ((Model) -> ())?)
+	barReadyListener = listener
 end
 
 function HealthBarController.init()

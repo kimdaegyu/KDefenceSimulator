@@ -1,10 +1,56 @@
 Id,RewardType,RewardId,RewardValue,desc
-1,Item,"1",1000,일일보상1
-2,Item,"1",2000,일일보상2
-3,Item,"1",3000,일일보상3
-4,Item,"1",4000,일일보상4
-101,Item,"1",1000,1000골드
-102,Item,"1",2000,2000골드
-103,Item,"1",3000,3000골드
-104,Item,"1",4000,4000골드
-105,Item,"1",5000,5000골드
+101,Item,"1",1000,Gold 1 단계
+102,Item,"1",2000,Gold 2 단계
+103,Item,"1",3000,Gold 3 단계
+104,Item,"1",4000,Gold 4 단계
+105,Item,"1",5000,Gold 5 단계
+106,Item,"1",10000,Gold 6 단계
+107,Item,"1",20000,Gold 7 단계
+108,Item,"1",30000,Gold 8 단계
+109,Item,"1",50000,Gold 9 단계
+110,Item,"1",100000,Gold 10 단계
+1101,Item,"11",5,Common 등급 ShardTicket 1 단계
+1102,Item,"11",10,Common 등급 ShardTicket 2 단계
+1103,Item,"11",20,Common 등급 ShardTicket 3 단계
+1104,Item,"11",50,Common 등급 ShardTicket 4 단계
+1105,Item,"11",100,Common 등급 ShardTicket 5 단계
+1201,Item,"12",3,Rare 등급 ShardTicket 1 단계
+1202,Item,"12",5,Rare 등급 ShardTicket 2 단계
+1203,Item,"12",10,Rare 등급 ShardTicket 3 단계
+1204,Item,"12",20,Rare 등급 ShardTicket 4 단계
+1205,Item,"12",50,Rare 등급 ShardTicket 5 단계
+1301,Item,"13",2,Epic 등급 ShardTicket 1 단계
+1302,Item,"13",3,Epic 등급 ShardTicket 2 단계
+1303,Item,"13",5,Epic 등급 ShardTicket 3 단계
+1304,Item,"13",10,Epic 등급 ShardTicket 4 단계
+1305,Item,"13",20,Epic 등급 ShardTicket 5 단계
+1401,Item,"14",1,Legendary 등급 ShardTicket 1 단계
+1402,Item,"14",2,Legendary 등급 ShardTicket 2 단계
+1403,Item,"14",3,Legendary 등급 ShardTicket 3 단계
+1404,Item,"14",5,Legendary 등급 ShardTicket 4 단계
+1405,Item,"14",10,Legendary 등급 ShardTicket 5 단계
+1501,Item,"15",1,Champion 등급 ShardTicket 1 단계
+1502,Item,"15",2,Champion 등급 ShardTicket 2 단계
+1503,Item,"15",3,Champion 등급 ShardTicket 3 단계
+1504,Item,"15",5,Champion 등급 ShardTicket 4 단계
+1505,Item,"15",10,Champion 등급 ShardTicket 5 단계
+1601,Item,"16",1,오오라조각 1 단계
+1602,Item,"16",3,오오라조각 2 단계
+1603,Item,"16",5,오오라조각 3 단계
+1604,Item,"16",10,오오라조각 4 단계
+1605,Item,"16",20,오오라조각 5 단계
+1701,Item,"17",30,오브 1 단계
+1702,Item,"17",50,오브 2 단계
+1703,Item,"17",100,오브 3 단계
+1704,Item,"17",200,오브 4 단계
+1705,Item,"17",300,오브 5 단계
+1801,Item,"18",1,NormalSummonTicket 1 단계
+1802,Item,"18",3,NormalSummonTicket 2 단계
+1803,Item,"18",5,NormalSummonTicket 3 단계
+1804,Item,"18",10,NormalSummonTicket 4 단계
+1805,Item,"18",20,NormalSummonTicket 5 단계
+1901,Item,"19",1,SpecialSummonTicket 1 단계
+1902,Item,"19",3,SpecialSummonTicket 2 단계
+1903,Item,"19",5,SpecialSummonTicket 3 단계
+1904,Item,"19",10,SpecialSummonTicket 4 단계
+1905,Item,"19",20,SpecialSummonTicket 5 단계

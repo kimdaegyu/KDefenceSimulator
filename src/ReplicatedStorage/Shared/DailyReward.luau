@@ -1,7 +1,8 @@
 --!strict
 --[[
 	DailyReward
-	역할: UTC 0 기준 일일 보상(RewardDataSheet.Id 1~4) 수령 상태를 계산합니다.
+	역할: UTC 0 기준 일일 보상 수령 상태를 계산합니다.
+	      단계별 RewardDataSheet.Id 는 Const.xlsx DAILY_REWARD_STEP_1~4 입니다.
 	      실제 지급은 서버 DailyRewardService, 슬롯 표시는 AreaEntryUIController 가 담당합니다.
 ]]
 
@@ -12,6 +13,7 @@ local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
+local ConstData = require(Data:WaitForChild("ConstData"))
 local RewardData = require(Data:WaitForChild("RewardData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local GradeData = require(Data:WaitForChild("GradeData"))
@@ -20,8 +22,32 @@ local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
--- RewardDataSheet.Id. StageClear 회차와 1:1 로 지급됩니다.
-local DAILY_REWARD_IDS: { number } = { 1, 2, 3, 4 }
+-- Const.xlsx Id. Value 는 해당 단계의 RewardDataSheet.Id 입니다.
+local DAILY_REWARD_CONST_IDS = {
+	"DAILY_REWARD_STEP_1",
+	"DAILY_REWARD_STEP_2",
+	"DAILY_REWARD_STEP_3",
+	"DAILY_REWARD_STEP_4",
+}
+
+local function requireDailyRewardId(constId: string): number
+	local rewardId = ConstData.getNumber(constId)
+	if rewardId == nil or rewardId ~= math.floor(rewardId) or rewardId <= 0 then
+		error(`[DailyReward] Const '{constId}' Value 는 RewardDataSheet.Id 여야 합니다.`)
+	end
+
+	local resolvedRewardId = math.floor(rewardId)
+	if RewardData.getReward(resolvedRewardId) == nil then
+		error(`[DailyReward] Const '{constId}' RewardDataSheet.Id({resolvedRewardId}) 를 찾지 못했습니다.`)
+	end
+
+	return resolvedRewardId
+end
+
+local DAILY_REWARD_IDS: { number } = {}
+for _, constId in DAILY_REWARD_CONST_IDS do
+	table.insert(DAILY_REWARD_IDS, requireDailyRewardId(constId))
+end
 
 -- ItemDataSheet.Id. 수령 완료 체크 아이콘
 local ITEM_ID_CLAIMED = 10013

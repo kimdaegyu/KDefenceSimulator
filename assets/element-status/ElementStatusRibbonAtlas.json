@@ -1,0 +1,167 @@
+{
+  "image": "ElementStatusRibbonAtlas.png",
+  "size": [
+    512,
+    64
+  ],
+  "colorSpace": "sRGB",
+  "inactiveAlpha": 97,
+  "cells": [
+    {
+      "name": "Fire1",
+      "status": "Fire",
+      "stage": 1,
+      "offset": [
+        0,
+        0
+      ],
+      "size": [
+        64,
+        32
+      ]
+    },
+    {
+      "name": "Fire2",
+      "status": "Fire",
+      "stage": 2,
+      "offset": [
+        64,
+        0
+      ],
+      "size": [
+        64,
+        32
+      ]
+    },
+    {
+      "name": "Fire3",
+      "status": "Fire",
+      "stage": 3,
+      "offset": [
+        128,
+        0
+      ],
+      "size": [
+        64,
+        32
+      ]
+    },
+    {
+      "name": "Fire4",
+      "status": "Fire",
+      "stage": 4,
+      "offset": [
+        192,
+        0
+      ],
+      "size": [
+        64,
+        32
+      ]
+    },
+    {
+      "name": "Fire5",
+      "status": "Fire",
+      "stage": 5,
+      "offset": [
+        256,
+        0
+      ],
+      "size": [
+        64,
+        32
+      ]
+    },
+    {
+      "name": "Dark1",
+      "status": "Dark",
+      "stage": 1,
+      "offset": [
+        0,
+        32
+      ],
+      "size": [
+        64,
+        32
+      ]
+    },
+    {
+      "name": "Dark2",
+      "status": "Dark",
+      "stage": 2,
+      "offset": [
+        64,
+        32
+      ],
+      "size": [
+        64,
+        32
+      ]
+    },
+    {
+      "name": "Dark3",
+      "status": "Dark",
+      "stage": 3,
+      "offset": [
+        128,
+        32
+      ],
+      "size": [
+        64,
+        32
+      ]
+    },
+    {
+      "name": "Dark4",
+      "status": "Dark",
+      "stage": 4,
+      "offset": [
+        192,
+        32
+      ],
+      "size": [
+        64,
+        32
+      ]
+    },
+    {
+      "name": "Dark5",
+      "status": "Dark",
+      "stage": 5,
+      "offset": [
+        256,
+        32
+      ],
+      "size": [
+        64,
+        32
+      ]
+    },
+    {
+      "name": "Water",
+      "status": "Water",
+      "stage": 1,
+      "offset": [
+        320,
+        0
+      ],
+      "size": [
+        64,
+        32
+      ]
+    },
+    {
+      "name": "Nature",
+      "status": "Nature",
+      "stage": 1,
+      "offset": [
+        320,
+        32
+      ],
+      "size": [
+        64,
+        32
+      ]
+    }
+  ]
+}

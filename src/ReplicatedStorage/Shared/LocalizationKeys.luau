@@ -13,6 +13,12 @@ local LocalizationKeys = {
 			Area10 = {
 				Name = "Area.Area10.Name",
 			},
+			Area11 = {
+				Name = "Area.Area11.Name",
+			},
+			Area12 = {
+				Name = "Area.Area12.Name",
+			},
 			Area2 = {
 				Name = "Area.Area2.Name",
 			},

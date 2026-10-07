@@ -4,7 +4,7 @@
 	역할: 인게임 카메라를 기본 뷰로 시작하고, 줌·회전 입력을 받습니다.
 	      리셋 시 지정된 기본 높이·각도로 되돌립니다.
 	      Game Place 진입~결과 화면까지 지정 위치/각도로 고정하고,
-	      마우스 휠·터치 스와이프로 FieldOfView 를 기본값 기준 ±30% 줌합니다.
+	      마우스 휠·터치 스와이프로 FieldOfView 를 기본값 기준 +30% ~ -40% 줌합니다.
 	      기본값보다 줌인하면 각도와 Y 를 유지한 채 X·Z 가 로컬 캐릭터를 따라갑니다.
 	      줌인하지 않은 고정 카메라에서는 Area Distance 범위 안에서 캐릭터 Z 만큼
 	      Camera/Focus Z 만 기존 Follow smoothing 으로 이동합니다.
@@ -169,7 +169,7 @@ local function getPhaseBaseFov(): number
 end
 
 local function getPhaseMinFov(): number
-	return getPhaseBaseFov() * (1 - IngameConstants.PhaseCamera.FovMaxIncreasePercent)
+	return getPhaseBaseFov() * (1 - IngameConstants.PhaseCamera.FovMaxDecreasePercent)
 end
 
 local function getPhaseMaxFov(): number

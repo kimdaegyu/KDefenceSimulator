@@ -174,7 +174,7 @@ local function findNamedBasePart(model: Model?, name: string): BasePart?
 		return nil
 	end
 
-	local named = model:FindFirstChild(name)
+	local named = model:FindFirstChild(name, true)
 	if named ~= nil and named:IsA("BasePart") then
 		return named
 	end
@@ -215,19 +215,29 @@ function ProjectileService.resolveStartPosition(
 end
 
 function ProjectileService.resolveTargetPosition(model: Model?, fallback: Vector3): Vector3
-	local attachment = findNamedAttachment(model, TARGET_ATTACHMENT_NAME)
-	if attachment ~= nil then
-		return attachment.WorldCFrame.Position
-	end
-
 	local upperTorso = findNamedBasePart(model, "UpperTorso")
 	if upperTorso ~= nil then
 		return upperTorso.Position
 	end
 
+	local torso = findNamedBasePart(model, "Torso")
+	if torso ~= nil then
+		return torso.Position
+	end
+
+	local attachment = findNamedAttachment(model, TARGET_ATTACHMENT_NAME)
+	if attachment ~= nil then
+		return attachment.WorldCFrame.Position
+	end
+
+	local head = findNamedBasePart(model, "Head")
+	if head ~= nil then
+		return head.Position - head.CFrame.UpVector * (head.Size.Y * 0.5 + 0.4)
+	end
+
 	local root = findNamedBasePart(model, "HumanoidRootPart")
 	if root ~= nil then
-		return root.Position
+		return root.Position + root.CFrame.UpVector * math.max(root.Size.Y * 0.35, 0.6)
 	end
 
 	return fallback

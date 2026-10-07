@@ -198,10 +198,13 @@ function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementTyp
 	trail.WidthScale = CombatVFXUtil.sequence(1, if row.TrailWidthStart > 0 then row.TrailWidthEnd / row.TrailWidthStart else 0)
 	trail.Enabled = row.TrailEnabled and row.TrailWidthStart > 0
 	local origin = attachment(part, "ParticleOrigin")
-	origin.WorldCFrame = CFrame.new(part.Position)
+	origin.CFrame = CFrame.new()
 	local emitter = origin:FindFirstChildWhichIsA("ParticleEmitter") or Instance.new("ParticleEmitter")
 	emitter.Parent = origin
 	CombatVFXUtil.configureEmitter(emitter, row.ParticlePresetId)
+	-- Top 은 월드 위쪽이라 가슴에 닿은 입자가 머리 위까지 올라갑니다. 진행 반대 방향으로만 남깁니다.
+	emitter.EmissionDirection = Enum.NormalId.Back
+	emitter.Acceleration = Vector3.zero
 	CombatVFXUtil.startEmitter(emitter, row.ParticleRate)
 end
 
@@ -269,11 +272,34 @@ local function emitOnPart(presetId: string, count: number, host: BasePart, scale
 	local origin = Instance.new("Attachment")
 	origin.Name = "ImpactOrigin"
 	origin.Parent = host
+	local onTorso = host.Name == "UpperTorso" or host.Name == "Torso"
+	if onTorso then
+		local look = host.CFrame.LookVector
+		local flat = Vector3.new(look.X, 0, look.Z)
+		if flat.Magnitude < 1e-3 then
+			local right = host.CFrame.RightVector
+			flat = Vector3.new(right.X, 0, right.Z)
+		end
+		if flat.Magnitude < 1e-3 then
+			flat = Vector3.new(0, 0, -1)
+		end
+		flat = flat.Unit
+		-- 상체가 젖혀져도 머리 쪽이 아니라, 수평으로 가슴 앞에 붙입니다.
+		local chest = host.Position + flat * (host.Size.Z * 0.45)
+		origin.WorldCFrame = CFrame.lookAt(chest, chest + flat)
+	end
 	local emitter = table.remove(emitterPool) or Instance.new("ParticleEmitter")
 	emitter.Name = "ImpactBurst"
 	emitter.Parent = origin
 	CombatVFXUtil.configureEmitter(emitter, presetId)
 	applyBurstScale(emitter, presetId, scale)
+	if onTorso then
+		emitter.EmissionDirection = Enum.NormalId.Front
+		emitter.SpreadAngle = Vector2.new(24, 8)
+		emitter.Speed = NumberRange.new(0.05, 0.3)
+		emitter.Acceleration = Vector3.zero
+		emitter.Drag = math.max(preset.Drag, 6)
+	end
 	emitter.LockedToPart = true
 	emitter:Emit(amount)
 	burstCount += 1

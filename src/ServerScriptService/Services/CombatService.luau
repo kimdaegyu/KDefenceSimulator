@@ -236,6 +236,7 @@ type DamageRequest = {
 }
 
 local dealDamageToUnit: (DamageRequest) -> ()
+local fireImpactSerial = 0
 
 function CombatService.init()
 	ensureRemotes()
@@ -396,6 +397,17 @@ dealDamageToUnit = function(request: DamageRequest)
 	UnitManager.syncModelHealth(target)
 	if applied > 0 then
 		CombatService.playCombatVFX({ Action = "Hit", TargetId = target.Id, ElementType = request.ElementType })
+	end
+	-- Fire 지연 피해가 들어갈 때도 맞은 유닛에 Fire HitImpact 를 터뜨립니다.
+	if request.DamageKind == "FireBonus" and applied > 0 then
+		fireImpactSerial += 1
+		CombatService.playCombatVFX({
+			Action = "Impact",
+			InstanceId = `fire_{fireImpactSerial}`,
+			Position = target.Position,
+			ElementType = Enums.ElementTypes.Fire,
+			TargetId = target.Id,
+		})
 	end
 
 	if not isDead and canTrigger then
