@@ -206,6 +206,8 @@ function UnitManager.replayAttackAnimation(unit: SpawnedUnit)
 
 	local swing = model:GetAttribute("AttackSwing")
 	local nextSwing = if typeof(swing) == "number" then swing + 1 else 1
+	local targetId = unit.AttackTargetId
+	model:SetAttribute("AttackTargetId", if typeof(targetId) == "number" then targetId else 0)
 	model:SetAttribute("AttackSwing", nextSwing)
 end
 

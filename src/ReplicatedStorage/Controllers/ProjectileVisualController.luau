@@ -34,6 +34,7 @@ type ActiveVisual = {
 	RotationMode: ProjectileEnums.ProjectileRotationMode,
 	ArcHeight: number,
 	TargetNetId: number?,
+	AttackerUnitType: number,
 	InitialLook: CFrame,
 	SpinRadians: number,
 	FacingOffset: CFrame,
@@ -162,19 +163,14 @@ local function clearTrail(part: BasePart)
 	trail:Clear()
 end
 
-local function getFacingOffset(part: BasePart, shapeType: ProjectileEnums.ProjectileShapeType): CFrame
+local function getFacingOffset(part: BasePart, _shapeType: ProjectileEnums.ProjectileShapeType): CFrame
 	local degrees = part:GetAttribute("FacingOffsetDegrees")
 	if typeof(degrees) == "Vector3" then
 		return CFrame.Angles(math.rad(degrees.X), math.rad(degrees.Y), math.rad(degrees.Z))
 	end
 
-	-- lookAt 전방은 -Z. 원본 화살 머리는 -Y(아래)라서 +90X 가 진행 방향을 봅니다.
-	-- Y축 180은 화살 축을 돌리지 못해 머리/꼬리가 그대로입니다.
-	if shapeType ~= ProjectileEnums.ShapeType.Arrow and shapeType ~= ProjectileEnums.ShapeType.Bolt then
-		return CFrame.identity
-	end
-
-	return CFrame.Angles(math.pi / 2, 0, 0)
+	-- lookAt 전방은 -Z. Arrow/Bolt 길이도 Z축이라 추가 회전을 주면 화살이 눕습니다.
+	return CFrame.identity
 end
 
 local function releasePart(shapeType: ProjectileEnums.ProjectileShapeType, part: BasePart)
@@ -271,6 +267,23 @@ local function applyCFrames(parts: { BasePart }, cframes: { CFrame })
 	end
 end
 
+local function playProjectileImpact(visual: ActiveVisual)
+	local target = findUnitModel(visual.TargetNetId)
+	local targetIsTower = false
+	local position = visual.Position
+	if target ~= nil then
+		local moveType = target:GetAttribute("MoveType")
+		targetIsTower = moveType == Enums.MoveType.Base or moveType == Enums.MoveType.Fix
+		local root = target:FindFirstChild("HumanoidRootPart")
+		if root ~= nil and root:IsA("BasePart") then
+			position = root.Position
+		elseif target.PrimaryPart ~= nil then
+			position = target.PrimaryPart.Position
+		end
+	end
+	SoundManager.playPredictedHit(visual.AttackerUnitType, position, targetIsTower)
+end
+
 local function retireVisual(index: number)
 	local visual = active[index]
 	if visual == nil then
@@ -285,6 +298,30 @@ local function retireVisual(index: number)
 	local last = active[#active]
 	active[index] = last
 	active[#active] = nil
+end
+
+local function playImpactAfterFlight(
+	attackerUnitType: number,
+	targetNetId: number?,
+	goal: Vector3,
+	remaining: number
+)
+	task.delay(math.max(0, remaining), function()
+		local target = findUnitModel(targetNetId)
+		local targetIsTower = false
+		local position = goal
+		if target ~= nil then
+			local moveType = target:GetAttribute("MoveType")
+			targetIsTower = moveType == Enums.MoveType.Base or moveType == Enums.MoveType.Fix
+			local root = target:FindFirstChild("HumanoidRootPart")
+			if root ~= nil and root:IsA("BasePart") then
+				position = root.Position
+			elseif target.PrimaryPart ~= nil then
+				position = target.PrimaryPart.Position
+			end
+		end
+		SoundManager.playPredictedHit(attackerUnitType, position, targetIsTower)
+	end)
 end
 
 local function spawnVisual(payload: { [string]: any })
@@ -318,10 +355,7 @@ local function spawnVisual(payload: { [string]: any })
 	end
 
 	local existing = activeById[instanceId]
-	local attackerUnitType = payload.AttackerUnitType
-	if typeof(attackerUnitType) == "number" and existing == nil then
-		SoundManager.playUnitAction("UnitAttackRanged", attackerUnitType, startPosition)
-	end
+	local attackerUnitType = if typeof(payload.AttackerUnitType) == "number" then payload.AttackerUnitType else 0
 	if existing ~= nil then
 		for index, visual in active do
 			if visual.InstanceId == instanceId then
@@ -333,11 +367,17 @@ local function spawnVisual(payload: { [string]: any })
 
 	local stats = ProjectileData.getByKey(projectileId)
 	if stats == nil or stats.ShapeType == ProjectileEnums.ShapeType.None then
+		local remaining = launchServerTime + math.max(flightTime, IngameConstants.Projectile.MinFlightTime) - Workspace:GetServerTimeNow()
+		local targetNetId = if typeof(payload.TargetNetId) == "number" then payload.TargetNetId else nil
+		playImpactAfterFlight(attackerUnitType, targetNetId, fallbackGoal, remaining)
 		return
 	end
 
 	local part = acquirePart(stats.ShapeType)
 	if part == nil then
+		local remaining = launchServerTime + math.max(flightTime, IngameConstants.Projectile.MinFlightTime) - Workspace:GetServerTimeNow()
+		local targetNetId = if typeof(payload.TargetNetId) == "number" then payload.TargetNetId else nil
+		playImpactAfterFlight(attackerUnitType, targetNetId, fallbackGoal, remaining)
 		return
 	end
 
@@ -374,6 +414,7 @@ local function spawnVisual(payload: { [string]: any })
 		RotationMode = stats.RotationMode,
 		ArcHeight = stats.ArcHeight,
 		TargetNetId = targetNetId,
+		AttackerUnitType = attackerUnitType,
 		InitialLook = lookAtOrIdentity(startPosition, fallbackGoal),
 		SpinRadians = 0,
 		FacingOffset = facingOffset,
@@ -451,8 +492,10 @@ local function onRenderStepped(deltaTime: number)
 		if alpha >= 1 then
 			-- 마지막 포즈를 적용한 뒤 풀로 되돌립니다.
 			visual.Part.CFrame = cf
+			visual.Position = position
 			table.remove(parts, #parts)
 			table.remove(cframes, #cframes)
+			playProjectileImpact(visual)
 			retireVisual(index)
 		else
 			index += 1

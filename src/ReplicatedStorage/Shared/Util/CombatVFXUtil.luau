@@ -191,6 +191,48 @@ local function attachment(part: BasePart, name: string): Attachment
 	return created
 end
 
+local function scaledTrailAnchor(part: BasePart, name: string, fallback: Vector3, scale: number): Attachment
+	local existing = part:FindFirstChild(name)
+	local host: Attachment
+	if existing ~= nil and existing:IsA("Attachment") then
+		host = existing
+	else
+		host = Instance.new("Attachment")
+		host.Name = name
+		host.Position = fallback
+		host.Parent = part
+	end
+	if host:GetAttribute("BasePositionX") == nil then
+		host:SetAttribute("BasePositionX", host.Position.X)
+		host:SetAttribute("BasePositionY", host.Position.Y)
+		host:SetAttribute("BasePositionZ", host.Position.Z)
+	end
+	host.Position = Vector3.new(
+		(host:GetAttribute("BasePositionX") :: number) * scale,
+		(host:GetAttribute("BasePositionY") :: number) * scale,
+		(host:GetAttribute("BasePositionZ") :: number) * scale
+	)
+	return host
+end
+
+local function tailEmitter(host: Attachment, presetId: string, rate: number)
+	local found = host:FindFirstChild("TailParticle")
+	local emitter: ParticleEmitter
+	if found ~= nil and found:IsA("ParticleEmitter") then
+		emitter = found
+	else
+		emitter = Instance.new("ParticleEmitter")
+		emitter.Name = "TailParticle"
+		emitter.Parent = host
+	end
+	CombatVFXUtil.configureEmitter(emitter, presetId)
+	-- Back 은 파트 +Z. 깃 Attachment 가 +Z 끝에 있으므로 꼬리 뒤로 남습니다.
+	emitter.EmissionDirection = Enum.NormalId.Back
+	emitter.Acceleration = Vector3.zero
+	emitter.LockedToPart = false
+	CombatVFXUtil.startEmitter(emitter, rate)
+end
+
 function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementType, scale: number)
 	local row = VFXData.Projectile[element]
 	local color = VFXData.Element[element].Color
@@ -201,10 +243,15 @@ function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementTyp
 	trail.Parent = part
 	trail.Enabled = false
 	trail:Clear()
-	local a = attachment(part, "TrailAttachment0")
-	local b = attachment(part, "TrailAttachment1")
-	a.Position = Vector3.new(-row.TrailWidthStart * scale / 2, 0, 0)
-	b.Position = Vector3.new(row.TrailWidthStart * scale / 2, 0, 0)
+	if part:GetAttribute("TrailAnchorsAuthored") == nil then
+		local has0 = part:FindFirstChild("TrailAttachment0") ~= nil
+		local has1 = part:FindFirstChild("TrailAttachment1") ~= nil
+		part:SetAttribute("TrailAnchorsAuthored", has0 and has1)
+	end
+	local authored = part:GetAttribute("TrailAnchorsAuthored") == true
+	local half = row.TrailWidthStart / 2
+	local a = scaledTrailAnchor(part, "TrailAttachment0", Vector3.new(-half, 0, 0), scale)
+	local b = scaledTrailAnchor(part, "TrailAttachment1", Vector3.new(half, 0, 0), scale)
 	trail.Attachment0 = a
 	trail.Attachment1 = b
 	trail.Color = ColorSequence.new(color)
@@ -222,15 +269,28 @@ function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementTyp
 	local trailEnabled = row.TrailEnabled and row.TrailWidthStart > 0
 	trailIntent[trail] = trailEnabled
 	trail.Enabled = trailEnabled and not reducedDecorative
-	local origin = attachment(part, "ParticleOrigin")
-	origin.CFrame = CFrame.new()
-	local emitter = origin:FindFirstChildWhichIsA("ParticleEmitter") or Instance.new("ParticleEmitter")
-	emitter.Parent = origin
-	CombatVFXUtil.configureEmitter(emitter, row.ParticlePresetId)
-	-- Top 은 월드 위쪽이라 가슴에 닿은 입자가 머리 위까지 올라갑니다. 진행 반대 방향으로만 남깁니다.
-	emitter.EmissionDirection = Enum.NormalId.Back
-	emitter.Acceleration = Vector3.zero
-	CombatVFXUtil.startEmitter(emitter, row.ParticleRate)
+	local center = part:FindFirstChild("ParticleOrigin")
+	if center ~= nil then
+		local old = center:FindFirstChildWhichIsA("ParticleEmitter")
+		if old ~= nil then
+			CombatVFXUtil.stopEmitter(old)
+			old:Clear()
+		end
+	end
+	if authored then
+		-- 스튜디오에서 깃에 둔 TrailAttachment 위치에서 꼬리 뒤로 입자를 남깁니다.
+		tailEmitter(a, row.ParticlePresetId, row.ParticleRate)
+		tailEmitter(b, row.ParticlePresetId, row.ParticleRate)
+	else
+		local origin = attachment(part, "ParticleOrigin")
+		origin.CFrame = CFrame.new()
+		local emitter = origin:FindFirstChildWhichIsA("ParticleEmitter") or Instance.new("ParticleEmitter")
+		emitter.Parent = origin
+		CombatVFXUtil.configureEmitter(emitter, row.ParticlePresetId)
+		emitter.EmissionDirection = Enum.NormalId.Back
+		emitter.Acceleration = Vector3.zero
+		CombatVFXUtil.startEmitter(emitter, row.ParticleRate)
+	end
 end
 
 function CombatVFXUtil.stopProjectile(part: BasePart, clear: boolean?): number

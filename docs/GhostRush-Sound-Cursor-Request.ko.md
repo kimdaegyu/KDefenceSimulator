@@ -8,7 +8,7 @@
 
 유령·괴물 군단이 싸우는 캐주얼 디펜스에 맞춰 짧은 공격음, 마법 소환음, 낮은 전투 BGM을 사용합니다. 과도한 비명과 반복 보이스는 피하고 UI·위험 경고·승패 결과가 전투 속에서도 들리게 합니다. 발소리, 상시 유닛 루프, 지속 피해 매 틱 사운드는 초기 범위에서 제외합니다.
 
-데이터는 **38행: 공용 30행 + UnitId 지정 8행**, 실제 음원은 **15개**입니다. 근접·원거리 공격 실행음은 `SoundDataSheet.UnitId` 목록에 그 유닛이 있는 행만 재생합니다. 빈 칸인 Id 18·19는 공용 행이지만 실행음으로 쓰지 않습니다.
+데이터는 **38행: 공용 30행 + UnitId 지정 8행**, 실제 음원은 **15개**입니다. 근접 실행음은 `SoundDataSheet.UnitId` 목록에 그 유닛이 있는 행만 재생하고, 빈 칸인 Id 18은 실행음으로 쓰지 않습니다. 원거리 발사음은 UnitId 목록에 그 유닛이 있는 행을 쓰고, 없으면 공용 행 Id 19를 재생합니다.
 
 초기 음원은 Roblox Creator Store의 APMOfficial 및 ProSoundEffects 공개 오디오 목록에서 선정했습니다. 각 행의 SourceName/SourceCreator/SourceUrl이 출처입니다. Store 목록과 설명을 확인했지만 실제 청음, GhostRush universe 권한, 로딩 성공, 루프 품질은 검증하지 않았습니다. 모든 행의 Verification=`StoreListed_StudioPending`은 이 차이를 나타냅니다. Enabled=1은 적용 의도이며 Studio 검증 완료를 의미하지 않습니다. 음색·타이밍·음량 값은 초기 튜닝안입니다.
 
@@ -86,9 +86,9 @@ Ready/GO는 실제 UI 표시 시점과 연결합니다. phase 변화만으로 �
 ### 공격·피격·사망
 
 - 유닛 생성이 확정되면 UnitSummon. 본진 초기 생성과 기존 모델의 최초 스캔은 일반 소환 효과 대상에서 제외합니다. 스트리밍 재등장도 신규 소환으로 취급하지 않습니다.
-- 근접 공격 실행음은 SoundKey가 UnitAttackMelee이고 UnitId 목록에 공격 유닛이 있는 행입니다. 목록은 `106;116`처럼 `;`로 나눕니다. 빈 칸인 Id 18은 공용 행이지만 실행음으로는 재생하지 않습니다. 시점은 AttackSwing입니다. Attacking 상태가 유지될 수 있으므로 상태 변경만으로 매 공격을 감지하지 않습니다.
-- 원거리 공격 실행음은 SoundKey가 UnitAttackRanged이고 UnitId 목록에 공격 유닛이 있는 행입니다. 빈 칸인 Id 19는 공용 행이지만 실행음으로는 재생하지 않습니다. 시점은 공격 애니가 아니라 발사체가 실제로 발사될 때이며, 발사 위치에서 한 번 재생합니다.
-- 근거리 타격과 원거리 발사체 명중의 임팩트 사운드는 공격 유닛의 속성으로 고릅니다. None 또는 알 수 없는 속성은 Id 20(UnitHit), Fire/Water/Lightning/Nature/Earth/Light/Dark는 Id 24~30입니다. UnitHit 행의 UnitId 목록에 공격 유닛이 있으면 기본 피격음과 속성 피격음 대신 그 행만 재생합니다. 같은 공격의 광역 명중은 SoundToken으로 한 번만 재생합니다. 죽이는 타격에도 이 임팩트를 재생하고, UnitDeath 또는 TowerDestroy는 추가로 재생합니다. 지속 피해(FireBonus)는 매 틱 소리를 내지 않습니다.
+- 근접 공격 실행음은 SoundKey가 UnitAttackMelee이고 UnitId 목록에 공격 유닛이 있는 행입니다. 목록은 `106;116`처럼 `;`로 나눕니다. 빈 칸인 Id 18은 공용 행이지만 실행음으로는 재생하지 않습니다. 서버에서 재생돼 복제된 공격 클립의 TimePosition이 `길이 × HitTime`에 닿는 프레임에 재생합니다. 원거리이고 ProjectileFireDelay가 0보다 크면 그 재생 시각을 사용합니다. 속성 신호부터 시간을 다시 세지 않습니다. 다음 AttackSwing이 오거나 Attacking이 끝나면 내지 않습니다.
+- 원거리 발사음은 SoundKey가 UnitAttackRanged이고 UnitId 목록에 공격 유닛이 있는 행입니다. 그 행이 없으면 공용 행 Id 19를 재생합니다. 시점은 발사체 복제가 아니라 위와 같은 복제 클립의 타격 프레임이며, 발사 위치에서 한 번 재생합니다.
+- 피격음은 한 종만 재생합니다. 근접은 같은 타격 프레임에, 원거리는 발사체가 보이는 도착 시각에 재생합니다. 맞은 대상이 타워(MoveType Base 또는 Fix)이면 TowerHit만 재생합니다. 그 외에는 UnitHit 행의 UnitId 목록에 공격 유닛이 있으면 그 행만 재생합니다. 없으면 None 또는 알 수 없는 속성은 Id 20(UnitHit), Fire/Water/Lightning/Nature/Earth/Light/Dark는 Id 24~30입니다. 죽이는 타격에도 이 임팩트를 재생합니다. UnitDeath와 TowerDestroy는 서버가 확정한 뒤에 추가로 재생합니다. 지속 피해(FireBonus)는 매 틱 소리를 내지 않습니다.
 - 속성 명중을 연결할 때 Health 감소 감시로 피격음을 만들지 않습니다. 회복, 최초 baseline, 단순 모델 삭제에는 피격·사망음을 내지 않습니다.
 - 현 `ProjectileRemote.VisualDespawnPayload`에는 InstanceId만 있습니다. 따라서 visual 소멸을 명중으로 단정하지 마세요. 서버가 판정한 실제 명중 정보를 사용합니다. 피해 계산은 기존 서버에 남깁니다.
 - 서버는 이벤트를 알리고 실제 Sound는 각 클라이언트에서 재생합니다. 클라이언트가 임의 AssetId를 다른 플레이어에게 전송하는 Remote를 만들지 마세요. 네트워크 지연·누락이 게임플레이에 영향을 주면 안 됩니다.
@@ -120,7 +120,7 @@ Studio에서 15개 고유 ID 각각의 권한·로드·길이·음량을 확인�
 ## 완료 검증
 
 1. XLSX/TXT 38행·24열 일치, AssetId 문자열 보존, (SoundKey,UnitId) 유일성, 참조 UnitId, enum 값, 시간·볼륨·거리 범위를 검사합니다.
-2. 근접 실행음은 UnitAttackMelee 행의 UnitId 목록에 그 유닛이 있을 때만, 원거리 발사음은 UnitAttackRanged 행의 UnitId 목록에 그 유닛이 있을 때만 재생합니다. 빈 칸인 Id 18·19는 공용 행이지만 실행음으로 쓰지 않습니다. 명중 임팩트는 공격 유닛 속성으로 Id 20 또는 24~30을 재생하며, 그 타격으로 죽어도 임팩트는 재생합니다. UnitHit 목록에 있는 공격 유닛은 기본 피격음과 속성 피격음 대신 그 행만 재생합니다.
+2. 근접 실행음은 UnitAttackMelee 행의 UnitId 목록에 그 유닛이 있을 때만, 클라이언트가 보는 공격 애니의 HitTime에 재생합니다. 빈 칸인 Id 18은 실행음으로 쓰지 않습니다. 원거리 발사음은 같은 시각에 UnitAttackRanged 행의 UnitId 목록에 그 유닛이 있으면 그 행을, 없으면 공용 행 Id 19를 재생합니다. 명중 임팩트는 한 종입니다. 근접은 HitTime에, 원거리는 발사체 도착에 재생합니다. 타워는 TowerHit만 재생합니다. 그 외에는 UnitHit 목록에 있는 공격 유닛은 그 행만, 없으면 속성에 따라 Id 20 또는 24~30을 재생합니다. 그 타격으로 죽어도 임팩트는 재생합니다. UnitDeath와 TowerDestroy는 서버 확정 후에 추가로 재생합니다.
 3. 같은 프레임 100회 호출에서 cooldown·행별 상한·32개 전역 상한·64개 인스턴스 상한이 유지되는지, UI/결과음이 중요도가 낮은 전투음에 밀리지 않는지 검사합니다. 이전 Ended/timeout이 새 voice를 회수하지 않는 경합 테스트를 포함합니다.
 4. 2D/3D 풀 분리, 원거리 cull, 같은 ID의 Match→Fever 전환, 빠른 BGM play/stop/play, 재생 중 음량 변경·mute, 0초 fade를 검증합니다.
 5. Preparation→Playing→Fever→Ended→로비, 재시작, 중도 입장, 결과 UI 중복 호출, 104/114/135 묶음 소환, 타워 파괴, 모델 스트리밍 및 Units 교체를 확인합니다. 공격·피격·속성·사망 중복음이 없어야 합니다.

@@ -11,6 +11,7 @@
 local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
@@ -24,6 +25,7 @@ local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local SoundVoiceBudget = require(Shared:WaitForChild("Util"):WaitForChild("SoundVoiceBudget"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
 local UnitData = require(Shared:WaitForChild("Data"):WaitForChild("UnitData"))
+local UnitModelData = require(Shared:WaitForChild("Data"):WaitForChild("UnitModelData"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 
 type PlayerData = PlayerDataSchema.PlayerData
@@ -80,6 +82,7 @@ type ModelBinding = {
 	Connections: { RBXScriptConnection },
 	LastSwing: number,
 	SilentSummon: boolean,
+	AttackWatch: RBXScriptConnection?,
 }
 
 type BgmSlot = {
@@ -717,6 +720,10 @@ local function stopCombatVoices()
 	end
 
 	for _, voice in snapshot do
+		local row = if soundDataModule ~= nil then soundDataModule.getById(voice.RowId) else nil
+		if row ~= nil and row.SoundKey == "TowerDestroy" then
+			continue
+		end
 		retireVoice(voice, voice.Generation)
 	end
 end
@@ -1242,6 +1249,120 @@ local function trySummon(model: Model, binding: ModelBinding)
 	})
 end
 
+local function findUnitModel(instanceId: number): Model?
+	if instanceId <= 0 then
+		return nil
+	end
+
+	local folder = Workspace:FindFirstChild("Units")
+	if folder == nil then
+		return nil
+	end
+
+	local model = folder:FindFirstChild(tostring(instanceId))
+	if model ~= nil and model:IsA("Model") then
+		return model
+	end
+
+	return nil
+end
+
+local function isTowerModel(model: Model): boolean
+	local moveType = model:GetAttribute("MoveType")
+	return moveType == Enums.MoveType.Base or moveType == Enums.MoveType.Fix
+end
+
+-- 트랙을 아직 못 봤을 때의 상한입니다. 원거리 ProjectileFireDelay 가 있으면 그 초를, 없으면 공격 애니 길이 × HitTime 입니다.
+local function attackSoundDelay(model: Model, unitType: number, stats: UnitData.UnitStats): number
+	if stats.RangeType == Enums.RangeType.Ranged and stats.ProjectileFireDelay > 0 then
+		return stats.ProjectileFireDelay
+	end
+
+	local modelData = UnitModelData.getModel(unitType)
+	local hitRatio = if modelData ~= nil then modelData.HitTime else 0
+	local durationAttr = model:GetAttribute("AttackDuration")
+	local duration = if typeof(durationAttr) == "number" and durationAttr > 0 then durationAttr else 0.5
+	return math.max(0, duration * hitRatio)
+end
+
+local function attackAssetId(model: Model): string?
+	local attackId = model:GetAttribute("Anim_Attack")
+	if typeof(attackId) ~= "number" or attackId <= 0 then
+		return nil
+	end
+	return `rbxassetid://{attackId}`
+end
+
+local function findAnimator(model: Model): Animator?
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if humanoid == nil then
+		return nil
+	end
+	local animator = humanoid:FindFirstChildOfClass("Animator")
+	if animator ~= nil and animator:IsA("Animator") then
+		return animator
+	end
+	return nil
+end
+
+local function findAttackTrack(model: Model): AnimationTrack?
+	local assetId = attackAssetId(model)
+	local animator = findAnimator(model)
+	if assetId == nil or animator == nil then
+		return nil
+	end
+
+	local best: AnimationTrack? = nil
+	for _, track in animator:GetPlayingAnimationTracks() do
+		local animation = track.Animation
+		if animation ~= nil and animation.AnimationId == assetId and track.IsPlaying and track.Length > 0 then
+			if best == nil or track.TimePosition < best.TimePosition then
+				best = track
+			end
+		end
+	end
+	return best
+end
+
+local function trackReachedHit(track: AnimationTrack, unitType: number, stats: UnitData.UnitStats): boolean
+	if track.Speed <= 1e-4 then
+		return false
+	end
+	if stats.RangeType == Enums.RangeType.Ranged and stats.ProjectileFireDelay > 0 then
+		return track.TimePosition / track.Speed >= stats.ProjectileFireDelay
+	end
+
+	local modelData = UnitModelData.getModel(unitType)
+	local hitRatio = if modelData ~= nil then modelData.HitTime else 0
+	return track.TimePosition >= track.Length * hitRatio
+end
+
+local function stopAttackWatch(binding: ModelBinding)
+	if binding.AttackWatch ~= nil then
+		binding.AttackWatch:Disconnect()
+		binding.AttackWatch = nil
+	end
+end
+
+function SoundManager.playPredictedHit(attackerUnitType: number, position: Vector3, targetIsTower: boolean)
+	if targetIsTower then
+		SoundManager.playSfx("TowerHit", { Position = position })
+		return
+	end
+
+	if attackerUnitType > 0 and SoundManager.playUnitAction("UnitHit", attackerUnitType, position) then
+		return
+	end
+
+	local stats = if attackerUnitType > 0 then UnitData.getUnit(attackerUnitType) else nil
+	local element = if stats ~= nil then stats.ElementType else Enums.ElementTypes.None
+	local impactRowId = IMPACT_ROW_BY_ELEMENT[element]
+	if impactRowId == nil then
+		impactRowId = IMPACT_ROW_BY_ELEMENT.None
+	end
+	SoundManager.playSoundRow(impactRowId, position)
+end
+
 local function playAttack(model: Model, swing: number, binding: ModelBinding)
 	if swing <= binding.LastSwing or currentPhase == Enums.MatchPhase.Ended then
 		binding.LastSwing = swing
@@ -1254,11 +1375,79 @@ local function playAttack(model: Model, swing: number, binding: ModelBinding)
 		return
 	end
 	local stats = UnitData.getUnit(unitType)
-	if stats == nil or stats.RangeType ~= Enums.RangeType.Melee then
+	if stats == nil then
 		return
 	end
 
-	SoundManager.playUnitAction("UnitAttackMelee", unitType, modelPosition(model))
+	stopAttackWatch(binding)
+
+	local token = swing
+	local isMelee = stats.RangeType == Enums.RangeType.Melee
+	local fallback = attackSoundDelay(model, unitType, stats)
+	local startedAt = os.clock()
+	-- 이미 타격점을 지난 클립은 이전 스윙입니다. 아직 타격점 전인 클립은 지금 보이는 공격입니다.
+	local baseline = findAttackTrack(model)
+	local swingTrack: AnimationTrack? = if baseline ~= nil and not trackReachedHit(baseline, unitType, stats)
+		then baseline
+		else nil
+
+	local function playNow()
+		stopAttackWatch(binding)
+		if modelBindings[model] ~= binding or binding.LastSwing ~= token then
+			return
+		end
+		if model.Parent == nil or model:GetAttribute("UnitState") ~= Enums.UnitState.Attacking then
+			return
+		end
+
+		local origin = modelPosition(model)
+		if isMelee then
+			SoundManager.playUnitAction("UnitAttackMelee", unitType, origin)
+			local targetId = model:GetAttribute("AttackTargetId")
+			local target = if typeof(targetId) == "number" then findUnitModel(targetId) else nil
+			local hitPosition = if target ~= nil then modelPosition(target) else nil
+			if target ~= nil and hitPosition ~= nil then
+				SoundManager.playPredictedHit(unitType, hitPosition, isTowerModel(target))
+			end
+		elseif origin ~= nil then
+			SoundManager.playSfx("UnitAttackRanged", {
+				Position = origin,
+				UnitId = unitType,
+			})
+		end
+	end
+
+	binding.AttackWatch = RunService.Heartbeat:Connect(function()
+		if modelBindings[model] ~= binding or binding.LastSwing ~= token or model.Parent == nil then
+			stopAttackWatch(binding)
+			return
+		end
+		if model:GetAttribute("UnitState") ~= Enums.UnitState.Attacking then
+			stopAttackWatch(binding)
+			return
+		end
+
+		local track = findAttackTrack(model)
+		if swingTrack == nil then
+			local stillPrevious = track ~= nil
+				and baseline ~= nil
+				and track == baseline
+				and trackReachedHit(track, unitType, stats)
+			if track == nil or stillPrevious then
+				if os.clock() - startedAt >= fallback then
+					playNow()
+				end
+				return
+			end
+			swingTrack = track
+		elseif track ~= nil and track ~= swingTrack and track.TimePosition + 0.05 < swingTrack.TimePosition then
+			swingTrack = track
+		end
+
+		if swingTrack ~= nil and trackReachedHit(swingTrack, unitType, stats) then
+			playNow()
+		end
+	end)
 end
 
 local function unbindModel(model: Model)
@@ -1266,6 +1455,7 @@ local function unbindModel(model: Model)
 	if binding == nil then
 		return
 	end
+	stopAttackWatch(binding)
 	for _, connection in binding.Connections do
 		connection:Disconnect()
 	end
@@ -1282,6 +1472,7 @@ local function bindModel(model: Model, silentSummon: boolean)
 		Connections = {},
 		LastSwing = if typeof(swing) == "number" then swing else 0,
 		SilentSummon = silentSummon,
+		AttackWatch = nil,
 	}
 	modelBindings[model] = binding
 
@@ -1372,38 +1563,8 @@ function SoundManager.resetMatch()
 	end
 end
 
-local function onCombatEvent(event: { [string]: any })
-	if event.Action ~= "Hit" or event.DamageKind ~= "Direct" then
-		return
-	end
-
-	local token = event.SoundToken
-	if typeof(token) == "string" and hitTokens[token] == true then
-		return
-	end
-
-	local position = event.Position
-	if typeof(position) ~= "Vector3" then
-		return
-	end
-
-	local attackerUnitType = if typeof(event.AttackerUnitType) == "number" then event.AttackerUnitType else 0
-	local played = false
-	if attackerUnitType > 0 then
-		played = SoundManager.playUnitAction("UnitHit", attackerUnitType, position)
-	end
-	if not played then
-		local element = if typeof(event.ElementType) == "string" then event.ElementType else Enums.ElementTypes.None
-		local impactRowId = IMPACT_ROW_BY_ELEMENT[element]
-		if impactRowId == nil then
-			impactRowId = IMPACT_ROW_BY_ELEMENT.None
-		end
-		played = SoundManager.playSoundRow(impactRowId, position)
-	end
-
-	if played and typeof(token) == "string" then
-		hitTokens[token] = true
-	end
+local function onCombatEvent(_event: { [string]: any })
+	-- 피격음은 서버 판정이 도착한 뒤가 아니라, 클라이언트가 보는 공격 애니의 HitTime 또는 발사체 도착에 재생합니다.
 end
 
 local function onWorldPlay(payload: { [string]: any })
@@ -1414,10 +1575,13 @@ local function onWorldPlay(payload: { [string]: any })
 
 	local unitId = if typeof(payload.UnitType) == "number" then payload.UnitType else nil
 	if payload.EffectId == IngameConstants.VFX.TowerDestroy then
-		SoundManager.playSfx("TowerDestroy", {
-			Position = position,
-			UnitId = unitId,
-		})
+		-- 경기 종료 ClearCombat·결과음이 같은 프레임에 전투 소리를 지운 뒤에 재생합니다.
+		task.defer(function()
+			SoundManager.playSfx("TowerDestroy", {
+				Position = position,
+				UnitId = unitId,
+			})
+		end)
 	elseif payload.EffectId == IngameConstants.VFX.UnitDestroy then
 		SoundManager.playSfx("UnitDeath", {
 			Position = position,
