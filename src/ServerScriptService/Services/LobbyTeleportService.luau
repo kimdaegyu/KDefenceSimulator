@@ -99,7 +99,10 @@ local function teleportPlayerToLobby(player: Player, ignoreCooldown: boolean?): 
 	end
 
 	teleportingPlayers[player] = true
-	PlayerDataService.saveNow(player)
+	if not PlayerDataService.saveNowAwait(player) then
+		teleportingPlayers[player] = nil
+		return false, "데이터 저장에 실패했습니다."
+	end
 
 	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, nil)
 	if not success then

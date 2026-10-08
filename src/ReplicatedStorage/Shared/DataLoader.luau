@@ -29,6 +29,7 @@ local DATA_INSTANCES = {
 	Aura = "AuraDataSheet",
 	AuraPower = "AuraPowerDataSheet",
 	Projectile = "ProjectileDataSheet",
+	Sound = "SoundDataSheet",
 	Const = "Const",
 }
 
@@ -1245,6 +1246,213 @@ function DataLoader.loadConstRows(): { [string]: ConstEntry }
 	end
 
 	return constants
+end
+
+local function parseFiniteNumber(value: string, fieldName: string, rowId: string): number
+	local numberValue = parseNumber(value, fieldName, rowId)
+	if numberValue ~= numberValue or numberValue == math.huge or numberValue == -math.huge then
+		error(`[DataLoader] Invalid finite number for {fieldName} in row '{rowId}': {value}`)
+	end
+
+	return numberValue
+end
+
+local function parseZeroOneFlag(value: string, fieldName: string, rowId: string): boolean
+	local numberValue = parseFiniteNumber(value, fieldName, rowId)
+	if numberValue ~= 0 and numberValue ~= 1 then
+		error(`[DataLoader] Invalid {fieldName} in row '{rowId}': {value} (expected 0 or 1)`)
+	end
+
+	return numberValue == 1
+end
+
+local function parseSoundAssetId(value: string, fieldName: string, rowId: string): string
+	local normalized = normalizeAssetIdText(value)
+	if normalized == "" or normalized == "0" then
+		return ""
+	end
+
+	if string.match(normalized, "^[%+%-]?%d+%.?%d*[eE][%+%-]?%d+$") then
+		error(
+			`[DataLoader] {fieldName} in row '{rowId}' is scientific notation '{value}'. `
+				.. "Excel corrupted this ID. Re-enter the full digits and run scripts/sync-data.ps1."
+		)
+	end
+
+	if string.match(normalized, "^%d+$") == nil then
+		error(`[DataLoader] Invalid asset id for {fieldName} in row '{rowId}': {value}`)
+	end
+
+	return `rbxassetid://{normalized}`
+end
+
+-- UnitId: "106;116". 빈 칸과 0은 공용 행입니다.
+local function parseSoundUnitIds(value: string?, rowId: string, units: { [number]: any }): { number }
+	if value == nil or trimField(value) == "" then
+		return { 0 }
+	end
+
+	local unitIds: { number } = {}
+	local seen: { [number]: boolean } = {}
+	for token in string.gmatch(value, "[^;]+") do
+		local trimmed = trimField(token)
+		if trimmed ~= "" then
+			local unitId = parseId(trimmed, "UnitId", rowId)
+			if unitId < 0 then
+				error(`[DataLoader] Invalid UnitId in row '{rowId}' field 'UnitId': {trimmed} (expected >= 0)`)
+			end
+			if seen[unitId] == true then
+				error(`[DataLoader] Duplicate UnitId in row '{rowId}' field 'UnitId': {unitId}`)
+			end
+			seen[unitId] = true
+			table.insert(unitIds, unitId)
+		end
+	end
+
+	if #unitIds == 0 or (seen[0] == true and #unitIds == 1) then
+		return { 0 }
+	end
+	if seen[0] == true then
+		error(`[DataLoader] Invalid UnitId in row '{rowId}' field 'UnitId': {value} (0 cannot be combined with unit ids)`)
+	end
+	for _, unitId in unitIds do
+		if units[unitId] == nil then
+			error(`[DataLoader] Unknown UnitId in row '{rowId}' field 'UnitId': {unitId}`)
+		end
+	end
+
+	return unitIds
+end
+
+function DataLoader.loadSoundRows(): { [number]: {
+	Id: number,
+	SoundKey: Enums.SoundKey,
+	UnitIds: { number },
+	Category: Enums.SoundCategory,
+	SpatialMode: Enums.SoundSpatialMode,
+	AssetId: string,
+	Volume: number,
+	PlaybackSpeedMin: number,
+	PlaybackSpeedMax: number,
+	Looped: boolean,
+	Cooldown: number,
+	MaxConcurrent: number,
+	Priority: number,
+	RollOffMinDistance: number,
+	RollOffMaxDistance: number,
+	FadeIn: number,
+	FadeOut: number,
+	MaxDuration: number,
+	Enabled: boolean,
+} }
+	local csvContent = getCsvContent(DATA_INSTANCES.Sound)
+	local parsedRows = CsvParser.parse(csvContent)
+	local units = DataLoader.loadUnitRows()
+	local sounds = {}
+	local seenPairs: { [string]: boolean } = {}
+
+	for _, row in parsedRows do
+		local id = parsePositiveInteger(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		if sounds[id] ~= nil then
+			error(`[DataLoader] Duplicate Id in row '{rowId}' field 'Id'.`)
+		end
+
+		local soundKey = requireParsedEnum(
+			Enums.parseSoundKey(requireField(row, "SoundKey", rowId)),
+			`[DataLoader] Invalid SoundKey in row '{rowId}' field 'SoundKey': {row.SoundKey}`
+		) :: Enums.SoundKey
+		local unitIds = parseSoundUnitIds(row.UnitId, rowId, units)
+		for _, unitId in unitIds do
+			local pairKey = `{soundKey}:{unitId}`
+			if seenPairs[pairKey] == true then
+				error(`[DataLoader] Duplicate SoundKey+UnitId in row '{rowId}' field 'UnitId': {pairKey}`)
+			end
+			seenPairs[pairKey] = true
+		end
+
+		local category = requireParsedEnum(
+			Enums.parseSoundCategory(requireField(row, "Category", rowId)),
+			`[DataLoader] Invalid Category in row '{rowId}' field 'Category': {row.Category}`
+		) :: Enums.SoundCategory
+		local spatialMode = requireParsedEnum(
+			Enums.parseSoundSpatialMode(requireField(row, "SpatialMode", rowId)),
+			`[DataLoader] Invalid SpatialMode in row '{rowId}' field 'SpatialMode': {row.SpatialMode}`
+		) :: Enums.SoundSpatialMode
+
+		local volume = parseFiniteNumber(requireField(row, "Volume", rowId), "Volume", rowId)
+		if volume < 0 or volume > 1 then
+			error(`[DataLoader] Invalid Volume in row '{rowId}' field 'Volume': {volume} (expected 0..1)`)
+		end
+
+		local playbackSpeedMin = parseFiniteNumber(requireField(row, "PlaybackSpeedMin", rowId), "PlaybackSpeedMin", rowId)
+		local playbackSpeedMax = parseFiniteNumber(requireField(row, "PlaybackSpeedMax", rowId), "PlaybackSpeedMax", rowId)
+		if playbackSpeedMin <= 0 or playbackSpeedMax <= 0 or playbackSpeedMin > playbackSpeedMax then
+			error(
+				`[DataLoader] Invalid PlaybackSpeedMin/PlaybackSpeedMax in row '{rowId}': {playbackSpeedMin}..{playbackSpeedMax}`
+			)
+		end
+
+		local priority = parseId(requireField(row, "Priority", rowId), "Priority", rowId)
+		if priority < 0 or priority > 100 then
+			error(`[DataLoader] Invalid Priority in row '{rowId}' field 'Priority': {priority} (expected 0..100)`)
+		end
+
+		local rollOffMin = parseFiniteNumber(requireField(row, "RollOffMinDistance", rowId), "RollOffMinDistance", rowId)
+		local rollOffMax = parseFiniteNumber(requireField(row, "RollOffMaxDistance", rowId), "RollOffMaxDistance", rowId)
+		if spatialMode == Enums.SoundSpatialMode.Global2D then
+			if rollOffMin ~= 0 or rollOffMax ~= 0 then
+				error(`[DataLoader] Invalid RollOff distances in row '{rowId}' field 'RollOffMinDistance': Global2D requires 0`)
+			end
+		elseif rollOffMin <= 0 or rollOffMax <= rollOffMin then
+			error(
+				`[DataLoader] Invalid RollOff distances in row '{rowId}' field 'RollOffMinDistance': {rollOffMin}..{rollOffMax}`
+			)
+		end
+
+		local fadeIn = parseFiniteNumber(requireField(row, "FadeIn", rowId), "FadeIn", rowId)
+		local fadeOut = parseFiniteNumber(requireField(row, "FadeOut", rowId), "FadeOut", rowId)
+		if fadeIn < 0 or fadeOut < 0 then
+			error(`[DataLoader] Invalid FadeIn/FadeOut in row '{rowId}': {fadeIn}, {fadeOut}`)
+		end
+
+		local maxDuration = parseFiniteNumber(requireField(row, "MaxDuration", rowId), "MaxDuration", rowId)
+		if category == Enums.SoundCategory.BGM then
+			if maxDuration < 0 then
+				error(`[DataLoader] Invalid MaxDuration in row '{rowId}' field 'MaxDuration': {maxDuration}`)
+			end
+		elseif maxDuration <= 0 then
+			error(`[DataLoader] Invalid MaxDuration in row '{rowId}' field 'MaxDuration': {maxDuration} (SFX expected > 0)`)
+		end
+
+		sounds[id] = {
+			Id = id,
+			SoundKey = soundKey,
+			UnitIds = unitIds,
+			Category = category,
+			SpatialMode = spatialMode,
+			AssetId = parseSoundAssetId(row.AssetId or "", "AssetId", rowId),
+			Volume = volume,
+			PlaybackSpeedMin = playbackSpeedMin,
+			PlaybackSpeedMax = playbackSpeedMax,
+			Looped = parseZeroOneFlag(requireField(row, "Looped", rowId), "Looped", rowId),
+			Cooldown = parseFiniteNumber(requireField(row, "Cooldown", rowId), "Cooldown", rowId),
+			MaxConcurrent = parsePositiveInteger(requireField(row, "MaxConcurrent", rowId), "MaxConcurrent", rowId),
+			Priority = priority,
+			RollOffMinDistance = rollOffMin,
+			RollOffMaxDistance = rollOffMax,
+			FadeIn = fadeIn,
+			FadeOut = fadeOut,
+			MaxDuration = maxDuration,
+			Enabled = parseZeroOneFlag(requireField(row, "Enabled", rowId), "Enabled", rowId),
+		}
+
+		if sounds[id].Cooldown < 0 then
+			error(`[DataLoader] Invalid Cooldown in row '{rowId}' field 'Cooldown': {sounds[id].Cooldown}`)
+		end
+	end
+
+	return sounds
 end
 
 return DataLoader

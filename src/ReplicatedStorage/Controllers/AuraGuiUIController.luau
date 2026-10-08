@@ -22,6 +22,7 @@ local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local AuraData = require(Data:WaitForChild("AuraData"))
 local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
+local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local AuraUIUtil = require(Util:WaitForChild("AuraUIUtil"))
 local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
@@ -932,6 +933,9 @@ local function bindInteractions(refs: AuraGuiUIRefs)
 	refs.PowerUpButton.Button.Activated:Connect(function()
 		local data = PlayerDataController.get()
 		if data == nil or not canPowerUp(data) then
+			if data ~= nil then
+				SoundManager.playSfx("UIError")
+			end
 			return
 		end
 

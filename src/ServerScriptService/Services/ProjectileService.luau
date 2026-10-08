@@ -535,6 +535,7 @@ function ProjectileService.Fire(
 		ProjectileId = projectileKey,
 		InstanceId = instanceId,
 		AttackerNetId = attacker.Id,
+		AttackerUnitType = attacker.UnitType,
 		TargetNetId = target.Id,
 		StartPosition = startPosition,
 		LaunchServerTime = launchTime,

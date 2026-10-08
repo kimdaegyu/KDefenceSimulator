@@ -241,6 +241,9 @@ function GuiController.show(screen: GuiScreen): boolean
 		hideAllOverlays()
 		setScreenGuiEnabled(MAIN_DECK_SCREEN, false)
 		notifyListeners(previous)
+		if previous ~= nil and previous ~= screen then
+			require(script.Parent:WaitForChild("SoundManager")).playSfx("UIClose")
+		end
 		return true
 	end
 
@@ -268,6 +271,14 @@ function GuiController.show(screen: GuiScreen): boolean
 	currentScreen = screen
 	applyScreenVisibility(screen)
 	notifyListeners(previous)
+	if previous ~= nil and previous ~= screen then
+		local soundManager = require(script.Parent:WaitForChild("SoundManager"))
+		if screen == MAIN_DECK_SCREEN then
+			soundManager.playSfx("UIClose")
+		else
+			soundManager.playSfx("UIOpen")
+		end
+	end
 	return true
 end
 

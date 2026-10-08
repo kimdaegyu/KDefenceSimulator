@@ -1,72 +1,216 @@
 --!strict
 --[[
 	SoundManager
-	역할: 클라이언트 BGM / SFX 재생을 담당합니다.
+	역할: 클라이언트 BGM / SFX 재생.
+	      음원과 볼륨·피치·거리 설정은 SoundDataSheet 에서 읽고, AssetId 를 코드에 두지 않습니다.
 
-	최적화:
-	  - SFX 키별 Sound 인스턴스 풀 (재사용)
-	  - 동일 SFX 동시 재생 수 제한 (voice stealing)
-	  - 짧은 cooldown 으로 같은 프레임 대량 호출을 흡수
+	SFX voice 는 행 Id + SpatialMode 풀로 재사용합니다.
+	전역 활성 32, 인스턴스 64, BGM 은 별도 2트랙입니다.
 ]]
 
+local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Controllers = script.Parent
 local Constants = require(Shared:WaitForChild("Constants"))
+local Enums = require(Shared:WaitForChild("Enums"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local SoundVoiceBudget = require(Shared:WaitForChild("Util"):WaitForChild("SoundVoiceBudget"))
+local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
+local UnitData = require(Shared:WaitForChild("Data"):WaitForChild("UnitData"))
+local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 
-local SoundManager = {}
+type PlayerData = PlayerDataSchema.PlayerData
 
 type SfxOptions = {
 	Position: Vector3?,
 	Volume: number?,
 	PlaybackSpeed: number?,
+	UnitId: number?,
 }
 
-type ActiveVoice = {
+type SoundRow = {
+	Id: number,
+	SoundKey: string,
+	UnitIds: { number },
+	Category: string,
+	SpatialMode: string,
+	AssetId: string,
+	Volume: number,
+	PlaybackSpeedMin: number,
+	PlaybackSpeedMax: number,
+	Looped: boolean,
+	Cooldown: number,
+	MaxConcurrent: number,
+	Priority: number,
+	RollOffMinDistance: number,
+	RollOffMaxDistance: number,
+	FadeIn: number,
+	FadeOut: number,
+	MaxDuration: number,
+	Enabled: boolean,
+}
+
+type Voice = {
 	Sound: Sound,
 	Emitter: BasePart?,
+	Generation: number,
+	RowId: number,
+	PoolKey: string,
+	Priority: number,
 	StartedAt: number,
+	Category: string,
 	EndedConnection: RBXScriptConnection?,
+	LoadedConnection: RBXScriptConnection?,
+	Tween: Tween?,
 }
 
-type SfxPool = {
-	Idle: { ActiveVoice },
-	Active: { ActiveVoice },
-	LastPlayClock: number,
+type VoicePool = {
+	Idle: { Voice },
+	Active: { Voice },
 }
+
+type ModelBinding = {
+	Connections: { RBXScriptConnection },
+	LastSwing: number,
+	SilentSummon: boolean,
+}
+
+type BgmSlot = {
+	Sound: Sound,
+	Token: number,
+	RowId: number?,
+	FadeOut: number,
+	Tween: Tween?,
+	LoadedConnection: RBXScriptConnection?,
+}
+
+local MAX_ACTIVE_SFX = 32
+local MAX_SFX_INSTANCES = 64
+local LOAD_TIMEOUT_SECONDS = 5
+local PRELOAD_BATCH_SIZE = 4
+local TOWER_DANGER_ENTER = 0.25
+local TOWER_DANGER_REARM = 0.35
+
+local IMPACT_ROW_BY_ELEMENT: { [string]: number } = {
+	None = 20,
+	Fire = 24,
+	Water = 25,
+	Lightning = 26,
+	Nature = 27,
+	Earth = 28,
+	Light = 29,
+	Dark = 30,
+}
+
+local SoundManager = {}
 
 local localPlayer = Players.LocalPlayer
-local pools: { [string]: SfxPool } = {}
-local bgmSound: Sound? = nil
-local poolFolder: Folder? = nil
-local trackedHealth: { [Model]: number } = {}
 local isInitialized = false
-local bgmVolume = Constants.Sound.BgmVolume
-local sfxVolume = Constants.Sound.SfxVolume
+local soundDataModule: any = nil
+local userBgm = 1
+local userSfx = 1
+local activeCount = 0
+local instanceCount = 0
+local preloadToken = 0
+local sessionId = 0
+local bgmTransition = 0
+local activeBgmSlot = 1
+local activeBgmRowId: number? = nil
+local currentPhase: string? = nil
+local lastAppliedPhase: string? = nil
+local clickGeneration = 0
+local bgmPlace: "Lobby" | "Game" = "Lobby"
+local feverThread: thread? = nil
 
-local function getPoolFolder(): Folder
-	if poolFolder ~= nil and poolFolder.Parent ~= nil then
-		return poolFolder
+local groups: { [string]: SoundGroup } = {}
+local pools: { [string]: VoicePool } = {}
+local lastPlayClock: { [number]: number } = {}
+local failedAssets: { [string]: boolean } = {}
+local warnedKeys: { [string]: boolean } = {}
+local preloadSounds: { [Sound]: boolean } = {}
+local hitTokens: { [string]: boolean } = {}
+local playedCues: { [string]: boolean } = {}
+local seenInstanceIds: { [number]: boolean } = {}
+local dangerState: { [number]: string } = {}
+local modelBindings: { [Model]: ModelBinding } = {}
+local connections: { RBXScriptConnection } = {}
+local unitsConnections: { RBXScriptConnection } = {}
+local matchState: Folder? = nil
+local unitsFolder: Folder? = nil
+local flat2D: Folder? = nil
+local bgmSlots: { BgmSlot } = {}
+local playerDataDisconnect: (() -> ())? = nil
+
+local playResolved: (SoundRow, SfxOptions?, boolean) -> boolean
+local retireVoice: (Voice, number) -> ()
+
+local function warnOnce(key: string, message: string)
+	if warnedKeys[key] == true then
+		return
+	end
+	warnedKeys[key] = true
+	warn(message)
+end
+
+local function poolKey(rowId: number, spatialMode: string): string
+	return `{rowId}:{spatialMode}`
+end
+
+local function getPool(key: string): VoicePool
+	local pool = pools[key]
+	if pool ~= nil then
+		return pool
 	end
 
-	local parent = localPlayer:FindFirstChildOfClass("PlayerGui")
-	if parent == nil then
-		parent = localPlayer:WaitForChild("PlayerGui", 10)
+	pool = {
+		Idle = {},
+		Active = {},
+	}
+	pools[key] = pool
+	return pool
+end
+
+local function listenerPosition(): Vector3?
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil then
+		return camera.CFrame.Position
 	end
 
-	local existing = if parent ~= nil then parent:FindFirstChild("SoundManagerPool") else nil
+	local character = if localPlayer ~= nil then localPlayer.Character else nil
+	if character == nil then
+		return nil
+	end
+
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root ~= nil and root:IsA("BasePart") then
+		return root.Position
+	end
+
+	return nil
+end
+
+local function get2DFolder(): Folder
+	if flat2D ~= nil and flat2D.Parent ~= nil then
+		return flat2D
+	end
+
+	local existing = SoundService:FindFirstChild("SoundManager2D")
 	if existing ~= nil and existing:IsA("Folder") then
-		poolFolder = existing
+		flat2D = existing
 		return existing
 	end
 
 	local folder = Instance.new("Folder")
-	folder.Name = "SoundManagerPool"
-	folder.Parent = parent or SoundService
-	poolFolder = folder
+	folder.Name = "SoundManager2D"
+	folder.Parent = SoundService
+	flat2D = folder
 	return folder
 end
 
@@ -82,48 +226,101 @@ local function getWorldFolder(): Folder
 	return folder
 end
 
-local function resolveSoundId(soundKey: string): string?
-	local ids = Constants.Sound.Ids
-	local assetId: number? = nil
-	if soundKey == "BgmMatch" then
-		assetId = ids.BgmMatch
-	elseif soundKey == "UnitHit" then
-		assetId = ids.UnitHit
+-- 시트 거리는 유닛 옆의 리스너를 기준으로 합니다.
+-- 인게임 카메라는 전장 위에서 멀리 있으므로, 그 거리에서는 소리가 전부 사라집니다.
+local function worldHearing(row: SoundRow, position: Vector3): (number, number, boolean)
+	local listener = listenerPosition()
+	local sheetSpan = math.max(40, row.RollOffMaxDistance - row.RollOffMinDistance)
+	if listener == nil then
+		return row.RollOffMinDistance, row.RollOffMaxDistance, false
 	end
 
-	if assetId == nil or assetId <= 0 then
-		return nil
-	end
-
-	return `rbxassetid://{assetId}`
+	local camera = IngameConstants.PhaseCamera
+	local rigDistance = Vector3.new(camera.CameraX - camera.FocusX, camera.CameraY - camera.FocusY, 0).Magnitude
+	local minDistance = math.max(row.RollOffMinDistance, rigDistance * 2)
+	local maxDistance = math.max(row.RollOffMaxDistance, minDistance + math.max(sheetSpan, rigDistance * 5))
+	local distance = (listener - position).Magnitude
+	return minDistance, maxDistance, distance > maxDistance
 end
 
-local function getOrCreatePool(soundKey: string): SfxPool
-	local pool = pools[soundKey]
-	if pool ~= nil then
-		return pool
+local function ensureGroup(name: string, parent: Instance): SoundGroup
+	local existing = parent:FindFirstChild(name)
+	if existing ~= nil and existing:IsA("SoundGroup") then
+		groups[name] = existing
+		return existing
 	end
 
-	pool = {
-		Idle = {},
-		Active = {},
-		LastPlayClock = -math.huge,
-	}
-	pools[soundKey] = pool
-	return pool
+	local group = Instance.new("SoundGroup")
+	group.Name = name
+	group.Parent = parent
+	groups[name] = group
+	return group
 end
 
-local function disconnectVoice(voice: ActiveVoice)
+local function ensureGroups()
+	local master = ensureGroup("Master", SoundService)
+	ensureGroup("BGM", master)
+	ensureGroup("UI", master)
+	ensureGroup("System", master)
+	ensureGroup("Combat", master)
+end
+
+local cueSounds: { [string]: Sound } = {}
+local cueBaseVolume: { [string]: number } = {}
+local cueLoadConnections: { [string]: RBXScriptConnection } = {}
+local cuePlayToken: { [string]: number } = {}
+
+local function sfxMultiplier(): number
+	return Constants.Sound.SfxVolume * userSfx
+end
+
+local function applyCueVolumes()
+	local multiplier = sfxMultiplier()
+	for key, sound in cueSounds do
+		local base = cueBaseVolume[key]
+		if base ~= nil and sound.Parent ~= nil then
+			sound.Volume = base * multiplier
+		end
+	end
+end
+
+local function applyGroupVolumes()
+	if groups.Master ~= nil then
+		groups.Master.Volume = 1
+	end
+	if groups.BGM ~= nil then
+		groups.BGM.Volume = Constants.Sound.BgmVolume * userBgm
+	end
+	local sfxGroupVolume = Constants.Sound.SfxVolume * userSfx
+	if groups.UI ~= nil then
+		groups.UI.Volume = sfxGroupVolume
+	end
+	if groups.System ~= nil then
+		groups.System.Volume = sfxGroupVolume
+	end
+	if groups.Combat ~= nil then
+		groups.Combat.Volume = sfxGroupVolume
+	end
+	applyCueVolumes()
+end
+
+local function detachVoice(voice: Voice)
 	if voice.EndedConnection ~= nil then
 		voice.EndedConnection:Disconnect()
 		voice.EndedConnection = nil
 	end
+	if voice.LoadedConnection ~= nil then
+		voice.LoadedConnection:Disconnect()
+		voice.LoadedConnection = nil
+	end
+	if voice.Tween ~= nil then
+		voice.Tween:Cancel()
+		voice.Tween = nil
+	end
 end
 
-local function recycleVoice(soundKey: string, voice: ActiveVoice)
-	disconnectVoice(voice)
-
-	local pool = pools[soundKey]
+local function removeActive(voice: Voice)
+	local pool = pools[voice.PoolKey]
 	if pool == nil then
 		return
 	end
@@ -131,234 +328,819 @@ local function recycleVoice(soundKey: string, voice: ActiveVoice)
 	for index, active in pool.Active do
 		if active == voice then
 			table.remove(pool.Active, index)
-			break
+			activeCount = math.max(0, activeCount - 1)
+			return
+		end
+	end
+end
+
+local function destroyVoiceInstance(voice: Voice)
+	detachVoice(voice)
+	voice.Generation += 1
+	voice.Sound:Destroy()
+	if voice.Emitter ~= nil then
+		voice.Emitter:Destroy()
+		voice.Emitter = nil
+	end
+	instanceCount = math.max(0, instanceCount - 1)
+end
+
+local function evictOneIdle(): boolean
+	for _, pool in pools do
+		local voice = table.remove(pool.Idle)
+		if voice ~= nil then
+			destroyVoiceInstance(voice)
+			return true
 		end
 	end
 
-	voice.Sound:Stop()
-	voice.Sound.TimePosition = 0
-	if voice.Emitter ~= nil then
-		voice.Emitter.Parent = getPoolFolder()
-		voice.Emitter.CFrame = CFrame.new()
-	end
-
-	table.insert(pool.Idle, voice)
+	return false
 end
 
-local function createVoice(soundKey: string, soundId: string, useEmitter: boolean): ActiveVoice
+local function createVoice(): Voice
 	local sound = Instance.new("Sound")
-	sound.Name = soundKey
-	sound.SoundId = soundId
-	sound.Volume = sfxVolume
-	sound.RollOffMode = Enum.RollOffMode.InverseTapered
-	sound.RollOffMaxDistance = 80
-	sound.RollOffMinDistance = 8
-
-	local emitter: BasePart? = nil
-	if useEmitter then
-		local part = Instance.new("Part")
-		part.Name = `{soundKey}_Emitter`
-		part.Anchored = true
-		part.CanCollide = false
-		part.CanQuery = false
-		part.CanTouch = false
-		part.Transparency = 1
-		part.Size = Vector3.new(0.2, 0.2, 0.2)
-		part.Parent = getPoolFolder()
-		sound.Parent = part
-		emitter = part
-	else
-		sound.Parent = getPoolFolder()
-	end
-
+	sound.Name = "SFX"
+	sound.Parent = SoundService
+	instanceCount += 1
 	return {
 		Sound = sound,
-		Emitter = emitter,
+		Emitter = nil,
+		Generation = 0,
+		RowId = 0,
+		PoolKey = "",
+		Priority = 0,
 		StartedAt = 0,
+		Category = "Combat",
 		EndedConnection = nil,
+		LoadedConnection = nil,
+		Tween = nil,
 	}
 end
 
-local function acquireVoice(soundKey: string, soundId: string): ActiveVoice?
-	local pool = getOrCreatePool(soundKey)
-	local maxConcurrent = Constants.Sound.MaxConcurrentSfx
-
-	local voice = table.remove(pool.Idle)
-	if voice == nil and #pool.Active < maxConcurrent then
-		voice = createVoice(soundKey, soundId, true)
+local function collectActive(): ({ SoundVoiceBudget.VoiceRef }, { Voice })
+	local refs = {}
+	local voices = {}
+	for _, pool in pools do
+		for _, voice in pool.Active do
+			table.insert(refs, {
+				RowId = voice.RowId,
+				Priority = voice.Priority,
+				StartedAt = voice.StartedAt,
+			})
+			table.insert(voices, voice)
+		end
 	end
-
-	if voice == nil then
-		if #pool.Active == 0 then
-			return nil
-		end
-
-		-- Voice stealing: 가장 오래 재생 중인 인스턴스를 재사용
-		local stolenVoice: ActiveVoice = pool.Active[1]
-		for _, active in pool.Active do
-			if active.StartedAt < stolenVoice.StartedAt then
-				stolenVoice = active
-			end
-		end
-		disconnectVoice(stolenVoice)
-		stolenVoice.Sound:Stop()
-		stolenVoice.Sound.TimePosition = 0
-
-		for index, active in pool.Active do
-			if active == stolenVoice then
-				table.remove(pool.Active, index)
-				break
-			end
-		end
-		voice = stolenVoice
-	end
-
-	table.insert(pool.Active, voice :: ActiveVoice)
-	return voice :: ActiveVoice
+	return refs, voices
 end
 
-local function ensureBgmSound(): Sound
-	if bgmSound ~= nil and bgmSound.Parent ~= nil then
-		return bgmSound
+local function invalidateVoice(voice: Voice)
+	voice.Generation += 1
+	detachVoice(voice)
+	if voice.Sound.Parent ~= nil then
+		voice.Sound:Stop()
+		voice.Sound.TimePosition = 0
+	end
+	removeActive(voice)
+end
+
+local function acquireVoice(row: SoundRow): Voice?
+	local refs, voices = collectActive()
+	local decision = SoundVoiceBudget.admit(refs, {
+		RowId = row.Id,
+		Priority = row.Priority,
+		StartedAt = os.clock(),
+	}, MAX_ACTIVE_SFX, row.MaxConcurrent)
+
+	if decision.Action == "drop" then
+		return nil
 	end
 
-	local sound = Instance.new("Sound")
-	sound.Name = "BGM"
-	sound.Looped = true
-	sound.Volume = bgmVolume
-	sound.Parent = SoundService
-	bgmSound = sound
-	return sound
+	if decision.Action == "steal" then
+		local victimIndex = decision.VictimIndex
+		if victimIndex == nil then
+			return nil
+		end
+		local victim = voices[victimIndex]
+		if victim == nil then
+			return nil
+		end
+		invalidateVoice(victim)
+		return victim
+	end
+
+	local pool = getPool(poolKey(row.Id, row.SpatialMode))
+	local idle = table.remove(pool.Idle)
+	if idle ~= nil then
+		return idle
+	end
+
+	if instanceCount >= MAX_SFX_INSTANCES and not evictOneIdle() then
+		return nil
+	end
+
+	return createVoice()
+end
+
+local function activateVoice(voice: Voice)
+	local pool = getPool(voice.PoolKey)
+	table.insert(pool.Active, voice)
+	activeCount += 1
+end
+
+local function tweenVolume(sound: Sound, duration: number, target: number, onDone: (() -> ())?): Tween?
+	if duration <= 0 then
+		sound.Volume = target
+		if onDone ~= nil then
+			onDone()
+		end
+		return nil
+	end
+
+	local tween = TweenService:Create(sound, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
+		Volume = target,
+	})
+	tween.Completed:Connect(function(state)
+		if state == Enum.PlaybackState.Completed and onDone ~= nil then
+			onDone()
+		end
+	end)
+	tween:Play()
+	return tween
+end
+
+local function resolveVolume(row: SoundRow, override: number?): number
+	if override == nil or override ~= override or override == math.huge or override == -math.huge then
+		return row.Volume
+	end
+
+	return math.clamp(override, 0, 1)
+end
+
+local function resolveSpeed(row: SoundRow, override: number?): number
+	if override ~= nil and override == override and override > 0 and override < math.huge then
+		return override
+	end
+
+	if row.PlaybackSpeedMin == row.PlaybackSpeedMax then
+		return row.PlaybackSpeedMin
+	end
+
+	return row.PlaybackSpeedMin + math.random() * (row.PlaybackSpeedMax - row.PlaybackSpeedMin)
+end
+
+local function assignVoice(voice: Voice, row: SoundRow, position: Vector3?, volume: number, speed: number)
+	voice.RowId = row.Id
+	voice.PoolKey = poolKey(row.Id, row.SpatialMode)
+	voice.Priority = row.Priority
+	voice.Category = row.Category
+	voice.StartedAt = os.clock()
+
+	local sound = voice.Sound
+	sound.Name = row.SoundKey
+	sound.SoundId = row.AssetId
+	sound.Looped = row.Looped == true
+	sound.PlaybackSpeed = speed
+	sound.TimePosition = 0
+	local group = groups[row.Category]
+	if group ~= nil then
+		sound.SoundGroup = group
+	end
+
+	if row.SpatialMode == Enums.SoundSpatialMode.World3D and position ~= nil then
+		local emitter = voice.Emitter
+		if emitter == nil then
+			local part = Instance.new("Part")
+			part.Name = "SoundEmitter"
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.Transparency = 1
+			part.Size = Vector3.new(0.2, 0.2, 0.2)
+			voice.Emitter = part
+			emitter = part
+		end
+		emitter.CFrame = CFrame.new(position)
+		emitter.Parent = getWorldFolder()
+		sound.Parent = emitter
+		local minDistance, maxDistance = worldHearing(row, position)
+		sound.RollOffMode = Enum.RollOffMode.InverseTapered
+		sound.RollOffMinDistance = minDistance
+		sound.RollOffMaxDistance = maxDistance
+	else
+		-- Global2D 는 SoundService 직속입니다. 거리 감쇠는 BGM 과 같은 기본값으로 둡니다.
+		sound.Parent = SoundService
+		sound.RollOffMode = Enum.RollOffMode.Inverse
+		sound.RollOffMinDistance = 10
+		sound.RollOffMaxDistance = 10000
+	end
+
+	if row.FadeIn > 0 then
+		sound.Volume = 0
+		voice.Tween = tweenVolume(sound, row.FadeIn, volume, nil)
+	else
+		sound.Volume = volume
+	end
+end
+
+retireVoice = function(voice: Voice, generation: number)
+	if not SoundVoiceBudget.isCurrentGeneration(voice.Generation, generation) then
+		return
+	end
+
+	voice.Generation += 1
+	detachVoice(voice)
+	if voice.Sound.Parent ~= nil then
+		voice.Sound:Stop()
+		voice.Sound.TimePosition = 0
+	end
+	removeActive(voice)
+
+	local row = if soundDataModule ~= nil then soundDataModule.getById(voice.RowId) else nil
+	local idleCap = if row ~= nil then row.MaxConcurrent else 1
+	local pool = getPool(voice.PoolKey)
+	if #pool.Idle < idleCap then
+		table.insert(pool.Idle, voice)
+		return
+	end
+
+	destroyVoiceInstance(voice)
+end
+
+local function scheduleMaxDuration(voice: Voice, generation: number, row: SoundRow)
+	if row.MaxDuration <= 0 then
+		return
+	end
+
+	local fadeLength = math.min(row.FadeOut, row.MaxDuration)
+	local fadeStart = math.max(0, row.MaxDuration - fadeLength)
+	task.delay(fadeStart, function()
+		if not SoundVoiceBudget.isCurrentGeneration(voice.Generation, generation) then
+			return
+		end
+		if fadeLength <= 0 then
+			retireVoice(voice, generation)
+			return
+		end
+		voice.Tween = tweenVolume(voice.Sound, fadeLength, 0, function()
+			retireVoice(voice, generation)
+		end)
+	end)
+end
+
+local function markAssetFailed(row: SoundRow)
+	failedAssets[row.AssetId] = true
+	warnOnce(
+		`asset:{row.Id}:{row.AssetId}`,
+		`[SoundManager] Asset failed row={row.Id} key={row.SoundKey} asset={row.AssetId}`
+	)
+end
+
+playResolved = function(row: SoundRow, options: SfxOptions?, allowFallback: boolean): boolean
+	local position = if options ~= nil then options.Position else nil
+	if row.SpatialMode == Enums.SoundSpatialMode.World3D then
+		if typeof(position) ~= "Vector3" then
+			return false
+		end
+		local _, _, tooFar = worldHearing(row, position)
+		if tooFar then
+			return false
+		end
+	end
+
+	local now = os.clock()
+	local previousClock = lastPlayClock[row.Id]
+	if previousClock == nil then
+		previousClock = -math.huge
+	end
+	if not SoundVoiceBudget.allowCooldown(previousClock, now, row.Cooldown) then
+		return false
+	end
+
+	local voice = acquireVoice(row)
+	if voice == nil then
+		return false
+	end
+
+	voice.Generation += 1
+	local generation = voice.Generation
+	local volume = resolveVolume(row, if options ~= nil then options.Volume else nil)
+	local speed = resolveSpeed(row, if options ~= nil then options.PlaybackSpeed else nil)
+	assignVoice(voice, row, if typeof(position) == "Vector3" then position else nil, volume, speed)
+	activateVoice(voice)
+
+	local committed = false
+	local function commitStart()
+		if committed or not SoundVoiceBudget.isCurrentGeneration(voice.Generation, generation) then
+			return
+		end
+		committed = true
+		lastPlayClock[row.Id] = os.clock()
+		voice.StartedAt = os.clock()
+		scheduleMaxDuration(voice, generation, row)
+	end
+
+	local function failLoad()
+		if not SoundVoiceBudget.isCurrentGeneration(voice.Generation, generation) then
+			return
+		end
+		markAssetFailed(row)
+		retireVoice(voice, generation)
+		if not allowFallback or soundDataModule == nil then
+			return
+		end
+		local common = soundDataModule.getCommon(row.SoundKey)
+		if common == nil or common.Id == row.Id or common.AssetId == row.AssetId then
+			return
+		end
+		if failedAssets[common.AssetId] == true then
+			return
+		end
+		playResolved(common, options, false)
+	end
+
+	local function startPlayback()
+		if committed or not SoundVoiceBudget.isCurrentGeneration(voice.Generation, generation) then
+			return
+		end
+		if not voice.Sound.IsLoaded then
+			return
+		end
+		voice.Sound.TimePosition = 0
+		voice.Sound:Play()
+		commitStart()
+	end
+
+	voice.EndedConnection = voice.Sound.Ended:Connect(function()
+		if not SoundVoiceBudget.isCurrentGeneration(voice.Generation, generation) then
+			return
+		end
+		if not committed then
+			return
+		end
+		retireVoice(voice, generation)
+	end)
+
+	if voice.Sound.IsLoaded then
+		startPlayback()
+	else
+		voice.LoadedConnection = voice.Sound.Loaded:Connect(function()
+			if voice.LoadedConnection ~= nil then
+				voice.LoadedConnection:Disconnect()
+				voice.LoadedConnection = nil
+			end
+			startPlayback()
+		end)
+		task.delay(LOAD_TIMEOUT_SECONDS, function()
+			if not SoundVoiceBudget.isCurrentGeneration(voice.Generation, generation) then
+				return
+			end
+			if voice.Sound.IsLoaded then
+				startPlayback()
+				return
+			end
+			failLoad()
+		end)
+	end
+
+	return true
+end
+
+local function stopCombatVoices()
+	local snapshot = {}
+	for _, pool in pools do
+		for _, voice in pool.Active do
+			if voice.Category == Enums.SoundCategory.Combat then
+				table.insert(snapshot, voice)
+			end
+		end
+	end
+
+	for _, voice in snapshot do
+		retireVoice(voice, voice.Generation)
+	end
+end
+
+local function destroyAllVoices()
+	local snapshot = {}
+	for _, pool in pools do
+		for _, voice in pool.Active do
+			table.insert(snapshot, voice)
+		end
+		for _, voice in pool.Idle do
+			table.insert(snapshot, voice)
+		end
+	end
+	for _, voice in snapshot do
+		removeActive(voice)
+		destroyVoiceInstance(voice)
+	end
+	table.clear(pools)
+	activeCount = 0
+	instanceCount = 0
+end
+
+local function cancelSlotTween(slot: BgmSlot)
+	if slot.Tween ~= nil then
+		slot.Tween:Cancel()
+		slot.Tween = nil
+	end
+	if slot.LoadedConnection ~= nil then
+		slot.LoadedConnection:Disconnect()
+		slot.LoadedConnection = nil
+	end
+end
+
+local function fadeOutSlot(slot: BgmSlot, duration: number)
+	cancelSlotTween(slot)
+	local fadeToken = slot.Token
+	local function finish()
+		if slot.Token ~= fadeToken then
+			return
+		end
+		slot.Sound:Stop()
+		slot.Sound.Volume = 0
+	end
+
+	if duration <= 0 or not slot.Sound.IsPlaying then
+		finish()
+		return
+	end
+
+	slot.Tween = tweenVolume(slot.Sound, duration, 0, finish)
+end
+
+local function ensureBgmSlots()
+	if #bgmSlots == 2 and bgmSlots[1].Sound.Parent ~= nil and bgmSlots[2].Sound.Parent ~= nil then
+		return
+	end
+
+	table.clear(bgmSlots)
+	for index = 1, 2 do
+		local sound = Instance.new("Sound")
+		sound.Name = `BGM_{index}`
+		sound.Looped = true
+		sound.Volume = 0
+		local group = groups.BGM
+		if group ~= nil then
+			sound.SoundGroup = group
+		end
+		sound.Parent = SoundService
+		table.insert(bgmSlots, {
+			Sound = sound,
+			Token = 0,
+			RowId = nil,
+			FadeOut = 1,
+			Tween = nil,
+			LoadedConnection = nil,
+		})
+	end
+end
+
+local function currentMatchKey(): string
+	if matchState == nil then
+		return "lobby"
+	end
+
+	return `{matchState:GetAttribute("AreaId")}:{matchState:GetAttribute("Stage")}:{matchState:GetAttribute("MatchPrepStartUnix")}:{matchState:GetAttribute("MatchStartUnix")}`
+end
+
+local function elapsedSinceMatchStart(): number?
+	if matchState == nil then
+		return nil
+	end
+
+	local startedAt = matchState:GetAttribute("MatchStartUnix")
+	if typeof(startedAt) ~= "number" or startedAt <= 0 then
+		return nil
+	end
+
+	return TimeUtil.getCurrentUnixTime() - startedAt
+end
+
+local function cancelFever()
+	if feverThread ~= nil then
+		pcall(task.cancel, feverThread)
+		feverThread = nil
+	end
+end
+
+local function isBgmAllowed(soundKey: string): boolean
+	if soundKey == "BgmLobby" then
+		return bgmPlace == "Lobby"
+	end
+	if soundKey == "BgmMatch" then
+		return bgmPlace == "Game"
+	end
+	return false
 end
 
 function SoundManager.playBgm(soundKey: string, fadeInSeconds: number?)
-	local soundId = resolveSoundId(soundKey)
-	if soundId == nil then
-		warn(`[SoundManager] Missing BGM asset for '{soundKey}'.`)
+	if not isInitialized or soundDataModule == nil then
+		return
+	end
+	if not isBgmAllowed(soundKey) then
+		return
+	end
+	if Enums.parseSoundKey(soundKey) == nil then
+		warnOnce(`key:{soundKey}`, `[SoundManager] Unknown SoundKey '{soundKey}'.`)
 		return
 	end
 
-	local sound = ensureBgmSound()
-	if sound.SoundId == soundId and sound.IsPlaying then
+	local preferred = soundDataModule.resolve(soundKey, 0)
+	local common = soundDataModule.getCommon(soundKey)
+	local row = SoundVoiceBudget.pickPlayable(preferred, common, failedAssets)
+	if row == nil then
+		warnOnce(`missing:{soundKey}`, `[SoundManager] Missing BGM asset for '{soundKey}'.`)
 		return
 	end
 
-	sound.SoundId = soundId
-	sound.Volume = 0
-	sound:Play()
-
-	local targetVolume = bgmVolume
-	local duration = fadeInSeconds or 0.5
-	if duration <= 0 then
-		sound.Volume = targetVolume
+	ensureBgmSlots()
+	local current = bgmSlots[activeBgmSlot]
+	if activeBgmRowId == row.Id and current.Sound.IsPlaying and current.Sound.SoundId == row.AssetId then
 		return
 	end
 
-	task.spawn(function()
-		local elapsed = 0
-		while elapsed < duration and sound.Parent ~= nil and sound.SoundId == soundId do
-			elapsed += task.wait()
-			sound.Volume = targetVolume * math.clamp(elapsed / duration, 0, 1)
+	bgmTransition += 1
+	local token = bgmTransition
+	local nextIndex = if activeBgmSlot == 1 then 2 else 1
+	local incoming = bgmSlots[nextIndex]
+	local outgoing = bgmSlots[activeBgmSlot]
+	cancelSlotTween(incoming)
+	incoming.Token = token
+	incoming.RowId = row.Id
+	incoming.FadeOut = row.FadeOut
+	incoming.Sound.SoundId = row.AssetId
+	incoming.Sound.Looped = soundKey == "BgmMatch" or row.Looped == true
+	incoming.Sound.PlaybackSpeed = resolveSpeed(row, nil)
+	incoming.Sound.Volume = 0
+	local group = groups.BGM
+	if group ~= nil then
+		incoming.Sound.SoundGroup = group
+	end
+
+	local fadeIn = if fadeInSeconds ~= nil then fadeInSeconds else row.FadeIn
+	local function beginCrossfade()
+		if incoming.Token ~= token or bgmTransition ~= token then
+			return
 		end
-		if sound.Parent ~= nil and sound.SoundId == soundId then
-			sound.Volume = targetVolume
+		if outgoing.Sound.IsPlaying and outgoing.Sound.SoundId == incoming.Sound.SoundId then
+			incoming.Sound.TimePosition = outgoing.Sound.TimePosition
+		else
+			incoming.Sound.TimePosition = 0
 		end
+		incoming.Sound:Play()
+		activeBgmSlot = nextIndex
+		activeBgmRowId = row.Id
+		incoming.Tween = tweenVolume(incoming.Sound, math.max(0, fadeIn), row.Volume, nil)
+		fadeOutSlot(outgoing, outgoing.FadeOut)
+	end
+
+	local sameLoadedAsset = incoming.Sound.SoundId == outgoing.Sound.SoundId and outgoing.Sound.IsLoaded
+	if incoming.Sound.IsLoaded or sameLoadedAsset then
+		beginCrossfade()
+		return
+	end
+
+	incoming.LoadedConnection = incoming.Sound.Loaded:Connect(function()
+		if incoming.LoadedConnection ~= nil then
+			incoming.LoadedConnection:Disconnect()
+			incoming.LoadedConnection = nil
+		end
+		beginCrossfade()
+	end)
+	task.delay(LOAD_TIMEOUT_SECONDS, function()
+		if incoming.Token ~= token or incoming.Sound.IsLoaded then
+			return
+		end
+		incoming.Token = -1
+		cancelSlotTween(incoming)
+		failedAssets[row.AssetId] = true
+		warnOnce(
+			`bgm:{row.Id}:{row.AssetId}`,
+			`[SoundManager] BGM load failed row={row.Id} asset={row.AssetId}`
+		)
+		incoming.Sound:Stop()
 	end)
 end
 
 function SoundManager.stopBgm(fadeOutSeconds: number?)
-	local sound = bgmSound
-	if sound == nil then
+	if #bgmSlots == 0 then
 		return
 	end
 
-	local duration = fadeOutSeconds or 0.3
-	if duration <= 0 or not sound.IsPlaying then
-		sound:Stop()
-		return
-	end
-
-	task.spawn(function()
-		local startVolume = sound.Volume
-		local elapsed = 0
-		while elapsed < duration and sound.Parent ~= nil and sound.IsPlaying do
-			elapsed += task.wait()
-			sound.Volume = startVolume * (1 - math.clamp(elapsed / duration, 0, 1))
-		end
-		if sound.Parent ~= nil then
-			sound:Stop()
-			sound.Volume = bgmVolume
-		end
-	end)
+	bgmTransition += 1
+	activeBgmRowId = nil
+	local slot = bgmSlots[activeBgmSlot]
+	local duration = if fadeOutSeconds ~= nil then fadeOutSeconds else slot.FadeOut
+	fadeOutSlot(slot, duration)
 end
 
 function SoundManager.setBgmVolume(volume: number)
-	bgmVolume = math.clamp(volume, 0, 1)
-	if bgmSound ~= nil then
-		bgmSound.Volume = bgmVolume
+	if volume ~= volume then
+		return
 	end
+	userBgm = math.clamp(volume, 0, 1)
+	applyGroupVolumes()
 end
 
 function SoundManager.setSfxVolume(volume: number)
-	sfxVolume = math.clamp(volume, 0, 1)
+	if volume ~= volume then
+		return
+	end
+	userSfx = math.clamp(volume, 0, 1)
+	applyGroupVolumes()
 end
 
---[[
-	동일 SFX 가 짧은 시간에 여러 번 호출되어도:
-	  1) cooldown 안이면 재생을 생략해 폭주를 막고
-	  2) MaxConcurrentSfx 개까지만 실제 Sound 인스턴스를 사용하며
-	  3) 초과 시 가장 오래된 재생을 재사용합니다.
-]]
-function SoundManager.playSfx(soundKey: string, options: SfxOptions?)
-	local soundId = resolveSoundId(soundKey)
-	if soundId == nil then
-		return
+function SoundManager.playSfx(soundKey: string, options: SfxOptions?): boolean
+	if not isInitialized or soundDataModule == nil then
+		return false
+	end
+	if Enums.parseSoundKey(soundKey) == nil then
+		warnOnce(`key:{soundKey}`, `[SoundManager] Unknown SoundKey '{soundKey}'.`)
+		return false
 	end
 
-	local pool = getOrCreatePool(soundKey)
-	local now = os.clock()
-	if now - pool.LastPlayClock < Constants.Sound.SfxCooldownSeconds then
-		return
-	end
-	pool.LastPlayClock = now
-
-	local useEmitter = options ~= nil and options.Position ~= nil
-	local voice = acquireVoice(soundKey, soundId)
-	if voice == nil then
-		return
+	local unitId = if options ~= nil and options.UnitId ~= nil then options.UnitId else 0
+	local preferred = soundDataModule.resolve(soundKey, unitId)
+	if preferred == nil then
+		warnOnce(`missing:{soundKey}`, `[SoundManager] No playable row for '{soundKey}'.`)
+		return false
 	end
 
-	local sound = voice.Sound
-	sound.SoundId = soundId
-	sound.Volume = if options ~= nil and options.Volume ~= nil then options.Volume else sfxVolume
-	sound.PlaybackSpeed = if options ~= nil and options.PlaybackSpeed ~= nil
-		then options.PlaybackSpeed
-		else 1
-
-	if useEmitter and voice.Emitter ~= nil and options ~= nil and options.Position ~= nil then
-		voice.Emitter.Parent = getWorldFolder()
-		voice.Emitter.CFrame = CFrame.new(options.Position)
-	elseif voice.Emitter ~= nil then
-		-- 위치 없는 SFX 는 로컬 2D 로 재생 (PlayerGui 풀)
-		voice.Emitter.Parent = getPoolFolder()
+	local common = soundDataModule.getCommon(soundKey)
+	local row = SoundVoiceBudget.pickPlayable(preferred, common, failedAssets)
+	if row == nil then
+		warnOnce(`failed:{soundKey}:{preferred.Id}`, `[SoundManager] No fallback for '{soundKey}' row={preferred.Id}.`)
+		return false
 	end
 
-	voice.StartedAt = now
-	disconnectVoice(voice)
-	voice.EndedConnection = sound.Ended:Connect(function()
-		recycleVoice(soundKey, voice)
-	end)
-
-	sound:Play()
+	return playResolved(row, options, row.Id == preferred.Id and common ~= nil and common.Id ~= row.Id)
 end
 
-function SoundManager.playUnitHit(position: Vector3?)
+function SoundManager.playSoundRow(rowId: number, position: Vector3?): boolean
+	if not isInitialized or soundDataModule == nil or rowId <= 0 then
+		return false
+	end
+
+	local row = soundDataModule.getById(rowId)
+	if row == nil or row.Enabled ~= true or row.AssetId == "" then
+		return false
+	end
+
+	local options: SfxOptions? = if typeof(position) == "Vector3" then { Position = position } else nil
+	return playResolved(row, options, false)
+end
+
+function SoundManager.playUnitAction(soundKey: string, unitId: number, position: Vector3?): boolean
+	if not isInitialized or soundDataModule == nil or unitId <= 0 then
+		return false
+	end
+
+	local row = soundDataModule.resolveSpecific(soundKey, unitId)
+	if row == nil then
+		return false
+	end
+
+	local options: SfxOptions? = if typeof(position) == "Vector3" then { Position = position } else nil
+	return playResolved(row, options, false)
+end
+
+function SoundManager.playUnitHit(position: Vector3?, unitId: number?)
+	if typeof(position) ~= "Vector3" then
+		return
+	end
+
 	SoundManager.playSfx("UnitHit", {
 		Position = position,
+		UnitId = unitId,
 	})
 end
 
-local function getModelWorldPosition(model: Model): Vector3?
+local function ensureCueSound(soundKey: string): (Sound?, any)
+	if soundDataModule == nil then
+		return nil, nil
+	end
+
+	local row = soundDataModule.resolve(soundKey, 0)
+	if row == nil then
+		warnOnce(`missing:{soundKey}`, `[SoundManager] No playable row for '{soundKey}'.`)
+		return nil, nil
+	end
+
+	local sound = cueSounds[soundKey]
+	if sound == nil or sound.Parent == nil then
+		sound = Instance.new("Sound")
+		sound.Name = soundKey
+		sound.Looped = false
+		sound.Parent = SoundService
+		cueSounds[soundKey] = sound
+	end
+
+	if sound.SoundId ~= row.AssetId then
+		sound.SoundId = row.AssetId
+	end
+	sound.PlaybackSpeed = row.PlaybackSpeedMin
+	sound.SoundGroup = nil
+	cueBaseVolume[soundKey] = row.Volume
+	sound.Volume = row.Volume * sfxMultiplier()
+	return sound, row
+end
+
+local function playPreparedCue(soundKey: string): boolean
+	local sound, row = ensureCueSound(soundKey)
+	if sound == nil or row == nil then
+		return false
+	end
+
+	cuePlayToken[soundKey] = (cuePlayToken[soundKey] or 0) + 1
+	local token = cuePlayToken[soundKey]
+	local function begin()
+		if cuePlayToken[soundKey] ~= token or sound.Parent == nil then
+			return
+		end
+		sound.TimePosition = 0
+		sound.Volume = row.Volume * sfxMultiplier()
+		SoundService:PlayLocalSound(sound)
+	end
+
+	local existing = cueLoadConnections[soundKey]
+	if existing ~= nil then
+		existing:Disconnect()
+		cueLoadConnections[soundKey] = nil
+	end
+
+	if sound.IsLoaded then
+		begin()
+	else
+		cueLoadConnections[soundKey] = sound.Loaded:Connect(function()
+			local connection = cueLoadConnections[soundKey]
+			if connection ~= nil then
+				connection:Disconnect()
+				cueLoadConnections[soundKey] = nil
+			end
+			begin()
+		end)
+		task.delay(LOAD_TIMEOUT_SECONDS, function()
+			if cuePlayToken[soundKey] ~= token then
+				return
+			end
+			if sound.IsLoaded then
+				begin()
+				return
+			end
+			warnOnce(
+				`asset:{row.Id}:{row.AssetId}`,
+				`[SoundManager] Asset failed row={row.Id} key={row.SoundKey} asset={row.AssetId}`
+			)
+		end)
+	end
+
+	return true
+end
+
+function SoundManager.prepareMatchCues()
+	if not isInitialized then
+		return
+	end
+
+	ensureCueSound("MatchReady")
+	ensureCueSound("MatchStart")
+end
+
+function SoundManager.playMatchCue(cue: string)
+	if cue ~= "MatchReady" and cue ~= "MatchStart" and cue ~= "FeverStart" then
+		return
+	end
+
+	local cueId = `{currentMatchKey()}:{cue}`
+	if playedCues[cueId] == true then
+		return
+	end
+	local played = if cue == "MatchReady" or cue == "MatchStart"
+		then playPreparedCue(cue)
+		else SoundManager.playSfx(cue)
+	if played then
+		playedCues[cueId] = true
+	end
+end
+
+function SoundManager.playMatchResult(isVictory: boolean)
+	local prep = if matchState ~= nil then matchState:GetAttribute("MatchPrepStartUnix") else 0
+	local area = if matchState ~= nil then matchState:GetAttribute("AreaId") else 0
+	local stage = if matchState ~= nil then matchState:GetAttribute("Stage") else 0
+	local cueId = `{area}:{stage}:{prep}:Result`
+	if playedCues[cueId] == true then
+		return
+	end
+	stopCombatVoices()
+	SoundManager.stopBgm(0.4)
+	if SoundManager.playSfx(if isVictory then "MatchVictory" else "MatchDefeat") then
+		playedCues[cueId] = true
+	end
+end
+
+local function modelPosition(model: Model): Vector3?
 	local head = model:FindFirstChild("Head")
 	if head ~= nil and head:IsA("BasePart") then
 		return head.Position
@@ -379,73 +1161,737 @@ local function getModelWorldPosition(model: Model): Vector3?
 	return nil
 end
 
-local function onUnitHealthChanged(model: Model)
-	local healthValue = model:GetAttribute("Health")
-	if typeof(healthValue) ~= "number" then
+local function readHealthRatio(model: Model): number?
+	local health = model:GetAttribute("Health")
+	local maxHealth = model:GetAttribute("MaxHealth")
+	if typeof(health) ~= "number" or typeof(maxHealth) ~= "number" or maxHealth <= 0 then
+		return nil
+	end
+
+	return health / maxHealth
+end
+
+local function observeTowerDanger(model: Model)
+	if currentPhase == Enums.MatchPhase.Ended then
+		return
+	end
+	if model:GetAttribute("TeamType") ~= Enums.TeamType.Blue or model:GetAttribute("MoveType") ~= Enums.MoveType.Base then
 		return
 	end
 
-	local previous = trackedHealth[model]
-	trackedHealth[model] = healthValue
-
-	if previous == nil then
+	local instanceId = model:GetAttribute("InstanceId")
+	if typeof(instanceId) ~= "number" or instanceId <= 0 then
 		return
 	end
 
-	if healthValue < previous then
-		SoundManager.playUnitHit(getModelWorldPosition(model))
+	local ratio = readHealthRatio(model)
+	if ratio == nil then
+		return
+	end
+
+	if ratio <= 0 then
+		dangerState[instanceId] = "disarmed"
+		return
+	end
+
+	local state = dangerState[instanceId]
+	if state == nil then
+		if ratio <= TOWER_DANGER_ENTER then
+			dangerState[instanceId] = "disarmed"
+			SoundManager.playSfx("TowerDanger")
+		else
+			dangerState[instanceId] = "armed"
+		end
+		return
+	end
+
+	if state == "disarmed" and ratio >= TOWER_DANGER_REARM then
+		dangerState[instanceId] = "armed"
+		return
+	end
+
+	if state == "armed" and ratio <= TOWER_DANGER_ENTER then
+		dangerState[instanceId] = "disarmed"
+		SoundManager.playSfx("TowerDanger")
 	end
 end
 
-local function trackUnitModel(model: Model)
-	if trackedHealth[model] ~= nil then
+local function trySummon(model: Model, binding: ModelBinding)
+	local instanceId = model:GetAttribute("InstanceId")
+	if typeof(instanceId) ~= "number" or instanceId <= 0 then
+		return
+	end
+	if seenInstanceIds[instanceId] == true then
 		return
 	end
 
-	local healthValue = model:GetAttribute("Health")
-	trackedHealth[model] = if typeof(healthValue) == "number" then healthValue else 0
+	local moveType = model:GetAttribute("MoveType")
+	if typeof(moveType) ~= "string" then
+		return
+	end
 
-	model:GetAttributeChangedSignal("Health"):Connect(function()
-		onUnitHealthChanged(model)
-	end)
+	seenInstanceIds[instanceId] = true
+	if binding.SilentSummon or moveType == Enums.MoveType.Base or currentPhase == Enums.MatchPhase.Ended then
+		return
+	end
 
-	model.Destroying:Connect(function()
-		trackedHealth[model] = nil
-	end)
+	local unitType = model:GetAttribute("UnitType")
+	SoundManager.playSfx("UnitSummon", {
+		Position = modelPosition(model),
+		UnitId = if typeof(unitType) == "number" then unitType else nil,
+	})
 end
 
-local function watchUnitsFolder(unitsFolder: Folder)
-	for _, child in unitsFolder:GetChildren() do
+local function playAttack(model: Model, swing: number, binding: ModelBinding)
+	if swing <= binding.LastSwing or currentPhase == Enums.MatchPhase.Ended then
+		binding.LastSwing = swing
+		return
+	end
+	binding.LastSwing = swing
+
+	local unitType = model:GetAttribute("UnitType")
+	if typeof(unitType) ~= "number" then
+		return
+	end
+	local stats = UnitData.getUnit(unitType)
+	if stats == nil or stats.RangeType ~= Enums.RangeType.Melee then
+		return
+	end
+
+	SoundManager.playUnitAction("UnitAttackMelee", unitType, modelPosition(model))
+end
+
+local function unbindModel(model: Model)
+	local binding = modelBindings[model]
+	if binding == nil then
+		return
+	end
+	for _, connection in binding.Connections do
+		connection:Disconnect()
+	end
+	modelBindings[model] = nil
+end
+
+local function bindModel(model: Model, silentSummon: boolean)
+	if modelBindings[model] ~= nil then
+		return
+	end
+
+	local swing = model:GetAttribute("AttackSwing")
+	local binding: ModelBinding = {
+		Connections = {},
+		LastSwing = if typeof(swing) == "number" then swing else 0,
+		SilentSummon = silentSummon,
+	}
+	modelBindings[model] = binding
+
+	table.insert(binding.Connections, model:GetAttributeChangedSignal("InstanceId"):Connect(function()
+		trySummon(model, binding)
+	end))
+	table.insert(binding.Connections, model:GetAttributeChangedSignal("MoveType"):Connect(function()
+		trySummon(model, binding)
+		observeTowerDanger(model)
+	end))
+	table.insert(binding.Connections, model:GetAttributeChangedSignal("AttackSwing"):Connect(function()
+		local nextSwing = model:GetAttribute("AttackSwing")
+		if typeof(nextSwing) ~= "number" then
+			return
+		end
+		playAttack(model, nextSwing, binding)
+	end))
+	table.insert(binding.Connections, model:GetAttributeChangedSignal("Health"):Connect(function()
+		observeTowerDanger(model)
+	end))
+	table.insert(binding.Connections, model:GetAttributeChangedSignal("MaxHealth"):Connect(function()
+		observeTowerDanger(model)
+	end))
+	table.insert(binding.Connections, model.Destroying:Connect(function()
+		unbindModel(model)
+	end))
+	table.insert(binding.Connections, model.AncestryChanged:Connect(function(_, parent)
+		if parent ~= unitsFolder then
+			unbindModel(model)
+		end
+	end))
+
+	trySummon(model, binding)
+	observeTowerDanger(model)
+end
+
+local function unwatchUnits()
+	for _, connection in unitsConnections do
+		connection:Disconnect()
+	end
+	table.clear(unitsConnections)
+	local models = {}
+	for model in modelBindings do
+		table.insert(models, model)
+	end
+	for _, model in models do
+		unbindModel(model)
+	end
+	unitsFolder = nil
+end
+
+local function watchUnits(folder: Folder)
+	unwatchUnits()
+	table.clear(seenInstanceIds)
+	table.clear(dangerState)
+	unitsFolder = folder
+
+	for _, child in folder:GetChildren() do
 		if child:IsA("Model") then
-			trackUnitModel(child)
+			bindModel(child, true)
 		end
 	end
 
-	unitsFolder.ChildAdded:Connect(function(child)
+	table.insert(unitsConnections, folder.ChildAdded:Connect(function(child)
 		if child:IsA("Model") then
-			trackUnitModel(child)
+			bindModel(child, false)
+		end
+	end))
+	table.insert(unitsConnections, folder.Destroying:Connect(function()
+		if unitsFolder == folder then
+			unwatchUnits()
+		end
+	end))
+end
+
+function SoundManager.resetMatch()
+	cancelFever()
+	stopCombatVoices()
+	table.clear(hitTokens)
+	table.clear(playedCues)
+	table.clear(dangerState)
+	local folder = Workspace:FindFirstChild("Units")
+	if folder ~= nil and folder:IsA("Folder") then
+		watchUnits(folder)
+	else
+		unwatchUnits()
+		table.clear(seenInstanceIds)
+	end
+end
+
+local function onCombatEvent(event: { [string]: any })
+	if event.Action ~= "Hit" or event.DamageKind ~= "Direct" then
+		return
+	end
+
+	local token = event.SoundToken
+	if typeof(token) == "string" and hitTokens[token] == true then
+		return
+	end
+
+	local position = event.Position
+	if typeof(position) ~= "Vector3" then
+		return
+	end
+
+	local attackerUnitType = if typeof(event.AttackerUnitType) == "number" then event.AttackerUnitType else 0
+	local played = false
+	if attackerUnitType > 0 then
+		played = SoundManager.playUnitAction("UnitHit", attackerUnitType, position)
+	end
+	if not played then
+		local element = if typeof(event.ElementType) == "string" then event.ElementType else Enums.ElementTypes.None
+		local impactRowId = IMPACT_ROW_BY_ELEMENT[element]
+		if impactRowId == nil then
+			impactRowId = IMPACT_ROW_BY_ELEMENT.None
+		end
+		played = SoundManager.playSoundRow(impactRowId, position)
+	end
+
+	if played and typeof(token) == "string" then
+		hitTokens[token] = true
+	end
+end
+
+local function onWorldPlay(payload: { [string]: any })
+	local position = payload.Position
+	if typeof(position) ~= "Vector3" then
+		return
+	end
+
+	local unitId = if typeof(payload.UnitType) == "number" then payload.UnitType else nil
+	if payload.EffectId == IngameConstants.VFX.TowerDestroy then
+		SoundManager.playSfx("TowerDestroy", {
+			Position = position,
+			UnitId = unitId,
+		})
+	elseif payload.EffectId == IngameConstants.VFX.UnitDestroy then
+		SoundManager.playSfx("UnitDeath", {
+			Position = position,
+			UnitId = unitId,
+		})
+	end
+end
+
+local function onWorldVfx(payload: any)
+	if typeof(payload) ~= "table" then
+		return
+	end
+	if payload.Action == "ClearCombat" then
+		stopCombatVoices()
+		return
+	end
+	if payload.Action == "Batch" and typeof(payload.Events) == "table" then
+		for _, event in payload.Events do
+			if typeof(event) == "table" then
+				onCombatEvent(event)
+			end
+		end
+		return
+	end
+	if payload.Action == "Play" then
+		onWorldPlay(payload)
+	end
+end
+
+local function armFever(matchKey: string, elapsed: number)
+	local remain = Constants.Match.FeverStartSeconds - elapsed
+	if remain <= 0 then
+		return
+	end
+
+	feverThread = task.delay(remain, function()
+		feverThread = nil
+		if not isInitialized or currentMatchKey() ~= matchKey or currentPhase ~= Enums.MatchPhase.Playing then
+			return
+		end
+		SoundManager.playMatchCue("FeverStart")
+	end)
+end
+
+local function startMatchBgm(matchKey: string)
+	if not isInitialized or currentMatchKey() ~= matchKey or currentPhase ~= Enums.MatchPhase.Playing then
+		return
+	end
+
+	SoundManager.playBgm("BgmMatch")
+	local elapsed = elapsedSinceMatchStart()
+	if elapsed == nil then
+		return
+	end
+	if elapsed >= Constants.Match.FeverStartSeconds then
+		playedCues[`{matchKey}:FeverStart`] = true
+		return
+	end
+
+	armFever(matchKey, elapsed)
+end
+
+-- Go 표시 시각은 MatchStartUnix 보다 PrepGoSeconds 만큼 앞입니다.
+local function secondsSinceGo(): number?
+	local elapsed = elapsedSinceMatchStart()
+	if elapsed == nil then
+		return nil
+	end
+
+	return elapsed + Constants.Match.PrepGoSeconds
+end
+
+local function scheduleFever(matchKey: string)
+	if bgmPlace ~= "Game" then
+		return
+	end
+	cancelFever()
+	local sinceGo = secondsSinceGo()
+	if sinceGo == nil then
+		return
+	end
+
+	local waitForMatchBgm = Constants.Match.BgmMatchDelayAfterGoSeconds - sinceGo
+	if waitForMatchBgm <= 0 then
+		startMatchBgm(matchKey)
+		return
+	end
+
+	SoundManager.stopBgm(0.4)
+	feverThread = task.delay(waitForMatchBgm, function()
+		feverThread = nil
+		startMatchBgm(matchKey)
+	end)
+end
+
+local function syncMatchAudio()
+	if matchState == nil then
+		currentPhase = nil
+		if bgmPlace == "Lobby" then
+			SoundManager.playBgm("BgmLobby")
+		end
+		return
+	end
+
+	local phase = matchState:GetAttribute("MatchPhase")
+	currentPhase = if typeof(phase) == "string" then phase else nil
+	if currentPhase == Enums.MatchPhase.Preparation then
+		if lastAppliedPhase ~= Enums.MatchPhase.Preparation then
+			SoundManager.resetMatch()
+		end
+		lastAppliedPhase = Enums.MatchPhase.Preparation
+		if bgmPlace == "Lobby" then
+			SoundManager.playBgm("BgmLobby")
+		else
+			SoundManager.stopBgm(0)
+		end
+		return
+	end
+
+	if currentPhase == Enums.MatchPhase.Playing then
+		lastAppliedPhase = Enums.MatchPhase.Playing
+		scheduleFever(currentMatchKey())
+		return
+	end
+
+	if currentPhase == Enums.MatchPhase.Ended then
+		lastAppliedPhase = Enums.MatchPhase.Ended
+		cancelFever()
+		SoundManager.stopBgm(0.4)
+	end
+end
+
+local function attachMatchState(folder: Folder)
+	if matchState == folder then
+		syncMatchAudio()
+		return
+	end
+
+	matchState = folder
+	table.insert(connections, folder:GetAttributeChangedSignal("MatchPhase"):Connect(syncMatchAudio))
+	table.insert(connections, folder:GetAttributeChangedSignal("MatchStartUnix"):Connect(function()
+		if currentPhase == Enums.MatchPhase.Playing then
+			scheduleFever(currentMatchKey())
+		end
+	end))
+	syncMatchAudio()
+end
+
+local function bindWorldVfx(session: number)
+	task.spawn(function()
+		local folder = ReplicatedStorage:WaitForChild("CombatRemotes", 30)
+		if session ~= sessionId or not isInitialized or folder == nil or not folder:IsA("Folder") then
+			return
+		end
+
+		local function bindRemote(remote: Instance)
+			if session ~= sessionId or not isInitialized then
+				return
+			end
+			if not remote:IsA("RemoteEvent") or remote.Name ~= "WorldVFX" then
+				return
+			end
+			table.insert(connections, remote.OnClientEvent:Connect(onWorldVfx))
+		end
+
+		local existing = folder:FindFirstChild("WorldVFX")
+		if existing ~= nil then
+			bindRemote(existing)
+			return
+		end
+
+		table.insert(connections, folder.ChildAdded:Connect(bindRemote))
+	end)
+end
+
+local function bindButtons(playerGui: PlayerGui)
+	local generation = clickGeneration
+	local function bindButton(button: GuiButton)
+		if button:GetAttribute("SoundClickGeneration") == generation then
+			return
+		end
+		button:SetAttribute("SoundClickGeneration", generation)
+		if button:GetAttribute("SuppressUIClick") == true then
+			return
+		end
+		table.insert(connections, button.Activated:Connect(function()
+			if generation ~= clickGeneration then
+				return
+			end
+			SoundManager.playSfx("UIClick")
+		end))
+	end
+
+	local function consider(instance: Instance)
+		if instance:IsA("GuiButton") then
+			bindButton(instance)
+		end
+	end
+
+	for _, descendant in playerGui:GetDescendants() do
+		consider(descendant)
+	end
+	table.insert(connections, playerGui.DescendantAdded:Connect(consider))
+end
+
+local function bindPlayerGui(session: number)
+	task.spawn(function()
+		if localPlayer == nil then
+			return
+		end
+		local playerGui = localPlayer:WaitForChild("PlayerGui", 30)
+		if session ~= sessionId or not isInitialized or playerGui == nil or not playerGui:IsA("PlayerGui") then
+			return
+		end
+		bindButtons(playerGui)
+	end)
+end
+
+local function rewardOnce()
+	SoundManager.playSfx("Reward")
+end
+
+local function bindPlayerAttributes(player: Player)
+	local energyLevel = player:GetAttribute("EnergyUpgradeLevel")
+	local lastEnergy = if typeof(energyLevel) == "number" then energyLevel else 0
+	table.insert(connections, player:GetAttributeChangedSignal("EnergyUpgradeLevel"):Connect(function()
+		local level = player:GetAttribute("EnergyUpgradeLevel")
+		if typeof(level) == "number" and level > lastEnergy then
+			SoundManager.playSfx("Upgrade")
+		end
+		if typeof(level) == "number" then
+			lastEnergy = level
+		end
+	end))
+
+	table.insert(connections, player:GetAttributeChangedSignal("StageClearDailyRewardId"):Connect(function()
+		local rewardId = player:GetAttribute("StageClearDailyRewardId")
+		if typeof(rewardId) == "number" and rewardId > 0 then
+			rewardOnce()
+		end
+	end))
+	table.insert(connections, player:GetAttributeChangedSignal("StageClearAreaRewardIds"):Connect(function()
+		local rewardIds = player:GetAttribute("StageClearAreaRewardIds")
+		if typeof(rewardIds) == "string" and rewardIds ~= "" then
+			rewardOnce()
+		end
+	end))
+end
+
+local settingsDisconnect: (() -> ())? = nil
+
+local function bindSettings()
+	local SettingsController = require(script.Parent:WaitForChild("SettingsController"))
+	settingsDisconnect = SettingsController.onEffectiveChanged(function(settings)
+		SoundManager.setBgmVolume(settings.BGMVolume)
+		SoundManager.setSfxVolume(settings.SFXVolume)
+	end)
+end
+
+local function bindPlayerData()
+	local haveSnapshot = false
+	local unitLevels: { [string]: number } = {}
+	local auraPower = 0
+	local auraType = ""
+
+	playerDataDisconnect = PlayerDataController.onChanged(function(data: PlayerData)
+		if not haveSnapshot then
+			haveSnapshot = true
+			for key, record in data.Units do
+				unitLevels[key] = record.Level
+			end
+			auraPower = data.Account.AuraPower
+			auraType = data.Account.AuraType
+			return
+		end
+
+		local upgraded = false
+		for key, record in data.Units do
+			local previous = unitLevels[key]
+			if previous ~= nil and record.Level > previous then
+				upgraded = true
+			end
+			unitLevels[key] = record.Level
+		end
+		if data.Account.AuraPower > auraPower then
+			upgraded = true
+		end
+		auraPower = data.Account.AuraPower
+		if data.Account.AuraType ~= auraType then
+			auraType = data.Account.AuraType
+			SoundManager.playSfx("UIConfirm")
+		end
+		if upgraded then
+			SoundManager.playSfx("Upgrade")
 		end
 	end)
 end
 
-function SoundManager.init()
+local function preloadAssets()
+	if soundDataModule == nil then
+		return
+	end
+
+	preloadToken += 1
+	local token = preloadToken
+	local assetIds = soundDataModule.getPreloadAssetIds()
+	task.spawn(function()
+		for index = 1, #assetIds, PRELOAD_BATCH_SIZE do
+			if token ~= preloadToken or not isInitialized then
+				return
+			end
+
+			-- Content strings do not identify the asset type reliably. Pass Sound
+			-- instances so ContentProvider uses the audio loading pipeline.
+			local batch: { Sound } = {}
+			for cursor = index, math.min(index + PRELOAD_BATCH_SIZE - 1, #assetIds) do
+				local sound = Instance.new("Sound")
+				sound.Name = "SoundPreload"
+				sound.Volume = 0
+				sound.SoundId = assetIds[cursor]
+				sound.Parent = get2DFolder()
+				preloadSounds[sound] = true
+				table.insert(batch, sound)
+			end
+
+			local ok, err = pcall(function()
+				ContentProvider:PreloadAsync(batch, function(contentId: string, status: Enum.AssetFetchStatus)
+					if token ~= preloadToken or not isInitialized then
+						return
+					end
+					if status ~= Enum.AssetFetchStatus.Success then
+						warnOnce(`preload:{contentId}`, `[SoundManager] Audio preload {contentId} status={status}; check Studio's accompanying load/permission error. Preload failure alone does not establish that the asset is unavailable.`)
+					end
+				end)
+			end)
+			for _, sound in batch do
+				if preloadSounds[sound] then
+					preloadSounds[sound] = nil
+					sound:Destroy()
+				end
+			end
+			if token ~= preloadToken or not isInitialized then
+				return
+			end
+			if not ok then
+				warnOnce(`preload-batch:{index}`, `[SoundManager] Preload batch failed: {err}`)
+			end
+		end
+	end)
+end
+
+local function loadSoundData(): boolean
+	if soundDataModule ~= nil then
+		return true
+	end
+
+	local ok, result = pcall(function()
+		return require(Shared:WaitForChild("Data"):WaitForChild("SoundData"))
+	end)
+	if not ok then
+		warn(`[SoundManager] SoundData validation failed: {result}`)
+		return false
+	end
+
+	soundDataModule = result
+	return true
+end
+
+function SoundManager.destroy()
+	sessionId += 1
+	isInitialized = false
+	preloadToken += 1
+	for sound in preloadSounds do
+		sound:Destroy()
+	end
+	table.clear(preloadSounds)
+	clickGeneration += 1
+	cancelFever()
+	if playerDataDisconnect ~= nil then
+		playerDataDisconnect()
+		playerDataDisconnect = nil
+	end
+	if settingsDisconnect ~= nil then
+		settingsDisconnect()
+		settingsDisconnect = nil
+	end
+	for _, connection in connections do
+		connection:Disconnect()
+	end
+	table.clear(connections)
+	unwatchUnits()
+	destroyAllVoices()
+	for _, slot in bgmSlots do
+		cancelSlotTween(slot)
+		slot.Sound:Destroy()
+	end
+	table.clear(bgmSlots)
+	activeBgmRowId = nil
+	activeBgmSlot = 1
+	bgmTransition += 1
+	matchState = nil
+	currentPhase = nil
+	lastAppliedPhase = nil
+	table.clear(hitTokens)
+	table.clear(playedCues)
+	table.clear(seenInstanceIds)
+	table.clear(dangerState)
+	table.clear(failedAssets)
+	table.clear(warnedKeys)
+	table.clear(lastPlayClock)
+	for _, connection in cueLoadConnections do
+		connection:Disconnect()
+	end
+	table.clear(cueLoadConnections)
+	for _, sound in cueSounds do
+		sound:Destroy()
+	end
+	table.clear(cueSounds)
+	table.clear(cueBaseVolume)
+	table.clear(cuePlayToken)
+end
+
+function SoundManager.init(options: { Place: "Lobby" | "Game" }?)
 	if isInitialized then
 		return
 	end
-	isInitialized = true
-
-	getPoolFolder()
-
-	local existingFolder = Workspace:FindFirstChild("Units")
-	if existingFolder ~= nil and existingFolder:IsA("Folder") then
-		watchUnitsFolder(existingFolder)
+	if options ~= nil and (options.Place == "Lobby" or options.Place == "Game") then
+		bgmPlace = options.Place
+	end
+	if not loadSoundData() then
+		return
 	end
 
-	Workspace.ChildAdded:Connect(function(child: Instance)
+	sessionId += 1
+	local session = sessionId
+	isInitialized = true
+	ensureGroups()
+	applyGroupVolumes()
+	ensureBgmSlots()
+	get2DFolder()
+
+	local existingUnits = Workspace:FindFirstChild("Units")
+	if existingUnits ~= nil and existingUnits:IsA("Folder") then
+		watchUnits(existingUnits)
+	end
+	table.insert(connections, Workspace.ChildAdded:Connect(function(child)
 		if child:IsA("Folder") and child.Name == "Units" then
-			watchUnitsFolder(child)
+			watchUnits(child)
 		end
-	end)
+	end))
+
+	local existingMatch = ReplicatedStorage:FindFirstChild("MatchState")
+	if existingMatch ~= nil and existingMatch:IsA("Folder") then
+		attachMatchState(existingMatch)
+	else
+		if bgmPlace == "Lobby" then
+			SoundManager.playBgm("BgmLobby")
+		end
+		table.insert(connections, ReplicatedStorage.ChildAdded:Connect(function(child)
+			if child.Name == "MatchState" and child:IsA("Folder") then
+				attachMatchState(child)
+			end
+		end))
+	end
+
+	bindWorldVfx(session)
+	bindPlayerGui(session)
+	if localPlayer ~= nil then
+		bindPlayerAttributes(localPlayer)
+	end
+	bindPlayerData()
+	bindSettings()
+	preloadAssets()
+	SoundManager.prepareMatchCues()
 end
 
 return SoundManager

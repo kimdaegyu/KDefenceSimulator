@@ -12,6 +12,8 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 require(Shared:WaitForChild("Util"):WaitForChild("StatUtil")).init()
 
 require(Controllers:WaitForChild("PlayerDataController")).init()
+require(Controllers:WaitForChild("SettingsController")).init()
+require(Controllers:WaitForChild("SettingsUIController")).init()
 require(Controllers:WaitForChild("FreeOrbController")).init()
 require(Controllers:WaitForChild("PlayerDataDebugController")).init()
 require(Controllers:WaitForChild("StudioCheatUIController")).init()
@@ -29,8 +31,18 @@ require(Controllers:WaitForChild("PlacementController")).init()
 require(Controllers:WaitForChild("AnimationController")).init()
 require(Controllers:WaitForChild("HealthBarController")).init()
 require(Controllers:WaitForChild("AuraIndicatorController")).init()
-require(Controllers:WaitForChild("SoundManager")).init()
+do
+	local soundOk, soundErr = pcall(function()
+		require(Controllers:WaitForChild("SoundManager")).init({
+			Place = "Game",
+		})
+	end)
+	if not soundOk then
+		warn(`[ClientBootstrap] SoundManager init failed: {soundErr}`)
+	end
+end
 require(Controllers:WaitForChild("VFXController")).init()
+require(Controllers:WaitForChild("DamageTextController")).init()
 require(Controllers:WaitForChild("ProjectileVisualController")).init()
 require(Controllers:WaitForChild("MapTilingTextureController")).init()
 -- GroundFogController 코드는 보존하되, Game Place에서는 실행하지 않습니다.

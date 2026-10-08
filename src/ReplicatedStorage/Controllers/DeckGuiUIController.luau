@@ -23,6 +23,7 @@ local UnitData = require(Data:WaitForChild("UnitData"))
 local GradeData = require(Data:WaitForChild("GradeData"))
 local UnitLevelData = require(Data:WaitForChild("UnitLevelData"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
+local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
@@ -1274,6 +1275,9 @@ local function onLevelUpButtonActivated(refs: DeckGuiUIRefs)
 
 	local cost = getLevelUpCost(data, unitId, unitStats)
 	if cost == nil or data.Items.Gold < cost then
+		if cost ~= nil and data.Items.Gold < cost then
+			SoundManager.playSfx("UIError")
+		end
 		return
 	end
 

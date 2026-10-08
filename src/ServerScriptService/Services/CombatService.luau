@@ -132,7 +132,7 @@ local function isTowerMoveType(moveType: Enums.MoveType?): boolean
 	return moveType == Enums.MoveType.Base or moveType == Enums.MoveType.Fix
 end
 
-function CombatService.playWorldEffect(effectId: string, position: Vector3, scale: number)
+function CombatService.playWorldEffect(effectId: string, position: Vector3, scale: number, unitType: number?)
 	ensureRemotes()
 	local remote = worldVfxRemote
 	if remote == nil then
@@ -144,6 +144,7 @@ function CombatService.playWorldEffect(effectId: string, position: Vector3, scal
 		EffectId = effectId,
 		Position = position,
 		Scale = scale,
+		UnitType = unitType,
 	})
 end
 
@@ -233,6 +234,7 @@ type DamageRequest = {
 	Origin: Vector3?,
 	Facing: Vector3?,
 	AttackerTeam: Enums.TeamType?,
+	SoundToken: string?,
 }
 
 local dealDamageToUnit: (DamageRequest) -> ()
@@ -257,6 +259,7 @@ function CombatService.init()
 			Origin = nil,
 			Facing = nil,
 			AttackerTeam = nil,
+			SoundToken = nil,
 		})
 	end)
 	ProjectileService.init()
@@ -301,7 +304,8 @@ function CombatService.init()
 			CombatService.playWorldEffect(
 				IngameConstants.VFX.UnitDestroy,
 				unit.Position,
-				getUnitModelScale(unit.UnitType)
+				getUnitModelScale(unit.UnitType),
+				unit.UnitType
 			)
 		end
 	end)
@@ -396,7 +400,20 @@ dealDamageToUnit = function(request: DamageRequest)
 	target.Health = newHealth
 	UnitManager.syncModelHealth(target)
 	if applied > 0 then
-		CombatService.playCombatVFX({ Action = "Hit", TargetId = target.Id, ElementType = request.ElementType })
+		local attackerUnitType = if attacker ~= nil then attacker.UnitType else 0
+		CombatService.playCombatVFX({
+			Action = "Hit",
+			TargetId = target.Id,
+			ElementType = attackerElement,
+			Position = target.Position,
+			AttackerUnitType = attackerUnitType,
+			TargetUnitType = target.UnitType,
+			IsTower = isTowerMoveType(target.MoveType),
+			Lethal = isDead,
+			DamageKind = request.DamageKind,
+			SoundToken = request.SoundToken,
+			AppliedDamage = applied,
+		})
 	end
 	-- Fire 지연 피해가 들어갈 때도 맞은 유닛에 Fire HitImpact 를 터뜨립니다.
 	if request.DamageKind == "FireBonus" and applied > 0 then
@@ -487,11 +504,17 @@ end
 
 local splashBuffer: { UnitManager.SpawnedUnit } = {}
 local meleeImpactSerial = 0
+local hitSoundSerial = 0
+
+local function nextHitSoundToken(): string
+	hitSoundSerial += 1
+	return `hit_{hitSoundSerial}`
+end
 
 local function playMeleeHitImpact(attacker: UnitManager.SpawnedUnit, target: UnitManager.SpawnedUnit, scale: number)
 	meleeImpactSerial += 1
 	local instanceId = `melee_{meleeImpactSerial}`
-	print(`[HitImpact] unit={attacker.UnitType} attacker={attacker.Id} target={target.Id} element={attacker.ElementType} scale={scale} id={instanceId}`)
+	-- print(`[HitImpact] unit={attacker.UnitType} attacker={attacker.Id} target={target.Id} element={attacker.ElementType} scale={scale} id={instanceId}`)
 	CombatService.playCombatVFX({
 		Action = "Impact",
 		InstanceId = instanceId,
@@ -513,6 +536,7 @@ local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitDa
 
 	local splashCenter = if stats.DamageType == Enums.DamageType.TargetMulti then primaryTarget.Position else attacker.Position
 	local splashRadius = if stats.DamageType == Enums.DamageType.TargetMulti then stats.ProjectileDamageRange else stats.Range
+	local soundToken = nextHitSoundToken()
 	if stats.DamageType == Enums.DamageType.Multi or stats.DamageType == Enums.DamageType.TargetMulti then
 		collectHostileInRadius(splashCenter, splashRadius, attacker.TeamType, stats.AttackType, splashBuffer)
 		local effectPosition = splashCenter
@@ -538,6 +562,7 @@ local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitDa
 				Origin = attacker.Position,
 				Facing = attacker.FacingDirection,
 				AttackerTeam = attacker.TeamType,
+				SoundToken = soundToken,
 			})
 			if showImpact and impactScale ~= nil then
 				playMeleeHitImpact(attacker, victim, impactScale)
@@ -555,6 +580,7 @@ local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitDa
 			Origin = attacker.Position,
 			Facing = attacker.FacingDirection,
 			AttackerTeam = attacker.TeamType,
+			SoundToken = soundToken,
 		})
 		if showImpact and impactScale ~= nil then
 			playMeleeHitImpact(attacker, primaryTarget, impactScale)
@@ -600,6 +626,7 @@ function CombatService.applyProjectileImpact(impact: ProjectileService.ImpactCon
 				Origin = impact.OwnerPosition,
 				Facing = nil,
 				AttackerTeam = impact.OwnerTeam,
+				SoundToken = impact.InstanceId,
 			})
 		end
 		return
@@ -629,6 +656,7 @@ function CombatService.applyProjectileImpact(impact: ProjectileService.ImpactCon
 		Origin = impact.OwnerPosition,
 		Facing = nil,
 		AttackerTeam = impact.OwnerTeam,
+		SoundToken = impact.InstanceId,
 	})
 end
 

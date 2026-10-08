@@ -45,6 +45,7 @@ function GameManager.init()
 	-- 다른 시스템이 유저 데이터를 참조하기 전에 로드가 시작되도록 가장 먼저 초기화합니다.
 	PlayerDataService.setApplyDefaultAuraOnLoad(true)
 	PlayerDataService.init()
+	require(Services:WaitForChild("SettingsService")).init()
 	StudioCheatService.init()
 	FreeOrbService.init()
 	CollisionService.init()

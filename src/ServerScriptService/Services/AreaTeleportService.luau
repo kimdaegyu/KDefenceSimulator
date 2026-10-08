@@ -127,7 +127,11 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 	teleportingPlayers[player] = true
 
 	-- 이동 직전 확정 저장으로 로비 세션 잠금 충돌과 데이터 유실을 줄입니다.
-	PlayerDataService.saveNow(player)
+	-- 이미 저장 중이면 끝난 뒤 최신 캐시를 다시 쓰고, 실패하면 이동하지 않습니다.
+	if not PlayerDataService.saveNowAwait(player) then
+		teleportingPlayers[player] = nil
+		return false, "데이터 저장에 실패했습니다."
+	end
 
 	local targetPlaceId = Constants.PlaceId.Game
 	local teleportOptions = buildTeleportOptions(player, areaId, stage)

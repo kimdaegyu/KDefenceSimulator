@@ -7,10 +7,13 @@ local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local Shared = script.Parent.Parent
 local Enums = require(Shared:WaitForChild("Enums"))
+local SettingsRules = require(Shared:WaitForChild("SettingsRules"))
 local VFXData = require(Shared:WaitForChild("Data"):WaitForChild("VFXData"))
 
 local CombatVFXUtil = {}
 local quality: Enums.VFXQuality = if UserInputService.TouchEnabled then Enums.VFXQualities.Low else Enums.VFXQualities.High
+local reducedDecorative = false
+local trailIntent: { [Trail]: boolean } = {}
 -- Initial safety budgets, to be tuned on mobile. Core/trail/ground/flash are never distance-culled.
 local MAX_CONTINUOUS = 512
 local MAX_BURSTS = 64
@@ -75,16 +78,36 @@ function CombatVFXUtil.getQuality(): Enums.VFXQuality
 	return quality
 end
 
+local function particleRateMultiplier(): number
+	local multiplier = VFXData.Quality[quality].ParticleRateMultiplier
+	return SettingsRules.decorativeRate(multiplier, reducedDecorative)
+end
+
 function CombatVFXUtil.setQuality(value: Enums.VFXQuality)
 	assert(Enums.parseVFXQuality(value) ~= nil, "Invalid VFXQuality")
 	quality = value
 	for emitter, rate in continuous do
-		emitter.Rate = rate * VFXData.Quality[quality].ParticleRateMultiplier
+		emitter.Rate = rate * particleRateMultiplier()
 	end
 end
 
 function CombatVFXUtil.burstCount(base: number): number
-	return if base <= 0 then 0 else math.max(1, math.floor(base * VFXData.Quality[quality].BurstCountMultiplier + 0.5))
+	local qualityCount = if base <= 0 then 0 else math.max(1, math.floor(base * VFXData.Quality[quality].BurstCountMultiplier + 0.5))
+	return SettingsRules.applyDecorativeCount(qualityCount, reducedDecorative)
+end
+
+function CombatVFXUtil.setReducedDecorative(enabled: boolean)
+	reducedDecorative = enabled
+	for emitter, rate in continuous do
+		emitter.Rate = rate * particleRateMultiplier()
+	end
+	for trail, intended in trailIntent do
+		if trail.Parent == nil then
+			trailIntent[trail] = nil
+		else
+			trail.Enabled = intended and not reducedDecorative
+		end
+	end
 end
 
 function CombatVFXUtil.configureEmitter(emitter: ParticleEmitter, presetId: string, colorOverride: Color3?)
@@ -123,7 +146,7 @@ function CombatVFXUtil.startEmitter(emitter: ParticleEmitter, baseRate: number)
 	if parent ~= nil and parent:IsA("Attachment") and not nearCamera(parent.WorldPosition) then return end
 	continuous[emitter] = baseRate
 	continuousCount += 1
-	emitter.Rate = baseRate * VFXData.Quality[quality].ParticleRateMultiplier
+	emitter.Rate = baseRate * particleRateMultiplier()
 	emitter.Enabled = true
 end
 
@@ -196,7 +219,9 @@ function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementTyp
 	trail.MaxLength = 0
 	trail.Transparency = CombatVFXUtil.sequence(row.TrailTransparencyStart, row.TrailTransparencyEnd)
 	trail.WidthScale = CombatVFXUtil.sequence(1, if row.TrailWidthStart > 0 then row.TrailWidthEnd / row.TrailWidthStart else 0)
-	trail.Enabled = row.TrailEnabled and row.TrailWidthStart > 0
+	local trailEnabled = row.TrailEnabled and row.TrailWidthStart > 0
+	trailIntent[trail] = trailEnabled
+	trail.Enabled = trailEnabled and not reducedDecorative
 	local origin = attachment(part, "ParticleOrigin")
 	origin.CFrame = CFrame.new()
 	local emitter = origin:FindFirstChildWhichIsA("ParticleEmitter") or Instance.new("ParticleEmitter")
@@ -215,6 +240,7 @@ function CombatVFXUtil.stopProjectile(part: BasePart, clear: boolean?): number
 			lifetime = math.max(lifetime, CombatVFXUtil.stopEmitter(child))
 			if clear then child:Clear() end
 		elseif child:IsA("Trail") then
+			trailIntent[child] = nil
 			child.Enabled = false
 			lifetime = math.max(lifetime, child.Lifetime)
 			if clear then child:Clear() end
@@ -442,6 +468,7 @@ function CombatVFXUtil.clear()
 	table.clear(emitterPool)
 	table.clear(burstPool)
 	table.clear(groundPool)
+	table.clear(trailIntent)
 	if effectFolder ~= nil then effectFolder:Destroy(); effectFolder = nil end
 end
 

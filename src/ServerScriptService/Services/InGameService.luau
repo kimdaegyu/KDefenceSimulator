@@ -387,7 +387,7 @@ local function onUnitRemoved(unit: UnitManager.SpawnedUnit)
 	local record = towerRecords[unit.Id]
 	if record == nil then return end
 	towerRecords[unit.Id] = nil
-	CombatService.playWorldEffect(IngameConstants.VFX.TowerDestroy, getTowerPosition(record.TowerObject), 1)
+	CombatService.playWorldEffect(IngameConstants.VFX.TowerDestroy, getTowerPosition(record.TowerObject), 1, unit.UnitType)
 	local faction = if record.TeamType == Enums.TeamType.Red then "RedFaction" else "BlueFaction"
 	collapseTower(AreaVisualService.getPlacedTowerVisual(1, faction) or record.TowerObject)
 	if record.TeamType == Enums.TeamType.Red then

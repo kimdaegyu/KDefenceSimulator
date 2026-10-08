@@ -107,7 +107,7 @@ local function trace(message: string)
 	if current.trace ~= nil then
 		current.trace(message)
 	else
-		print(`[SmartSummon] {message}`)
+		-- print(`[SmartSummon] {message}`)
 	end
 end
 

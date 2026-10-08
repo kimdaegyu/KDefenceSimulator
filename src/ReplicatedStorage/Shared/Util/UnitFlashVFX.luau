@@ -14,7 +14,12 @@ type State = {
 	InstanceId: any,
 }
 local states: { [Model]: State } = {}
+local hitFlashEnabled = true
 local UnitFlashVFX = {}
+
+function UnitFlashVFX.setHitFlashEnabled(enabled: boolean)
+	hitFlashEnabled = enabled
+end
 
 local function stateFor(model: Model): State
 	local existing = states[model]
@@ -64,6 +69,9 @@ function UnitFlashVFX.pulseDuration(element: Enums.ElementType, endTime: number,
 end
 
 function UnitFlashVFX.hit(model: Model, now: number)
+	if not hitFlashEnabled then
+		return
+	end
 	local state = stateFor(model)
 	if state.HitEndTime > now then return end
 	for _, effect in state.Queue do if effect.EndTime > now then return end end

@@ -22,6 +22,7 @@ local TEXTURE_SPARK = "rbxasset://textures/particles/sparkles_main.dds"
 local TOWER_DESTROY_SIZE_FACTOR = 0.5
 
 local folder: Folder? = nil
+local decorativeMultiplier = 1
 
 local function getFolder(): Folder
 	if folder ~= nil and folder.Parent ~= nil then
@@ -49,7 +50,18 @@ local function resolveScale(scale: number): number
 end
 
 local function emitCount(baseCount: number, scale: number): number
-	return math.max(1, math.floor(baseCount * scale + 0.5))
+	local count = math.floor(baseCount * scale * decorativeMultiplier + 0.5)
+	if decorativeMultiplier >= 1 then
+		return math.max(1, count)
+	end
+	return math.max(0, count)
+end
+
+function WorldVFXUtil.setDecorativeMultiplier(multiplier: number)
+	if multiplier ~= multiplier or multiplier < 0 then
+		return
+	end
+	decorativeMultiplier = multiplier
 end
 
 local function makeAnchor(name: string, position: Vector3): BasePart

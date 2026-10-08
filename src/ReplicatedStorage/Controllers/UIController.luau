@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local CameraController = require(Controllers:WaitForChild("CameraController"))
 local StageEndUIController = require(Controllers:WaitForChild("StageEndUIController"))
+local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local Constants = require(Shared:WaitForChild("Constants"))
@@ -211,6 +212,9 @@ function UIController.requestEnergyMaxUpgrade()
 	local level = readUpgradeLevel(player)
 	local offer = EnergyUpgradeData.getOffer(level)
 	if offer == nil or getCurrentEnergy(player) < offer.Cost then
+		if offer ~= nil and getCurrentEnergy(player) < offer.Cost then
+			SoundManager.playSfx("UIError")
+		end
 		return
 	end
 
@@ -414,6 +418,7 @@ local function beginKickoffSequence(player: Player)
 	CameraController.setInputLocked(true)
 
 	task.spawn(function()
+		SoundManager.prepareMatchCues()
 		local startUnix = getPrepStartUnix() or TimeUtil.getCurrentUnixTime()
 		local overlayEndsAt = startUnix + Constants.Match.PrepOverlaySeconds
 		local preloadDeadline = startUnix + Constants.Match.AnimPreloadTimeoutSeconds
@@ -437,6 +442,7 @@ local function beginKickoffSequence(player: Player)
 			"Ready",
 			Localization.getTextAsync(LocalizationKeys.UI.HUD.Ready, player)
 		)
+		SoundManager.playMatchCue("MatchReady")
 
 		now = TimeUtil.getCurrentUnixTime()
 		while now < readyEndsAt or (not isAnimPreloadReady() and now < preloadDeadline) do
@@ -456,6 +462,7 @@ local function beginKickoffSequence(player: Player)
 			"Go",
 			Localization.getTextAsync(LocalizationKeys.UI.HUD.Go, player)
 		)
+		SoundManager.playMatchCue("MatchStart")
 
 		if not waitUntilUnix(generation, goPlayedAt + Constants.Match.PrepGoSeconds) then
 			return
@@ -490,8 +497,20 @@ local function restoreMatchHudChrome(player: Player)
 	refreshMatchChrome(player)
 end
 
+local function settingsUi()
+	local moduleScript = Controllers:FindFirstChild("SettingsUIController")
+	if moduleScript == nil or not moduleScript:IsA("ModuleScript") then
+		return nil
+	end
+	return require(moduleScript)
+end
+
 local function showStageEndUi(player: Player)
 	hideMatchHudChrome()
+	local options = settingsUi()
+	if options ~= nil then
+		options.suspendForResult()
+	end
 
 	local isVictory = getWinner() == Enums.TeamType.Blue
 	StageEndUIController.show(isVictory, player)
@@ -918,6 +937,10 @@ function UIController.init()
 				isMatchResultPlaying = false
 				unlockMatchInput()
 				StageEndUIController.hide()
+				local options = settingsUi()
+				if options ~= nil then
+					options.resumeAfterResult()
+				end
 				restoreMatchHudChrome(player)
 				kickoffGeneration += 1
 				hideKickoffUi()
@@ -1003,6 +1026,10 @@ function UIController.clearSelectedUnit()
 end
 
 function UIController.pressCard(index: number, input: InputObject)
+	local settings = Controllers:FindFirstChild("SettingsController")
+	if settings ~= nil and settings:IsA("ModuleScript") and require(settings).isModalOpen() then
+		return
+	end
 	if isMatchInputLocked then
 		return
 	end

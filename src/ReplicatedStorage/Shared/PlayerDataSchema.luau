@@ -101,6 +101,8 @@ export type SettingsData = {
 	BGMVolume: number,
 	SFXVolume: number,
 	ShowDamageText: boolean,
+	ShowHealthNumbers: boolean,
+	ReducedVFX: boolean,
 }
 
 export type DeckData = {
@@ -415,6 +417,25 @@ function PlayerDataSchema.GetAreaProgress(playerData: PlayerData?, areaId: strin
 	return claimedRewardCount, earnedStarCount
 end
 
+-- 옵션 기본값의 유일한 원본입니다. 기본값 복원과 reconcile 이 이 표를 사용합니다.
+local DEFAULT_SETTINGS: SettingsData = {
+	BGMVolume = 1.0,
+	SFXVolume = 1.0,
+	ShowDamageText = true,
+	ShowHealthNumbers = true,
+	ReducedVFX = false,
+}
+
+function PlayerDataSchema.defaultSettings(): SettingsData
+	return {
+		BGMVolume = DEFAULT_SETTINGS.BGMVolume,
+		SFXVolume = DEFAULT_SETTINGS.SFXVolume,
+		ShowDamageText = DEFAULT_SETTINGS.ShowDamageText,
+		ShowHealthNumbers = DEFAULT_SETTINGS.ShowHealthNumbers,
+		ReducedVFX = DEFAULT_SETTINGS.ReducedVFX,
+	}
+end
+
 function PlayerDataSchema.createDefault(): PlayerData
 	return {
 		Version = PlayerDataSchema.VERSION,
@@ -457,11 +478,7 @@ function PlayerDataSchema.createDefault(): PlayerData
 			ClaimedPaid = {},
 			ClaimedRepeat = 0,
 		},
-		Settings = {
-			BGMVolume = 1.0,
-			SFXVolume = 1.0,
-			ShowDamageText = true,
-		},
+		Settings = PlayerDataSchema.defaultSettings(),
 		Deck = {
 			MainTower = 0,
 			SubTower = 0,
@@ -755,6 +772,8 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 			BGMVolume = math.clamp(toNumber(settings.BGMVolume, defaults.Settings.BGMVolume), 0, 1),
 			SFXVolume = math.clamp(toNumber(settings.SFXVolume, defaults.Settings.SFXVolume), 0, 1),
 			ShowDamageText = toBoolean(settings.ShowDamageText, defaults.Settings.ShowDamageText),
+			ShowHealthNumbers = toBoolean(settings.ShowHealthNumbers, defaults.Settings.ShowHealthNumbers),
+			ReducedVFX = toBoolean(settings.ReducedVFX, defaults.Settings.ReducedVFX),
 		},
 		Deck = toDeckData(source.Deck, defaults.Deck),
 	}

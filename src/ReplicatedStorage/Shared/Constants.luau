@@ -21,6 +21,8 @@ export type MatchConstants = {
 	PrepReadySeconds: number,
 	-- GO! 큐 표시 시간 (초). 종료 직후 7분 타이머가 시작됩니다.
 	PrepGoSeconds: number,
+	-- Go 큐가 보인 뒤 BgmMatch 를 시작하기까지 기다리는 시간 (초).
+	BgmMatchDelayAfterGoSeconds: number,
 	-- Ready 이후 Go 전까지 유닛 모델·Walk/Attack 프리로드를 기다리는 최대 시간 (초)
 	AnimPreloadTimeoutSeconds: number,
 	-- 이 시간 이내 소환되는 유닛의 Walk/Attack 을 매치 시작 전에 받습니다.
@@ -88,6 +90,7 @@ Constants.Match = {
 	PrepOverlaySeconds = 3,
 	PrepReadySeconds = 2,
 	PrepGoSeconds = 1,
+	BgmMatchDelayAfterGoSeconds = 2,
 	AnimPreloadTimeoutSeconds = 15,
 	EarlySummonPreloadSeconds = 15,
 } :: MatchConstants
@@ -103,7 +106,7 @@ Constants.Unit = {
 	BluePlayerTowerUnitId = 2,
 } :: UnitConstants
 
--- SoundId 는 Studio 에 업로드한 에셋 ID 로 교체하세요. 0 이면 재생하지 않습니다.
+-- 재생 음원과 행 설정은 SoundDataSheet 가 담당합니다. Ids 는 이전 자리이며 런타임에서 읽지 않습니다.
 Constants.Sound = {
 	BgmVolume = 0.45,
 	SfxVolume = 0.7,

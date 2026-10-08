@@ -17,6 +17,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
@@ -124,6 +125,14 @@ local function resetToDefaultValues()
 	radius = DEFAULT_RADIUS
 end
 
+local function isSettingsModalOpen(): boolean
+	local moduleScript = Controllers:FindFirstChild("SettingsController")
+	if moduleScript == nil or not moduleScript:IsA("ModuleScript") then
+		return false
+	end
+	return require(moduleScript).isModalOpen()
+end
+
 local function setRotating(nextRotating: boolean)
 	isRotating = nextRotating
 	if isRotating then
@@ -131,6 +140,19 @@ local function setRotating(nextRotating: boolean)
 	else
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
+end
+
+local function releasePointer()
+	setRotating(false)
+	table.clear(activeTouches)
+	lastTouchInput = nil
+	lastTouchPosition = nil
+	lastPinchDistance = nil
+	lastPinchAngle = nil
+end
+
+function CameraController.releasePointer()
+	releasePointer()
 end
 
 local function isPhaseCameraLocked(): boolean
@@ -529,6 +551,10 @@ end
 
 local function bindInput()
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if isSettingsModalOpen() then
+			releasePointer()
+			return
+		end
 		if isInputLocked or gameProcessed then
 			return
 		end
@@ -568,6 +594,10 @@ local function bindInput()
 	end)
 
 	UserInputService.InputChanged:Connect(function(input, gameProcessed)
+		if isSettingsModalOpen() then
+			releasePointer()
+			return
+		end
 		if isInputLocked then
 			return
 		end

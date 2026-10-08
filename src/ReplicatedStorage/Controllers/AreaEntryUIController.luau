@@ -26,6 +26,7 @@ local Orb = require(Shared:WaitForChild("Orb"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
+local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local AreaDisplayTextUtil = require(Util:WaitForChild("AreaDisplayTextUtil"))
@@ -891,12 +892,14 @@ local function teleportToGame()
 
 	if not AreaProgress.canEnter(PlayerDataController.get(), areaId, selectedStage) then
 		warn(`[AreaEntryUIController] Area {areaId} Stage {selectedStage} 은 아직 입장할 수 없습니다.`)
+		SoundManager.playSfx("UIError")
 		return
 	end
 
 	local reqOrb = Orb.getReqOrb(areaId, selectedStage)
 	if not Orb.canAfford(PlayerDataController.get(), reqOrb) then
 		warn(`[AreaEntryUIController] 구슬이 부족합니다. (필요 {reqOrb})`)
+		SoundManager.playSfx("UIError")
 		return
 	end
 
@@ -907,7 +910,16 @@ local function teleportToGame()
 	end
 
 	isTeleporting = true
-	requestRemote:FireServer(areaId, selectedStage)
+	task.spawn(function()
+		local SettingsController = require(Controllers:WaitForChild("SettingsController"))
+		if not SettingsController.flushForTeleport() then
+			isTeleporting = false
+			SoundManager.playSfx("UIError")
+			warn("[AreaEntryUIController] 설정 동기화에 실패해 이동하지 않습니다.")
+			return
+		end
+		requestRemote:FireServer(areaId, selectedStage)
+	end)
 end
 
 function AreaEntryUIController.init()

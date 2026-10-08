@@ -21,6 +21,39 @@ export type RewardType = "Item" | "Unit"
 export type AuraType = "AttackBonus" | "AttackSpeedBonus" | "DamageReduction" | "HealthRegen"
 export type ElementType = "None" | "Fire" | "Water" | "Lightning" | "Nature" | "Earth" | "Light" | "Dark"
 export type VFXQuality = "Low" | "Medium" | "High"
+export type SoundCategory = "BGM" | "UI" | "System" | "Combat"
+export type SoundSpatialMode = "Global2D" | "World3D"
+export type SoundKey =
+	"BgmLobby"
+	| "BgmMatch"
+	| "BgmFever"
+	| "UIClick"
+	| "UIOpen"
+	| "UIClose"
+	| "UIConfirm"
+	| "UIError"
+	| "Reward"
+	| "Upgrade"
+	| "MatchReady"
+	| "MatchStart"
+	| "FeverStart"
+	| "MatchVictory"
+	| "MatchDefeat"
+	| "TowerDanger"
+	| "UnitSummon"
+	| "UnitAttackMelee"
+	| "UnitAttackRanged"
+	| "UnitHit"
+	| "UnitDeath"
+	| "TowerHit"
+	| "TowerDestroy"
+	| "ImpactFire"
+	| "ImpactWater"
+	| "ImpactLightning"
+	| "ImpactNature"
+	| "ImpactEarth"
+	| "ImpactLight"
+	| "ImpactDark"
 
 local Enums = {}
 
@@ -162,6 +195,51 @@ Enums.AllVFXQualities = {
 	"High" :: VFXQuality,
 } :: { VFXQuality }
 
+Enums.SoundCategory = {
+	BGM = "BGM" :: SoundCategory,
+	UI = "UI" :: SoundCategory,
+	System = "System" :: SoundCategory,
+	Combat = "Combat" :: SoundCategory,
+}
+
+Enums.SoundSpatialMode = {
+	Global2D = "Global2D" :: SoundSpatialMode,
+	World3D = "World3D" :: SoundSpatialMode,
+}
+
+Enums.SoundKey = {
+	BgmLobby = "BgmLobby" :: SoundKey,
+	BgmMatch = "BgmMatch" :: SoundKey,
+	BgmFever = "BgmFever" :: SoundKey,
+	UIClick = "UIClick" :: SoundKey,
+	UIOpen = "UIOpen" :: SoundKey,
+	UIClose = "UIClose" :: SoundKey,
+	UIConfirm = "UIConfirm" :: SoundKey,
+	UIError = "UIError" :: SoundKey,
+	Reward = "Reward" :: SoundKey,
+	Upgrade = "Upgrade" :: SoundKey,
+	MatchReady = "MatchReady" :: SoundKey,
+	MatchStart = "MatchStart" :: SoundKey,
+	FeverStart = "FeverStart" :: SoundKey,
+	MatchVictory = "MatchVictory" :: SoundKey,
+	MatchDefeat = "MatchDefeat" :: SoundKey,
+	TowerDanger = "TowerDanger" :: SoundKey,
+	UnitSummon = "UnitSummon" :: SoundKey,
+	UnitAttackMelee = "UnitAttackMelee" :: SoundKey,
+	UnitAttackRanged = "UnitAttackRanged" :: SoundKey,
+	UnitHit = "UnitHit" :: SoundKey,
+	UnitDeath = "UnitDeath" :: SoundKey,
+	TowerHit = "TowerHit" :: SoundKey,
+	TowerDestroy = "TowerDestroy" :: SoundKey,
+	ImpactFire = "ImpactFire" :: SoundKey,
+	ImpactWater = "ImpactWater" :: SoundKey,
+	ImpactLightning = "ImpactLightning" :: SoundKey,
+	ImpactNature = "ImpactNature" :: SoundKey,
+	ImpactEarth = "ImpactEarth" :: SoundKey,
+	ImpactLight = "ImpactLight" :: SoundKey,
+	ImpactDark = "ImpactDark" :: SoundKey,
+}
+
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
 	All = "All",
 	Ground = "Ground",
@@ -261,6 +339,51 @@ local VALID_VFX_QUALITIES: { [string]: VFXQuality } = {
 	High = "High",
 }
 
+local VALID_SOUND_CATEGORIES: { [string]: SoundCategory } = {
+	BGM = "BGM",
+	UI = "UI",
+	System = "System",
+	Combat = "Combat",
+}
+
+local VALID_SOUND_SPATIAL_MODES: { [string]: SoundSpatialMode } = {
+	Global2D = "Global2D",
+	World3D = "World3D",
+}
+
+local VALID_SOUND_KEYS: { [string]: SoundKey } = {
+	BgmLobby = "BgmLobby",
+	BgmMatch = "BgmMatch",
+	BgmFever = "BgmFever",
+	UIClick = "UIClick",
+	UIOpen = "UIOpen",
+	UIClose = "UIClose",
+	UIConfirm = "UIConfirm",
+	UIError = "UIError",
+	Reward = "Reward",
+	Upgrade = "Upgrade",
+	MatchReady = "MatchReady",
+	MatchStart = "MatchStart",
+	FeverStart = "FeverStart",
+	MatchVictory = "MatchVictory",
+	MatchDefeat = "MatchDefeat",
+	TowerDanger = "TowerDanger",
+	UnitSummon = "UnitSummon",
+	UnitAttackMelee = "UnitAttackMelee",
+	UnitAttackRanged = "UnitAttackRanged",
+	UnitHit = "UnitHit",
+	UnitDeath = "UnitDeath",
+	TowerHit = "TowerHit",
+	TowerDestroy = "TowerDestroy",
+	ImpactFire = "ImpactFire",
+	ImpactWater = "ImpactWater",
+	ImpactLightning = "ImpactLightning",
+	ImpactNature = "ImpactNature",
+	ImpactEarth = "ImpactEarth",
+	ImpactLight = "ImpactLight",
+	ImpactDark = "ImpactDark",
+}
+
 function Enums.parseAttackType(value: string): AttackType?
 	return VALID_ATTACK_TYPES[value]
 end
@@ -319,6 +442,18 @@ end
 
 function Enums.parseVFXQuality(value: string): VFXQuality?
 	return VALID_VFX_QUALITIES[value]
+end
+
+function Enums.parseSoundCategory(value: string): SoundCategory?
+	return VALID_SOUND_CATEGORIES[value]
+end
+
+function Enums.parseSoundSpatialMode(value: string): SoundSpatialMode?
+	return VALID_SOUND_SPATIAL_MODES[value]
+end
+
+function Enums.parseSoundKey(value: string): SoundKey?
+	return VALID_SOUND_KEYS[value]
 end
 
 function Enums.getOpposingTeamType(teamType: TeamType): TeamType

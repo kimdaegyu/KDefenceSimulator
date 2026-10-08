@@ -19,6 +19,7 @@ local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
 local ProjectileData = require(Data:WaitForChild("ProjectileData"))
 local ProjectileRemote = require(Util:WaitForChild("ProjectileRemote"))
 local UnitModelBuilder = require(Util:WaitForChild("UnitModelBuilder"))
+local SoundManager = require(ReplicatedStorage:WaitForChild("Controllers"):WaitForChild("SoundManager"))
 
 type ActiveVisual = {
 	InstanceId: string,
@@ -317,6 +318,10 @@ local function spawnVisual(payload: { [string]: any })
 	end
 
 	local existing = activeById[instanceId]
+	local attackerUnitType = payload.AttackerUnitType
+	if typeof(attackerUnitType) == "number" and existing == nil then
+		SoundManager.playUnitAction("UnitAttackRanged", attackerUnitType, startPosition)
+	end
 	if existing ~= nil then
 		for index, visual in active do
 			if visual.InstanceId == instanceId then

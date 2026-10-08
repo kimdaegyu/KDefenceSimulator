@@ -50,6 +50,8 @@ type Session = {
 	Document: Document,
 	-- Save 가 진행 중인 동안 중복 호출이 겹치지 않도록 막는 플래그
 	Saving: boolean,
+	-- 옵션 갱신마다 증가합니다. 골드 갱신만으로는 올리지 않습니다.
+	SettingsRevision: number,
 }
 
 local REMOTE_FOLDER_NAME = "PlayerDataRemotes"
@@ -146,7 +148,12 @@ local function pushToClient(player: Player, data: PlayerData)
 		return
 	end
 
-	ensureSyncRemote():FireClient(player, data)
+	local revision = 0
+	local session = sessions[player]
+	if session ~= nil then
+		revision = session.SettingsRevision
+	end
+	ensureSyncRemote():FireClient(player, data, revision)
 end
 
 --[[
@@ -263,6 +270,47 @@ function PlayerDataService.saveNow(player: Player): boolean
 	end
 
 	return saveSession(session)
+end
+
+--[[
+	저장이 이미 진행 중이면 그 저장이 끝날 때까지 기다린 뒤 최신 캐시를 다시 씁니다.
+	false 는 성공이 아닙니다. 시간 안에 끝나지 않은 진행 중 저장과 실제 쓰기 실패가
+	모두 false 이며, 이동 코드는 이 값을 무시하고 진행하면 안 됩니다.
+]]
+function PlayerDataService.saveNowAwait(player: Player, timeoutSeconds: number?): boolean
+	local session = sessions[player]
+	if session == nil then
+		return false
+	end
+
+	local timeout = if timeoutSeconds ~= nil then timeoutSeconds else 8
+	local deadline = os.clock() + timeout
+	while session.Saving do
+		if player.Parent == nil or sessions[player] ~= session or os.clock() >= deadline then
+			return false
+		end
+		task.wait()
+	end
+	if sessions[player] ~= session then
+		return false
+	end
+
+	return saveSession(session)
+end
+
+function PlayerDataService.getSettingsRevision(player: Player): number
+	local session = sessions[player]
+	return if session ~= nil then session.SettingsRevision else 0
+end
+
+function PlayerDataService.bumpSettingsRevision(player: Player): number?
+	local session = sessions[player]
+	if session == nil then
+		return nil
+	end
+
+	session.SettingsRevision += 1
+	return session.SettingsRevision
 end
 
 local function closeSession(session: Session)
@@ -391,6 +439,7 @@ local function onPlayerAdded(player: Player)
 		Player = player,
 		Document = document,
 		Saving = false,
+		SettingsRevision = 0,
 	}
 
 	applyDefaultAura(player)

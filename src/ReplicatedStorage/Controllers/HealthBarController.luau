@@ -57,6 +57,8 @@ local ANCHOR_FOLDER_NAME = "UnitHealthBarAnchors"
 
 local trackedModels: { [Model]: boolean } = {}
 local barWidgets: { [Model]: BarWidgets } = {}
+local showHealthNumbers = true
+local settingsBound = false
 local statusForced: { [Model]: boolean } = {}
 local barReadyListener: ((Model) -> ())? = nil
 local revealedBars: { [Model]: boolean } = {}
@@ -268,6 +270,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 
 	local alwaysVisible = shouldAlwaysShowGauge(moveType)
 	local healthValueLabel = createHealthValueLabel(container)
+	healthValueLabel.Visible = showHealthNumbers
 	healthValueLabel.Position = UDim2.fromOffset(layout.LabelX, layout.LabelY)
 	healthValueLabel.Size = UDim2.fromOffset(layout.LabelW, 16)
 
@@ -357,6 +360,9 @@ local function applyVisibility(widgets: BarWidgets, model: Model)
 	end
 
 	widgets.Billboard.Enabled = widgets.AlwaysVisible or widgets.Revealed or statusForced[model] == true
+	if widgets.HealthValueLabel ~= nil then
+		widgets.HealthValueLabel.Visible = showHealthNumbers
+	end
 end
 
 local function getCenterPosition(model: Model): Vector3
@@ -936,7 +942,24 @@ function HealthBarController.setBarReadyListener(listener: ((Model) -> ())?)
 	barReadyListener = listener
 end
 
+function HealthBarController.setShowHealthNumbers(enabled: boolean)
+	showHealthNumbers = enabled
+	for _, widgets in barWidgets do
+		if widgets.HealthValueLabel ~= nil then
+			widgets.HealthValueLabel.Visible = enabled
+		end
+	end
+end
+
 function HealthBarController.init()
+	if not settingsBound then
+		settingsBound = true
+		local SettingsController = require(script.Parent:WaitForChild("SettingsController"))
+		SettingsController.onEffectiveChanged(function(settings)
+			HealthBarController.setShowHealthNumbers(settings.ShowHealthNumbers)
+		end)
+	end
+
 	local existingFolder = Workspace:FindFirstChild("Units")
 	if existingFolder and existingFolder:IsA("Folder") then
 		watchUnitsFolder(existingFolder)

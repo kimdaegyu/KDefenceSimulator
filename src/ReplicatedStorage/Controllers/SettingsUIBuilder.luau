@@ -1,0 +1,457 @@
+--!strict
+--[[
+	SettingsUIBuilder (Client)
+	역할: 설정 버튼과 설정 창을 Roblox GuiObject 로 만듭니다.
+	      치수는 배율 적용 전 디자인 단위이며, UIScale 은 호출자가 한 번만 겁니다.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
+
+export type SliderRefs = {
+	Key: string,
+	Hit: TextButton,
+	Fill: Frame,
+	Knob: Frame,
+	Percent: TextLabel,
+}
+
+export type ToggleRefs = {
+	Key: string,
+	Row: TextButton,
+	Track: Frame,
+	Knob: Frame,
+	Check: TextLabel,
+}
+
+export type OptionsRefs = {
+	Blocker: TextButton,
+	Scroll: ScrollingFrame,
+	Panel: Frame,
+	PanelScale: UIScale,
+	Gear: TextButton,
+	GearScale: UIScale,
+	Title: TextLabel,
+	Close: TextButton,
+	SoundTab: TextButton,
+	DisplayTab: TextButton,
+	SoundPage: Frame,
+	DisplayPage: Frame,
+	Bgm: SliderRefs,
+	Sfx: SliderRefs,
+	Damage: ToggleRefs,
+	Health: ToggleRefs,
+	Effects: ToggleRefs,
+	Reset: TextButton,
+	Status: TextButton,
+	Confirm: Frame,
+	ConfirmText: TextLabel,
+	ConfirmCancel: TextButton,
+	ConfirmAccept: TextButton,
+}
+
+local COLOR = ColorConstants.Options
+local PANEL_WIDTH = 360
+local PANEL_HEIGHT = 320
+
+local SettingsUIBuilder = {}
+
+local function corner(parent: Instance, radius: number)
+	local uiCorner = Instance.new("UICorner")
+	uiCorner.CornerRadius = UDim.new(0, radius)
+	uiCorner.Parent = parent
+end
+
+local function label(
+	parent: Instance,
+	name: string,
+	position: UDim2,
+	size: UDim2,
+	textSize: number,
+	color: Color3,
+	xAlign: Enum.TextXAlignment
+): TextLabel
+	local textLabel = Instance.new("TextLabel")
+	textLabel.Name = name
+	textLabel.BackgroundTransparency = 1
+	textLabel.Position = position
+	textLabel.Size = size
+	textLabel.Font = Enum.Font.Gotham
+	textLabel.TextSize = textSize
+	textLabel.TextScaled = false
+	textLabel.TextWrapped = true
+	textLabel.TextColor3 = color
+	textLabel.TextXAlignment = xAlign
+	textLabel.TextYAlignment = Enum.TextYAlignment.Center
+	textLabel.Text = ""
+	textLabel.ZIndex = 3
+	textLabel.Parent = parent
+	return textLabel
+end
+
+local function button(
+	parent: Instance,
+	name: string,
+	position: UDim2,
+	size: UDim2,
+	color: Color3,
+	suppressClick: boolean?
+): TextButton
+	local textButton = Instance.new("TextButton")
+	textButton.Name = name
+	textButton.AutoButtonColor = false
+	textButton.BorderSizePixel = 0
+	textButton.BackgroundColor3 = color
+	textButton.Position = position
+	textButton.Size = size
+	textButton.Font = Enum.Font.Gotham
+	textButton.TextSize = 18
+	textButton.TextScaled = false
+	textButton.TextWrapped = true
+	textButton.TextColor3 = COLOR.Text
+	textButton.Text = ""
+	textButton.Selectable = false
+	textButton.ZIndex = 3
+	-- 클릭해도 GuiService 선택 테두리가 생기지 않게 빈 선택 이미지를 붙입니다.
+	local selection = Instance.new("Frame")
+	selection.Name = "NoSelection"
+	selection.BackgroundTransparency = 1
+	selection.BorderSizePixel = 0
+	selection.Size = UDim2.fromOffset(0, 0)
+	selection.Active = false
+	selection.Parent = textButton
+	textButton.SelectionImageObject = selection
+	-- SoundManager 는 Parent 시점에 클릭음을 연결하므로, 예외는 부모에 넣기 전에 표시합니다.
+	if suppressClick == true then
+		textButton:SetAttribute("SuppressUIClick", true)
+	end
+	textButton.Parent = parent
+	return textButton
+end
+
+local function slider(parent: Frame, name: string, key: string, rowY: number, iconText: string): SliderRefs
+	local row = Instance.new("Frame")
+	row.Name = name
+	row.BackgroundColor3 = COLOR.PanelInner
+	row.BorderSizePixel = 0
+	row.Position = UDim2.fromOffset(0, rowY)
+	row.Size = UDim2.fromOffset(328, 76)
+	row.ZIndex = 3
+	row.Parent = parent
+	corner(row, 12)
+
+	local icon = label(row, "Icon", UDim2.fromOffset(8, 4), UDim2.fromOffset(32, 28), 18, COLOR.Active, Enum.TextXAlignment.Center)
+	icon.Font = Enum.Font.GothamBold
+	icon.Text = iconText
+
+	label(row, "Caption", UDim2.fromOffset(40, 4), UDim2.fromOffset(180, 28), 18, COLOR.Text, Enum.TextXAlignment.Left)
+	local percent = label(row, "Percent", UDim2.fromOffset(220, 4), UDim2.fromOffset(96, 28), 18, COLOR.Text, Enum.TextXAlignment.Right)
+	percent.Font = Enum.Font.GothamBold
+	percent.Text = "100%"
+
+	local hit = button(row, "Hit", UDim2.fromOffset(32, 28), UDim2.fromOffset(264, 48), COLOR.PanelInner, true)
+	hit.BackgroundTransparency = 1
+	hit.Text = ""
+	hit.Selectable = false
+
+	local track = Instance.new("Frame")
+	track.Name = "Track"
+	track.BackgroundColor3 = COLOR.Track
+	track.BorderSizePixel = 0
+	track.Position = UDim2.fromOffset(0, 20)
+	track.Size = UDim2.fromOffset(264, 8)
+	track.Active = false
+	track.ZIndex = 4
+	track.Parent = hit
+	corner(track, 4)
+
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.BackgroundColor3 = COLOR.Active
+	fill.BorderSizePixel = 0
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.Active = false
+	fill.ZIndex = 5
+	fill.Parent = track
+	corner(fill, 4)
+
+	local knob = Instance.new("Frame")
+	knob.Name = "Knob"
+	knob.BackgroundColor3 = COLOR.Knob
+	knob.BorderSizePixel = 0
+	knob.AnchorPoint = Vector2.new(0, 0.5)
+	knob.Position = UDim2.new(1, -24, 0.5, 0)
+	knob.Size = UDim2.fromOffset(24, 24)
+	knob.Active = false
+	knob.ZIndex = 6
+	knob.Parent = hit
+	corner(knob, 12)
+
+	return {
+		Key = key,
+		Hit = hit,
+		Fill = fill,
+		Knob = knob,
+		Percent = percent,
+	}
+end
+
+local function toggle(parent: Frame, name: string, key: string, rowY: number, iconText: string): ToggleRefs
+	local row = button(parent, name, UDim2.fromOffset(0, rowY), UDim2.fromOffset(328, 48), COLOR.PanelInner)
+	row.Text = ""
+	corner(row, 12)
+
+	local icon = label(row, "Icon", UDim2.fromOffset(8, 0), UDim2.fromOffset(32, 48), 16, COLOR.Active, Enum.TextXAlignment.Center)
+	icon.Font = Enum.Font.GothamBold
+	icon.Text = iconText
+
+	label(row, "Caption", UDim2.fromOffset(40, 2), UDim2.fromOffset(200, 24), 18, COLOR.Text, Enum.TextXAlignment.Left)
+	local hint = label(row, "Hint", UDim2.fromOffset(40, 24), UDim2.fromOffset(200, 20), 16, COLOR.TextMuted, Enum.TextXAlignment.Left)
+	hint.Name = "Hint"
+
+	local track = Instance.new("Frame")
+	track.Name = "Track"
+	track.BackgroundColor3 = COLOR.Active
+	track.BorderSizePixel = 0
+	track.Position = UDim2.fromOffset(268, 10)
+	track.Size = UDim2.fromOffset(52, 28)
+	track.Active = false
+	track.ZIndex = 4
+	track.Parent = row
+	corner(track, 14)
+
+	local knob = Instance.new("Frame")
+	knob.Name = "Knob"
+	knob.BackgroundColor3 = COLOR.Knob
+	knob.BorderSizePixel = 0
+	knob.Position = UDim2.fromOffset(26, 2)
+	knob.Size = UDim2.fromOffset(24, 24)
+	knob.Active = false
+	knob.ZIndex = 5
+	knob.Parent = track
+	corner(knob, 12)
+
+	local check = label(track, "Check", UDim2.fromOffset(4, 0), UDim2.fromOffset(22, 28), 14, COLOR.Panel, Enum.TextXAlignment.Center)
+	check.Font = Enum.Font.GothamBold
+	check.Text = "✓"
+	check.ZIndex = 5
+
+	return {
+		Key = key,
+		Row = row,
+		Track = track,
+		Knob = knob,
+		Check = check,
+	}
+end
+
+function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
+	local blocker = button(safeRoot, "InputBlocker", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), COLOR.Dim, true)
+	blocker.BackgroundTransparency = 1
+	blocker.Text = ""
+	blocker.Visible = false
+	blocker.Selectable = false
+	blocker.ZIndex = 1
+
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "OptionsScroll"
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.Size = UDim2.fromScale(1, 1)
+	scroll.CanvasSize = UDim2.fromScale(1, 1)
+	scroll.ScrollBarThickness = 0
+	scroll.ScrollingEnabled = false
+	scroll.Visible = false
+	scroll.Active = true
+	scroll.Selectable = false
+	scroll.ZIndex = 2
+	scroll.Parent = safeRoot
+
+	local panel = Instance.new("Frame")
+	panel.Name = "OptionsPanel"
+	panel.BackgroundColor3 = COLOR.Panel
+	panel.BorderSizePixel = 0
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.5)
+	panel.Size = UDim2.fromOffset(PANEL_WIDTH, PANEL_HEIGHT)
+	panel.Visible = false
+	panel.ZIndex = 3
+	panel.Parent = scroll
+	corner(panel, 16)
+	local panelStroke = Instance.new("UIStroke")
+	panelStroke.Color = COLOR.TextMuted
+	panelStroke.Transparency = 0.65
+	panelStroke.Thickness = 1
+	panelStroke.Parent = panel
+
+	local panelScale = Instance.new("UIScale")
+	panelScale.Name = "PanelScale"
+	panelScale.Scale = 1
+	panelScale.Parent = panel
+
+	local title = label(panel, "Title", UDim2.fromOffset(48, 0), UDim2.fromOffset(264, 48), 24, COLOR.Text, Enum.TextXAlignment.Center)
+	title.Font = Enum.Font.GothamBold
+
+	local closeButton = button(panel, "Close", UDim2.fromOffset(304, 0), UDim2.fromOffset(48, 48), COLOR.Panel)
+	closeButton.BackgroundTransparency = 1
+	closeButton.Font = Enum.Font.GothamBold
+	closeButton.TextSize = 24
+	closeButton.Text = "X"
+	closeButton.ZIndex = 5
+
+	local soundTab = button(panel, "SoundTab", UDim2.fromOffset(16, 48), UDim2.fromOffset(160, 52), COLOR.Panel)
+	soundTab.BackgroundTransparency = 1
+	soundTab.TextSize = 18
+	local soundPill = Instance.new("Frame")
+	soundPill.Name = "Pill"
+	soundPill.BackgroundColor3 = COLOR.Active
+	soundPill.BorderSizePixel = 0
+	soundPill.Size = UDim2.fromOffset(160, 44)
+	soundPill.Active = false
+	soundPill.ZIndex = 3
+	soundPill.Parent = soundTab
+	corner(soundPill, 10)
+	local soundLabel = label(soundPill, "Caption", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 18, COLOR.Panel, Enum.TextXAlignment.Center)
+	soundLabel.Font = Enum.Font.GothamBold
+	soundLabel.ZIndex = 4
+
+	local displayTab = button(panel, "DisplayTab", UDim2.fromOffset(184, 48), UDim2.fromOffset(160, 52), COLOR.Panel)
+	displayTab.BackgroundTransparency = 1
+	displayTab.TextSize = 18
+	local displayPill = Instance.new("Frame")
+	displayPill.Name = "Pill"
+	displayPill.BackgroundColor3 = COLOR.PanelInner
+	displayPill.BorderSizePixel = 0
+	displayPill.Size = UDim2.fromOffset(160, 44)
+	displayPill.Active = false
+	displayPill.ZIndex = 3
+	displayPill.Parent = displayTab
+	corner(displayPill, 10)
+	local displayLabel = label(displayPill, "Caption", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), 18, COLOR.TextMuted, Enum.TextXAlignment.Center)
+	displayLabel.Font = Enum.Font.GothamBold
+	displayLabel.ZIndex = 4
+
+	local soundPage = Instance.new("Frame")
+	soundPage.Name = "SoundPage"
+	soundPage.BackgroundTransparency = 1
+	soundPage.Position = UDim2.fromOffset(16, 100)
+	soundPage.Size = UDim2.fromOffset(328, 160)
+	soundPage.ZIndex = 3
+	soundPage.Parent = panel
+
+	local displayPage = Instance.new("Frame")
+	displayPage.Name = "DisplayPage"
+	displayPage.BackgroundTransparency = 1
+	displayPage.Position = UDim2.fromOffset(16, 100)
+	displayPage.Size = UDim2.fromOffset(328, 160)
+	displayPage.Visible = false
+	displayPage.ZIndex = 3
+	displayPage.Parent = panel
+
+	local bgm = slider(soundPage, "BgmRow", "BGMVolume", 0, "♪")
+	local sfx = slider(soundPage, "SfxRow", "SFXVolume", 84, "S")
+	local damage = toggle(displayPage, "DamageRow", "ShowDamageText", 0, "*")
+	local health = toggle(displayPage, "HealthRow", "ShowHealthNumbers", 56, "+")
+	local effects = toggle(displayPage, "EffectsRow", "ReducedVFX", 112, "~")
+
+	local reset = button(panel, "Reset", UDim2.fromOffset(16, 272), UDim2.fromOffset(104, 36), COLOR.PanelInner)
+	reset.Font = Enum.Font.GothamBold
+	reset.TextSize = 16
+	corner(reset, 10)
+
+	local status = button(panel, "Status", UDim2.fromOffset(128, 272), UDim2.fromOffset(216, 36), COLOR.Panel)
+	status.BackgroundTransparency = 1
+	status.Font = Enum.Font.Gotham
+	status.TextSize = 16
+	status.TextXAlignment = Enum.TextXAlignment.Right
+	status.Active = false
+	status.Selectable = false
+
+	local confirm = Instance.new("Frame")
+	confirm.Name = "Confirm"
+	confirm.BackgroundColor3 = COLOR.Dim
+	confirm.BackgroundTransparency = 0.35
+	confirm.BorderSizePixel = 0
+	confirm.Size = UDim2.fromScale(1, 1)
+	confirm.Visible = false
+	confirm.Active = true
+	confirm.ZIndex = 8
+	confirm.Parent = panel
+
+	local confirmCard = Instance.new("Frame")
+	confirmCard.Name = "Card"
+	confirmCard.BackgroundColor3 = COLOR.Panel
+	confirmCard.BorderSizePixel = 0
+	confirmCard.AnchorPoint = Vector2.new(0.5, 0.5)
+	confirmCard.Position = UDim2.fromScale(0.5, 0.5)
+	confirmCard.Size = UDim2.fromOffset(300, 150)
+	confirmCard.ZIndex = 9
+	confirmCard.Parent = confirm
+	corner(confirmCard, 14)
+
+	local confirmText = label(confirmCard, "Prompt", UDim2.fromOffset(16, 12), UDim2.fromOffset(268, 72), 18, COLOR.Text, Enum.TextXAlignment.Center)
+	confirmText.ZIndex = 10
+
+	local confirmCancel = button(confirmCard, "Cancel", UDim2.fromOffset(16, 96), UDim2.fromOffset(128, 40), COLOR.PanelInner)
+	confirmCancel.Font = Enum.Font.GothamBold
+	confirmCancel.ZIndex = 10
+	corner(confirmCancel, 10)
+
+	local confirmAccept = button(confirmCard, "Accept", UDim2.fromOffset(156, 96), UDim2.fromOffset(128, 40), COLOR.Active)
+	confirmAccept.Font = Enum.Font.GothamBold
+	confirmAccept.TextColor3 = COLOR.Panel
+	confirmAccept.ZIndex = 10
+	corner(confirmAccept, 10)
+
+	local gear = button(safeRoot, "OptionsButton", UDim2.new(1, -64, 0, 55), UDim2.fromOffset(52, 52), COLOR.Panel)
+	gear.AnchorPoint = Vector2.new(0.5, 0.5)
+	gear.Font = Enum.Font.GothamBold
+	gear.TextSize = 24
+	gear.TextColor3 = COLOR.Active
+	gear.Text = "⚙"
+	gear.ZIndex = 10
+	local gearCorner = Instance.new("UICorner")
+	gearCorner.CornerRadius = UDim.new(1, 0)
+	gearCorner.Parent = gear
+	local gearStroke = Instance.new("UIStroke")
+	gearStroke.Color = COLOR.Active
+	gearStroke.Transparency = 0.35
+	gearStroke.Thickness = 1
+	gearStroke.Parent = gear
+	local aspect = Instance.new("UIAspectRatioConstraint")
+	aspect.AspectRatio = 1
+	aspect.Parent = gear
+	local gearScale = Instance.new("UIScale")
+	gearScale.Name = "ButtonScale"
+	gearScale.Parent = gear
+
+	return {
+		Blocker = blocker,
+		Scroll = scroll,
+		Panel = panel,
+		PanelScale = panelScale,
+		Gear = gear,
+		GearScale = gearScale,
+		Title = title,
+		Close = closeButton,
+		SoundTab = soundTab,
+		DisplayTab = displayTab,
+		SoundPage = soundPage,
+		DisplayPage = displayPage,
+		Bgm = bgm,
+		Sfx = sfx,
+		Damage = damage,
+		Health = health,
+		Effects = effects,
+		Reset = reset,
+		Status = status,
+		Confirm = confirm,
+		ConfirmText = confirmText,
+		ConfirmCancel = confirmCancel,
+		ConfirmAccept = confirmAccept,
+	}
+end
+
+return SettingsUIBuilder

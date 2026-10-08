@@ -26,6 +26,7 @@ local PlayerDataController = {}
 local currentData: PlayerData? = nil
 local listeners: { Listener } = {}
 local isInitialized = false
+local syncRevision = 0
 
 local function notifyListeners(data: PlayerData)
 	for _, listener in table.clone(listeners) do
@@ -40,6 +41,10 @@ end
 
 function PlayerDataController.get(): PlayerData?
 	return currentData
+end
+
+function PlayerDataController.getSyncRevision(): number
+	return syncRevision
 end
 
 --[[
@@ -99,7 +104,13 @@ function PlayerDataController.init()
 		return
 	end
 
-	syncRemote.OnClientEvent:Connect(function(data: PlayerData)
+	syncRemote.OnClientEvent:Connect(function(data: PlayerData, revision: any)
+		if typeof(revision) == "number" and revision == revision and revision < syncRevision then
+			return
+		end
+		if typeof(revision) == "number" and revision == revision then
+			syncRevision = revision
+		end
 		applyData(data)
 	end)
 

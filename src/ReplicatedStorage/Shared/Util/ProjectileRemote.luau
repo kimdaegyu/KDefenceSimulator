@@ -16,6 +16,7 @@ export type VisualSpawnPayload = {
 	ProjectileId: string,
 	InstanceId: string,
 	AttackerNetId: number,
+	AttackerUnitType: number?,
 	TargetNetId: number?,
 	StartPosition: Vector3,
 	LaunchServerTime: number,

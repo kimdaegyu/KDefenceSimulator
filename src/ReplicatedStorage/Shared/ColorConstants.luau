@@ -128,6 +128,20 @@ export type VFXColors = {
 	Projectile: ProjectileVFXColors,
 }
 
+export type OptionsColors = {
+	Panel: Color3,
+	PanelInner: Color3,
+	Active: Color3,
+	Text: Color3,
+	TextMuted: Color3,
+	Track: Color3,
+	Knob: Color3,
+	Dim: Color3,
+	ToggleOff: Color3,
+	Danger: Color3,
+	DamageNumber: Color3,
+}
+
 local ColorConstants = {}
 
 ColorConstants.Common = {
@@ -241,5 +255,19 @@ ColorConstants.UnitModel = {
 	WeaponBody = rgb(28, 28, 28),
 	WeaponBarrel = rgb(20, 20, 20),
 } :: UnitModelColors
+
+ColorConstants.Options = {
+	Panel = rgb(25, 35, 51),
+	PanelInner = rgb(36, 50, 70),
+	Active = rgb(98, 234, 212),
+	Text = rgb(245, 247, 251),
+	TextMuted = rgb(184, 198, 216),
+	Track = rgb(15, 22, 34),
+	Knob = rgb(245, 247, 251),
+	Dim = rgb(4, 8, 16),
+	ToggleOff = rgb(58, 72, 90),
+	Danger = rgb(255, 140, 128),
+	DamageNumber = rgb(255, 236, 160),
+} :: OptionsColors
 
 return ColorConstants

@@ -166,6 +166,10 @@ local function onAuraOpenActivated()
 	if isListOpen then
 		return
 	end
+	local settingsModule = Controllers:FindFirstChild("SettingsController")
+	if settingsModule ~= nil and settingsModule:IsA("ModuleScript") and require(settingsModule).isModalOpen() then
+		return
+	end
 
 	setAuraListVisible(true)
 	refreshAuraOptions()

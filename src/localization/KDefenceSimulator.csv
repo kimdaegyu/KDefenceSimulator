@@ -91,6 +91,24 @@ UI.HUD.Wave,Wave,HUD wave label,,웨이브
 UI.LeftMenu.Achievement,Achievement,Left menu achievement button,,업적
 UI.LeftMenu.Deck,Deck,Left menu deck button,,덱
 UI.LeftMenu.Pass,Pass,Left menu pass button,,패스
+UI.Options.Applied,Applied,Options status after the server session accepts the change,,적용됨
+UI.Options.Applying,Applying,Options status while a change is in flight,,적용 중
+UI.Options.Bgm,Music,Options background music label,,배경 음악
+UI.Options.Cancel,Cancel,Options reset confirmation cancel,,취소
+UI.Options.Close,Close,Options close button,,닫기
+UI.Options.CombatHint,Applies in battle,Options hint for combat-only display settings,,전투에 적용
+UI.Options.ConfirmReset,Reset,Options reset confirmation accept,,되돌리기
+UI.Options.DamageText,Show damage,Options floating damage numbers,,피해량 표시
+UI.Options.HealthNumbers,Show health numbers,Options health bar numbers,,체력 숫자 표시
+UI.Options.Loading,Loading settings,Options status before player data is ready,,설정 불러오는 중
+UI.Options.ReducedVfx,Simplify effects,Options decorative effect reduction,,이펙트 간소화
+UI.Options.Reset,Defaults,Options restore defaults button,,기본값
+UI.Options.ResetPrompt,Reset all options to their defaults?,Options reset confirmation prompt,,모든 옵션을 기본값으로 되돌릴까요?
+UI.Options.Sfx,Effects,Options sound effects label,,효과음
+UI.Options.SyncFailed,Sync failed · Retry,Options status after the server did not accept the change,,동기화 실패 · 재시도
+UI.Options.TabDisplay,Display,Options display tab,,화면
+UI.Options.TabSound,Sound,Options sound tab,,사운드
+UI.Options.Title,Settings,Options window title,,설정
 UI.Placement.Cancel,Press Esc to cancel,Placement hint,,Esc 키로 취소
 UI.Result.Confirm,OK,Match result confirm button,,확인
 UI.Result.Defeated,Defeated,Match defeat title,,Defeated

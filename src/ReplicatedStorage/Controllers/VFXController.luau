@@ -22,6 +22,7 @@ local ElementStatusVisualController = require(script.Parent:WaitForChild("Elemen
 local VFXController = {}
 local remoteConnection: RBXScriptConnection? = nil
 local heartbeat: RBXScriptConnection? = nil
+local settingsBound = false
 local snapshots: { [Model]: string } = {}
 local identities: { [Model]: any } = {}
 local seenImpacts: { [string]: number } = {}
@@ -96,6 +97,12 @@ function VFXController.setQuality(value: Enums.VFXQuality)
 	CombatVFXUtil.setQuality(value)
 end
 
+function VFXController.setReduced(enabled: boolean)
+	CombatVFXUtil.setReducedDecorative(enabled)
+	WorldVFXUtil.setDecorativeMultiplier(if enabled then 0.5 else 1)
+	UnitFlashVFX.setHitFlashEnabled(not enabled)
+end
+
 local function handleCombatEvent(payload: any)
 	if ended then return end
 	local now = workspace:GetServerTimeNow()
@@ -123,7 +130,7 @@ local function handleCombatEvent(payload: any)
 		local follow = if typeof(payload.TargetId) == "number" then findImpactHost(payload.TargetId) else nil
 		local scale = if typeof(payload.Scale) == "number" then payload.Scale else nil
 		local detail = CombatVFXUtil.impact(element, payload.Position, follow, scale)
-		print(`[ImpactVFX] {payload.InstanceId} element={element} target={payload.TargetId} {detail}`)
+		-- print(`[ImpactVFX] {payload.InstanceId} element={element} target={payload.TargetId} {detail}`)
 		return
 	end
 	if element == nil or typeof(payload.Position) ~= "Vector3" then return end
@@ -217,6 +224,13 @@ local function onWorldVfxEvent(payload: any)
 end
 
 function VFXController.init()
+	if not settingsBound then
+		settingsBound = true
+		local SettingsController = require(script.Parent:WaitForChild("SettingsController"))
+		SettingsController.onEffectiveChanged(function(settings)
+			VFXController.setReduced(settings.ReducedVFX)
+		end)
+	end
 	if heartbeat ~= nil then return end
 	ElementStatusVisualController.start()
 	heartbeat = RunService.Heartbeat:Connect(update)

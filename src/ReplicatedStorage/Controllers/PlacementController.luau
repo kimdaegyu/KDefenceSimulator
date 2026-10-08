@@ -10,6 +10,7 @@ local UserInputService = game:GetService("UserInputService")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 
 local UIController = require(Controllers:WaitForChild("UIController"))
+local SettingsController = require(Controllers:WaitForChild("SettingsController"))
 
 local MATCH_STATE_NAME = "MatchState"
 local REMOTE_FOLDER_NAME = "PlacementRemotes"
@@ -32,7 +33,7 @@ local function getMatchState(): Folder?
 end
 
 local function isPlacementAllowed(): boolean
-	if UIController.isMatchInputLocked() then
+	if SettingsController.isModalOpen() or UIController.isMatchInputLocked() then
 		return false
 	end
 

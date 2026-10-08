@@ -13,6 +13,8 @@ local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 require(Controllers:WaitForChild("GuiController")).init()
 require(Controllers:WaitForChild("PlayerDataController")).init()
+require(Controllers:WaitForChild("SettingsController")).init()
+require(Controllers:WaitForChild("SettingsUIController")).init()
 require(Controllers:WaitForChild("FreeOrbController")).init()
 require(Controllers:WaitForChild("PlayerDataDebugController")).init()
 require(Controllers:WaitForChild("StudioCheatUIController")).init()
@@ -24,6 +26,16 @@ require(Controllers:WaitForChild("DeckGuiUIController")).init()
 require(Controllers:WaitForChild("AuraUIController")).init()
 require(Controllers:WaitForChild("AuraGuiUIController")).init()
 require(Controllers:WaitForChild("AuraEffectController")).init()
+do
+	local soundOk, soundErr = pcall(function()
+		require(Controllers:WaitForChild("SoundManager")).init({
+			Place = "Lobby",
+		})
+	end)
+	if not soundOk then
+		warn(`[Lobby] SoundManager init failed: {soundErr}`)
+	end
+end
 
 local currentTime = TimeUtil.getCurrentTimeKst()
 print(`[Lobby]^_^ Client loaded at {currentTime.iso} (unix: {currentTime.unix})`)

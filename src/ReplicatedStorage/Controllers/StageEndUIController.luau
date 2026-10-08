@@ -18,6 +18,7 @@ local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local AreaReward = require(Shared:WaitForChild("AreaReward"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
+local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
 
@@ -468,7 +469,15 @@ local function teleportToGame(areaId: number, stage: number)
 	end
 
 	isTeleportingToGame = true
-	requestRemote:FireServer(areaId, stage)
+	task.spawn(function()
+		local SettingsController = require(ReplicatedStorage:WaitForChild("Controllers"):WaitForChild("SettingsController"))
+		if not SettingsController.flushForTeleport() then
+			isTeleportingToGame = false
+			warn("[StageEndUIController] 설정 동기화에 실패해 이동하지 않습니다.")
+			return
+		end
+		requestRemote:FireServer(areaId, stage)
+	end)
 end
 
 local function teleportToLobby()
@@ -483,7 +492,15 @@ local function teleportToLobby()
 	end
 
 	isReturningToLobby = true
-	requestRemote:FireServer()
+	task.spawn(function()
+		local SettingsController = require(ReplicatedStorage:WaitForChild("Controllers"):WaitForChild("SettingsController"))
+		if not SettingsController.flushForTeleport() then
+			isReturningToLobby = false
+			warn("[StageEndUIController] 설정 동기화에 실패해 로비로 이동하지 않습니다.")
+			return
+		end
+		requestRemote:FireServer()
+	end)
 end
 
 local function populateButtons(isVictory: boolean, player: Player)
@@ -554,6 +571,8 @@ function StageEndUIController.show(isVictory: boolean, player: Player)
 		end
 		refs = loadedRefs
 	end
+
+	SoundManager.playMatchResult(isVictory)
 
 	refs.TitleLabel.Text = if isVictory
 		then Localization.getTextAsync(LocalizationKeys.UI.Result.StageClear, player)
