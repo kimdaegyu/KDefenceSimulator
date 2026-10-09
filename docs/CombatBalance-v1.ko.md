@@ -21,7 +21,7 @@
 - 원거리 HP: 0.80. 접근 전 공격과 아군 뒤에서 공격하는 이점을 반영한다.
 - 원거리 DPS: max(0.65, 0.90 - 0.01 × max(0, Range - 5)). 사거리 5에서 0.90, 15에서 0.80, 17에서 0.78, 30 이상에서 0.65. 원거리 기본 감산과 사거리 감산을 이 계수 하나로 처리한다. 근접은 1.00.
 - 공중 HP·DPS: 각각 0.85. 지상 전용 공격에 노출되지 않는 이점을 반영한다.
-- 광역 DPS: 0.65. 대상 한 명 기준의 DPS이며 총 피해량은 실제 피격 수에 따라 증가한다. 반경별 추가 보정은 보류한다.
+- 광역 DPS: 0.65. Multi와 TargetMulti(피격 대상 중심 광역)에 동일하게 적용한다. 대상 한 명 기준의 DPS이며 총 피해량은 실제 피격 수에 따라 증가한다. 반경별 추가 보정은 보류한다.
 - 지상 대상 공격 DPS: 1.00.
 - 전체 대상 공격 DPS: 0.95. 대공 대응 가치에 대한 감산이다.
 - 타워 전용 공격 DPS: 1.25. 일반 유닛과 교전할 수 없는 제한을 보상한다.
@@ -46,41 +46,43 @@
 
 ## 반영 결과
 
-2026-10-05 현재 데이터로 101~140번 40종을 재계산했다. 아래는 개체당 값이며 DPS는 최종 정수 Damage/AttackSpeed이다.
+2026-10-09 현재 데이터로 일반 유닛 40종과 타워 2종 전체를 재계산했다. 아래는 개체당 값이며 DPS는 최종 정수 Damage/AttackSpeed이다.
 
+- ID 1 MainTower: Damage 450, HP 18000, DPS 300.
+- ID 2 SubTower: Damage 450, HP 18000, DPS 300.
 - ID 101 01_스켈레톤: Damage 1091, HP 6600, DPS 545.5.
 - ID 102 05_미라: Damage 1971, HP 8000, DPS 788.4.
 - ID 103 02_드라큘라: Damage 3102, HP 22000, DPS 2068.
-- ID 104 07_도플갱어: Damage 330, HP 1600, DPS 220.
+- ID 104 07_도플갱어: Damage 990, HP 4800, DPS 660. 에너지 3, 소환 수 1, BattleRole 0.8, Speed 7(계수 0.88), 공격 주기 1.5초 기준.
 - ID 105 09_리치: Damage 1107, HP 4320, DPS 553.5.
-- ID 106 04_무덤 골렘: Damage 4200, HP 18900, DPS 1050.
+- ID 106 04_무덤 골렘_Tower: Damage 3706, HP 21420, DPS 926.5.
 - ID 107 08_사신: Damage 883, HP 4896, DPS 588.667.
 - ID 108 10_가고일: Damage 1171, HP 8160, DPS 585.5.
 - ID 109 03_늑대인간: Damage 836, HP 7200, DPS 836.
 - ID 110 06_프랑켄슈타인 몬스터: Damage 1138, HP 12600, DPS 569.
 - ID 111 01_스켈레톤_Sand: Damage 776, HP 4000, DPS 388.
 - ID 112 05_미라_Sand: Damage 1298, HP 4320, DPS 519.2.
-- ID 113 02_드라큘라_Neon: Damage 940, HP 5400, DPS 626.667.
-- ID 114 07_도플갱어_Neon: Damage 330, HP 1600, DPS 220.
-- ID 115 09_리치_Ice: Damage 1207, HP 7040, DPS 603.5.
-- ID 116 04_무덤 골렘_Metal: Damage 3088, HP 17850, DPS 772.
-- ID 117 08_사신_Neon: Damage 1043, HP 4570, DPS 695.333.
+- ID 113 Gangsi_Earth: Damage 1358, HP 10080, DPS 679.
+- ID 114 07_도플갱어_3: Damage 330, HP 1600, DPS 220.
+- ID 115 09_리치_Nature: Damage 1268, HP 7392, DPS 634.
+- ID 116 04_무덤 골렘: Damage 2800, HP 15750, DPS 700.
+- ID 117 08_사신_Dark: Damage 1043, HP 4570, DPS 695.333.
 - ID 118 10_가고일_Stone: Damage 1635, HP 8160, DPS 817.5.
-- ID 119 03_늑대인간_Glacier: Damage 705, HP 4800, DPS 705.
-- ID 120 06_프랑켄슈타인 몬스터_Metal: Damage 1638, HP 12600, DPS 819.
-- ID 121 zombie: Damage 1194, HP 10400, DPS 597.
+- ID 119 03_늑대인간_Fire: Damage 740, HP 5040, DPS 740.
+- ID 120 06_프랑켄슈타인 몬스터_Lightning: Damage 1638, HP 12600, DPS 819.
+- ID 121 Zombie: Damage 1194, HP 10400, DPS 597.
 - ID 122 Succubus: Damage 602, HP 4032, DPS 602.
-- ID 123 Knight: Damage 1938, HP 21840, DPS 1292.
+- ID 123 Knight: Damage 1551, HP 21840, DPS 1292.5.
 - ID 124 Banshee: Damage 1098, HP 5440, DPS 549.
 - ID 125 Gumiho: Damage 1682, HP 9856, DPS 1682.
-- ID 126 Gangsi: Damage 1261, HP 18000, DPS 630.5.
+- ID 126 Gangsi: Damage 1940, HP 18000, DPS 970.
 - ID 127 Ghoul: Damage 1617, HP 12000, DPS 808.5.
 - ID 128 Ifrit: Damage 1076, HP 5376, DPS 538.
 - ID 129 Doll: Damage 728, HP 3200, DPS 485.333.
 - ID 130 Pumpkin: Damage 940, HP 4800, DPS 470.
 - ID 131 Durahan: Damage 808, HP 12000, DPS 808.
-- ID 132 Anubis: Damage 987, HP 10500, DPS 987.
-- ID 133 Oni: Damage 1077, HP 9240, DPS 718.
+- ID 132 Anubis: Damage 672, HP 11000, DPS 672.
+- ID 133 Oni: Damage 861, HP 9240, DPS 717.5.
 - ID 134 Pirate: Damage 910, HP 5400, DPS 606.667.
 - ID 135 Imp: Damage 261, HP 1440, DPS 174.
 - ID 136 Poltergeist: Damage 1206, HP 4896, DPS 603.
@@ -114,5 +116,10 @@
 
 
 2026-10-05 재계산: 이전 적용 기록은 이력이다. 최신 값은 위 반영 결과를 따른다. 101~140번의 Damage/Hp 80개 대상 셀을 계산했고, 범위 밖 유닛·타워·기타 입력값과 기존 서식을 보존했다. 게임용 TXT의 해당 40개 행을 현재 XLSX와 동기화했다. 기존 보정계수는 변경하지 않았으며 실제 전투 검증은 별도다.
+
+
+
+2026-10-09 전체 재계산: 최신 입력값으로 일반 유닛 40종과 타워 2종의 Damage/Hp를 검증·반영했다. 132번 TargetMulti는 실제 전투 코드상 광역 공격이므로 기존 광역 계수 0.65를 적용했다. 기타 계수는 변경하지 않았다. 게임용 TXT와 동기화하고 다른 입력값·서식을 보존했다.
+
 
 

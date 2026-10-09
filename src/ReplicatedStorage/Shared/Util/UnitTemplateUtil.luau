@@ -29,6 +29,7 @@ local MATCH_STATE_NAME = "MatchState"
 
 local SELECTED_STROKE_COLOR = Color3.fromRGB(255, 255, 255)
 local SELECTED_STROKE_THICKNESS = 3
+local DECK_SLOT_STROKE_SCALE = 1.5
 local UNAFFORDABLE_OVERLAY_COLOR = Color3.fromRGB(96, 96, 96)
 local UNAFFORDABLE_OVERLAY_TRANSPARENCY = 0.28
 local UNAFFORDABLE_IMAGE_TINT = Color3.fromRGB(148, 148, 148)
@@ -616,6 +617,9 @@ local function resolveUnitRow(template: Frame, unitId: number): UnitCardRefs?
 	if stroke ~= nil and gradeColor ~= nil then
 		stroke.Color = gradeColor
 	end
+	if stroke ~= nil then
+		UnitTemplateUtil.scaleDeckSlotStroke(stroke)
+	end
 
 	return {
 		Frame = template,
@@ -657,6 +661,20 @@ local function setupUnitCardVisuals(rowRefs: UnitCardRefs, unitId: number)
 
 	local applied = UnitIconUtil.apply(rowRefs.PortraitImage, unitId)
 	rowRefs.PortraitImage.ImageTransparency = if applied then rowRefs.DefaultPortraitTransparency else 1
+	UnitTemplateUtil.fitPortraitToSlot(rowRefs.PortraitImage)
+end
+
+function UnitTemplateUtil.scaleDeckSlotStroke(stroke: UIStroke): number
+	stroke.Thickness *= DECK_SLOT_STROKE_SCALE
+	return stroke.Thickness
+end
+
+function UnitTemplateUtil.fitPortraitToSlot(image: ImageLabel)
+	image.AnchorPoint = Vector2.new(0.5, 0.5)
+	image.Position = UDim2.fromScale(0.5, 0.5)
+	image.Size = UDim2.fromScale(1, 1)
+	image.ScaleType = Enum.ScaleType.Crop
+	UnitIconUtil.useContentRect(image)
 end
 
 function UnitTemplateUtil.applyOwned(row: UnitCardRefs, level: number)
@@ -710,7 +728,7 @@ function UnitTemplateUtil.applySelection(row: UnitCardRefs, isSelected: boolean)
 
 	if isSelected then
 		stroke.Color = SELECTED_STROKE_COLOR
-		stroke.Thickness = SELECTED_STROKE_THICKNESS
+		stroke.Thickness = math.max(SELECTED_STROKE_THICKNESS, row.DefaultStrokeThickness)
 		stroke.Transparency = 0
 		stroke.Enabled = true
 		return

@@ -1264,14 +1264,18 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		upgradeButton.Active = inputEnabled and upgradeAvailable and upgradeAffordable
 	end
 
+	local function scaleSlotStroke(row: UnitTemplateUtil.UnitCardRefs, isSelected: boolean)
+		UnitTemplateUtil.applySelection(row, isSelected)
+		local unitStroke = row.Stroke
+		if unitStroke ~= nil and not DesignViewport.isReferenceScale(layoutScale) then
+			unitStroke.Thickness *= layoutScale
+		end
+	end
+
 	refreshSelection = function()
 		for index, card in cards do
 			if card.UnitCard ~= nil then
-				UnitTemplateUtil.applySelection(card.UnitCard, selectedIndex == index)
-				local unitStroke = card.UnitCard.Stroke
-				if unitStroke ~= nil and not DesignViewport.isReferenceScale(layoutScale) then
-					unitStroke.Thickness *= layoutScale
-				end
+				scaleSlotStroke(card.UnitCard, selectedIndex == index)
 			end
 
 			local stroke = card.Button:FindFirstChild("SelectionStroke")
@@ -1287,6 +1291,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 				stroke.Thickness = (if isSelected then 2.5 else 2) * layoutScale
 				stroke.Transparency = if isSelected then CARD_SELECTED_STROKE_TRANSPARENCY else CARD_IDLE_STROKE_TRANSPARENCY
 			end
+		end
+
+		if nextCard.UnitCard ~= nil then
+			scaleSlotStroke(nextCard.UnitCard, false)
 		end
 	end
 	refreshSelection()
@@ -1389,6 +1397,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		end,
 		setNextCard = function(card: CardView?)
 			applyCardView(nextCard, card, "", unitTemplate)
+			refreshSelection()
 		end,
 		setSelectedIndex = function(index: number?)
 			selectedIndex = index

@@ -30,6 +30,7 @@ local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
+local UnitTemplateUtil = require(Util:WaitForChild("UnitTemplateUtil"))
 local UnitViewportPreviewUtil = require(Util:WaitForChild("UnitViewportPreviewUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
@@ -1324,7 +1325,7 @@ local function applyUnitRowSelectionVisual(row: UnitRowRefs, isSelected: boolean
 
 	if isSelected then
 		stroke.Color = SELECTED_STROKE_COLOR
-		stroke.Thickness = SELECTED_STROKE_THICKNESS
+		stroke.Thickness = math.max(SELECTED_STROKE_THICKNESS, row.DefaultStrokeThickness)
 		stroke.Transparency = 0
 		stroke.Enabled = true
 		return
@@ -1666,6 +1667,10 @@ local function createDeckSlotUnitCard(
 	end
 
 	setupUnitCardVisuals(rowRefs, unitId)
+	if rowRefs.Stroke ~= nil then
+		rowRefs.DefaultStrokeThickness = UnitTemplateUtil.scaleDeckSlotStroke(rowRefs.Stroke)
+	end
+	UnitTemplateUtil.fitPortraitToSlot(rowRefs.PortraitImage)
 	applyOwnedUnitRow(rowRefs, level)
 	bindUnitCardSelection(refs, rowRefs, slotIndex)
 	return rowRefs

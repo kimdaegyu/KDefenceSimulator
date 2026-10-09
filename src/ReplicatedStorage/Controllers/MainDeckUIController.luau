@@ -20,6 +20,7 @@ local PlayerDataController = require(Controllers:WaitForChild("PlayerDataControl
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
+local UnitTemplateUtil = require(Util:WaitForChild("UnitTemplateUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -80,10 +81,13 @@ local function resolveUnitSlot(slotFrame: Frame): UnitSlotRefs?
 		warn(`[MainDeckUIController] {slotFrame.Name} UnitLevelText(TextLabel) 을 찾지 못했습니다.`)
 		return nil
 	end
-	if stroke == nil then
+	if stroke == nil or not stroke:IsA("UIStroke") then
 		warn(`[MainDeckUIController] {slotFrame.Name} UIStroke 를 찾지 못했습니다.`)
 		return nil
 	end
+
+	UnitTemplateUtil.scaleDeckSlotStroke(stroke)
+	UnitTemplateUtil.fitPortraitToSlot(portraitImage)
 
 	return {
 		Frame = slotFrame,
@@ -236,6 +240,7 @@ local function applyUnitSlot(slotRefs: UnitSlotRefs, unitId: number, units: Play
 
 	local applied = UnitIconUtil.apply(slotRefs.PortraitImage, unitId)
 	slotRefs.PortraitImage.ImageTransparency = if applied then 0 else 1
+	UnitTemplateUtil.fitPortraitToSlot(slotRefs.PortraitImage)
 
 	local unitRecord = units[PlayerDataSchema.unitKey(unitId)]
 	local unitLevel = if unitRecord ~= nil then unitRecord.Level else 1

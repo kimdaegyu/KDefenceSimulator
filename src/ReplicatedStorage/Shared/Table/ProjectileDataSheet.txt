@@ -28,7 +28,7 @@ Id,Key,ShapeType,ElementType,MoveType,ImpactMode,Speed,ArcHeight,Scale,RotationM
 1124,Unit124,Orb,Normal,Homing,Position,15,0,0.7,Fixed,Glow,,6
 1125,Unit125,Orb,Fire,Homing,Target,20,0,1,Fixed,Glow,,4
 1128,Unit128,Orb,Fire,Arc,Target,15,0,3,Spin,Glow,,6
-1130,Unit130,Orb,Fire,Arc,Target,10,0,2.25,Spin,Glow,,6
+1130,Unit130,Orb,Fire,Arc,Target,20,0,1.5,Spin,Glow,,6
 1135,Unit135,Orb,Fire,Homing,Target,10,0,0.5,Fixed,Glow,,4
 1136,Unit136,Orb,Normal,Homing,Position,10,0,1,Fixed,Glow,,4
 1137,Unit137,Orb,Ice,Homing,Target,10,0,1,Spin,Glow,,6

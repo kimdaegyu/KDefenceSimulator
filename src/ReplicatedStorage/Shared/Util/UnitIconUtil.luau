@@ -26,7 +26,7 @@ local CONTENT_SIZE = CELL_SIZE - PADDING * 2
 -- Studio에서 assets/unit-icons/atlas/UnitIconAtlas_N.png 를 업로드한 뒤
 -- 해당 아틀라스의 Image AssetId 를 넣습니다. 0 이면 액세서리/셔츠 rbxthumb 폴백.
 local ATLAS_IMAGE_IDS: { [number]: number } = {
-	[1] = 81551265148874,
+	[1] = 108284445705667,
 }
 
 export type IconInfo = {
@@ -168,6 +168,15 @@ end
 
 function UnitIconUtil.clear(image: ImageGui)
 	setImageGui(image, "", Vector2.zero, Vector2.zero, nil)
+end
+
+function UnitIconUtil.useContentRect(image: ImageGui)
+	if image.ImageRectSize.X ~= CELL_SIZE or image.ImageRectSize.Y ~= CELL_SIZE then
+		return
+	end
+
+	image.ImageRectOffset += Vector2.new(PADDING, PADDING)
+	image.ImageRectSize = Vector2.new(CONTENT_SIZE, CONTENT_SIZE)
 end
 
 function UnitIconUtil.apply(image: ImageGui, unitModelId: number?): boolean

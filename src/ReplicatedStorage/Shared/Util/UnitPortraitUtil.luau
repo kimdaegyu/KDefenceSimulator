@@ -25,7 +25,7 @@ local CONTENT_SIZE = CELL_SIZE - PADDING * 2
 -- Studio에서 assets/unit-portraits/atlas/UnitPortraitAtlas_N.png 를 업로드한 뒤
 -- 해당 아틀라스의 Image AssetId 를 넣습니다. 0 이면 액세서리/셔츠 rbxthumb 폴백.
 local ATLAS_IMAGE_IDS: { [number]: number } = {
-	[1] = 119793227923265,
+	[1] = 130963352108249,
 }
 
 export type PortraitInfo = {

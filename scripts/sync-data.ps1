@@ -89,18 +89,34 @@ function Read-TableTextFile {
 function Write-TextFileBytes {
 	param([string]$Path, [byte[]]$Bytes)
 
-	$stream = [System.IO.File]::Open(
-		$Path,
-		[System.IO.FileMode]::Create,
-		[System.IO.FileAccess]::Write,
-		[System.IO.FileShare]::Read
-	)
-	try {
-		$stream.Write($Bytes, 0, $Bytes.Length)
+	# FileMode.Create 는 기존 파일을 비운다. Cursor 의
+	# `rojo sourcemap --include-non-scripts --watch` 가 Table/*.txt 를
+	# 메모리에 올려 둔 순간이면 Windows 1224
+	# (user-mapped section open) 로 거절된다. 매핑은 잠깐이므로 재시도한다.
+	$lastError = $null
+	for ($attempt = 1; $attempt -le 8; $attempt++) {
+		try {
+			$stream = [System.IO.File]::Open(
+				$Path,
+				[System.IO.FileMode]::Create,
+				[System.IO.FileAccess]::Write,
+				[System.IO.FileShare]::Read
+			)
+			try {
+				$stream.Write($Bytes, 0, $Bytes.Length)
+			}
+			finally {
+				$stream.Dispose()
+			}
+			return
+		}
+		catch {
+			$lastError = $_
+			Start-Sleep -Milliseconds (250 * $attempt)
+		}
 	}
-	finally {
-		$stream.Dispose()
-	}
+
+	throw "Failed to write '$Path': $lastError"
 }
 
 function Write-TxtTableFile {
