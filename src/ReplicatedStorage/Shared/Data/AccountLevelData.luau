@@ -10,6 +10,8 @@ local DataLoader = require(Shared:WaitForChild("DataLoader"))
 export type AccountLevelRow = {
 	MinLevel: number,
 	MaxLevel: number,
+	-- 인게임에서 에너지 1을 얻는 데 필요한 초.
+	EnergyGetSec: number,
 }
 
 export type ExpProgress = {

@@ -7,8 +7,6 @@
 export type EnergyConstants = {
 	-- 인게임 시작 시 유저에게 최초 지급하는 에너지
 	Starting: number,
-	-- AreaType=Normal 스테이지: 해당 초마다 에너지 1 충전
-	NormalEnergyGetSec: number,
 }
 
 export type PhaseCameraConstants = {
@@ -75,7 +73,6 @@ local IngameConstants = {}
 
 IngameConstants.Energy = {
 	Starting = 1,
-	NormalEnergyGetSec = 2,
 } :: EnergyConstants
 
 -- 패드형 1376x1032 → FOV 60, 핸드폰형 874x402 → FOV 40. 그 사이 비율은 선형 보간합니다.
@@ -140,7 +137,7 @@ IngameConstants.TowerCollapse = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 1,
+	AreaId = 6,
 	Stage = 1,
 } :: StudioTestConstants
 

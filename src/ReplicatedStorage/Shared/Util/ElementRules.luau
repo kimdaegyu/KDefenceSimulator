@@ -288,6 +288,17 @@ function ElementRules.getDarkDamageMultiplier(percent: number, stacks: number): 
 	return 1 + (percent / 100) * stacks
 end
 
+-- 퍼센트 감소는 현재 공격력에서 올림한 만큼을 뺍니다.
+-- Dark 중첩이나 오라로 공격력이 오른 뒤에도 최소 1은 줄어듭니다.
+function ElementRules.applyPercentReduction(damage: number, percent: number): number
+	local current = math.max(0, math.ceil(damage))
+	if percent <= 0 or current <= 0 then
+		return current
+	end
+	local reduction = math.ceil(current * percent / 100)
+	return math.max(0, current - reduction)
+end
+
 function ElementRules.getStatMultipliers(state: StatusState, now: number, darkPercent: number): (number, number, number)
 	local damageMultiplier = 1
 	local attackPeriodMultiplier = 1
@@ -304,11 +315,7 @@ function ElementRules.getStatMultipliers(state: StatusState, now: number, darkPe
 		attackPeriodMultiplier = 1 / remain
 	end
 
-	local wither = state.Wither
-	if wither ~= nil and wither.ExpireTime > now and wither.Value > 0 then
-		damageMultiplier *= math.max(0, 1 - wither.Value / 100)
-	end
-
+	-- Wither 는 여기서 배율에 넣지 않습니다. 공격 시점에 버프된 공격력에서 따로 뺍니다.
 	if darkPercent > 0 and state.DarkStack > 0 then
 		damageMultiplier *= ElementRules.getDarkDamageMultiplier(darkPercent, state.DarkStack)
 	end

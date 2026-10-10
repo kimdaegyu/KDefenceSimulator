@@ -25,6 +25,7 @@ local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
 local UnitManager = require(Managers:WaitForChild("UnitManager"))
 local StatusEffectService = require(Services:WaitForChild("StatusEffectService"))
+local ElementService = require(Services:WaitForChild("ElementService"))
 
 export type FireResult = {
 	InstanceId: string,
@@ -431,6 +432,7 @@ function ProjectileService.Fire(
 		return nil
 	end
 
+	local attackDamage = ElementService.resolveAttackDamage(attacker.Id, attacker.Damage)
 	local projectileStats = ProjectileData.getByKey(projectileKey)
 	if projectileStats == nil then
 		warnOnce(`unknown:{projectileKey}`, `[ProjectileService] 존재하지 않는 ProjectileId '{projectileKey}'. 즉시 판정합니다.`)
@@ -444,7 +446,7 @@ function ProjectileService.Fire(
 			OwnerTeam = attacker.TeamType,
 			TargetId = target.Id,
 			TargetPosition = target.Position,
-			Damage = attacker.Damage,
+			Damage = attackDamage,
 			DamageType = stats.DamageType,
 			SplashRange = stats.ProjectileDamageRange,
 			AttackType = stats.AttackType,
@@ -517,7 +519,7 @@ function ProjectileService.Fire(
 		OwnerTeam = attacker.TeamType,
 		TargetId = target.Id,
 		TargetPosition = targetPosition,
-		Damage = attacker.Damage,
+		Damage = attackDamage,
 		DamageType = stats.DamageType,
 		SplashRange = stats.ProjectileDamageRange,
 		AttackType = stats.AttackType,

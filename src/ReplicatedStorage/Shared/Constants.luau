@@ -7,7 +7,6 @@
 export type EnergyConstants = {
 	Min: number,
 	Max: number,
-	RegenPerSecond: number,
 }
 
 export type MatchConstants = {
@@ -80,7 +79,6 @@ local Constants = {}
 Constants.Energy = {
 	Min = 0,
 	Max = 10,
-	RegenPerSecond = 1,
 } :: EnergyConstants
 
 Constants.Match = {

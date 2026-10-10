@@ -66,6 +66,8 @@ local hasShownMatchHud = false
 local isMatchResultPlaying = false
 local isMatchInputLocked = false
 local kickoffGeneration = 0
+local VICTORY_CLEAR_TEXT = "CLEAR!"
+local VICTORY_CLEAR_SECONDS = 2
 local cardPressedListeners: { (index: number, input: InputObject) -> () } = {}
 local matchInputLockedListeners: { () -> () } = {}
 
@@ -516,6 +518,21 @@ local function showStageEndUi(player: Player)
 	StageEndUIController.show(isVictory, player)
 end
 
+local function isResultSequenceCurrent(): boolean
+	return isMatchResultPlaying and getMatchPhase() == Enums.MatchPhase.Ended
+end
+
+local function waitResultSeconds(seconds: number): boolean
+	local deadline = os.clock() + seconds
+	while os.clock() < deadline do
+		if not isResultSequenceCurrent() then
+			return false
+		end
+		task.wait(0.05)
+	end
+	return isResultSequenceCurrent()
+end
+
 local function beginMatchResultSequence(player: Player)
 	if isMatchResultPlaying then
 		return
@@ -530,9 +547,37 @@ local function beginMatchResultSequence(player: Player)
 			if matchState ~= nil and matchState:GetAttribute("MatchResultPhase") == "Result" then
 				break
 			end
+			if not isMatchResultPlaying then
+				return
+			end
 			task.wait(0.05)
 		end
-		showStageEndUi(player)
+		if not isResultSequenceCurrent() then
+			return
+		end
+
+		local isVictory = getWinner() == Enums.TeamType.Blue
+		local currentHud = hud
+		if isVictory and currentHud ~= nil then
+			currentHud.playKickoffCue("Go", VICTORY_CLEAR_TEXT)
+			if not waitResultSeconds(VICTORY_CLEAR_SECONDS) then
+				return
+			end
+			local flyFinished = false
+			currentHud.dismissKickoffUpward(function()
+				flyFinished = true
+			end)
+			while not flyFinished do
+				if not isResultSequenceCurrent() then
+					return
+				end
+				task.wait(0.05)
+			end
+		end
+
+		if isResultSequenceCurrent() then
+			showStageEndUi(player)
+		end
 	end)
 end
 

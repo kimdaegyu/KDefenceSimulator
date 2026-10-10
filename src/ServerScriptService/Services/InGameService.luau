@@ -27,6 +27,7 @@ local StatUtil = require(Util:WaitForChild("StatUtil"))
 local UnitModelBuilder = require(Util:WaitForChild("UnitModelBuilder"))
 local AreaSummonData = require(Data:WaitForChild("AreaSummonData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
+local AccountLevelData = require(Data:WaitForChild("AccountLevelData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
@@ -262,6 +263,25 @@ local function getTowerLevel(teamType: TeamType): number
 		if data ~= nil then return TowerTierUtil.getTowerTier(data) end
 	end
 	return Constants.Unit.DefaultLevel
+end
+
+local function resolvePlayerEnergyGetSec(): number
+	for _, player in Players:GetPlayers() do
+		local data = PlayerDataService.get(player)
+		if data == nil then
+			data = PlayerDataService.waitFor(player, 2)
+		end
+		if data ~= nil then
+			return TowerTierUtil.getEnergyGetSec(data)
+		end
+	end
+
+	local fallbackTier = AccountLevelData.getLevel(1)
+	if fallbackTier == nil then
+		error("[InGameService] TowerTierDataSheet 에 에너지 충전 시간이 없습니다.")
+	end
+
+	return fallbackTier.EnergyGetSec
 end
 
 local function getUnitLevel(unitId: number, teamType: TeamType): number
@@ -643,7 +663,7 @@ local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token
 	publishMatchState(true, Constants.Match.DurationSeconds)
 	publishMapActive(true)
 	CombatService.setEnabled(true); CombatService.start(); CostManager.startMatch()
-	CostManager.setRegen(true, IngameConstants.Energy.NormalEnergyGetSec)
+	CostManager.setRegen(true, resolvePlayerEnergyGetSec())
 	local smartMode = SmartSummonConfig.Mode == "Smart"
 	if smartMode then
 		startSmartSummon(token)

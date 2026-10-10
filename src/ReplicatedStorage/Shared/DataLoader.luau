@@ -951,6 +951,7 @@ end
 function DataLoader.loadAccountLevelRows(): { [number]: {
 	MinLevel: number,
 	MaxLevel: number,
+	EnergyGetSec: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.TowerTier)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -968,6 +969,8 @@ function DataLoader.loadAccountLevelRows(): { [number]: {
 		levels[id] = {
 			MinLevel = minLevel,
 			MaxLevel = maxLevel,
+			-- 인게임에서 에너지 1을 얻는 데 필요한 초.
+			EnergyGetSec = parsePositiveNumber(requireField(row, "EnergyGetSec", rowId), "EnergyGetSec", rowId),
 		}
 	end
 

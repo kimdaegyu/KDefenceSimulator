@@ -86,7 +86,7 @@ Ready/GO는 실제 UI 표시 시점과 연결합니다. phase 변화만으로 �
 ### 공격·피격·사망
 
 - 유닛 생성이 확정되면 UnitSummon. 본진 초기 생성과 기존 모델의 최초 스캔은 일반 소환 효과 대상에서 제외합니다. 스트리밍 재등장도 신규 소환으로 취급하지 않습니다.
-- 근접 공격 실행음은 SoundKey가 UnitAttackMelee이고 UnitId 목록에 공격 유닛이 있는 행입니다. 목록은 `106;116`처럼 `;`로 나눕니다. 빈 칸인 Id 18은 공용 행이지만 실행음으로는 재생하지 않습니다. 서버에서 재생돼 복제된 공격 클립의 TimePosition이 `길이 × HitTime`에 닿는 프레임에 재생합니다. 원거리이고 ProjectileFireDelay가 0보다 크면 그 재생 시각을 사용합니다. 속성 신호부터 시간을 다시 세지 않습니다. 다음 AttackSwing이 오거나 Attacking이 끝나면 내지 않습니다.
+- 근접 공격 실행음은 SoundKey가 UnitAttackMelee이고 UnitId 목록에 공격 유닛이 있는 행입니다. 목록은 `106;116`처럼 `;`로 나눕니다. 빈 칸인 Id 18은 공용 행이지만 실행음으로는 재생하지 않습니다. 서버에서 재생돼 복제된 공격 클립이 실제로 보이기 시작한 뒤, TimePosition이 `길이 × HitTime`에 닿는 프레임에 재생합니다. 첫 공격은 클립 길이가 0인 동안에도 그 시작을 기준으로 하고, 피격음은 휘두르는 동안 미리 불러 둡니다. 원거리이고 ProjectileFireDelay가 0보다 크면 그 재생 시각을 사용합니다. 다음 AttackSwing이 오거나 Attacking이 끝나면 내지 않습니다.
 - 원거리 발사음은 SoundKey가 UnitAttackRanged이고 UnitId 목록에 공격 유닛이 있는 행입니다. 그 행이 없으면 공용 행 Id 19를 재생합니다. 시점은 발사체 복제가 아니라 위와 같은 복제 클립의 타격 프레임이며, 발사 위치에서 한 번 재생합니다.
 - 피격음은 한 종만 재생합니다. 근접은 같은 타격 프레임에, 원거리는 발사체가 보이는 도착 시각에 재생합니다. 맞은 대상이 타워(MoveType Base 또는 Fix)이면 TowerHit만 재생합니다. 그 외에는 UnitHit 행의 UnitId 목록에 공격 유닛이 있으면 그 행만 재생합니다. 없으면 None 또는 알 수 없는 속성은 Id 20(UnitHit), Fire/Water/Lightning/Nature/Earth/Light/Dark는 Id 24~30입니다. 죽이는 타격에도 이 임팩트를 재생합니다. UnitDeath와 TowerDestroy는 서버가 확정한 뒤에 추가로 재생합니다. 지속 피해(FireBonus)는 매 틱 소리를 내지 않습니다.
 - 속성 명중을 연결할 때 Health 감소 감시로 피격음을 만들지 않습니다. 회복, 최초 baseline, 단순 모델 삭제에는 피격·사망음을 내지 않습니다.

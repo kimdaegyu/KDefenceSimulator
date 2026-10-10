@@ -160,6 +160,7 @@ export type BattleHud = {
 	showKickoffOverlay: () -> (),
 	playKickoffCue: (kind: "Ready" | "Go", text: string) -> (),
 	hideKickoff: () -> (),
+	dismissKickoffUpward: (onComplete: () -> ()) -> (),
 	destroy: () -> (),
 }
 
@@ -967,6 +968,41 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		end)
 	end
 
+	local CLEAR_FLY_SECONDS = 0.22
+
+	local function dismissKickoffUpward(onComplete: () -> ())
+		kickoffToken += 1
+		local token = kickoffToken
+		task.spawn(function()
+			tween(
+				kickoffScale,
+				TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Scale = 1 }
+			)
+			tween(
+				kickoffLabel,
+				TweenInfo.new(CLEAR_FLY_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Position = UDim2.fromScale(0.5, -0.42) }
+			)
+			tween(
+				kickoffOverlay,
+				TweenInfo.new(CLEAR_FLY_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ BackgroundTransparency = 1 }
+			)
+			if not waitIfCurrent(token, CLEAR_FLY_SECONDS) then
+				return
+			end
+			kickoffLabel.Visible = false
+			kickoffLabel.Text = ""
+			kickoffLabel.Position = UDim2.fromScale(0.5, 0.5)
+			kickoffOverlay.Visible = false
+			kickoffOverlay.Active = false
+			if kickoffToken == token then
+				onComplete()
+			end
+		end)
+	end
+
 	local function getViewportSize(): Vector2
 		local camera = workspace.CurrentCamera
 		if camera ~= nil and camera.ViewportSize.X > 0 and camera.ViewportSize.Y > 0 then
@@ -1581,6 +1617,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		showKickoffOverlay = showKickoffOverlay,
 		playKickoffCue = playKickoffCue,
 		hideKickoff = hideKickoff,
+		dismissKickoffUpward = dismissKickoffUpward,
 		destroy = function()
 			kickoffToken += 1
 			cancelSummonMoves()

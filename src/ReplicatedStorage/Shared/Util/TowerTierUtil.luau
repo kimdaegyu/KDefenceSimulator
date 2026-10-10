@@ -34,6 +34,16 @@ function TowerTierUtil.getTowerTier(data: PlayerData): number
 	return AccountLevelData.getLevelByExp(towerExperience) or DEFAULT_TOWER_TIER
 end
 
+function TowerTierUtil.getEnergyGetSec(data: PlayerData): number
+	local tierId = TowerTierUtil.getTowerTier(data)
+	local row = AccountLevelData.getLevel(tierId)
+	if row == nil then
+		error(`[TowerTierUtil] Tower tier '{tierId}' 행이 TowerTierDataSheet 에 없습니다.`)
+	end
+
+	return row.EnergyGetSec
+end
+
 function TowerTierUtil.getExpProgress(data: PlayerData): ExpProgress
 	local towerTier = TowerTierUtil.getTowerTier(data)
 	local towerExperience = TowerTierUtil.getTowerExperience(data)

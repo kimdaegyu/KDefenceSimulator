@@ -533,6 +533,7 @@ local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitDa
 	local modelStats = UnitModelData.getModel(attacker.UnitType)
 	local impactScale = if modelStats ~= nil then modelStats.HitImpact else nil
 	local showImpact = impactScale ~= nil and impactScale > 0
+	local attackDamage = ElementService.resolveAttackDamage(attacker.Id, attacker.Damage)
 
 	local splashCenter = if stats.DamageType == Enums.DamageType.TargetMulti then primaryTarget.Position else attacker.Position
 	local splashRadius = if stats.DamageType == Enums.DamageType.TargetMulti then stats.ProjectileDamageRange else stats.Range
@@ -553,7 +554,7 @@ local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitDa
 		for _, victim in splashBuffer do
 			dealDamageToUnit({
 				Target = victim,
-				Amount = attacker.Damage,
+				Amount = attackDamage,
 				AttackerId = attacker.Id,
 				StatusEffectId = nil,
 				ElementType = attacker.ElementType,
@@ -571,7 +572,7 @@ local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitDa
 	else
 		dealDamageToUnit({
 			Target = primaryTarget,
-			Amount = attacker.Damage,
+			Amount = attackDamage,
 			AttackerId = attacker.Id,
 			StatusEffectId = nil,
 			ElementType = attacker.ElementType,

@@ -1305,6 +1305,29 @@ local function findAnimator(model: Model): Animator?
 	return nil
 end
 
+local warmedAssets: { [string]: boolean } = {}
+
+local function warmAsset(assetId: string)
+	if assetId == "" or warmedAssets[assetId] == true then
+		return
+	end
+	warmedAssets[assetId] = true
+	local sound = Instance.new("Sound")
+	sound.Name = "SoundWarm"
+	sound.Volume = 0
+	sound.SoundId = assetId
+	sound.Parent = get2DFolder()
+	task.spawn(function()
+		pcall(function()
+			ContentProvider:PreloadAsync({ sound })
+		end)
+		if sound.Parent ~= nil then
+			sound:Destroy()
+		end
+	end)
+end
+
+-- 첫 공격은 클립 길이가 0인 채로 재생이 시작됩니다. 길이가 채워진 뒤에만 보면 타격점을 지나칩니다.
 local function findAttackTrack(model: Model): AnimationTrack?
 	local assetId = attackAssetId(model)
 	local animator = findAnimator(model)
@@ -1315,7 +1338,7 @@ local function findAttackTrack(model: Model): AnimationTrack?
 	local best: AnimationTrack? = nil
 	for _, track in animator:GetPlayingAnimationTracks() do
 		local animation = track.Animation
-		if animation ~= nil and animation.AnimationId == assetId and track.IsPlaying and track.Length > 0 then
+		if animation ~= nil and animation.AnimationId == assetId and track.IsPlaying then
 			if best == nil or track.TimePosition < best.TimePosition then
 				best = track
 			end
@@ -1325,7 +1348,7 @@ local function findAttackTrack(model: Model): AnimationTrack?
 end
 
 local function trackReachedHit(track: AnimationTrack, unitType: number, stats: UnitData.UnitStats): boolean
-	if track.Speed <= 1e-4 then
+	if track.Length <= 0 or track.Speed <= 1e-4 then
 		return false
 	end
 	if stats.RangeType == Enums.RangeType.Ranged and stats.ProjectileFireDelay > 0 then
@@ -1335,6 +1358,45 @@ local function trackReachedHit(track: AnimationTrack, unitType: number, stats: U
 	local modelData = UnitModelData.getModel(unitType)
 	local hitRatio = if modelData ~= nil then modelData.HitTime else 0
 	return track.TimePosition >= track.Length * hitRatio
+end
+
+local function clipElapsed(track: AnimationTrack): number?
+	if track.Speed <= 1e-4 then
+		return nil
+	end
+	if track.Length <= 0 and track.TimePosition <= 0 then
+		return nil
+	end
+	return math.max(0, track.TimePosition / track.Speed)
+end
+
+local function warmSwingSounds(unitType: number, stats: UnitData.UnitStats, isMelee: boolean)
+	if soundDataModule == nil then
+		return
+	end
+
+	local function warmRow(row: any)
+		if row ~= nil and typeof(row.AssetId) == "string" then
+			warmAsset(row.AssetId)
+		end
+	end
+
+	if isMelee then
+		warmRow(soundDataModule.resolveSpecific("UnitAttackMelee", unitType))
+	else
+		warmRow(soundDataModule.resolve("UnitAttackRanged", unitType))
+	end
+
+	local hitRow = soundDataModule.resolveSpecific("UnitHit", unitType)
+	if hitRow == nil then
+		local impactRowId = IMPACT_ROW_BY_ELEMENT[stats.ElementType]
+		if impactRowId == nil then
+			impactRowId = IMPACT_ROW_BY_ELEMENT.None
+		end
+		hitRow = soundDataModule.getById(impactRowId)
+	end
+	warmRow(hitRow)
+	warmRow(soundDataModule.resolve("TowerHit", 0))
 end
 
 local function stopAttackWatch(binding: ModelBinding)
@@ -1383,47 +1445,89 @@ local function playAttack(model: Model, swing: number, binding: ModelBinding)
 
 	local token = swing
 	local isMelee = stats.RangeType == Enums.RangeType.Melee
-	local fallback = attackSoundDelay(model, unitType, stats)
+	local hitDelay = attackSoundDelay(model, unitType, stats)
 	local startedAt = os.clock()
-	-- 이미 타격점을 지난 클립은 이전 스윙입니다. 아직 타격점 전인 클립은 지금 보이는 공격입니다.
+	-- 첫 스윙은 공격 클립을 받는 동안 AttackSwing만 먼저 옵니다. 그 시각부터 세면 타격음이 늦거나 빠집니다.
+	warmSwingSounds(unitType, stats, isMelee)
 	local baseline = findAttackTrack(model)
-	local swingTrack: AnimationTrack? = if baseline ~= nil and not trackReachedHit(baseline, unitType, stats)
-		then baseline
-		else nil
+	local swingTrack: AnimationTrack? = nil
+	local dueAt: number? = nil
+	local armed = false
+	local playedAttack = false
+	local HIT_RETRY_SECONDS = 0.25
+
+	local function swingStillValid(): boolean
+		return modelBindings[model] == binding
+			and binding.LastSwing == token
+			and model.Parent ~= nil
+			and model:GetAttribute("UnitState") == Enums.UnitState.Attacking
+	end
+
+	local function tryPlayHit(): boolean
+		local targetId = model:GetAttribute("AttackTargetId")
+		local target = if typeof(targetId) == "number" then findUnitModel(targetId) else nil
+		local hitPosition = if target ~= nil then modelPosition(target) else nil
+		if target == nil or hitPosition == nil then
+			return false
+		end
+		SoundManager.playPredictedHit(unitType, hitPosition, isTowerModel(target))
+		return true
+	end
 
 	local function playNow()
-		stopAttackWatch(binding)
-		if modelBindings[model] ~= binding or binding.LastSwing ~= token then
+		if not swingStillValid() then
+			stopAttackWatch(binding)
 			return
 		end
-		if model.Parent == nil or model:GetAttribute("UnitState") ~= Enums.UnitState.Attacking then
-			return
-		end
-
-		local origin = modelPosition(model)
-		if isMelee then
-			SoundManager.playUnitAction("UnitAttackMelee", unitType, origin)
-			local targetId = model:GetAttribute("AttackTargetId")
-			local target = if typeof(targetId) == "number" then findUnitModel(targetId) else nil
-			local hitPosition = if target ~= nil then modelPosition(target) else nil
-			if target ~= nil and hitPosition ~= nil then
-				SoundManager.playPredictedHit(unitType, hitPosition, isTowerModel(target))
+		if not playedAttack then
+			playedAttack = true
+			local origin = modelPosition(model)
+			if isMelee then
+				SoundManager.playUnitAction("UnitAttackMelee", unitType, origin)
+			elseif origin ~= nil then
+				SoundManager.playSfx("UnitAttackRanged", {
+					Position = origin,
+					UnitId = unitType,
+				})
 			end
-		elseif origin ~= nil then
-			SoundManager.playSfx("UnitAttackRanged", {
-				Position = origin,
-				UnitId = unitType,
-			})
+		end
+		local waited = os.clock() - (dueAt or startedAt)
+		if not isMelee or tryPlayHit() or waited >= HIT_RETRY_SECONDS then
+			stopAttackWatch(binding)
+		end
+	end
+
+	local function noteTrack(track: AnimationTrack)
+		if trackReachedHit(track, unitType, stats) then
+			dueAt = os.clock()
+			return
+		end
+		local elapsed = clipElapsed(track)
+		if elapsed == nil then
+			if not armed then
+				armed = true
+				dueAt = os.clock() + hitDelay
+			end
+			return
+		end
+		if elapsed >= hitDelay then
+			dueAt = os.clock()
+			return
+		end
+		armed = true
+		local due = os.clock() + (hitDelay - elapsed)
+		if dueAt == nil or due < dueAt then
+			dueAt = due
 		end
 	end
 
 	binding.AttackWatch = RunService.Heartbeat:Connect(function()
-		if modelBindings[model] ~= binding or binding.LastSwing ~= token or model.Parent == nil then
+		if not swingStillValid() then
 			stopAttackWatch(binding)
 			return
 		end
-		if model:GetAttribute("UnitState") ~= Enums.UnitState.Attacking then
-			stopAttackWatch(binding)
+		if playedAttack then
+			playNow()
 			return
 		end
 
@@ -1433,18 +1537,23 @@ local function playAttack(model: Model, swing: number, binding: ModelBinding)
 				and baseline ~= nil
 				and track == baseline
 				and trackReachedHit(track, unitType, stats)
-			if track == nil or stillPrevious then
-				if os.clock() - startedAt >= fallback then
-					playNow()
-				end
+			if track ~= nil and not stillPrevious then
+				swingTrack = track
+				noteTrack(track)
+			elseif os.clock() - startedAt >= hitDelay + 0.75 then
+				playNow()
 				return
 			end
-			swingTrack = track
 		elseif track ~= nil and track ~= swingTrack and track.TimePosition + 0.05 < swingTrack.TimePosition then
 			swingTrack = track
+			dueAt = nil
+			armed = false
+			noteTrack(track)
+		elseif swingTrack ~= nil then
+			noteTrack(swingTrack)
 		end
 
-		if swingTrack ~= nil and trackReachedHit(swingTrack, unitType, stats) then
+		if dueAt ~= nil and os.clock() >= dueAt then
 			playNow()
 		end
 	end)
@@ -1468,13 +1577,18 @@ local function bindModel(model: Model, silentSummon: boolean)
 	end
 
 	local swing = model:GetAttribute("AttackSwing")
+	local initialSwing = if typeof(swing) == "number" then swing else 0
 	local binding: ModelBinding = {
 		Connections = {},
-		LastSwing = if typeof(swing) == "number" then swing else 0,
+		LastSwing = initialSwing,
 		SilentSummon = silentSummon,
 		AttackWatch = nil,
 	}
 	modelBindings[model] = binding
+	if initialSwing > 0 and model:GetAttribute("UnitState") == Enums.UnitState.Attacking then
+		binding.LastSwing = initialSwing - 1
+		playAttack(model, initialSwing, binding)
+	end
 
 	table.insert(binding.Connections, model:GetAttributeChangedSignal("InstanceId"):Connect(function()
 		trySummon(model, binding)

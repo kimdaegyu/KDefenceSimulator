@@ -276,6 +276,18 @@ function ElementService.GetElementDamageMultiplier(attackerElement: Enums.Elemen
 	)
 end
 
+function ElementService.resolveAttackDamage(unitId: number, buffedDamage: number): number
+	local state = states[unitId]
+	if state == nil then
+		return math.max(0, math.ceil(buffedDamage))
+	end
+	local wither = state.Wither
+	if wither == nil or wither.ExpireTime <= serverNow() or wither.Value <= 0 then
+		return math.max(0, math.ceil(buffedDamage))
+	end
+	return ElementRules.applyPercentReduction(buffedDamage, wither.Value)
+end
+
 function ElementService.getStatMultipliers(unitId: number): (number, number, number)
 	local state = states[unitId]
 	if state == nil then

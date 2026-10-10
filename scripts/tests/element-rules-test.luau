@@ -155,7 +155,13 @@ check(witherState.Wither ~= nil and witherState.Wither.Value == 20 and witherSta
 hit(witherState, 2, "Nature", 20, 10, witherConfig, true, true)
 check(witherState.Wither ~= nil and witherState.Wither.ExpireTime == 6.5, "equal wither refreshes config duration")
 local witherDamage = ElementRules.getStatMultipliers(witherState, 2, 0)
-check(witherDamage == 0.8, "20% wither reduces attack damage")
+check(witherDamage == 1, "wither stays out of the stored stat multiplier")
+check(ElementRules.applyPercentReduction(100, 20) == 80, "20% wither reduces attack damage")
+check(ElementRules.applyPercentReduction(11, 6) == 10, "small wither still reduces")
+local darkBuffed = math.ceil(100 * ElementRules.getDarkDamageMultiplier(10, 1))
+local witheredDark = ElementRules.applyPercentReduction(darkBuffed, 20)
+check(witheredDark == darkBuffed - math.ceil(darkBuffed * 20 / 100), "wither reduces a dark attack buff")
+check(witheredDark < darkBuffed, "nature debuff applies on top of the dark buff")
 
 local function hardCCInput(state: ElementRules.StatusState, now: number, element: ElementRules.ElementType, power: number, rules: ElementRules.ElementConfig): ElementRules.HitEffectResult
 	return ElementRules.applyHitEffects(state, {
