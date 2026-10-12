@@ -262,7 +262,7 @@ local function parseGrade(value: string, rowId: string): Enums.Grade
 end
 
 local function parseAreaType(value: string, rowId: string): Enums.AreaType
-	return requireParsedEnum(Enums.parseAreaType(value), `[DataLoader] Invalid AreaType in row '{rowId}': {value} (expected Normal | Event)`) :: Enums.AreaType
+	return requireParsedEnum(Enums.parseAreaType(value), `[DataLoader] Invalid AreaType in row '{rowId}': {value} (expected Normal | Event | Night)`) :: Enums.AreaType
 end
 
 local function parseRewardType(value: string, rowId: string): Enums.RewardType
@@ -777,12 +777,34 @@ local function parseAreaText(value: string?): string
 	return trimField(value)
 end
 
+-- AreaDataSheet.Background. 빈 칸과 0 은 배경 이미지를 바꾸지 않습니다.
+local function parseAreaBackground(value: string, rowId: string): string
+	local normalized = normalizeAssetIdText(value)
+	if normalized == "" or normalized == "0" then
+		return ""
+	end
+
+	if string.match(normalized, "^[%+%-]?%d+%.?%d*[eE][%+%-]?%d+$") then
+		error(
+			`[DataLoader] Background in row '{rowId}' is scientific notation '{value}'. `
+				.. "Excel corrupted this ID. Re-enter the full digits and run scripts/sync-data.ps1."
+		)
+	end
+
+	if string.match(normalized, "^%d+$") == nil then
+		error(`[DataLoader] Invalid Background in row '{rowId}': {value}`)
+	end
+
+	return `rbxassetid://{normalized}`
+end
+
 function DataLoader.loadAreaRows(): { [number]: {
 	NameKey: string,
 	AreaType: Enums.AreaType,
 	Distance: number,
 	GroundColor: string,
 	GroundMaterial: string,
+	Background: string,
 	Rewards: { AreaRewardEntry },
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Area)
@@ -812,6 +834,7 @@ function DataLoader.loadAreaRows(): { [number]: {
 			Distance = parseAreaDistance(row.Distance, rowId),
 			GroundColor = parseAreaText(row.GroundColor),
 			GroundMaterial = parseAreaText(row.GroundMaterial),
+			Background = parseAreaBackground(requireField(row, "Background", rowId), rowId),
 			Rewards = rewards,
 		}
 	end

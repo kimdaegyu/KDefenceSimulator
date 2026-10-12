@@ -20,10 +20,16 @@ export type AreaStats = {
 	GroundColor: string,
 	-- Enum.Material 이름. 빈 칸이면 Ground Material 을 바꾸지 않습니다.
 	GroundMaterial: string,
+	-- Workspace.Map.AreaN.Background.SurfaceGui.ImageLabel.Image. 빈 문자열이면 바꾸지 않습니다.
+	Background: string,
 	Rewards: { AreaRewardEntry },
 }
 
 local AreaData = {}
+
+-- 나이트 지역 Id = 같은 맵의 일반 지역 Id + 이 값.
+-- ServerStorage.AreaAssets.AreaN 은 나이트일 때 (AreaId - offset) 폴더를 사용합니다.
+local NIGHT_AREA_ID_OFFSET = 100
 
 AreaData.Areas = DataLoader.loadAreaRows() :: { [number]: AreaStats }
 
@@ -49,6 +55,15 @@ function AreaData.getAreaIdsByType(areaType: Enums.AreaType): { number }
 	end
 	table.sort(areaIds)
 	return areaIds
+end
+
+function AreaData.getAssetAreaId(areaId: number): number
+	local area = AreaData.getArea(areaId)
+	if area == nil or area.AreaType ~= Enums.AreaType.Night then
+		return areaId
+	end
+
+	return areaId - NIGHT_AREA_ID_OFFSET
 end
 
 function AreaData.getLocalizedName(areaId: number, player: Player?): string?

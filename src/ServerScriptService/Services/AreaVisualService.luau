@@ -4,14 +4,20 @@
 	역할: 단일 GamePlace 전장에 지역 에셋과 양 진영 메인 타워 외형을 배치합니다.
 	      AreaDataSheet.Distance 만큼 양 진영 기준점 Z 를 최초 위치 기준으로 벌립니다.
 	      GroundColor / GroundMaterial 이 있으면 GameplayCore.Ground 에 적용합니다.
+	      Background 는 AreaDataSheet.Background 를 ImageLabel.Image 에 넣습니다.
+	      나이트 지역은 ServerStorage.AreaAssets 에서 (AreaId - 100) 폴더를 사용합니다.
+	      Lighting / ColorCorrection 은 AreaType 별 IngameConstants.AreaLighting 을 적용합니다.
 ]]
 
+local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
+local Enums = require(Shared:WaitForChild("Enums"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 
 local AREA_ASSETS_ROOT_NAME = "AreaAssets"
 local AREA_FOLDER_PREFIX = "Area"
@@ -23,6 +29,10 @@ local MAP_ORIGIN_NAME = "MapOrigin"
 local PLACED_FOLDER_NAME = "AreaVisuals"
 local MAIN_TOWER_NAME = "MainTower"
 local GROUND_PART_NAME = "Ground"
+local BACKGROUND_PART_NAME = "Background"
+local SURFACE_GUI_NAME = "SurfaceGui"
+local BACKGROUND_IMAGE_NAME = "ImageLabel"
+local COLOR_CORRECTION_NAME = "ColorCorrection"
 local TOWER_PLACEMENT_Y = -0.5
 local RED_TOWER_NAME = "RedTeam_Tower"
 local BLUE_TOWER_NAME = "BlueTeam_Tower"
@@ -58,6 +68,57 @@ local function getAreaDistance(areaId: number): number
 	end
 
 	return math.max(area.Distance or 0, 0)
+end
+
+local function applyAreaLighting(areaId: number)
+	local area = AreaData.getArea(areaId)
+	local areaType: Enums.AreaType = if area ~= nil then area.AreaType else Enums.AreaType.Normal
+	local preset = IngameConstants.AreaLighting[areaType]
+	if preset == nil then
+		preset = IngameConstants.AreaLighting[Enums.AreaType.Normal]
+	end
+	if preset == nil then
+		return
+	end
+
+	Lighting.ClockTime = preset.ClockTime
+	Lighting.Brightness = preset.Brightness
+	Lighting.ExposureCompensation = preset.ExposureCompensation
+	Lighting.Ambient = preset.Ambient
+	Lighting.OutdoorAmbient = preset.OutdoorAmbient
+
+	local correction = Lighting:FindFirstChild(COLOR_CORRECTION_NAME)
+	if correction == nil then
+		local created = Instance.new("ColorCorrectionEffect")
+		created.Name = COLOR_CORRECTION_NAME
+		created.Parent = Lighting
+		correction = created
+	end
+	if not correction:IsA("ColorCorrectionEffect") then
+		warn(`[AreaVisualService] Lighting.{COLOR_CORRECTION_NAME} 이 ColorCorrectionEffect 가 아닙니다.`)
+		return
+	end
+
+	correction.Enabled = true
+	correction.Saturation = preset.Saturation
+	correction.Contrast = preset.Contrast
+	correction.TintColor = preset.TintColor
+end
+
+local function applyBackgroundImage(areaRoot: Instance?, image: string): boolean
+	if areaRoot == nil or image == "" then
+		return false
+	end
+
+	local background = areaRoot:FindFirstChild(BACKGROUND_PART_NAME)
+	local surfaceGui = if background ~= nil then background:FindFirstChild(SURFACE_GUI_NAME) else nil
+	local imageLabel = if surfaceGui ~= nil then surfaceGui:FindFirstChild(BACKGROUND_IMAGE_NAME) else nil
+	if imageLabel == nil or not imageLabel:IsA("ImageLabel") then
+		return false
+	end
+
+	imageLabel.Image = image
+	return true
 end
 
 local function parseGroundColor(text: string, areaId: number): Color3?
@@ -303,6 +364,16 @@ function AreaVisualService.getPlacedTowerVisual(_phase: number, factionName: str
 end
 
 function AreaVisualService.apply(areaId: number)
+	applyAreaLighting(areaId)
+
+	local area = AreaData.getArea(areaId)
+	local backgroundImage = if area ~= nil then area.Background else ""
+	local assetAreaId = AreaData.getAssetAreaId(areaId)
+	if assetAreaId < 1 then
+		warn(`[AreaVisualService] Area {areaId} 의 에셋 지역 Id({assetAreaId}) 가 올바르지 않습니다.`)
+		return
+	end
+
 	local map = Workspace:FindFirstChild(MAP_NAME)
 	if map == nil then
 		warn("[AreaVisualService] Workspace.Map 이 없어 지역 비주얼을 배치하지 않습니다.")
@@ -315,17 +386,19 @@ function AreaVisualService.apply(areaId: number)
 	end
 	applyBattlefieldDistance(gameplayCore, getAreaDistance(areaId))
 	applyGroundTheme(gameplayCore, areaId)
+	local mapAreaName = `{AREA_FOLDER_PREFIX}{assetAreaId}`
+	local appliedBackground = applyBackgroundImage(map:FindFirstChild(mapAreaName), backgroundImage)
 	local mapOrigin = gameplayCore:FindFirstChild(MAP_ORIGIN_NAME)
 	if mapOrigin == nil or not mapOrigin:IsA("BasePart") then
 		warn(`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME}.{MAP_ORIGIN_NAME} Part 를 찾지 못했습니다.`)
 		return
 	end
 
-	local areaFolder = getAssetFolder(`{AREA_FOLDER_PREFIX}{areaId}`)
+	local areaFolder = getAssetFolder(mapAreaName)
 	if areaFolder == nil then
 		return
 	end
-	local towerFolder = getTowerFolder(areaFolder, areaId)
+	local towerFolder = getTowerFolder(areaFolder, assetAreaId)
 	if towerFolder == nil then
 		return
 	end
@@ -338,8 +411,16 @@ function AreaVisualService.apply(areaId: number)
 	AreaVisualService.clear()
 	local parent = getOrCreatePlacedFolder(map)
 	local areaClone = areaFolder:Clone()
-	areaClone.Name = `Area{areaId}`
+	areaClone.Name = mapAreaName
 	areaClone.Parent = parent
+	if applyBackgroundImage(areaClone, backgroundImage) then
+		appliedBackground = true
+	end
+	if backgroundImage ~= "" and not appliedBackground then
+		warn(
+			`[AreaVisualService] Workspace.Map.{mapAreaName}.{BACKGROUND_PART_NAME}.{SURFACE_GUI_NAME}.{BACKGROUND_IMAGE_NAME} 을 찾지 못했습니다.`
+		)
+	end
 	-- Area{N}Tower 는 진영 마커에 따로 복제합니다. 지역 배치에 포함되면 원점에 한 번 더 놓입니다.
 	local clonedTowerFolder = areaClone:FindFirstChild(towerFolder.Name)
 	if clonedTowerFolder ~= nil then
@@ -370,7 +451,7 @@ function AreaVisualService.apply(areaId: number)
 		)
 	end
 
-	print(`[AreaVisualService] Area {areaId} 비주얼 배치 완료.`)
+	print(`[AreaVisualService] Area {areaId} 비주얼 배치 완료. (AreaAssets.{mapAreaName})`)
 end
 
 return AreaVisualService

@@ -52,6 +52,17 @@ export type VFXConstants = {
 	UnitDestroy: string,
 }
 
+export type AreaLightingPreset = {
+	ClockTime: number,
+	Brightness: number,
+	ExposureCompensation: number,
+	Ambient: Color3,
+	OutdoorAmbient: Color3,
+	Saturation: number,
+	Contrast: number,
+	TintColor: Color3,
+}
+
 export type StudioTestConstants = {
 	Enabled: boolean,
 	AreaId: number,
@@ -122,6 +133,35 @@ IngameConstants.Fly = {
 	MovePitchDegrees = -30,
 } :: FlyConstants
 
+-- Normal / Event 는 같은 낮 조명입니다. Night 는 나이트 모드 조명입니다.
+local DAY_AREA_LIGHTING: AreaLightingPreset = {
+	ClockTime = 14.5,
+	Brightness = 2,
+	ExposureCompensation = 0,
+	Ambient = Color3.fromRGB(110, 110, 110),
+	OutdoorAmbient = Color3.fromRGB(150, 150, 150),
+	Saturation = 0,
+	Contrast = 0,
+	TintColor = Color3.fromRGB(255, 255, 255),
+}
+
+local NIGHT_AREA_LIGHTING: AreaLightingPreset = {
+	ClockTime = 2,
+	Brightness = 1.5,
+	ExposureCompensation = -0.1,
+	Ambient = Color3.fromRGB(75, 85, 115),
+	OutdoorAmbient = Color3.fromRGB(95, 110, 145),
+	Saturation = -0.08,
+	Contrast = 0.05,
+	TintColor = Color3.fromRGB(205, 220, 255),
+}
+
+IngameConstants.AreaLighting = {
+	Normal = DAY_AREA_LIGHTING,
+	Event = DAY_AREA_LIGHTING,
+	Night = NIGHT_AREA_LIGHTING,
+} :: { [string]: AreaLightingPreset }
+
 IngameConstants.VFX = {
 	TowerDestroy = "TowerDestroy",
 	UnitDestroy = "UnitDestroy",
@@ -137,7 +177,7 @@ IngameConstants.TowerCollapse = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 6,
+	AreaId = 101,
 	Stage = 1,
 } :: StudioTestConstants
 

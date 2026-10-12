@@ -15,7 +15,7 @@ export type RangeType = "Melee" | "Ranged"
 export type DamageType = "Single" | "Multi" | "TargetMulti"
 export type Grade = "Common" | "Rare" | "Epic" | "Legendary" | "Champion"
 export type MatchPhase = "Preparation" | "Playing" | "Ended"
-export type AreaType = "Normal" | "Event"
+export type AreaType = "Normal" | "Event" | "Night"
 export type UnitAcquisitionType = "Default" | "StageReward" | "GoldPurchase" | "RobuxPurchase" | "Gacha"
 export type RewardType = "Item" | "Unit"
 export type AuraType = "AttackBonus" | "AttackSpeedBonus" | "DamageReduction" | "HealthRegen"
@@ -130,10 +130,11 @@ Enums.Grade = {
 	Champion = "Champion" :: Grade,
 }
 
--- 지역 타입: 일반 / 이벤트
+-- 지역 타입: 일반 / 이벤트 / 나이트
 Enums.AreaType = {
 	Normal = "Normal" :: AreaType,
 	Event = "Event" :: AreaType,
+	Night = "Night" :: AreaType,
 }
 
 -- 유닛 획득 타입
@@ -300,6 +301,7 @@ local VALID_GRADES: { [string]: Grade } = {
 local VALID_AREA_TYPES: { [string]: AreaType } = {
 	Normal = "Normal",
 	Event = "Event",
+	Night = "Night",
 }
 
 local VALID_UNIT_ACQUISITION_TYPES: { [string]: UnitAcquisitionType } = {
