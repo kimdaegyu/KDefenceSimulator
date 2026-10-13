@@ -1,0 +1,22 @@
+{
+  "tool": "built-in image_gen",
+  "scope": "Launch uses NormalSummonTicket only. Existing SpecialSummonTicket data and source preserved.",
+  "jobs": [
+    {
+      "key": "summonNormal",
+      "prompt": "Edit the supplied Ghost Rush summon UI mockup. Preserve the polished mint and Ghost Purple RGB(118,91,159) style, Korean text, landscape composition, portal/ghost hero art, dim lobby background, frame and close button. Launch uses ONLY NormalSummonTicket. Completely remove the premium/special summon tab and its ticket counter. Replace the two-tab row with a clean single header/info strip: '일반 소환' on the left and the ordinary ticket icon with '24장' on the right. Use the second reference image as the canonical normal ticket icon everywhere tickets appear (white/lavender ghost ticket). Do not show special tickets, premium summon, locked future tabs, or coming-soon entries. Keep the right-side summon guidance and probability information button, unit and shard rewards. Bottom action buttons remain '1번 뽑기' with normal ticket '1장', and mint '10번 뽑기' with normal ticket '10장'. Footer says '일반 소환권을 사용합니다'. This is a high fidelity game UI design concept. Maintain all other composition.",
+      "refs": [
+        "D:/KDefenceSimulator/docs/assets/ui-mint-purple/05-Gacha-Summon.png",
+        "D:/KDefenceSimulator/assets/item-icons/source/18.png"
+      ]
+    },
+    {
+      "key": "passNormal",
+      "prompt": "Edit the supplied Ghost Rush season pass UI mockup. Preserve its mint and Ghost Purple RGB(118,91,159) palette, polished Korean game UI, layout, horizontal reward track, progress, stage numbers, buttons and quantities. The launch has ONLY normal summon tickets; SpecialSummonTicket is removed from all reward previews. Replace EVERY gold/purple special summon ticket reward, including partially visible right edge rewards, with the normal ticket from reference 2 (white/lavender cute ghost ticket); label ticket rewards '일반 소환권' and preserve x1 amounts. Also use the same reference 2 icon for ordinary tickets on free reward row. IMPORTANT: premium PAID SEASON PASS is still available; KEEP the premium reward row, '프리미엄' label, crown/lock states, purchase-after-unlock labels and '프리미엄 구매' button. Only the special summon ticket item is removed, not the paid season pass. Preserve gold, shards, reward claim states, background and all other composition.",
+      "refs": [
+        "D:/KDefenceSimulator/docs/assets/ui-mint-purple/07-Season-Pass.png",
+        "D:/KDefenceSimulator/assets/item-icons/source/18.png"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,219 @@
+{
+  "version": 1,
+  "palette": {
+    "purple": "#765B9F",
+    "mint": "#62EAD4"
+  },
+  "items": [
+    {
+      "id": 10039,
+      "key": "SummonMenu",
+      "label": "소환 메뉴 아이콘",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10039.png"
+    },
+    {
+      "id": 10040,
+      "key": "PassMenu",
+      "label": "패스 메뉴 아이콘",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10040.png"
+    },
+    {
+      "id": 10041,
+      "key": "UnitShardBadge",
+      "label": "유닛 조각 공통 퍼즐 배지",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10041.png"
+    },
+    {
+      "id": 10042,
+      "key": "GoldPackSmall",
+      "label": "골드 상품 주머니",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10042.png"
+    },
+    {
+      "id": 10043,
+      "key": "GoldPackMedium",
+      "label": "골드 상품 상자",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10043.png"
+    },
+    {
+      "id": 10044,
+      "key": "GoldPackLarge",
+      "label": "골드 상품 금고",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10044.png"
+    },
+    {
+      "id": 10045,
+      "key": "GoldPackVault",
+      "label": "골드 상품 보물창고",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10045.png"
+    },
+    {
+      "id": 10046,
+      "key": "OrbPackSmall",
+      "label": "오브 상품 소량 팩",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10046.png"
+    },
+    {
+      "id": 10047,
+      "key": "OrbPackBundle",
+      "label": "오브 상품 묶음",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10047.png"
+    },
+    {
+      "id": 10048,
+      "key": "OrbPackChest",
+      "label": "오브 상품 상자",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10048.png"
+    },
+    {
+      "id": 10049,
+      "key": "OrbPackVault",
+      "label": "오브 상품 보물함",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10049.png"
+    },
+    {
+      "id": 10050,
+      "key": "Close",
+      "label": "닫기 X",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10050.png"
+    },
+    {
+      "id": 10051,
+      "key": "Plus",
+      "label": "더하기",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10051.png"
+    },
+    {
+      "id": 10052,
+      "key": "ArrowLeft",
+      "label": "왼쪽 화살표",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10052.png"
+    },
+    {
+      "id": 10053,
+      "key": "ArrowRight",
+      "label": "오른쪽 화살표",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10053.png"
+    },
+    {
+      "id": 10054,
+      "key": "ArrowDown",
+      "label": "아래 화살표",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10054.png"
+    },
+    {
+      "id": 10055,
+      "key": "Lock",
+      "label": "잠금",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10055.png"
+    },
+    {
+      "id": 10056,
+      "key": "Info",
+      "label": "정보",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10056.png"
+    },
+    {
+      "id": 10057,
+      "key": "Check",
+      "label": "체크",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10057.png"
+    },
+    {
+      "id": 10058,
+      "key": "ModeNormal",
+      "label": "일반 모드 검",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10058.png"
+    },
+    {
+      "id": 10059,
+      "key": "ModeNight",
+      "label": "나이트 모드 달",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10059.png"
+    },
+    {
+      "id": 10060,
+      "key": "DailyReward",
+      "label": "일일 보상 달력",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10060.png"
+    },
+    {
+      "id": 10061,
+      "key": "Gift",
+      "label": "보상 선물",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10061.png"
+    },
+    {
+      "id": 10062,
+      "key": "Crown",
+      "label": "프리미엄 왕관",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10062.png"
+    },
+    {
+      "id": 10063,
+      "key": "Settings",
+      "label": "설정 톱니바퀴",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10063.png"
+    },
+    {
+      "id": 10064,
+      "key": "Music",
+      "label": "음악",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10064.png"
+    },
+    {
+      "id": 10065,
+      "key": "Speaker",
+      "label": "효과음 스피커",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10065.png"
+    },
+    {
+      "id": 10066,
+      "key": "Effects",
+      "label": "이펙트 반짝임",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10066.png"
+    },
+    {
+      "id": 10067,
+      "key": "Reset",
+      "label": "기본값 복원",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10067.png"
+    },
+    {
+      "id": 10068,
+      "key": "Robux",
+      "label": "Robux 가격 표시용 공식 flat 기호",
+      "kind": "glyph",
+      "source": "assets/item-icons/source/10068.png"
+    }
+  ]
+}

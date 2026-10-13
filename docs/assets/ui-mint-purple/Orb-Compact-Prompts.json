@@ -1,0 +1,15 @@
+{
+  "tool": "built-in image_gen",
+  "prompts": [
+    {
+      "key": "compact",
+      "name": "01-Lobby-Hud-v4.png",
+      "prompt": "Edit this Ghost Rush lobby HUD reference. Preserve palace, character, left buttons, bottom eight-slot deck, colors, 1536x1024 landscape dimensions. Main change is compact orb HUD at upper right before gold. Replace tall detailed orb chip with a SINGLE ROW purple pill, SAME HEIGHT as gold pill. Inside orb pill: existing cyan blue ghost orb icon, large mint number '204', small down chevron, separator and independent mint '+' button. No free/owned/timer text inside main orb pill. Gold remains 2,331 with its own +. Gear fully visible at right with 24px margin, no clipping; can move entire currency group left slightly. Order orb then gold then settings. Consistent Ghost Purple #765B9F and mint #62EAD4, large readable Korean typography. Total204 means free180 + item24. This is a visual concept, no explanatory arrows or new game objects. Show DEFAULT COLLAPSED STATE only. Nothing below the orb pill: no tooltip, no timer, no extra label, no popup. Keep world as open as possible."
+    },
+    {
+      "key": "detail",
+      "name": "01-Lobby-Orb-Detail.png",
+      "prompt": "Edit this Ghost Rush lobby HUD reference. Preserve palace, character, left buttons, bottom eight-slot deck, colors, 1536x1024 landscape dimensions. Main change is compact orb HUD at upper right before gold. Replace tall detailed orb chip with a SINGLE ROW purple pill, SAME HEIGHT as gold pill. Inside orb pill: existing cyan blue ghost orb icon, large mint number '204', small down chevron, separator and independent mint '+' button. No free/owned/timer text inside main orb pill. Gold remains 2,331 with its own +. Gear fully visible at right with 24px margin, no clipping; can move entire currency group left slightly. Order orb then gold then settings. Consistent Ghost Purple #765B9F and mint #62EAD4, large readable Korean typography. Total204 means free180 + item24. This is a visual concept, no explanatory arrows or new game objects. Show OPEN DETAILS STATE: small anchored dark-purple popover directly BELOW the orb pill, with tiny pointer to the icon/number region (not to +). Width about 340px; height about 235px. Upper line '오브 상세' with small close X. Three clear rows: '무료 오브' right value '180 / 300'; '보유 오브' right value '24'; '다음 무료 충전' right value '00:42'. Small subcaption under owned row '구매·보상으로 획득'. Bottom subtle line '무료 오브부터 사용됩니다'. Maintain enough spacing; no purchase button within popover; main + remains the store entry. Do not dim whole screen for this small popover. Down chevron in main pill points upward while opened. Keep all three rows and caption legible. No modal taking center of screen."
+    }
+  ]
+}

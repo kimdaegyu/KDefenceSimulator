@@ -1,0 +1,17 @@
+{
+  "tool": "built-in image_gen",
+  "prompts": [
+    {
+      "name": "01-Lobby-Hud-v2",
+      "prompt": "Edit this Ghost Rush HUD mockup with ONE tiny correction only: the bottom experience bar has a 20% mint fill but incorrectly says '0 / 20'. Replace that single text with '4 / 20'. Keep ALL other pixels, colors, layout, palace, avatar, 8 portraits, labels, icons, dimensions and style unchanged. No new features."
+    },
+    {
+      "name": "02-Lobby-Unit-v2",
+      "prompt": "Edit this Ghost Rush unit/deck UI with ONLY ONE change: REMOVE the small '덱 프리셋' button and its list icon at the right of the '장착 덱 8 / 8' section header, replacing that button area with seamless existing dark purple panel background. Do not replace it with another button. Preserve exactly 8 deck slots, all unit portraits, all other labels, stats, currency, tabs, colors, layout and dimensions. This is a targeted cleanup, not a redesign."
+    },
+    {
+      "name": "03-Lobby-GameEnter-v2",
+      "prompt": "Edit this Ghost Rush stage entry UI with only star-status correction. There are 10 stage cards, each with 5 stars. Keep stage1 to stage5 exactly as five GOLD stars each. On STAGE6 (bottom row first card), show ONE gold earned star followed by FOUR dark empty stars. On STAGE7 (bottom row second card), show FOUR gold earned stars followed by ONE dark empty star. This totals 30 earned stars, matching existing '누적 별 30 / 50'. Keep stage8 five empty stars selected mint, stages9/10 locked. Preserve all other layout, images, controls, typography, rewards, color, dimensions. No new features or other changes."
+    }
+  ]
+}

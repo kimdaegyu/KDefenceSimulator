@@ -20,12 +20,14 @@ local AuraService = require(Services:WaitForChild("AuraService"))
 local StudioCheatService = require(Services:WaitForChild("StudioCheatService"))
 
 local DeckService = require(Services:WaitForChild("DeckService"))
+local GachaService = require(Services:WaitForChild("GachaService"))
 
 PlayerDataService.setApplyDefaultAuraOnLoad(true)
 PlayerDataService.init()
 require(Services:WaitForChild("SettingsService")).init()
 StudioCheatService.init()
 DeckService.init()
+GachaService.init()
 -- Lobby 에는 버프 대상 유닛이 없어 AuraService 대신 Attribute 동기화만 켭니다.
 AuraAttributeService.init()
 AuraService.initRequestHandling()

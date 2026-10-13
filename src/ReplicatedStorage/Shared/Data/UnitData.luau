@@ -45,6 +45,8 @@ export type UnitStats = {
 	StatusEffectId: string?,
 	-- 전투 역할. 빈 칸은 0.
 	BattleRole: number,
+	-- 가차 포함 조건. Never 는 제외, Always 는 항상, OwnedOnly 는 보유 중에만 포함.
+	GachaCondition: Enums.GachaCondition,
 	-- ServerStorage.UnitAssets 모델 이름. User 면 유저 캐릭터 외형을 복사합니다.
 	UnitAsset: string,
 }

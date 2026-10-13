@@ -17,6 +17,7 @@ export type Grade = "Common" | "Rare" | "Epic" | "Legendary" | "Champion"
 export type MatchPhase = "Preparation" | "Playing" | "Ended"
 export type AreaType = "Normal" | "Event" | "Night"
 export type UnitAcquisitionType = "Default" | "StageReward" | "GoldPurchase" | "RobuxPurchase" | "Gacha"
+export type GachaCondition = "Never" | "Always" | "OwnedOnly"
 export type RewardType = "Item" | "Unit"
 export type AuraType = "AttackBonus" | "AttackSpeedBonus" | "DamageReduction" | "HealthRegen"
 export type ElementType = "None" | "Fire" | "Water" | "Lightning" | "Nature" | "Earth" | "Light" | "Dark"
@@ -144,6 +145,16 @@ Enums.UnitAcquisitionType = {
 	GoldPurchase = "GoldPurchase" :: UnitAcquisitionType, -- 골드 구매
 	RobuxPurchase = "RobuxPurchase" :: UnitAcquisitionType, -- 로벅스 구매
 	Gacha = "Gacha" :: UnitAcquisitionType, -- 가챠 획득
+}
+
+-- 가차 포함 조건. UnitDataSheet.GachaCondition
+-- Never: 풀에서 제외. 예) 139 로벅스 유닛, 기본 지급 유닛
+-- Always: 보유 여부와 관계없이 포함. 예) 125, 일반 가차 대상, 신규 Epic
+-- OwnedOnly: 이미 보유한 경우에만 포함. 예) 103, 132
+Enums.GachaCondition = {
+	Never = "Never" :: GachaCondition,
+	Always = "Always" :: GachaCondition,
+	OwnedOnly = "OwnedOnly" :: GachaCondition,
 }
 
 -- 보상 타입
@@ -312,6 +323,12 @@ local VALID_UNIT_ACQUISITION_TYPES: { [string]: UnitAcquisitionType } = {
 	Gacha = "Gacha",
 }
 
+local VALID_GACHA_CONDITIONS: { [string]: GachaCondition } = {
+	Never = "Never",
+	Always = "Always",
+	OwnedOnly = "OwnedOnly",
+}
+
 local VALID_REWARD_TYPES: { [string]: RewardType } = {
 	Item = "Item",
 	Unit = "Unit",
@@ -428,6 +445,10 @@ end
 
 function Enums.parseUnitAcquisitionType(value: string): UnitAcquisitionType?
 	return VALID_UNIT_ACQUISITION_TYPES[value]
+end
+
+function Enums.parseGachaCondition(value: string): GachaCondition?
+	return VALID_GACHA_CONDITIONS[value]
 end
 
 function Enums.parseRewardType(value: string): RewardType?

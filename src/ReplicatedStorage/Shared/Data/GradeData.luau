@@ -20,6 +20,10 @@ export type GradeStats = {
 	ElementValues: { [Enums.ElementType]: number },
 	-- 등급별 능력 수치. 빈 칸은 0.
 	AbilityValue: number,
+	-- 일반 소환권(ItemDataSheet 18) 등급 가중치. 0 이면 제외.
+	NormalGachaRate: number,
+	-- 고급 소환권(ItemDataSheet 19) 등급 가중치. 0 이면 제외.
+	PremiumGachaRate: number,
 }
 
 local GradeData = {}
@@ -38,6 +42,8 @@ local function buildGrades()
 			MaxLevel = grade.MaxLevel,
 			ElementValues = grade.ElementValues,
 			AbilityValue = grade.AbilityValue,
+			NormalGachaRate = grade.NormalGachaRate,
+			PremiumGachaRate = grade.PremiumGachaRate,
 		}
 	end
 end

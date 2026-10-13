@@ -273,6 +273,13 @@ local function parseUnitAcquisitionType(value: string, rowId: string): Enums.Uni
 	return requireParsedEnum(Enums.parseUnitAcquisitionType(value), `[DataLoader] Invalid UnitAcquisitionType in row '{rowId}': {value} (expected Default | StageReward | GoldPurchase | RobuxPurchase | Gacha)`) :: Enums.UnitAcquisitionType
 end
 
+local function parseGachaCondition(value: string, rowId: string): Enums.GachaCondition
+	return requireParsedEnum(
+		Enums.parseGachaCondition(value),
+		`[DataLoader] Invalid GachaCondition in row '{rowId}': {value} (expected Never | Always | OwnedOnly)`
+	) :: Enums.GachaCondition
+end
+
 local function parseProjectileDamageRange(
 	value: string,
 	rowId: string,
@@ -566,6 +573,7 @@ function DataLoader.loadUnitRows(): { [number]: {
 	BattleRole: number,
 	-- ServerStorage.UnitAssets 의 모델 이름. User 면 유저 캐릭터를 복사합니다.
 	UnitAsset: string,
+	GachaCondition: Enums.GachaCondition,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Unit)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -619,6 +627,7 @@ function DataLoader.loadUnitRows(): { [number]: {
 			-- 전투 역할. 빈 칸은 0.
 			BattleRole = parseNonNegativeOrZero(row.BattleRole, "BattleRole", rowId),
 			UnitAsset = parseUnitAsset(row.UnitAsset),
+			GachaCondition = parseGachaCondition(requireField(row, "GachaCondition", rowId), rowId),
 		}
 	end
 
@@ -711,6 +720,9 @@ function DataLoader.loadGradeRows(): { [string]: {
 	MaxLevel: number,
 	ElementValues: { [Enums.ElementType]: number },
 	AbilityValue: number,
+	-- 등급 선택 가중치. 0 이면 해당 소환권에서 이 등급을 뽑지 않습니다.
+	NormalGachaRate: number,
+	PremiumGachaRate: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Grade)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -737,6 +749,8 @@ function DataLoader.loadGradeRows(): { [string]: {
 			ElementValues = elementValues,
 			-- 등급별 능력 수치. 빈 칸은 0.
 			AbilityValue = parseNonNegativeOrZero(row.AbilityValue, "AbilityValue", id),
+			NormalGachaRate = parseNonNegative(requireField(row, "NormalGachaRate", id), "NormalGachaRate", id),
+			PremiumGachaRate = parseNonNegative(requireField(row, "PremiumGachaRate", id), "PremiumGachaRate", id),
 		}
 	end
 

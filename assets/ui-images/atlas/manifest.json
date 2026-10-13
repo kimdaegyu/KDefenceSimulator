@@ -1,0 +1,247 @@
+{
+  "version": 1,
+  "atlases": {
+    "ShopProducts_1": {
+      "file": "ShopProducts_1.png",
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "ShopProducts_2": {
+      "file": "ShopProducts_2.png",
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "UIArt_1": {
+      "file": "UIArt_1.png",
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "UIArt_2": {
+      "file": "UIArt_2.png",
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "SummonHero": {
+      "file": "SummonHero.png",
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "UIPanel": {
+      "file": "UIPanel.png",
+      "size": [
+        256,
+        256
+      ]
+    }
+  },
+  "images": {
+    "10042": {
+      "atlas": "ShopProducts_1",
+      "offset": [
+        4,
+        4
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/item-icons/source/10042.png"
+    },
+    "10043": {
+      "atlas": "ShopProducts_1",
+      "offset": [
+        516,
+        4
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/item-icons/source/10043.png"
+    },
+    "10044": {
+      "atlas": "ShopProducts_1",
+      "offset": [
+        4,
+        516
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/item-icons/source/10044.png"
+    },
+    "10045": {
+      "atlas": "ShopProducts_1",
+      "offset": [
+        516,
+        516
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/item-icons/source/10045.png"
+    },
+    "10046": {
+      "atlas": "ShopProducts_2",
+      "offset": [
+        4,
+        4
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/item-icons/source/10046.png"
+    },
+    "10047": {
+      "atlas": "ShopProducts_2",
+      "offset": [
+        516,
+        4
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/item-icons/source/10047.png"
+    },
+    "10048": {
+      "atlas": "ShopProducts_2",
+      "offset": [
+        4,
+        516
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/item-icons/source/10048.png"
+    },
+    "10049": {
+      "atlas": "ShopProducts_2",
+      "offset": [
+        516,
+        516
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/item-icons/source/10049.png"
+    },
+    "ornament-cloud": {
+      "atlas": "UIArt_1",
+      "offset": [
+        4,
+        4
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/ui-images/source/ornament-cloud.png"
+    },
+    "ornament-ghost": {
+      "atlas": "UIArt_1",
+      "offset": [
+        516,
+        4
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/ui-images/source/ornament-ghost.png"
+    },
+    "summon-card-back": {
+      "atlas": "UIArt_1",
+      "offset": [
+        4,
+        516
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/ui-images/source/summon-card-back.png"
+    },
+    "summon-portal-ring": {
+      "atlas": "UIArt_1",
+      "offset": [
+        516,
+        516
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/ui-images/source/summon-portal-ring.png"
+    },
+    "summon-glow": {
+      "atlas": "UIArt_2",
+      "offset": [
+        4,
+        4
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/ui-images/source/summon-glow.png"
+    },
+    "summon-sparkle": {
+      "atlas": "UIArt_2",
+      "offset": [
+        516,
+        4
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/ui-images/source/summon-sparkle.png"
+    },
+    "summon-portal-hero": {
+      "atlas": "SummonHero",
+      "offset": [
+        4,
+        4
+      ],
+      "size": [
+        1016,
+        677
+      ],
+      "source": "assets/ui-images/source/summon-portal-hero.png"
+    },
+    "panel-9slice": {
+      "atlas": "UIPanel",
+      "offset": [
+        0,
+        0
+      ],
+      "size": [
+        256,
+        256
+      ],
+      "sliceCenter": [
+        48,
+        48,
+        208,
+        208
+      ],
+      "source": "assets/ui-images/source/panel-9slice.png"
+    }
+  }
+}

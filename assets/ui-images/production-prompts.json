@@ -1,0 +1,112 @@
+{
+  "mode": "built-in image_gen",
+  "records": [
+    {
+      "id": 10010,
+      "key": "ShopMenuRefresh",
+      "prompt": "Production-ready single Ghost Rush mobile game icon, square1024 transparent background with generous 10% margins. No backdrop UI words prices or numbers. Bold dark violet outlines and smooth cel shaded volume. Ghost Purple #765B9F, mint accents #62EAD4; blue orb identity must match reference1, gold details reference2. Front three-quarter view upper-left light consistent with existing family. Refresh the reference3 existing shop icon for current mint/purple UI. Small cute purple ghost shop facade, a white ghost peeking over roof and mint illuminated window and lamp. Simplify busy details for 60px readability. Remove OPEN sign and ALL lettering. Retain its shop meaning, roof and friendly ghost identity.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-26d59d5b-7d85-4321-bdc8-ee5e6bc99b40.png"
+    },
+    {
+      "id": 10039,
+      "key": "SummonMenu",
+      "prompt": "Production-ready single game inventory icon for Ghost Rush. Square 1024x1024, actual transparent background, centered isolated object within 10% safe margins, no words letters numbers UI frames or background scenery. Polished cute spooky mobile game illustration with bold clean dark violet outline, smooth cel shaded volume, Ghost Purple #765B9F and mint #62EAD4 accents. Match the existing ghost coin/orb/deck illustration family. Readable at 60px. A small Korean-style ghost summoning shrine/portal. Purple stone arch and a single friendly white ghost in mint light. Simple strong silhouette, distinguish from a ticket.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-022c944c-fada-4149-bc83-dcba5a3d7613.png"
+    },
+    {
+      "id": 10040,
+      "key": "PassMenu",
+      "prompt": "Production-ready single game inventory icon for Ghost Rush. Square 1024x1024, actual transparent background, centered isolated object within 10% safe margins, no words letters numbers UI frames or background scenery. Polished cute spooky mobile game illustration with bold clean dark violet outline, smooth cel shaded volume, Ghost Purple #765B9F and mint #62EAD4 accents. Match the existing ghost coin/orb/deck illustration family. Readable at 60px. A purple season-pass book/badge with a small golden crown and white ghost emblem, mint clasp. Compact chunky silhouette, no PASS text.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-94d1d939-c5f1-4ee4-b004-0f6e64bcec2f.png"
+    },
+    {
+      "id": 10041,
+      "key": "UnitShardBadge",
+      "prompt": "Production-ready single game inventory icon for Ghost Rush. Square 1024x1024, actual transparent background, centered isolated object within 10% safe margins, no words letters numbers UI frames or background scenery. Polished cute spooky mobile game illustration with bold clean dark violet outline, smooth cel shaded volume, Ghost Purple #765B9F and mint #62EAD4 accents. Match the existing ghost coin/orb/deck illustration family. Readable at 60px. A single purple and mint jigsaw puzzle piece badge. Simple chunky two-tone shape for overlaying the corner of a unit portrait. Clearly a puzzle piece with one round protruding knob and one concave socket, NOT a crystal or ghost currency. Flat straight-on view.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-fb831800-f55d-462c-8af8-3b0087717f09.png"
+    },
+    {
+      "id": 10042,
+      "key": "GoldPackSmall",
+      "prompt": "Production-ready single game inventory icon for Ghost Rush. Square 1024x1024, actual transparent background, centered isolated object within 10% safe margins, no words letters numbers UI frames or background scenery. Polished cute spooky mobile game illustration with bold clean dark violet outline, smooth cel shaded volume, Ghost Purple #765B9F and mint #62EAD4 accents. Match the existing ghost coin/orb/deck illustration family. Readable at 60px. Small gold pouch overflowing with a few gold coins. Each face coin has the friendly ghost silhouette from reference1. Purple drawstring, warm gold illumination, front three-quarter view, light upper left.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-17b83605-e37e-463d-a35f-e81ea7216bd9.png"
+    },
+    {
+      "id": 10043,
+      "key": "GoldPackMedium",
+      "prompt": "Production game item illustration for Ghost Rush, actual transparent background square1024, centered isolated with 10% margins, no text numbers buttons backdrop. Cute spooky polished mobile game cel shading, bold dark violet outline, Ghost Purple #765B9F mint #62EAD4 accents. Consistent front three-quarter view and upper-left lighting. Match reference existing icon family. An open purple wood chest filled with golden coins stamped with the friendly ghost from reference1, gold corner fittings. Medium tier.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-8170fafd-d03e-4142-8fc2-268400dd64d1.png"
+    },
+    {
+      "id": 10044,
+      "key": "GoldPackLarge",
+      "prompt": "Production game item illustration for Ghost Rush, actual transparent background square1024, centered isolated with 10% margins, no text numbers buttons backdrop. Cute spooky polished mobile game cel shading, bold dark violet outline, Ghost Purple #765B9F mint #62EAD4 accents. Consistent front three-quarter view and upper-left lighting. Match reference existing icon family. A chunky purple and gold open metal safe with gold ghost coins stacked and spilling out. Large tier. No numbers on dial.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-5570c77d-f178-401d-8f90-ed7300b5719e.png"
+    },
+    {
+      "id": 10045,
+      "key": "GoldPackVault",
+      "prompt": "Production game item illustration for Ghost Rush, actual transparent background square1024, centered isolated with 10% margins, no text numbers buttons backdrop. Cute spooky polished mobile game cel shading, bold dark violet outline, Ghost Purple #765B9F mint #62EAD4 accents. Consistent front three-quarter view and upper-left lighting. Match reference existing icon family. A small Korean palace roof treasure vault brimming with gold ghost coins. Purple roof, golden trim, compact simplified silhouette. Highest tier.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-09256fb2-e1ae-48b7-82b0-efdf2aeb5a41.png"
+    },
+    {
+      "id": 10046,
+      "key": "OrbPackSmall",
+      "prompt": "Production game item illustration for Ghost Rush, actual transparent background square1024, centered isolated with 10% margins, no text numbers buttons backdrop. Cute spooky polished mobile game cel shading, bold dark violet outline, Ghost Purple #765B9F mint #62EAD4 accents. Consistent front three-quarter view and upper-left lighting. Match reference existing icon family. ONE glossy blue spirit orb with cute white ghost inside, exactly the identity of reference2. On a low purple pedestal with gold trim, mint illumination. Small shop pack.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-f3e0a902-a5dc-431e-8677-f13852296b0d.png"
+    },
+    {
+      "id": 10047,
+      "key": "OrbPackBundle",
+      "prompt": "Production-ready single Ghost Rush mobile game icon, square1024 transparent background with generous 10% margins. No backdrop UI words prices or numbers. Bold dark violet outlines and smooth cel shaded volume. Ghost Purple #765B9F, mint accents #62EAD4; blue orb identity must match reference1, gold details reference2. Front three-quarter view upper-left light consistent with existing family. An open purple drawstring pouch holding three glossy blue ghost orbs, mint cord, small gold fittings.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-34cc5f02-d0c2-4060-8d88-e428a8432e2f.png"
+    },
+    {
+      "id": 10048,
+      "key": "OrbPackChest",
+      "prompt": "Production-ready single Ghost Rush mobile game icon, square1024 transparent background with generous 10% margins. No backdrop UI words prices or numbers. Bold dark violet outlines and smooth cel shaded volume. Ghost Purple #765B9F, mint accents #62EAD4; blue orb identity must match reference1, gold details reference2. Front three-quarter view upper-left light consistent with existing family. An open purple wooden treasure chest with gold fittings filled with glossy blue ghost orbs, three loose orbs at base.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-3a50c0d1-205d-4bc5-9f69-b142594a051b.png"
+    },
+    {
+      "id": 10049,
+      "key": "OrbPackVault",
+      "prompt": "Production-ready single Ghost Rush mobile game icon, square1024 transparent background with generous 10% margins. No backdrop UI words prices or numbers. Bold dark violet outlines and smooth cel shaded volume. Ghost Purple #765B9F, mint accents #62EAD4; blue orb identity must match reference1, gold details reference2. Front three-quarter view upper-left light consistent with existing family. A Korean palace-roof purple treasure vault full of glossy blue ghost orbs, gold trim. Highest tier, compact strong silhouette.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-238cbfae-bfcd-46d1-bf11-8ea644974313.png"
+    },
+    {
+      "key": "summon-portal-hero",
+      "prompt": "Production UI illustration for Ghost Rush summon screen. Landscape1536x1024 opaque painted background. Korean-style purple stone spirit gate, central glowing purple portal with friendly ghost silhouette, mint spirit flames curling around columns, purple twilight clouds. Polished cute spooky mobile game illustration with bold clean shapes and smooth painted volume, Ghost Purple #765B9F and mint #62EAD4. No characters in front, no text, buttons, cards, tickets, UI, watermark. Keep main portal in central70% with crop-safe edges. This is only the hero art, not a UI screenshot.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-4b86661d-5885-4a3f-9973-d16fc7564c8c.png"
+    },
+    {
+      "key": "ornament-cloud",
+      "prompt": "Single isolated decorative Korean swirling cloud flourish for Ghost Rush UI headers, transparent background. Horizontal curving cloud with 3 curls, polished dark purple and lavender bevel shading, tiny mint highlights, clean thick silhouette. No words, no face, no frame, no backdrop. Centered with 12% margin, square1024 canvas.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-70e4ed24-19ae-4de1-aaa4-fc894eb4f8cb.png"
+    },
+    {
+      "key": "ornament-ghost",
+      "prompt": "Single friendly floating white ghost decorative mascot for Ghost Rush UI header, small mint ethereal tail and purple edge shadow, waving one short arm, two dark violet oval eyes and smile, polished cute mobile game cel shading, bold clean silhouette. No objects coins circles frame words or backdrop. Actual transparent background square1024, generous margin.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-9ef66f9b-0108-4ccb-8eb2-e8c9c0d2087a.png"
+    },
+    {
+      "key": "summon-card-back",
+      "prompt": "One upright collectible card BACK for Ghost Rush summon animation, straight on orthographic no perspective or tilt. Purple rounded rectangle card with mint inner border, embossed friendly white ghost emblem centered and subtle corner cloud ornaments, clean polished mobile game cel shading. Card silhouette is portrait2:3 centered within transparent square1024 canvas, entire card visible with padding, no text numbers rarity label or symbols indicating a particular unit.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-b3f5104d-1e30-4ed5-9527-3174b5386997.png"
+    },
+    {
+      "key": "summon-portal-ring",
+      "prompt": "Single circular magical portal ring texture for Ghost Rush summon UI animation. Flat straight-on perfectly circular view, hollow transparent center and transparent background. Smooth purple spectral band with mint flames running clockwise around circumference, no architecture, no symbols, no text, no ground. Square1024, ring centered within 15% margin, all glow fades into actual alpha before edges. Polished stylized mobile game effect.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-5a6db89e-e6bc-419b-8a4c-6fe12efbc843.png"
+    },
+    {
+      "key": "summon-glow",
+      "prompt": "Single soft radial light bloom sprite for Ghost Rush summon animation. Square1024 transparent background, luminous white mint center gradually fading through mint then soft purple into actual fully transparent edges, centered radial symmetry. No objects circles outlines text checkerboard or scene. Smooth soft clean UI VFX overlay.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-41048a56-8e84-465d-8d47-e5cc2a05a00c.png"
+    },
+    {
+      "key": "summon-sparkle",
+      "prompt": "Single four-point magical sparkle sprite for Ghost Rush summon animation. Square1024 with actual transparent background, bright white center mint core and small purple halo, one star only, long tapered vertical points and shorter horizontal points. Centered with generous margin and all glow fading to alpha before image edge. No text background or extra stars.",
+      "source": "C:\\Users\\user\\.codex\\generated_images\\01a11a34-a650-7390-8757-2b924f42f2fe\\exec-3ae62a9b-a547-4dd8-a54a-32d9e3955554.png"
+    }
+  ]
+}
