@@ -290,8 +290,15 @@ function GuiController.showAreaEntry(): boolean
 	return GuiController.show("AreaEntry")
 end
 
-function GuiController.showShop(): boolean
-	return GuiController.show("Shop")
+function GuiController.showShop(focus: ("Gold" | "Orb")?): boolean
+	local shown = GuiController.show("Shop")
+	if shown and focus ~= nil then
+		local shopGui = screenGuis.Shop
+		if shopGui ~= nil then
+			shopGui:SetAttribute("ShopFocus", focus)
+		end
+	end
+	return shown
 end
 
 function GuiController.showDeck(): boolean

@@ -82,15 +82,19 @@ UI.Deck.UnitType,Unit Type,Deck info unit type title,,UnitType
 UI.Deck.Use,Use,Deck etc button use label,,사용
 UI.HUD.Area,Area,HUD area name label,,지역
 UI.HUD.EnergyMax,Max,HUD energy max label,,최대
+UI.HUD.FastWalk,Fast Walk,Lobby fast walk button,,빠르게 걷기
 UI.HUD.Go,GO!,Match kickoff cue,,GO!
 UI.HUD.Gold,Gold,HUD currency label,,골드
 UI.HUD.Next,Next,HUD next-card label,,다음
 UI.HUD.Ready,Ready,Match kickoff cue,,Ready
 UI.HUD.RemainingTime,Remaining Time,HUD match timer label,,남은 시간
+UI.HUD.TowerTier,Tower Tier,Lobby tower tier label,,타워 티어
 UI.HUD.Wave,Wave,HUD wave label,,웨이브
 UI.LeftMenu.Achievement,Achievement,Left menu achievement button,,업적
 UI.LeftMenu.Deck,Deck,Left menu deck button,,덱
 UI.LeftMenu.Pass,Pass,Left menu pass button,,패스
+UI.LeftMenu.Summon,Summon,Left menu summon button,,소환
+UI.LeftMenu.UnitDeck,Units · Deck,Left menu unit and deck button,,유닛 · 덱
 UI.Options.Applied,Applied,Options status after the server session accepts the change,,적용됨
 UI.Options.Applying,Applying,Options status while a change is in flight,,적용 중
 UI.Options.Bgm,Music,Options background music label,,배경 음악
@@ -109,6 +113,18 @@ UI.Options.SyncFailed,Sync failed · Retry,Options status after the server did n
 UI.Options.TabDisplay,Display,Options display tab,,화면
 UI.Options.TabSound,Sound,Options sound tab,,사운드
 UI.Options.Title,Settings,Options window title,,설정
+UI.OrbDetail.ChargeDisabled,Auto-recharge unavailable,Automatic recharge is disabled,,자동 충전 없음
+UI.OrbDetail.ChargeFull,Fully charged,Free orb balance has reached its cap,,충전 완료
+UI.OrbDetail.ChargeLabel,Next Free Orb,Time until the next free orb recharge,,다음 무료 충전
+UI.OrbDetail.ChargeTime,{minutes}:{seconds},Zero-padded minute and second strings,00:42,{minutes}:{seconds}
+UI.OrbDetail.Footer,Free orbs are used first.,Orb consumption order explanation,,무료 오브부터 사용됩니다.
+UI.OrbDetail.FreeLabel,Free Orbs,Automatically replenished orb balance label,,무료 오브
+UI.OrbDetail.FreeValue,{current} / {cap},Formatted free orb balance and cap,300 / 300,{current} / {cap}
+UI.OrbDetail.Loading,Loading...,Player data is not ready,,불러오는 중...
+UI.OrbDetail.OwnedHint,Obtained from purchases and rewards,Owned orb explanatory text,,구매·보상으로 획득
+UI.OrbDetail.OwnedLabel,Owned Orbs,Inventory orbs including purchases and rewards,,보유 오브
+UI.OrbDetail.OwnedValue,{amount},Formatted inventory orb balance,24,{amount}
+UI.OrbDetail.Title,Orb Details,Popup title,,오브 상세
 UI.Placement.Cancel,Press Esc to cancel,Placement hint,,Esc 키로 취소
 UI.Result.Confirm,OK,Match result confirm button,,확인
 UI.Result.Defeated,Defeated,Match defeat title,,Defeated

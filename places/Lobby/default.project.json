@@ -51,6 +51,14 @@
           "$path": "src/client"
         }
       }
+    },
+
+    "StarterGui": {
+      "$className": "StarterGui",
+      "$ignoreUnknownInstances": true,
+      "MainDeckScreenGui": {
+        "$path": "src/ui/MainDeckScreenGui.rbxmx"
+      }
     }
   }
 }

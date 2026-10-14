@@ -10,8 +10,11 @@ local RunService = game:GetService("RunService")
 
 local Localization = {}
 
+export type TextArgs = { [string]: string | number }
+
 local IS_SERVER = RunService:IsServer()
 local translatorCache: { [Player]: Translator } = {}
+local englishTranslator: Translator? = nil
 
 local function resolvePlayer(player: Player?): Player?
 	if player then
@@ -44,38 +47,94 @@ local function fetchTranslator(player: Player): Translator?
 	return translator
 end
 
-function Localization.preloadAsync(player: Player?): ()
-	local targetPlayer = resolvePlayer(player)
-	if targetPlayer == nil then
-		return
+local function fetchEnglishTranslator(): Translator?
+	if englishTranslator ~= nil then
+		return englishTranslator
 	end
 
-	fetchTranslator(targetPlayer)
+	local ok, translator = pcall(function()
+		return LocalizationService:GetTranslatorForLocaleAsync("en-us")
+	end)
+	if not ok or translator == nil then
+		return nil
+	end
+
+	englishTranslator = translator
+	return translator
 end
 
-function Localization.getTextAsync(key: string, player: Player?): string
-	local targetPlayer = resolvePlayer(player)
+local function normalizeArgs(args: TextArgs?): { [string]: string }?
+	if args == nil then
+		return nil
+	end
 
-	if targetPlayer then
-		local translator = fetchTranslator(targetPlayer)
-		if translator then
-			local ok, text = pcall(function()
-				return translator:FormatByKey(key)
-			end)
+	local normalized: { [string]: string } = {}
+	for name, value in args do
+		normalized[name] = tostring(value)
+	end
+	return normalized
+end
 
-			if ok and text ~= nil and text ~= "" then
+local function formatByTranslator(translator: Translator, key: string, args: { [string]: string }?): string?
+	local ok, text = pcall(function()
+		if args ~= nil then
+			return translator:FormatByKey(key, args)
+		end
+		return translator:FormatByKey(key)
+	end)
+	if not ok or typeof(text) ~= "string" or text == "" then
+		return nil
+	end
+	if args ~= nil and string.find(text, "{", 1, true) ~= nil then
+		return nil
+	end
+	return text
+end
+
+local function readCached(key: string, player: Player?, args: { [string]: string }?): string?
+	if player ~= nil then
+		local translator = translatorCache[player]
+		if translator ~= nil then
+			local text = formatByTranslator(translator, key, args)
+			if text ~= nil then
 				return text
 			end
 		end
 	end
 
-	if IS_SERVER then
-		local ok, text = pcall(function()
-			local translator = LocalizationService:GetTranslatorForLocaleAsync("en-us")
-			return translator:FormatByKey(key)
-		end)
+	if englishTranslator ~= nil then
+		return formatByTranslator(englishTranslator, key, args)
+	end
 
-		if ok and text ~= nil and text ~= "" then
+	return nil
+end
+
+function Localization.preloadAsync(player: Player?): ()
+	local targetPlayer = resolvePlayer(player)
+	if targetPlayer ~= nil then
+		fetchTranslator(targetPlayer)
+	end
+	fetchEnglishTranslator()
+end
+
+function Localization.getTextAsync(key: string, player: Player?, args: TextArgs?): string
+	local normalized = normalizeArgs(args)
+	local targetPlayer = resolvePlayer(player)
+
+	if targetPlayer ~= nil then
+		local translator = fetchTranslator(targetPlayer)
+		if translator ~= nil then
+			local text = formatByTranslator(translator, key, normalized)
+			if text ~= nil then
+				return text
+			end
+		end
+	end
+
+	local english = fetchEnglishTranslator()
+	if english ~= nil then
+		local text = formatByTranslator(english, key, normalized)
+		if text ~= nil then
 			return text
 		end
 	end
@@ -84,18 +143,10 @@ function Localization.getTextAsync(key: string, player: Player?): string
 	return key
 end
 
-function Localization.getText(key: string, player: Player?): string
-	local targetPlayer = resolvePlayer(player)
-
-	if targetPlayer and translatorCache[targetPlayer] then
-		local translator = translatorCache[targetPlayer]
-		local ok, text = pcall(function()
-			return translator:FormatByKey(key)
-		end)
-
-		if ok and text ~= nil and text ~= "" then
-			return text
-		end
+function Localization.getText(key: string, player: Player?, args: TextArgs?): string
+	local text = readCached(key, resolvePlayer(player), normalizeArgs(args))
+	if text ~= nil then
+		return text
 	end
 
 	return key

@@ -1,6 +1,15 @@
 # Ghost Rush UI 추가 에셋 제작 목록
 
-확인일: 2026-10-13. 기준: ItemDataSheet.xlsx, assets/item-icons/source, 기존 아이콘 유틸과 Mint × Ghost Purple 시안 8종. 골드·오브 통합 상점 반영.
+확인일: 2026-10-14. 기준: ItemDataSheet.xlsx, assets/item-icons/source, 기존 아이콘 유틸과 Mint × Ghost Purple 시안 9종. 골드·오브 통합 상점, 하단 HUD와 오오라 반영.
+
+## 하단 HUD·오오라 갱신 — 2026-10-14
+
+- 최신 시안: [01 로비 HUD v5](assets/ui-mint-purple/01-Lobby-Hud-v5.png), [09 오오라](assets/ui-mint-purple/09-Aura-System.png). 동작·반응형·Cursor 요청은 [디자인 문서](GhostRush-UI-Mint-Purple-Design.ko.md)에 반영했다.
+- 빠르게 걷기: 기존 **10002** 유령 신발을 사용한다. ON/OFF 배지·선택 테두리는 UI로 만들며 상태별 PNG를 추가하지 않는다.
+- 오오라: 공격력 **10018**, 공격 속도 **10019**, 피해 감소 **10020**, 체력 재생 **10021**을 선택 타일과 HUD에 공통 사용한다. 민트 tint로 원본의 의미색을 덮지 않는다.
+- 강화 재료: 오오라 조각 **16**, 골드 **1**. 잠금 **10055**, 체크 **10057**, 닫기 **10050**을 재사용한다.
+- 타워 티어 텍스트·진행바, 현재/다음 행, 수치, 강화 버튼·비활성 상태는 Roblox UI로 제작한다. 기존 9-slice 패널과 구름·유령 장식은 선택적으로 재사용한다.
+- **이번 수정에 필요한 신규 개별 이미지와 신규 ItemDataSheet ID는 0종**이다. 기존 아이콘·아틀라스 구조를 유지한다. 새 전체 화면 PNG 2장은 검토용 시안으로 docs/assets에 저장하며 런타임 아틀라스에 넣지 않는다. 이전 추가 제작 목록의 납품 수량은 변경되지 않는다.
 
 ## 제작 완료 갱신 — 2026-10-13
 

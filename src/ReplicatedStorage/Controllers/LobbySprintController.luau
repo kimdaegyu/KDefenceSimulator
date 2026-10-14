@@ -86,6 +86,32 @@ local function watchCharacter(character: Model)
 	end))
 end
 
+local shiftButton: ImageButton? = nil
+
+local SPRINT_ON_COLOR = Color3.fromRGB(98, 234, 212)
+local SPRINT_OFF_COLOR = Color3.fromRGB(118, 91, 159)
+local SPRINT_ON_TEXT = Color3.fromRGB(33, 28, 48)
+local SPRINT_OFF_TEXT = Color3.fromRGB(245, 247, 251)
+
+local function syncSprintVisual()
+	local button = shiftButton
+	if button == nil then
+		return
+	end
+
+	local stroke = button:FindFirstChildOfClass("UIStroke")
+	if stroke ~= nil then
+		stroke.Color = if isSprinting then SPRINT_ON_COLOR else SPRINT_OFF_COLOR
+	end
+
+	local badge = button:FindFirstChild("StateBadge")
+	if badge ~= nil and badge:IsA("TextLabel") then
+		badge.Text = if isSprinting then "ON" else "OFF"
+		badge.BackgroundColor3 = if isSprinting then SPRINT_ON_COLOR else SPRINT_OFF_COLOR
+		badge.TextColor3 = if isSprinting then SPRINT_ON_TEXT else SPRINT_OFF_TEXT
+	end
+end
+
 local function toggleSprint()
 	isSprinting = not isSprinting
 
@@ -95,6 +121,7 @@ local function toggleSprint()
 	if humanoid ~= nil then
 		applyWalkSpeed(humanoid)
 	end
+	syncSprintVisual()
 end
 
 local function bindSprintKey()
@@ -154,7 +181,9 @@ local function waitForShiftButton()
 		return
 	end
 
+	shiftButton = button
 	applySprintIcon(button)
+	syncSprintVisual()
 	button.Activated:Connect(toggleSprint)
 end
 

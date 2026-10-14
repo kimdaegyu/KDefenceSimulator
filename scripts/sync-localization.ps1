@@ -55,7 +55,7 @@ function Get-CsvRows($path) {
 	$rows = @()
 
 	for ($i = 1; $i -lt $lines.Count; $i++) {
-		$values = @($lines[$i] -split ',', -1)
+		$values = @($lines[$i] -split ',', 0)
 		$props = [ordered]@{}
 		for ($c = 0; $c -lt $header.Count; $c++) {
 			$name = [string]$header[$c]
@@ -138,7 +138,7 @@ function Get-ExistingLocalizationRows {
 
 	$rowsByKey = [ordered]@{}
 	foreach ($line in $dataLines) {
-		$values = $line -split ',', -1
+		$values = $line -split ',', 0
 		while ($values.Count -lt $header.Count) {
 			$values += ""
 		}

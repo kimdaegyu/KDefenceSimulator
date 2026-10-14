@@ -14,6 +14,8 @@ local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 
 local GradeData = require(Data:WaitForChild("GradeData"))
+local Localization = require(Shared:WaitForChild("Localization"))
+local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
@@ -31,6 +33,8 @@ local EXP_BACKGROUND_NAME = "ExpBackground"
 local EXP_FILL_NAME = "ExpFill"
 local UNIT_SLOT_CONTAINER_NAME = "UnitSlotContainer"
 local UNIT_SLOT_COUNT = 8
+local TOWER_TIER_KEY = LocalizationKeys.UI.HUD.TowerTier
+local TOWER_TIER_FALLBACK = "Tower Tier"
 
 type UnitSlotRefs = {
 	Frame: Frame,
@@ -196,7 +200,12 @@ local function applyAccountSection(refs: MainDeckUIRefs, data: PlayerData)
 
 	local levelLabel = refs.LevelLabel
 	if levelLabel ~= nil then
-		levelLabel.Text = `Lv.{towerTier}`
+		levelLabel.AutoLocalize = false
+		local prefix = Localization.getText(TOWER_TIER_KEY)
+		if prefix == "" or prefix == TOWER_TIER_KEY or string.find(prefix, "{", 1, true) ~= nil then
+			prefix = TOWER_TIER_FALLBACK
+		end
+		levelLabel.Text = `{prefix} {towerTier}`
 	end
 
 	local expLabel = refs.ExpLabel
@@ -292,6 +301,13 @@ function MainDeckUIController.init()
 
 		applyPlayerData(data)
 		PlayerDataController.onChanged(applyPlayerData)
+		task.spawn(function()
+			Localization.preloadAsync()
+			local latest = PlayerDataController.get()
+			if latest ~= nil and uiRefs ~= nil then
+				applyPlayerData(latest)
+			end
+		end)
 		GuiController.markMainDeckSectionReady("MainDeckUI")
 	end)
 end

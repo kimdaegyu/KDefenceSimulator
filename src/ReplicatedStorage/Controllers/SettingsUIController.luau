@@ -47,6 +47,7 @@ local SettingsUIController = {}
 local initialized = false
 local starting = false
 local isOpen = false
+local cornerButtonSuppressed = false
 local suspended = false
 local confirmOpen = false
 local selectedTab = "sound"
@@ -445,6 +446,21 @@ function SettingsUIController.close()
 	setOpen(false)
 end
 
+function SettingsUIController.toggle()
+	if suspended then
+		return
+	end
+
+	setOpen(not isOpen)
+end
+
+function SettingsUIController.setCornerButtonVisible(visible: boolean)
+	cornerButtonSuppressed = not visible
+	if buttonGui ~= nil then
+		buttonGui.Enabled = visible
+	end
+end
+
 function SettingsUIController.suspendForResult()
 	suspended = true
 	setOpen(false)
@@ -457,7 +473,7 @@ end
 function SettingsUIController.resumeAfterResult()
 	suspended = false
 	local ui = currentRefs()
-	if ui ~= nil then
+	if ui ~= nil and not cornerButtonSuppressed then
 		ui.Gear.Visible = true
 	end
 end

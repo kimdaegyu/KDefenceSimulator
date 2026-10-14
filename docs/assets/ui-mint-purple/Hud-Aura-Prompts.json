@@ -1,0 +1,24 @@
+{
+  "date": "2026-10-14",
+  "mode": "built-in image_gen",
+  "images": [
+    {
+      "file": "01-Lobby-Hud-v5.png",
+      "refs": [
+        "D:/KDefenceSimulator/docs/assets/ui-mint-purple/01-Lobby-Hud-v4.png",
+        "C:/Users/user/Pictures/Screenshots/Lobby_HUD_UNDER.png",
+        "D:/KDefenceSimulator/assets/item-icons/source/10002.png"
+      ],
+      "prompt": "Edit image1 Ghost Rush polished UI concept, 1536x1024 landscape. Image2 is functional layout reference only, image3 existing fast walking ghost shoe icon. Preserve image1 palace world, avatar, left menus, top right orb204 chevron plus / gold2331 plus / settings exactly. Change bottom HUD only. Make THREE distinct groups with small clear gaps: standalone fast walk button left; central purple rounded tray with tower tier and EIGHT existing unit deck portraits; standalone aura popup button right. Remove the erroneous plus/empty equipment slot entirely. Central tray header label exactly \"타워 티어 2\", mint progress bar with \"4 / 20\", bar filled20%. Eight portraits same order and Lv labels as image1. Left button uses ghost sneaker from image3, mint selected border and small \"ON\" pill plus short label \"빠르게 걷기\"; visually a toggle ON. Right uses existing green flame cross icon and \"40\", short label \"오오라\". Flank buttons are separate from central deck, same square proportion as unit portrait, aligned bottom, labels readable. No black annotation rectangle. Palette GhostPurple#765B9F Mint#62EAD4 darkviolet. Professional production game UI mockup. Do not add any equipment slots or new menus."
+    },
+    {
+      "file": "09-Aura-System.png",
+      "refs": [
+        "C:/Users/user/Pictures/Screenshots/aura_system.png",
+        "D:/KDefenceSimulator/docs/assets/ui-mint-purple/01-Lobby-Hud-v4.png",
+        "D:/KDefenceSimulator/assets/item-icons/source/10021.png"
+      ],
+      "prompt": "Create polished Ghost Rush Aura popup UI concept 1536x1024 landscape. Image1 functional original, image2 art style only, image3 exact healing icon design reference. Dim Korean palace Roblox lobby behind a large centered popup. Match violet rounded panels #765B9F, darkviolet#211C30, mint#62EAD4, white typography, tasteful bevels same style as image2. Header Korean \"오오라\", X close top right. Layout left column 35%, right65%. Left top \"공유 파워 40\", four square aura tiles 2x2: green flaming healing cross \"체력 재생\" selected mint border/check with \"사용 중\"; red flaming sword \"공격력\"; blue flaming shield \"피해 감소\"; white/purple speed slash \"공격 속도\". No equip buttons. Left lower upgrade card title \"다음 파워 41\", rows \"반경 14.75 → 15\" and \"초당 체력 재생 10.8% → 11%\". Purple crystal icon with \"0 / 5\", gold coin icon with \"2,331 / 5,000\", both shortage coral numbers, explanatory \"오오라 조각 · 골드 부족\". Wide muted disabled button \"파워 업\". Right panel title \"체력 재생 · 파워별 효과\". Three legible columns \"파워\" / \"반경\" / \"초당 체력 재생\". Rows EXACT: 36|13.75|10%;37|14|10.2%;38|14.25|10.4%;39|14.5|10.6%;40|14.75|10.8%;41|15|11%;42|15.25|11.2%;43|15.5|11.4%;44|15.75|11.6%;45|16|11.8%. Highlight current40 row mint border and small \"현재\" badge, row41 small \"다음\" badge. Slim vertical scrollbar. Footer right small \"최대 체력 기준 · 초당 회복\". No invented stats, no independent aura levels, no purchases, no gacha. Spacious clean hierarchy, readable Korean font, preserve functional red blue green aura colors. This is a full screen mockup not collage. Header and bottom stay within safe margins."
+    }
+  ]
+}
