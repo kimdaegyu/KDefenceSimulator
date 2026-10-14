@@ -18,6 +18,7 @@ local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local SettingsRules = require(Shared:WaitForChild("SettingsRules"))
+local SafeHudPlacement = require(Shared:WaitForChild("Util"):WaitForChild("SafeHudPlacement"))
 local SettingsController = require(Controllers:WaitForChild("SettingsController"))
 local SettingsUIBuilder = require(Controllers:WaitForChild("SettingsUIBuilder"))
 
@@ -26,14 +27,7 @@ local OPTIONS = LocalizationKeys.UI.Options
 local CLOSE_ACTION = "GhostRushSettingsClose"
 local PANEL_WIDTH = SettingsRules.PANEL_WIDTH
 local PANEL_HEIGHT = SettingsRules.PANEL_HEIGHT
--- 로블록스 좌상단 아이콘과 같은 규칙입니다.
--- 구 탑바(높이 36)의 아이콘은 32, 현재 경험 컨트롤(높이 58)의 아이콘은 44 입니다.
--- 탑바 높이가 기기마다 달라지면 아이콘도 그 비율로 따라갑니다.
-local LEGACY_TOPBAR_HEIGHT = 36
-local LEGACY_ICON_SIZE = 32
-local CURRENT_TOPBAR_HEIGHT = 58
-local CURRENT_ICON_SIZE = 44
-local TOPBAR_EDGE_PADDING = 16
+local GEAR_SIZE = SafeHudPlacement.SettingsDesignSize
 
 type Drag = {
 	Kind: string,
@@ -299,42 +293,6 @@ local function previewDrag(x: number)
 	refreshFromSettings()
 end
 
-local function readTopbarPlacement(screenWidth: number): (number, number, number)
-	local topbar = GuiService.TopbarInset
-	local topLeftInset = GuiService:GetGuiInset()
-	local top = topbar.Min.Y
-	local height = topbar.Height
-	if height < 1 then
-		height = topLeftInset.Y
-	end
-	if height < 1 then
-		height = LEGACY_TOPBAR_HEIGHT
-	end
-	if top < 0 then
-		top = 0
-	end
-
-	local rightEdge = screenWidth
-	if topbar.Max.X > screenWidth * 0.5 and topbar.Max.X <= screenWidth then
-		rightEdge = topbar.Max.X
-	end
-	local safe = GuiService:GetInsetArea(Enum.ScreenInsets.DeviceSafeInsets)
-	if safe.Max.X > screenWidth * 0.5 and safe.Max.X < rightEdge then
-		rightEdge = safe.Max.X
-	end
-	return top, height, rightEdge
-end
-
-local function robloxIconSize(topbarHeight: number): number
-	if topbarHeight <= 40 then
-		return math.max(1, math.floor(topbarHeight * (LEGACY_ICON_SIZE / LEGACY_TOPBAR_HEIGHT) + 0.5))
-	end
-	if topbarHeight <= 50 then
-		return math.max(1, math.floor(topbarHeight + 0.5))
-	end
-	return math.max(1, math.floor(topbarHeight * (CURRENT_ICON_SIZE / CURRENT_TOPBAR_HEIGHT) + 0.5))
-end
-
 local function applyLayout()
 	local root = safeRoot
 	local ui = currentRefs()
@@ -348,26 +306,11 @@ local function applyLayout()
 	end
 	local scale, scroll = SettingsRules.computeScale(width, height)
 	ui.PanelScale.Scale = scale
-	local gearParent = ui.Gear.Parent
-	local parentWidth = if gearParent ~= nil and gearParent:IsA("GuiObject") then gearParent.AbsoluteSize.X else width
-	local parentHeight = if gearParent ~= nil and gearParent:IsA("GuiObject") then gearParent.AbsoluteSize.Y else height
-	if parentWidth < 1 then
-		parentWidth = width
-	end
-	if parentHeight < 1 then
-		parentHeight = height
-	end
-	local top, topbarHeight, rightEdge = readTopbarPlacement(parentWidth)
-	local gearSize = robloxIconSize(topbarHeight)
-	local half = gearSize * 0.5
-	-- 로블록스 아이콘과 같이 탑바 안에서 세로 중앙이고, 오른쪽은 안전 영역 끝에서 같은 여백입니다.
-	local centerX = math.clamp(rightEdge - TOPBAR_EDGE_PADDING - half, half, math.max(half, parentWidth - half))
-	local centerY = math.clamp(top + topbarHeight * 0.5, half, math.max(half, parentHeight - half))
-	ui.GearScale.Scale = 1
-	ui.Gear.Size = UDim2.fromOffset(gearSize, gearSize)
-	ui.Gear.AnchorPoint = Vector2.new(0.5, 0.5)
-	ui.Gear.Position = UDim2.fromOffset(centerX, centerY)
-	ui.Gear.TextSize = math.max(1, math.floor(gearSize * 0.46 + 0.5))
+	-- OptionsButtonGui 는 DeviceSafeInsets 안이다. 로비 TopBar 와 같은 우상단 규칙만 쓴다.
+	ui.GearScale.Scale = SafeHudPlacement.settingsScale(width, height)
+	ui.Gear.Size = UDim2.fromOffset(GEAR_SIZE, GEAR_SIZE)
+	ui.Gear.AnchorPoint = Vector2.new(1, 0)
+	ui.Gear.Position = SafeHudPlacement.topRight()
 	if scroll then
 		ui.Scroll.ScrollingEnabled = true
 		ui.Scroll.ScrollBarThickness = 6
@@ -587,8 +530,8 @@ function SettingsUIController.init()
 	local cornerGui = Instance.new("ScreenGui")
 	cornerGui.Name = "OptionsButtonGui"
 	cornerGui.ResetOnSpawn = false
-	cornerGui.IgnoreGuiInset = true
-	cornerGui.ScreenInsets = Enum.ScreenInsets.None
+	cornerGui.ClipToDeviceSafeArea = true
+	cornerGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	cornerGui.DisplayOrder = 47
 	cornerGui.Enabled = true
 	cornerGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling

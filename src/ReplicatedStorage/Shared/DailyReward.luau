@@ -187,7 +187,11 @@ function DailyReward.applySlot(
 	countLabel.Text = ""
 
 	if reward.RewardType == Enums.RewardType.Unit then
-		local applied = UnitIconUtil.apply(icon, reward.RewardValue)
+		local unitId = math.floor(reward.RewardValue)
+		local applied = UnitIconUtil.apply(icon, unitId)
+		if applied then
+			UnitIconUtil.useContentRect(icon)
+		end
 		icon.ImageTransparency = if applied then 0 else 1
 		return
 	end

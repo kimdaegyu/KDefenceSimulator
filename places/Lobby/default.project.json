@@ -55,10 +55,8 @@
 
     "StarterGui": {
       "$className": "StarterGui",
-      "$ignoreUnknownInstances": true,
-      "MainDeckScreenGui": {
-        "$path": "src/ui/MainDeckScreenGui.rbxmx"
-      }
+      "$path": "src/ui",
+      "$ignoreUnknownInstances": true
     }
   }
 }

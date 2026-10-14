@@ -6,8 +6,13 @@
 *.rbxlx
 *.rbxm
 *.rbxmx
-!src/ReplicatedStorage/Shared/ui/
-!src/ReplicatedStorage/Shared/ui/**
+# UI 원본 rbxmx 는 소스이므로 추적합니다.
+!src/ReplicatedStorage/Shared/ui/*.rbxmx
+!src/ReplicatedStorage/Shared/ui/**/*.rbxmx
+!places/Lobby/src/ui/*.rbxmx
+!places/Lobby/src/ui/**/*.rbxmx
+!places/Game/src/ui/*.rbxmx
+!places/Game/src/ui/**/*.rbxmx
 
 # ------------------------------------------------------------------------------
 # Rojo & Autocomplete Generated Files

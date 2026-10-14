@@ -64,6 +64,12 @@
           "$path": "src/client"
         }
       }
+    },
+
+    "StarterGui": {
+      "$className": "StarterGui",
+      "$path": "src/ui",
+      "$ignoreUnknownInstances": true
     }
   }
 }

@@ -64,6 +64,12 @@
           "$path": "places/Game/src/client"
         }
       }
+    },
+
+    "StarterGui": {
+      "$className": "StarterGui",
+      "$path": "places/Game/src/ui",
+      "$ignoreUnknownInstances": true
     }
   }
 }

@@ -81,6 +81,7 @@ UI.Deck.UnitTitle,Unit,Deck gui unit list title,,유닛
 UI.Deck.UnitType,Unit Type,Deck info unit type title,,UnitType
 UI.Deck.Use,Use,Deck etc button use label,,사용
 UI.HUD.Area,Area,HUD area name label,,지역
+UI.HUD.Energy,Energy,In-game energy gauge label,,에너지
 UI.HUD.EnergyMax,Max,HUD energy max label,,최대
 UI.HUD.FastWalk,Fast Walk,Lobby fast walk button,,빠르게 걷기
 UI.HUD.Go,GO!,Match kickoff cue,,GO!
@@ -89,6 +90,7 @@ UI.HUD.Next,Next,HUD next-card label,,다음
 UI.HUD.Ready,Ready,Match kickoff cue,,Ready
 UI.HUD.RemainingTime,Remaining Time,HUD match timer label,,남은 시간
 UI.HUD.TowerTier,Tower Tier,Lobby tower tier label,,타워 티어
+UI.HUD.Upgrade,Upgrade,In-game energy cap upgrade button,,강화
 UI.HUD.Wave,Wave,HUD wave label,,웨이브
 UI.LeftMenu.Achievement,Achievement,Left menu achievement button,,업적
 UI.LeftMenu.Deck,Deck,Left menu deck button,,덱

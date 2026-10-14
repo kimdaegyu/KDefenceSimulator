@@ -1,9 +1,8 @@
 --!strict
 --[[
 	BottomHudScaleController (Client)
-	역할: Game Place 하단 UI(조이스틱, 점프, HudGui 우측 오오라)를
-	      1920x1080 window 화면과 같은 비율로 맞춥니다.
-	      덱 카드는 HudBuilder 가 같은 기준으로 배치합니다.
+	역할: Game Place 터치 조이스틱과 점프 버튼 크기를 기준 해상도 비율로 맞춥니다.
+	      전투 HUD 와 HudGui 오오라 위치는 HudBuilder 가 정합니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -291,19 +290,9 @@ local function bindScreen(screen: Instance)
 	end)
 end
 
-local function applyHudGui(screenGui: ScreenGui, scale: number, viewport: Vector2)
-	local restore = DesignViewport.isReferenceScale(scale)
-	for _, root in collectBottomRoots(screenGui) do
-		captureGui(root, true)
-		applyGuiSnap(root, scale, viewport, restore)
-		applyExtras(root, scale, restore)
-		for _, descendant in root:GetDescendants() do
-			if descendant:IsA("GuiObject") then
-				applyGuiSnap(descendant, scale, viewport, restore)
-			end
-			applyExtras(descendant, scale, restore)
-		end
-	end
+local function applyHudGui(_screenGui: ScreenGui, _scale: number, _viewport: Vector2)
+	-- HudGui.Right 오오라는 HudBuilder 가 하단 그룹과 같은 좌표로 배치합니다.
+	return
 end
 
 local function isPresetSize(pixels: number): boolean

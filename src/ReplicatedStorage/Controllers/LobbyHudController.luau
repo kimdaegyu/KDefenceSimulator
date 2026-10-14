@@ -28,6 +28,7 @@ local GuiController = require(Controllers:WaitForChild("GuiController"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local SettingsUIController = require(Controllers:WaitForChild("SettingsUIController"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
+local SafeHudPlacement = require(Util:WaitForChild("SafeHudPlacement"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 
@@ -166,11 +167,11 @@ local function setGroupScale(parent: Instance, scale: number)
 	uiScale.Scale = scale
 end
 
-local SAFE_EDGE = 12
+local SAFE_EDGE = SafeHudPlacement.Edge
 local CONTROL_GAP = 8
 local MENU_TOP_GAP = 8
 local PHONE_MENU_FACTOR = 0.9
-local TOP_BAR_FACTOR = 0.8
+local TOP_BAR_FACTOR = SafeHudPlacement.TopBarFactor
 
 -- ScreenGui 가 이미 기기 안전 영역 안에 있을 때, 그 위로 더 내려온 Roblox 상단 메뉴 높이.
 local function topbarOverflow(screen: ScreenGui): number
@@ -366,8 +367,6 @@ local function applyLayout(screen: ScreenGui)
 	restoreList(top)
 
 	-- 기준 화면 1400x780 에서 배율 1. 가로·세로는 같은 배율만 쓴다.
-	local REF_W = 1400
-	local REF_H = 780
 	local edge = 16
 	local sideGap = 12
 	local deckW = math.max(deck.Size.X.Offset, 1)
@@ -394,13 +393,7 @@ local function applyLayout(screen: ScreenGui)
 		return true
 	end
 
-	local scale = math.min(width / REF_W, height / REF_H)
-	scale = math.clamp(scale, 0.72, 1.45)
-	local guard = 0
-	while not fits(scale) and scale > 0.5 and guard < 40 do
-		scale -= 0.03
-		guard += 1
-	end
+	local scale = SafeHudPlacement.fitScale(width, height, fits)
 
 	local leftLimit, rightLimit = controlLimits(screen)
 	local centerW = math.max(180, rightLimit - leftLimit)
@@ -419,10 +412,10 @@ local function applyLayout(screen: ScreenGui)
 	setGroupScale(shift, bottomScale)
 	setGroupScale(aura, bottomScale)
 
-	-- ScreenGui 좌표는 이미 기기 안전 영역이다. 재화는 기기와 상관없이 그 상단에서 12px.
+	-- ScreenGui 좌표는 이미 기기 안전 영역이다. 우상단은 그 모서리에서 12px.
 	local topY = SAFE_EDGE
 	top.AnchorPoint = Vector2.new(1, 0)
-	top.Position = UDim2.new(1, -SAFE_EDGE, 0, topY)
+	top.Position = SafeHudPlacement.topRight()
 
 	local visualW = innerW * bottomScale + sideGap * 2
 	local half = visualW / 2

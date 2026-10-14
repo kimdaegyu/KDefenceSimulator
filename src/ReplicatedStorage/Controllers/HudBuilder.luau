@@ -2,14 +2,15 @@
 --[[
 	HudBuilder (Client)
 	역할: 랜드스케이프 전투 HUD 를 코드로 생성합니다.
-	      하단 덱 트레이의 픽셀 규격은 1920x1080(window) 화면을 기준으로 하고,
-	      다른 해상도에서는 그 비율을 유지한 채 맞춥니다.
-	      덱 트레이는 하단 중앙에 배경/테두리 없이 올려 전장 시야를 가리지 않습니다.
+	      손패·에너지·강화는 여기서 만들고, HudGui.Right 오오라는 같은 하단 그룹에 맞춥니다.
+	      안전 영역은 ScreenGui.ScreenInsets = DeviceSafeInsets 한 번만 적용합니다.
 ]]
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
@@ -23,14 +24,13 @@ local CARD_ASPECT_RATIO = 1
 local ENERGY_SEGMENT_COUNT = 10
 local ENERGY_CHARGE_FILL_TRANSPARENCY = 0.52
 
--- 상단 스테이지 정보. 높이는 화면 비율, 너무 크거나 작아지지 않게 최소·최대만 제한합니다.
+-- 상단 스테이지 정보. 안전 영역 안에서만 두고, 화면 비율로 다시 내리지 않습니다.
 local STAGE_INFO_HEIGHT_SCALE = 0.046
--- 화면 맨 위(Y=0)에서 얼마나 떨어질지. 0.04는 화면 높이의 4%입니다.
-local STAGE_INFO_TOP_SCALE = 0.04
+local SAFE_EDGE = 12
 local STAGE_INFO_MIN_HEIGHT = 30
 local STAGE_INFO_MAX_HEIGHT = 48
 local STAGE_INFO_MAX_WIDTH_SCALE = 0.92
-local STAGE_INFO_BACKGROUND_TRANSPARENCY = 0.68
+local STAGE_INFO_BACKGROUND_TRANSPARENCY = 0.08
 local STAGE_INFO_TEXT_MIN = 12
 local STAGE_INFO_TEXT_MAX = 22
 local STAGE_INFO_TEXT_HEIGHT_RATIO = 0.52
@@ -42,6 +42,10 @@ local STAGE_TIME_WIDTH_EM = 3.2
 local TRAY_GAP_PX = 5
 local DECK_ENERGY_GAP_PX = 5
 local CARD_SLOT_GAP_PX = 24
+-- 다음 카드와 손패 4장 사이. 카드 가로의 20%로, 다섯 버튼에 같은 값을 씁니다.
+local DECK_BUTTON_GAP_SCALE = 0.2
+-- 중앙 덱 패널과 좌우 버튼 사이. 표시된 카드 가로의 14%로, 해상도와 상관없이 같은 비율입니다.
+local SIDE_BUTTON_GAP_SCALE = 0.14
 local CARD_AREA_WIDTH_SCALE = 0.344 * (1 - 0.036) * 0.82
 local CARD_AREA_HEIGHT_SCALE = 0.33 * (1 - 0.08) * 0.7
 local NEXT_COL_WIDTH_SCALE = 0.344 * (1 - 0.036) * 0.16
@@ -56,6 +60,8 @@ local CARD_IDLE_STROKE_TRANSPARENCY = 0.35
 local CARD_SELECTED_STROKE_TRANSPARENCY = 0.05
 local CARD_SLOT_SIZE_SCALE = 0.64
 local ENERGY_UPGRADE_SIZE_SCALE = 0.8
+-- 하단 그룹 가로·세로. 직전 표시(기준의 50%) 대비 150%이고, 배치마다 기준 크기에서 한 번만 곱합니다.
+local BOTTOM_GROUP_SCALE = 0.75
 local NEXT_CAPTION_TEXT_MAX = 14
 local NEXT_CAPTION_TEXT_SCALE = 2.7
 local ENERGY_CURRENT_TEXT_SIZE = 48
@@ -132,7 +138,7 @@ export type CardWidgets = {
 
 export type BattleHud = {
 	ScreenGui: ScreenGui,
-	setCaptions: (nextCaptionText: string, energyMaxText: string) -> (),
+	setCaptions: (nextCaptionText: string, energyLabelText: string, upgradeCaptionText: string) -> (),
 	setTimerVisible: (boolean) -> (),
 	setBottomUiVisible: (boolean) -> (),
 	setTopRightUiVisible: (boolean) -> (),
@@ -216,6 +222,7 @@ local function createShadowText(name: string, parent: Instance): TextLabel
 	label.TextStrokeTransparency = 0.35
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Center
+	label.AutoLocalize = false
 	label.Parent = parent
 	return label
 end
@@ -384,32 +391,7 @@ local function applyCardView(widgets: CardWidgets, card: CardView?, emptyText: s
 	widgets.UnitCard = rowRefs
 end
 
-local function createEnergyCurrentColumn(parent: Instance): (Frame, TextLabel)
-	local column = Instance.new("Frame")
-	column.Name = "EnergyValues"
-	column.BackgroundTransparency = 1
-	column.ClipsDescendants = false
-	column.LayoutOrder = 1
-	column.Parent = parent
-
-	local currentLabel = createShadowText("Current", column)
-	currentLabel.AnchorPoint = Vector2.new(0, 1)
-	currentLabel.Position = UDim2.new(0, 4, 1, 0)
-	currentLabel.Size = UDim2.new(1, -8, 0.58, 0)
-	currentLabel.Font = Enum.Font.GothamBold
-	currentLabel.Text = "0"
-	currentLabel.TextColor3 = COLOR.Text
-	currentLabel.TextStrokeColor3 = ColorConstants.Common.Black
-	currentLabel.TextStrokeTransparency = 0.15
-	currentLabel.TextXAlignment = Enum.TextXAlignment.Left
-	currentLabel.TextYAlignment = Enum.TextYAlignment.Bottom
-	currentLabel.TextScaled = false
-	currentLabel.TextSize = ENERGY_CURRENT_TEXT_SIZE * ENERGY_CURRENT_TEXT_SCALE
-
-	return column, currentLabel
-end
-
-local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, Frame, TextLabel)
+local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, Frame, TextLabel, TextLabel)
 	local section = Instance.new("Frame")
 	section.Name = "EnergySection"
 	section.BackgroundTransparency = 1
@@ -423,6 +405,18 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, Frame, T
 	row.ClipsDescendants = false
 	row.Size = UDim2.fromScale(1, 1)
 	row.Parent = section
+
+	local caption = createShadowText("Caption", row)
+	caption.Name = "EnergyCaption"
+	caption.BackgroundTransparency = 1
+	caption.Font = Enum.Font.GothamBold
+	caption.Text = "Energy"
+	caption.TextColor3 = COLOR.Text
+	caption.TextXAlignment = Enum.TextXAlignment.Center
+	caption.TextYAlignment = Enum.TextYAlignment.Center
+	caption.TextScaled = false
+	caption.TextWrapped = false
+	caption.ZIndex = 6
 
 	-- CanvasGroup + UICorner 가 자식 Fill 을 캡슐 형태로 잘라, 사각형 Fill 이
 	-- 트랙의 둥근 양 끝을 덮지 않게 합니다. 외곽선은 그 위에 따로 올립니다.
@@ -458,6 +452,7 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, Frame, T
 	ticks.Name = "Ticks"
 	ticks.BackgroundTransparency = 1
 	ticks.Size = UDim2.fromScale(1, 1)
+	ticks.Visible = false
 	ticks.ZIndex = 3
 	ticks.Parent = track
 
@@ -481,34 +476,23 @@ local function createEnergyBar(parent: Instance): (Frame, Frame, Frame, Frame, T
 	outline.ZIndex = 3
 	outline.Parent = row
 	applyCorner(outline, 0.5)
-	applyStroke(outline, ColorConstants.Common.White, 1, 0.75)
+	applyStroke(outline, COLOR.TrayStroke, 1.5, 0.35)
 
-	local overlay = Instance.new("Frame")
-	overlay.Name = "LabelOverlay"
-	overlay.BackgroundTransparency = 1
-	overlay.Size = UDim2.fromScale(1, 1)
-	overlay.ZIndex = 5
-	overlay.Parent = row
+	local value = createShadowText("Value", row)
+	value.Name = "EnergyValue"
+	value.BackgroundTransparency = 1
+	value.Size = UDim2.fromScale(1, 1)
+	value.Font = Enum.Font.GothamBold
+	value.Text = "0 / 1"
+	value.TextColor3 = COLOR.Text
+	value.TextStrokeColor3 = ColorConstants.Common.Black
+	value.TextStrokeTransparency = 0.35
+	value.TextXAlignment = Enum.TextXAlignment.Center
+	value.TextYAlignment = Enum.TextYAlignment.Center
+	value.TextScaled = false
+	value.ZIndex = 6
 
-	local overlayPadding = Instance.new("UIPadding")
-	overlayPadding.PaddingLeft = UDim.new(0, 8)
-	overlayPadding.Parent = overlay
-
-	local maxLabel = createShadowText("Max", overlay)
-	maxLabel.AnchorPoint = Vector2.new(0, 0.5)
-	maxLabel.Position = UDim2.new(0, 0, 0.5, -MAX_LABEL_UP_OFFSET_PX)
-	maxLabel.Size = UDim2.fromOffset(0, 0)
-	maxLabel.AutomaticSize = Enum.AutomaticSize.XY
-	maxLabel.Font = Enum.Font.GothamBold
-	maxLabel.Text = ""
-	maxLabel.TextColor3 = COLOR.EnergyFill
-	maxLabel.TextStrokeColor3 = ColorConstants.Common.Black
-	maxLabel.TextStrokeTransparency = 0
-	maxLabel.TextXAlignment = Enum.TextXAlignment.Left
-	maxLabel.TextYAlignment = Enum.TextYAlignment.Center
-	applyTextSize(maxLabel, ENERGY_MAX_TEXT_MIN * ENERGY_MAX_TEXT_SCALE, ENERGY_MAX_TEXT_MAX * ENERGY_MAX_TEXT_SCALE)
-
-	return section, row, fill, chargeFill, maxLabel
+	return section, row, fill, chargeFill, caption, value
 end
 
 local HudBuilder = {}
@@ -520,7 +504,8 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "BattleHud"
-	screenGui.IgnoreGuiInset = true
+	screenGui.ClipToDeviceSafeArea = true
+	screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	screenGui.ResetOnSpawn = false
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.DisplayOrder = 20
@@ -542,16 +527,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	moveLayer.Active = false
 	moveLayer.Parent = screenGui
 
-	local safePadding = Instance.new("UIPadding")
-	safePadding.PaddingBottom = ROOT_PAD_BOTTOM
-	safePadding.PaddingLeft = ROOT_PAD_LEFT
-	safePadding.Parent = root
-
-	-- Root 의 좌측 패딩에 끌려가지 않도록, 화면 전체 기준인 ScreenGui 에 둡니다.
 	local stageInfo = Instance.new("Frame")
 	stageInfo.Name = "TopStageInfoFrame"
 	stageInfo.AnchorPoint = Vector2.new(0.5, 0)
-	stageInfo.Position = UDim2.fromScale(0.5, STAGE_INFO_TOP_SCALE)
+	stageInfo.Position = UDim2.new(0.5, 0, 0, SAFE_EDGE)
 	stageInfo.Size = UDim2.fromScale(0, STAGE_INFO_HEIGHT_SCALE)
 	stageInfo.AutomaticSize = Enum.AutomaticSize.X
 	stageInfo.BackgroundColor3 = COLOR.TopChip
@@ -562,7 +541,8 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	stageInfo.Visible = false
 	stageInfo.ZIndex = 4
 	stageInfo.Parent = screenGui
-	applyCorner(stageInfo, 0.4)
+	applyCorner(stageInfo, 0.5)
+	applyStroke(stageInfo, COLOR.TrayStroke, 1.5, 0.2)
 
 	local stageInfoConstraint = Instance.new("UISizeConstraint")
 	stageInfoConstraint.MinSize = Vector2.new(0, STAGE_INFO_MIN_HEIGHT)
@@ -594,12 +574,21 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	areaStageLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	applyHeightLockedTextSize(areaStageLabel, STAGE_INFO_TEXT_MIN, STAGE_INFO_TEXT_MAX, STAGE_INFO_TEXT_HEIGHT_RATIO)
 
+	local stageDivider = createShadowText("Divider", stageInfo)
+	stageDivider.LayoutOrder = 2
+	stageDivider.Active = false
+	stageDivider.AutomaticSize = Enum.AutomaticSize.X
+	stageDivider.Size = UDim2.fromScale(0, 1)
+	stageDivider.Text = "|"
+	stageDivider.TextColor3 = COLOR.TextMuted
+	stageDivider.TextXAlignment = Enum.TextXAlignment.Center
+
 	local areaStageConstraint = Instance.new("UISizeConstraint")
 	areaStageConstraint.MaxSize = Vector2.new(640, STAGE_INFO_MAX_HEIGHT)
 	areaStageConstraint.Parent = areaStageLabel
 
 	local remainTimeLabel = createShadowText("RemainTimeLabel", stageInfo)
-	remainTimeLabel.LayoutOrder = 2
+	remainTimeLabel.LayoutOrder = 3
 	remainTimeLabel.Active = false
 	remainTimeLabel.Size = UDim2.fromOffset(72, 0)
 	remainTimeLabel.Text = ""
@@ -617,7 +606,8 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(1920, 1080)
 		local viewX = math.max(viewport.X, 1)
 		local viewY = math.max(viewport.Y, 1)
-		stageInfo.Position = UDim2.fromScale(0.5, STAGE_INFO_TOP_SCALE)
+		local reserved = 48 + SAFE_EDGE + 16
+		stageInfo.Position = UDim2.new(0.5, 0, 0, SAFE_EDGE)
 
 		local height = math.clamp(viewY * STAGE_INFO_HEIGHT_SCALE, STAGE_INFO_MIN_HEIGHT, STAGE_INFO_MAX_HEIGHT)
 		local textSize = math.clamp(
@@ -628,7 +618,12 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		local timeWidth = math.ceil(textSize * STAGE_TIME_WIDTH_EM)
 		local pad = math.clamp(math.floor(height * 0.22), 8, 14)
 		local gap = math.clamp(math.floor(height * 0.28), 10, 18)
-		local maxWidth = math.floor(viewX * STAGE_INFO_MAX_WIDTH_SCALE)
+		local parentWidth = viewX
+		local stageParent = stageInfo.Parent
+		if stageParent ~= nil and stageParent:IsA("GuiObject") and stageParent.AbsoluteSize.X > 1 then
+			parentWidth = stageParent.AbsoluteSize.X
+		end
+		local maxWidth = math.max(160, parentWidth - reserved * 2)
 		local maxAreaWidth = math.max(48, maxWidth - timeWidth - pad * 2 - gap)
 
 		stageInfoConstraint.MinSize = Vector2.new(0, STAGE_INFO_MIN_HEIGHT)
@@ -645,39 +640,42 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local tray = Instance.new("Frame")
 	tray.Name = "DeckTray"
 	tray.AnchorPoint = Vector2.new(0.5, 1)
-	tray.Position = UDim2.fromScale(0.5, 1)
+	tray.Position = UDim2.new(0.5, 0, 1, -SAFE_EDGE)
 	tray.BackgroundTransparency = 1
 	tray.BorderSizePixel = 0
 	tray.ClipsDescendants = false
 	tray.Parent = root
 
-	local trayLayout = Instance.new("UIListLayout")
-	trayLayout.FillDirection = Enum.FillDirection.Vertical
-	trayLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
-	trayLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	trayLayout.Padding = UDim.new(0, DECK_ENERGY_GAP_PX)
-	trayLayout.Parent = tray
+	local trayPadding = Instance.new("UIPadding")
+	trayPadding.PaddingTop = UDim.new(0, 10)
+	trayPadding.PaddingBottom = UDim.new(0, 10)
+	trayPadding.PaddingLeft = UDim.new(0, 10)
+	trayPadding.PaddingRight = UDim.new(0, 10)
+	trayPadding.Parent = tray
 
 	local deckRow = Instance.new("Frame")
 	deckRow.Name = "DeckRow"
 	deckRow.BackgroundTransparency = 1
-	deckRow.LayoutOrder = 1
 	deckRow.Parent = tray
 
 	local deckLayout = Instance.new("UIListLayout")
 	deckLayout.FillDirection = Enum.FillDirection.Horizontal
-	deckLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	deckLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	deckLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	deckLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	deckLayout.Padding = UDim.new(0, TRAY_GAP_PX)
+	deckLayout.Padding = UDim.new(0, 8)
 	deckLayout.Parent = deckRow
 
-	local energyValues, energyCurrentLabel = createEnergyCurrentColumn(deckRow)
+	local upgradeColumn = Instance.new("Frame")
+	upgradeColumn.Name = "UpgradeColumn"
+	upgradeColumn.BackgroundTransparency = 1
+	upgradeColumn.LayoutOrder = 1
+	upgradeColumn.Visible = false
+	upgradeColumn.Parent = deckRow
 
-	local upgradeWidgets = createCard("EnergyUpgradeButton", energyValues, false)
+	local upgradeWidgets = createCard("EnergyUpgradeButton", upgradeColumn, false)
 	local upgradeButton = upgradeWidgets.Button
-	upgradeButton.AnchorPoint = Vector2.new(1, 1)
-	upgradeButton.Position = UDim2.new(0, -CARD_SLOT_GAP_PX, 1, 0)
+	upgradeButton.AnchorPoint = Vector2.new(0.5, 1)
 	upgradeButton.Active = false
 	upgradeButton.Visible = false
 	upgradeButton.AutoButtonColor = false
@@ -703,42 +701,77 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		})
 		else nil
 
+	local upgradeCaption = createShadowText("UpgradeCaption", upgradeColumn)
+	upgradeCaption.AnchorPoint = Vector2.new(0.5, 1)
+	upgradeCaption.Position = UDim2.new(0.5, 0, 1, 0)
+	upgradeCaption.BackgroundTransparency = 1
+	upgradeCaption.Text = "Upgrade"
+	upgradeCaption.TextColor3 = COLOR.Text
+	upgradeCaption.TextScaled = false
+	upgradeCaption.TextTruncate = Enum.TextTruncate.None
+	upgradeCaption.TextWrapped = false
+	upgradeCaption.TextXAlignment = Enum.TextXAlignment.Center
+	upgradeCaption.ZIndex = 6
+
+	local centerColumn = Instance.new("Frame")
+	centerColumn.Name = "CenterColumn"
+	centerColumn.BackgroundColor3 = COLOR.Tray
+	centerColumn.BackgroundTransparency = 0.08
+	centerColumn.BorderSizePixel = 0
+	centerColumn.LayoutOrder = 2
+	centerColumn.Parent = deckRow
+	applyCorner(centerColumn, 0.08)
+	applyStroke(centerColumn, COLOR.TrayStroke, 1.5, 0.25)
+	trayPadding.Parent = centerColumn
+
+	local cardsRow = Instance.new("Frame")
+	cardsRow.Name = "CardsRow"
+	cardsRow.BackgroundTransparency = 1
+	cardsRow.Parent = centerColumn
+
+	local cardsRowLayout = Instance.new("UIListLayout")
+	cardsRowLayout.FillDirection = Enum.FillDirection.Horizontal
+	cardsRowLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	cardsRowLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	cardsRowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	cardsRowLayout.Padding = UDim.new(0, 8)
+	cardsRowLayout.Parent = cardsRow
+
 	local nextSpacer = Instance.new("Frame")
 	nextSpacer.Name = "NextSpacer"
 	nextSpacer.BackgroundTransparency = 1
 	nextSpacer.ClipsDescendants = false
-	nextSpacer.LayoutOrder = 2
-	nextSpacer.Parent = deckRow
+	nextSpacer.LayoutOrder = 1
+	nextSpacer.Parent = cardsRow
 
 	local nextCard = createCard("NextCard", nextSpacer, true)
 	nextCard.Button.Active = false
+	nextCard.Button.Interactable = false
+	nextCard.Button.AutoButtonColor = false
 
-	-- 카드 안에 두면 TextScaled 가 슬롯 너비에 맞춰져 'Next' 끝이 잘립니다.
 	local nextCaption = createShadowText("NextCaption", nextSpacer)
 	nextCaption.AnchorPoint = Vector2.new(0.5, 1)
-	nextCaption.Position = UDim2.new(0.5, 0, 1, 0)
-	nextCaption.AutomaticSize = Enum.AutomaticSize.XY
-	nextCaption.Size = UDim2.fromOffset(0, 0)
-	nextCaption.Text = ""
-	nextCaption.TextColor3 = COLOR.TextMuted
+	nextCaption.BackgroundTransparency = 1
+	nextCaption.Text = "Next"
+	nextCaption.TextColor3 = COLOR.Text
 	nextCaption.TextScaled = false
 	nextCaption.TextTruncate = Enum.TextTruncate.None
-	nextCaption.TextSize = NEXT_CAPTION_TEXT_MAX * NEXT_CAPTION_TEXT_SCALE
+	nextCaption.TextWrapped = false
 	nextCaption.TextXAlignment = Enum.TextXAlignment.Center
 	nextCaption.ZIndex = 6
 
 	local cardsColumn = Instance.new("Frame")
 	cardsColumn.Name = "CardsColumn"
 	cardsColumn.BackgroundTransparency = 1
-	cardsColumn.LayoutOrder = 3
-	cardsColumn.Parent = deckRow
+	cardsColumn.LayoutOrder = 2
+	cardsColumn.Parent = cardsRow
 
 	local cardsLayout = Instance.new("UIListLayout")
 	cardsLayout.FillDirection = Enum.FillDirection.Horizontal
 	cardsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	cardsLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	cardsLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	cardsLayout.Padding = UDim.new(0, CARD_SLOT_GAP_PX)
+	cardsLayout.Padding = UDim.new(0, 8)
 	cardsLayout.Parent = cardsColumn
 
 	local cards: { CardWidgets } = {}
@@ -752,13 +785,26 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		table.insert(cards, card)
 	end
 
-	local energySection, energyRow, energyFill, energyChargeFill, energyMaxLabel = createEnergyBar(tray)
+	local energySection, energyRow, energyFill, energyChargeFill, energyCaptionLabel, energyCurrentLabel =
+		createEnergyBar(centerColumn)
+	energySection.AnchorPoint = Vector2.new(0, 1)
+	energySection.Position = UDim2.new(0, 0, 1, 0)
 
-	local energyValueScale = Instance.new("UIScale")
-	energyValueScale.Parent = energyCurrentLabel
-	local energySectionScale = Instance.new("UIScale")
-	energySectionScale.Parent = energySection
-	local energyMaxCaption = ""
+	local auraColumn = Instance.new("Frame")
+	auraColumn.Name = "AuraColumn"
+	auraColumn.BackgroundTransparency = 1
+	auraColumn.LayoutOrder = 3
+	auraColumn.Parent = deckRow
+
+	local auraAnchor = Instance.new("Frame")
+	auraAnchor.Name = "AuraAnchor"
+	auraAnchor.BackgroundTransparency = 1
+	auraAnchor.AnchorPoint = Vector2.new(0.5, 1)
+	auraAnchor.Parent = auraColumn
+
+	local fillScale = Instance.new("UIScale")
+	fillScale.Name = "FillScale"
+	fillScale.Parent = energyFill
 	local displayedMaxEnergy = ENERGY_SEGMENT_COUNT
 	local displayedOwnedEnergy = 0
 	local kickoffOverlay = Instance.new("Frame")
@@ -1040,51 +1086,216 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		end
 	end
 
-	-- 카드·Next 는 정사각형(기준 대비 64%)이며, 슬롯 하단과 에너지 게이지 사이는 5px 입니다.
-	-- 픽셀 값은 1920x1080 에서 계산한 뒤, 짧은 축 비율로만 줄이거나 늘립니다.
+	local bottomUiVisible = true
+
+	local function findTouchControl(name: string): GuiObject?
+		local player = Players.LocalPlayer
+		local playerGui = if player ~= nil then player:FindFirstChild("PlayerGui") else nil
+		local touchGui = if playerGui ~= nil then playerGui:FindFirstChild("TouchGui") else nil
+		local frame = if touchGui ~= nil then touchGui:FindFirstChild("TouchControlFrame") else nil
+		local control = if frame ~= nil then frame:FindFirstChild(name) else nil
+		if control ~= nil and control:IsA("GuiObject") and control.AbsoluteSize.X > 0 then
+			return control
+		end
+		return nil
+	end
+
+	local function controlLimits(): (number, number)
+		local width = screenGui.AbsoluteSize.X
+		local height = screenGui.AbsoluteSize.Y
+		if width < 1 then
+			local viewport = getViewportSize()
+			width = viewport.X
+			height = viewport.Y
+		end
+
+		local left = SAFE_EDGE
+		local right = math.max(left + 1, width - SAFE_EDGE)
+		if not UserInputService.TouchEnabled then
+			return left, right
+		end
+
+		local reserve = math.clamp(math.min(width, height) * 0.36, 124, 172)
+		left = reserve
+		right = width - reserve
+		local jump = findTouchControl("JumpButton")
+		if jump ~= nil then
+			local jumpLeft = jump.AbsolutePosition.X - screenGui.AbsolutePosition.X
+			right = math.min(right, jumpLeft - 8)
+		end
+		local stick = findTouchControl("DynamicThumbstickFrame") or findTouchControl("ThumbstickFrame")
+		if stick ~= nil and stick.AbsoluteSize.X <= width * 0.34 then
+			local stickRight = stick.AbsolutePosition.X - screenGui.AbsolutePosition.X + stick.AbsoluteSize.X
+			local travel = math.max(8, stick.AbsoluteSize.X * 0.5)
+			left = math.max(left, stickRight + travel)
+		end
+		if right - left < 180 then
+			local mid = width / 2
+			left = mid - 90
+			right = mid + 90
+		end
+		return left, right
+	end
+
+	local preparedHudGui: Instance? = nil
+	local function placeAura()
+		local playerGui = screenGui.Parent
+		if playerGui == nil then
+			return
+		end
+		local hudGui = playerGui:FindFirstChild("HudGui")
+		if hudGui == nil or not hudGui:IsA("ScreenGui") then
+			return
+		end
+
+		hudGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+		hudGui.ClipToDeviceSafeArea = true
+		hudGui.DisplayOrder = 21
+		local right = hudGui:FindFirstChild("Right")
+		if right == nil or not right:IsA("GuiObject") then
+			return
+		end
+
+		if preparedHudGui ~= hudGui then
+			preparedHudGui = hudGui
+			local rightAspect = right:FindFirstChildOfClass("UIAspectRatioConstraint")
+			if rightAspect ~= nil then
+				rightAspect:Destroy()
+			end
+			local aura = right:FindFirstChild("Aura")
+			if aura ~= nil and aura:IsA("GuiObject") then
+				local auraAspect = aura:FindFirstChildOfClass("UIAspectRatioConstraint")
+				if auraAspect ~= nil then
+					auraAspect:Destroy()
+				end
+				aura.AnchorPoint = Vector2.new(0, 1)
+				aura.Position = UDim2.new(0, 0, 1, 0)
+				aura.Size = UDim2.fromScale(1, 1)
+				local button = aura:FindFirstChildOfClass("ImageButton")
+				if button ~= nil then
+					button.BackgroundColor3 = Color3.fromRGB(118, 91, 159)
+					button.BackgroundTransparency = 0
+				end
+			end
+			local list = right:FindFirstChild("AuraList")
+			if list ~= nil and list:IsA("GuiObject") then
+				local listAspect = list:FindFirstChildOfClass("UIAspectRatioConstraint")
+				if listAspect ~= nil then
+					listAspect:Destroy()
+				end
+			end
+		end
+
+		local anchorSize = auraAnchor.AbsoluteSize
+		if anchorSize.X < 1 or anchorSize.Y < 1 then
+			right.Visible = bottomUiVisible
+			return
+		end
+
+		local list = right:FindFirstChild("AuraList")
+		if list ~= nil and list:IsA("GuiObject") then
+			list.AnchorPoint = Vector2.new(1, 1)
+			list.Position = UDim2.new(1, 0, 0, -6)
+			list.Size = UDim2.fromOffset(anchorSize.X, anchorSize.Y * 4 + 8)
+		end
+
+		local origin = hudGui.AbsolutePosition
+		local anchorPos = auraAnchor.AbsolutePosition
+		right.AnchorPoint = Vector2.zero
+		right.Position = UDim2.fromOffset(anchorPos.X - origin.X, anchorPos.Y - origin.Y)
+		right.Size = UDim2.fromOffset(anchorSize.X, anchorSize.Y)
+		right.Visible = bottomUiVisible
+	end
+
+	-- 카드는 정사각형 비율을 유지하고, 하단 그룹은 안전 영역 바로 위에 둡니다.
 	local function layoutTray()
 		local viewport = getViewportSize()
-		layoutScale = DesignViewport.getScale(viewport)
+		local baseScale = math.clamp(DesignViewport.getScale(viewport), 0.72, 1.2)
+		local design = computeDesignTrayLayout()
 
-		local function sx(pixels: number): number
-			if DesignViewport.isReferenceScale(layoutScale) then
-				return pixels
+		local function measure(scale: number)
+			local function sx(pixels: number): number
+				return math.max(1, math.floor(pixels * scale + 0.5))
 			end
 
-			return math.floor(pixels * layoutScale + 0.5)
+			local cardSize = math.max(1, sx(design.cardSize))
+			local nextSize = math.max(1, math.floor(cardSize * 0.72 + 0.5))
+			local upgradeSize = math.max(1, math.floor(cardSize * ENERGY_UPGRADE_SIZE_SCALE + 0.5))
+			local gap = math.max(4, sx(8))
+			local buttonGap = math.max(gap, math.floor(cardSize * DECK_BUTTON_GAP_SCALE + 0.5))
+			local sideGap = math.max(1, math.floor(cardSize * SIDE_BUTTON_GAP_SCALE + 0.5))
+			local energyHeight = math.clamp(math.floor(cardSize * 0.2 + 0.5), 18, 28)
+			local pad = math.max(8, sx(10))
+			local textSize = math.clamp(math.floor(energyHeight * 0.62 + 0.5), 12, 18)
+			local upgradeWidth = math.max(upgradeSize, textSize * 7)
+			local cardsWidth = cardSize * CARD_SLOT_COUNT + buttonGap * (CARD_SLOT_COUNT - 1)
+			local centerWidth = nextSize + buttonGap + cardsWidth
+			local showUpgrade = upgradeButton.Visible
+			local contentWidth = centerWidth + sideGap + upgradeSize
+			if showUpgrade then
+				contentWidth += sideGap + upgradeSize
+			end
+
+			return {
+				cardSize = cardSize,
+				nextSize = nextSize,
+				upgradeSize = upgradeSize,
+				upgradeWidth = upgradeWidth,
+				gap = gap,
+				buttonGap = buttonGap,
+				sideGap = sideGap,
+				energyHeight = energyHeight,
+				pad = pad,
+				textSize = textSize,
+				cardsWidth = cardsWidth,
+				centerWidth = centerWidth,
+				contentWidth = contentWidth,
+				contentHeight = cardSize + gap + energyHeight,
+				showUpgrade = showUpgrade,
+			}
 		end
 
-		local design = computeDesignTrayLayout()
-		local cardSize = math.max(1, sx(design.cardSize))
-		local nextSize = math.max(1, sx(design.nextSize))
-		local cardGap = math.max(0, sx(CARD_SLOT_GAP_PX))
-		local trayGap = math.max(0, sx(TRAY_GAP_PX))
-		local energyGap = math.max(0, sx(DECK_ENERGY_GAP_PX))
-		local spacerExtra = math.max(0, sx(NEXT_SPACER_EXTRA_PX))
-		local cardsWidth = cardSize * CARD_SLOT_COUNT + cardGap * (CARD_SLOT_COUNT - 1)
-		local spacerWidth = nextSize + spacerExtra
-		local deckRowHeight = cardSize
-		local energyWidth = math.max(1, sx(design.energyWidth))
-		local energyHeight = math.max(1, sx(design.energyHeight))
-		local energyLabelWidth = math.max(1, sx(design.energyLabelWidth))
-		local cardRowWidth = spacerWidth + trayGap + cardsWidth
-		local deckWidth = energyLabelWidth + trayGap + cardRowWidth
-		local trayWidth = math.max(deckWidth, energyWidth)
-		local leftPad = sx(design.leftPad)
-		local bottomPad = sx(design.bottomPad)
-		local currentInset = sx(ENERGY_CURRENT_INSET_PX)
-
-		if DesignViewport.isReferenceScale(layoutScale) then
-			safePadding.PaddingLeft = ROOT_PAD_LEFT
-			safePadding.PaddingBottom = ROOT_PAD_BOTTOM
-		else
-			safePadding.PaddingLeft = UDim.new(0, leftPad)
-			safePadding.PaddingBottom = UDim.new(0, bottomPad)
+		local natural = measure(baseScale)
+		local leftLimit, rightLimit = controlLimits()
+		local available = math.max(160, rightLimit - leftLimit)
+		local fitted = baseScale
+		local naturalWidth = natural.contentWidth + natural.pad * 2
+		if naturalWidth > available then
+			fitted = baseScale * (available / naturalWidth)
 		end
+		local fullMetrics = if math.abs(fitted - baseScale) < 1e-3 then natural else measure(fitted)
+		local function bottomSize(value: number): number
+			return math.max(1, math.floor(value * BOTTOM_GROUP_SCALE + 0.5))
+		end
+		layoutScale = fitted * BOTTOM_GROUP_SCALE
 
-		trayLayout.Padding = UDim.new(0, energyGap)
-		deckLayout.Padding = UDim.new(0, trayGap)
-		cardsLayout.Padding = UDim.new(0, cardGap)
+		local cardSize = bottomSize(fullMetrics.cardSize)
+		local nextSize = bottomSize(fullMetrics.nextSize)
+		local gap = bottomSize(fullMetrics.gap)
+		local buttonGap = bottomSize(fullMetrics.buttonGap)
+		local sideGap = math.max(1, math.floor(cardSize * SIDE_BUTTON_GAP_SCALE + 0.5))
+		local energyHeight = bottomSize(fullMetrics.energyHeight)
+		local pad = bottomSize(fullMetrics.pad)
+		local textSize = bottomSize(fullMetrics.textSize)
+		local upgradeSize = bottomSize(fullMetrics.upgradeSize)
+		local cardsWidth = cardSize * CARD_SLOT_COUNT + buttonGap * (CARD_SLOT_COUNT - 1)
+		local centerWidth = nextSize + buttonGap + cardsWidth
+		local innerHeight = cardSize + gap + energyHeight
+		local panelWidth = centerWidth + pad * 2
+		local panelHeight = innerHeight + pad * 2
+		local showUpgrade = fullMetrics.showUpgrade
+		local groupWidth = panelWidth + sideGap + upgradeSize
+		if showUpgrade then
+			groupWidth += sideGap + upgradeSize
+		end
+		local sideDrop = pad + energyHeight + gap
+		deckLayout.Padding = UDim.new(0, sideGap)
+		cardsRowLayout.Padding = UDim.new(0, buttonGap)
+		cardsLayout.Padding = UDim.new(0, buttonGap)
+		trayPadding.PaddingTop = UDim.new(0, pad)
+		trayPadding.PaddingBottom = UDim.new(0, pad)
+		trayPadding.PaddingLeft = UDim.new(0, pad)
+		trayPadding.PaddingRight = UDim.new(0, pad)
 
 		nextCard.Button.Size = UDim2.fromOffset(nextSize, nextSize)
 		setDesignStroke(nextCard.CostBadge, COST_STROKE_THICKNESS)
@@ -1097,52 +1308,60 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			setTextBounds(card.EmptyLabel, 10, 18)
 		end
 
-		local upgradeSize = math.max(1, math.floor(cardSize * ENERGY_UPGRADE_SIZE_SCALE + 0.5))
+		upgradeColumn.Visible = showUpgrade
+		upgradeColumn.Size = UDim2.fromOffset(upgradeSize, panelHeight)
 		upgradeButton.Size = UDim2.fromOffset(upgradeSize, upgradeSize)
-		upgradeButton.Position = UDim2.new(0, -cardGap, 1, 0)
+		upgradeButton.Position = UDim2.new(0.5, 0, 1, -sideDrop)
+		upgradeCaption.Size = UDim2.fromOffset(upgradeSize, energyHeight)
+		upgradeCaption.Position = UDim2.new(0.5, 0, 1, -pad)
+		upgradeCaption.TextSize = textSize
+		upgradeCaption.Visible = showUpgrade
 
-		local nextCaptionSize = if DesignViewport.isReferenceScale(layoutScale)
-			then NEXT_CAPTION_TEXT_MAX * NEXT_CAPTION_TEXT_SCALE
-			else math.max(1, math.floor(NEXT_CAPTION_TEXT_MAX * NEXT_CAPTION_TEXT_SCALE * layoutScale + 0.5))
-		nextCaption.TextSize = nextCaptionSize
+		nextCaption.TextSize = textSize
 		nextCaption.Position = UDim2.new(0.5, 0, 1, -nextSize)
+		nextCaption.Size = UDim2.fromOffset(nextSize + gap, energyHeight)
 
-		energyCurrentLabel.Position = UDim2.new(0, currentInset, 1, 0)
-		energyCurrentLabel.Size = UDim2.new(1, -currentInset * 2, 0.58, 0)
-		energyCurrentLabel.TextScaled = false
-		local energyNumberDesign = ENERGY_CURRENT_TEXT_SIZE * ENERGY_CURRENT_TEXT_SCALE
-		local energyNumberSize = if DesignViewport.isReferenceScale(layoutScale)
-			then energyNumberDesign
-			else math.max(1, math.floor(energyNumberDesign * layoutScale + 0.5))
-		energyCurrentLabel.TextSize = energyNumberSize
-
-		local overlay = energyRow:FindFirstChild("LabelOverlay")
-		local overlayPadding = if overlay ~= nil then overlay:FindFirstChildOfClass("UIPadding") else nil
-		if overlayPadding ~= nil then
-			overlayPadding.PaddingLeft = UDim.new(0, sx(ENERGY_OVERLAY_PAD_PX))
+		local gaugeX = nextSize + buttonGap
+		energyCaptionLabel.AnchorPoint = Vector2.zero
+		energyCaptionLabel.Position = UDim2.fromOffset(0, 0)
+		energyCaptionLabel.Size = UDim2.fromOffset(nextSize, energyHeight)
+		energyCaptionLabel.TextSize = textSize
+		energyCaptionLabel.TextXAlignment = Enum.TextXAlignment.Center
+		energyCurrentLabel.AnchorPoint = Vector2.zero
+		energyCurrentLabel.Position = UDim2.fromOffset(gaugeX, 0)
+		energyCurrentLabel.Size = UDim2.fromOffset(cardsWidth, energyHeight)
+		energyCurrentLabel.TextSize = textSize
+		energyCurrentLabel.TextXAlignment = Enum.TextXAlignment.Center
+		energyCurrentLabel.TextYAlignment = Enum.TextYAlignment.Center
+		local track = energyRow:FindFirstChild("Track")
+		if track ~= nil and track:IsA("GuiObject") then
+			track.Position = UDim2.fromOffset(gaugeX, 0)
+			track.Size = UDim2.fromOffset(cardsWidth, energyHeight)
 		end
-		energyMaxLabel.Position = UDim2.new(0, 0, 0.5, -sx(MAX_LABEL_UP_OFFSET_PX))
-		setTextBounds(
-			energyMaxLabel,
-			ENERGY_MAX_TEXT_MIN * ENERGY_MAX_TEXT_SCALE,
-			ENERGY_MAX_TEXT_MAX * ENERGY_MAX_TEXT_SCALE
-		)
-
 		local outline = energyRow:FindFirstChild("Outline")
-		if outline ~= nil then
+		if outline ~= nil and outline:IsA("GuiObject") then
+			outline.Position = UDim2.fromOffset(gaugeX, 0)
+			outline.Size = UDim2.fromOffset(cardsWidth, energyHeight)
 			setDesignStroke(outline, ENERGY_OUTLINE_THICKNESS)
 		end
 
-		energyValues.Size = UDim2.fromOffset(energyLabelWidth, deckRowHeight)
-		nextSpacer.Size = UDim2.fromOffset(spacerWidth, deckRowHeight)
-		cardsColumn.Size = UDim2.fromOffset(cardsWidth, deckRowHeight)
-		deckRow.Size = UDim2.fromOffset(deckWidth, deckRowHeight)
-		energyRow.Size = UDim2.fromOffset(energyWidth, energyHeight)
-		energySection.Size = UDim2.fromOffset(energyWidth, energyHeight)
-		tray.Size = UDim2.fromOffset(trayWidth, deckRowHeight + energyGap + energyHeight)
-		tray.Position = UDim2.new(0.5, -math.floor(leftPad * 0.5 + 0.5), 1, 0)
+		nextSpacer.Size = UDim2.fromOffset(nextSize, cardSize)
+		cardsColumn.Size = UDim2.fromOffset(cardsWidth, cardSize)
+		cardsRow.Size = UDim2.fromOffset(centerWidth, cardSize)
+		centerColumn.Size = UDim2.fromOffset(panelWidth, panelHeight)
+		energyRow.Size = UDim2.fromOffset(centerWidth, energyHeight)
+		energySection.Size = UDim2.fromOffset(centerWidth, energyHeight)
+		auraColumn.Size = UDim2.fromOffset(upgradeSize, panelHeight)
+		auraAnchor.Size = UDim2.fromOffset(upgradeSize, upgradeSize)
+		auraAnchor.AnchorPoint = Vector2.new(0.5, 1)
+		auraAnchor.Position = UDim2.new(0.5, 0, 1, -sideDrop)
+		deckRow.Size = UDim2.fromOffset(groupWidth, panelHeight)
+		tray.Size = UDim2.fromOffset(groupWidth, panelHeight)
+		local mid = math.floor((leftLimit + rightLimit) * 0.5 + 0.5)
+		tray.Position = UDim2.new(0, mid, 1, -SAFE_EDGE)
 
 		refreshSelection()
+		task.defer(placeAura)
 	end
 
 	local function layoutViewport()
@@ -1163,10 +1382,25 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			layoutViewport()
 		end
 	end)
+	local playerGui = screenGui.Parent
+	if playerGui ~= nil then
+		playerGui.ChildAdded:Connect(function(child)
+			if child.Name == "TouchGui" or child.Name == "HudGui" then
+				task.defer(layoutViewport)
+				task.delay(1, layoutViewport)
+			end
+		end)
+	end
+	local player = Players.LocalPlayer
+	if player ~= nil then
+		player.CharacterAdded:Connect(function()
+			task.defer(layoutViewport)
+		end)
+	end
+	task.delay(1, layoutViewport)
 	local selectedIndex: number? = nil
 	local cardActivated: ((number) -> ())? = nil
 	local cardPressed: ((number, InputObject) -> ())? = nil
-	local bottomUiVisible = true
 	local topRightUiVisible = true
 	local inputEnabled = true
 	local timerVisibleByMatch = false
@@ -1203,7 +1437,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			tween:Cancel()
 		end
 		table.clear(energyPulseTweens)
-		energySectionScale.Scale = 1
+		fillScale.Scale = 1
 	end
 
 	local function cancelScaleTweens(scaleObject: UIScale)
@@ -1290,6 +1524,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local function refreshBottomUiVisibility()
 		tray.Visible = bottomUiVisible
+		placeAura()
 	end
 
 	local function refreshInputEnabled()
@@ -1378,9 +1613,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local hud: BattleHud = {
 		ScreenGui = screenGui,
-		setCaptions = function(nextCaptionText: string, energyMaxText: string)
+		setCaptions = function(nextCaptionText: string, energyLabelText: string, upgradeCaptionText: string)
 			nextCaption.Text = nextCaptionText
-			energyMaxCaption = energyMaxText
+			energyCaptionLabel.Text = energyLabelText
+			upgradeCaption.Text = upgradeCaptionText
 		end,
 		setTimerVisible = function(isVisible: boolean)
 			timerVisibleByMatch = isVisible
@@ -1418,8 +1654,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			local clampedCurrent = math.clamp(current, 0, clampedMax)
 			displayedMaxEnergy = clampedMax
 			displayedOwnedEnergy = clampedCurrent
-			energyCurrentLabel.Text = tostring(math.floor(clampedCurrent + 0.001))
-			energyMaxLabel.Text = `{energyMaxCaption}: {clampedMax}`
+			energyCurrentLabel.Text = string.format("%d / %d", math.floor(clampedCurrent + 0.001), clampedMax)
 			refreshEnergyFill()
 		end,
 		setCard = function(index: number, card: CardView?)
@@ -1464,7 +1699,9 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 				UnitTemplateUtil.setCardCost(upgradeCard, cost)
 				UnitTemplateUtil.applyAffordable(upgradeCard, affordable)
 			end
+			upgradeCaption.TextTransparency = if affordable then 0 else 0.35
 			refreshInputEnabled()
+			layoutTray()
 		end,
 		hideEnergyUpgrade = function()
 			upgradeDismissToken += 1
@@ -1475,6 +1712,8 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			upgradeAffordable = false
 			upgradeButton.Active = false
 			upgradeButton.Visible = false
+			upgradeCaption.Visible = false
+			layoutTray()
 		end,
 		dismissEnergyUpgrade = function()
 			upgradeAvailable = false
@@ -1496,7 +1735,9 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 				end
 
 				upgradeButton.Visible = false
+				upgradeCaption.Visible = false
 				upgradeScale.Scale = 1
+				layoutTray()
 			end)
 			shrink:Play()
 		end,
@@ -1533,11 +1774,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 				down:Play()
 			end
 
-			pulseGauge(energyValueScale)
-			pulseGauge(energySectionScale)
+			pulseGauge(fillScale)
 		end,
 		pulseEnergyLabel = function()
-			pulseScale(energyValueScale, energyLabelPulseScale)
+			pulseScale(fillScale, energyLabelPulseScale)
 		end,
 		pulseSummonCard = function(index: number)
 			local cardScale: UIScale? = cardScales[index]

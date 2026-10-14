@@ -895,9 +895,18 @@ function UIController.init()
 	syncDeckFromAttributes(player)
 	bindDeckAttributes(player)
 
+	local function localizedCaption(key: string, fallback: string): string
+		local text = Localization.getTextAsync(key, player)
+		if text == "" or text == key or string.find(text, "{", 1, true) ~= nil then
+			return fallback
+		end
+		return text
+	end
+
 	created.setCaptions(
-		Localization.getTextAsync(LocalizationKeys.UI.HUD.Next, player),
-		Localization.getTextAsync(LocalizationKeys.UI.HUD.EnergyMax, player)
+		localizedCaption(LocalizationKeys.UI.HUD.Next, "Next"),
+		localizedCaption(LocalizationKeys.UI.HUD.Energy, "Energy"),
+		localizedCaption(LocalizationKeys.UI.HUD.Upgrade, "Upgrade")
 	)
 
 	created.onCardPressed(function(index: number, input: InputObject)

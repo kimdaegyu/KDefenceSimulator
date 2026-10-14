@@ -174,6 +174,7 @@ local LocalizationKeys = {
 			},
 			HUD = {
 				Area = "UI.HUD.Area",
+				Energy = "UI.HUD.Energy",
 				EnergyMax = "UI.HUD.EnergyMax",
 				FastWalk = "UI.HUD.FastWalk",
 				Go = "UI.HUD.Go",
@@ -182,6 +183,7 @@ local LocalizationKeys = {
 				Ready = "UI.HUD.Ready",
 				RemainingTime = "UI.HUD.RemainingTime",
 				TowerTier = "UI.HUD.TowerTier",
+				Upgrade = "UI.HUD.Upgrade",
 				Wave = "UI.HUD.Wave",
 			},
 			LeftMenu = {

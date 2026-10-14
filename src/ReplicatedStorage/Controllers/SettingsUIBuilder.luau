@@ -9,6 +9,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
+local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
+local UIIconIds = require(Shared:WaitForChild("Util"):WaitForChild("UIIconIds"))
 
 export type SliderRefs = {
 	Key: string,
@@ -405,21 +407,27 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 	confirmAccept.ZIndex = 10
 	corner(confirmAccept, 10)
 
-	local gear = button(safeRoot, "OptionsButton", UDim2.new(1, -64, 0, 55), UDim2.fromOffset(52, 52), COLOR.Panel)
-	gear.AnchorPoint = Vector2.new(0.5, 0.5)
+	local gear = button(safeRoot, "OptionsButton", UDim2.fromOffset(0, 0), UDim2.fromOffset(48, 48), Color3.fromRGB(48, 38, 63))
+	gear.AnchorPoint = Vector2.new(1, 0)
+	gear.AutoButtonColor = true
 	gear.Font = Enum.Font.GothamBold
-	gear.TextSize = 24
-	gear.TextColor3 = COLOR.Active
-	gear.Text = "⚙"
+	gear.Text = ""
 	gear.ZIndex = 10
-	local gearCorner = Instance.new("UICorner")
-	gearCorner.CornerRadius = UDim.new(1, 0)
-	gearCorner.Parent = gear
+	corner(gear, 14)
 	local gearStroke = Instance.new("UIStroke")
-	gearStroke.Color = COLOR.Active
-	gearStroke.Transparency = 0.35
-	gearStroke.Thickness = 1
+	gearStroke.Color = Color3.fromRGB(118, 91, 159)
+	gearStroke.Thickness = 1.5
 	gearStroke.Parent = gear
+	local icon = Instance.new("ImageLabel")
+	icon.Name = "Icon"
+	icon.BackgroundTransparency = 1
+	icon.AnchorPoint = Vector2.new(0.5, 0.5)
+	icon.Position = UDim2.fromScale(0.5, 0.5)
+	icon.Size = UDim2.fromScale(0.58, 0.58)
+	icon.ScaleType = Enum.ScaleType.Fit
+	icon.ZIndex = 11
+	icon.Parent = gear
+	ItemIconUtil.apply(icon, UIIconIds.Settings)
 	local aspect = Instance.new("UIAspectRatioConstraint")
 	aspect.AspectRatio = 1
 	aspect.Parent = gear
