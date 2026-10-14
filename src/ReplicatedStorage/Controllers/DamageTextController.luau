@@ -18,6 +18,7 @@ local DamageTextController = {}
 local MAX_ACTIVE = 24
 local LIFETIME = 0.8
 local RISE = 2.4
+local DAMAGE_TEXT_SIZE = 18 * 0.7
 
 type Floater = {
 	Part: BasePart,
@@ -68,7 +69,7 @@ local function ensureFloater(): Floater?
 	textLabel.BackgroundTransparency = 1
 	textLabel.Size = UDim2.fromScale(1, 1)
 	textLabel.Font = Enum.Font.GothamBold
-	textLabel.TextSize = 18
+	textLabel.TextSize = DAMAGE_TEXT_SIZE
 	textLabel.TextScaled = false
 	textLabel.TextColor3 = ColorConstants.Options.DamageNumber
 	textLabel.TextStrokeTransparency = 0.2

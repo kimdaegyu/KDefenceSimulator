@@ -128,11 +128,22 @@ UI.OrbDetail.OwnedLabel,Owned Orbs,Inventory orbs including purchases and reward
 UI.OrbDetail.OwnedValue,{amount},Formatted inventory orb balance,24,{amount}
 UI.OrbDetail.Title,Orb Details,Popup title,,오브 상세
 UI.Placement.Cancel,Press Esc to cancel,Placement hint,,Esc 키로 취소
-UI.Result.Confirm,OK,Match result confirm button,,확인
-UI.Result.Defeated,Defeated,Match defeat title,,Defeated
-UI.Result.PlayAgain,Play Again,Match result play again button,,다시 플레이
-UI.Result.PlayNext,Play Next,Match result play next button,,다음 플레이
-UI.Result.StageClear,Stage Clear,Match victory title,,Stage Clear
+UI.Result.AreaReward,Area Reward,Stage result area reward caption,,지역 보상
+UI.Result.ClearGold,Clear Gold,Stage result clear gold caption,,클리어 골드
+UI.Result.ClearReward,Clear Reward,Stage result stage-clear reward caption,,클리어 보상
+UI.Result.Confirm,Lobby,Match result return to lobby button,,로비로
+UI.Result.DailyReward,Daily Reward,Stage result daily reward caption,,일일 보상
+UI.Result.Defeated,Defeated,Match defeat title,,패배
+UI.Result.ModeEvent,Event Mode,Area type event,,이벤트 모드
+UI.Result.ModeNight,Night Mode,Area type night,,나이트 모드
+UI.Result.ModeNormal,Normal Mode,Area type normal,,일반 모드
+UI.Result.PlayAgain,Retry,Match result retry button,,다시 도전
+UI.Result.PlayNext,Next Stage,Match result next stage button,,다음 스테이지
+UI.Result.Reward,Reward,Stage result other reward caption,,보상
+UI.Result.Rewards,Rewards,Stage result reward section title,,획득 보상
+UI.Result.StageClear,Stage Clear,Match victory title,,스테이지 클리어
+UI.Result.StarReward,Star Reward,Stage result cumulative star reward caption,,별 보상
+UI.Result.Stars,Stars,Stage result earned star label,,획득 별
 Unit1.Name,Unit.MainTower.Name,,,Unit.MainTower.Name
 Unit101.Name,Fighter,Tower display name,,파이터
 Unit102.Name,Sniper Tower,Tower display name,,저격 타워

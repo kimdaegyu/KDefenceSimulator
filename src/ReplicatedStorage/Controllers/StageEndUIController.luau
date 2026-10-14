@@ -4,19 +4,25 @@
 	역할: StarterGui StageEndGui 를 매치 결과에 맞게 구성하고 표시합니다.
 ]]
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
+local Data = Shared:WaitForChild("Data")
 
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Constants = require(Shared:WaitForChild("Constants"))
+local Enums = require(Shared:WaitForChild("Enums"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local AreaReward = require(Shared:WaitForChild("AreaReward"))
+local AreaData = require(Data:WaitForChild("AreaData"))
+local AreaDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("AreaDisplayTextUtil"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
@@ -40,26 +46,42 @@ local TELEPORT_REQUEST_REMOTE_NAME = "RequestTeleport"
 local LOBBY_TELEPORT_REMOTE_FOLDER_NAME = "LobbyTeleportRemotes"
 local LOBBY_TELEPORT_REQUEST_REMOTE_NAME = "RequestReturnToLobby"
 
-local VICTORY_TITLE_COLOR = ColorConstants.HealthBar.FillBlue
 local DEFEAT_TITLE_COLOR = ColorConstants.HealthBar.FillRed
+local COLOR_PURPLE = Color3.fromRGB(118, 91, 159)
+local COLOR_MINT = Color3.fromRGB(98, 234, 212)
+local COLOR_INK = Color3.fromRGB(33, 28, 48)
+local COLOR_RAISED = Color3.fromRGB(48, 38, 63)
+local COLOR_TEXT = Color3.fromRGB(245, 247, 251)
+local PANEL_DESIGN_WIDTH = 460
+local RESULT_DISPLAY_ORDER = 30
+local REWARD_CELL_WIDTH = 92
+local REWARD_CELL_HEIGHT = 105
+local REWARD_CELL_PADDING = 8
+local REWARD_COLUMNS = 4
+local REWARD_SCROLL_HEIGHT = REWARD_CELL_HEIGHT + 4
 
 type StageEndUIRefs = {
 	ScreenGui: ScreenGui,
+	MainPanel: Frame,
 	TitleLabel: TextLabel,
+	InfoLabel: TextLabel,
 	ClearRewardFrame: Frame,
+	RewardScroll: ScrollingFrame,
 	RewardFrame: Frame,
 	ButtonFrame: Frame,
 	ButtonTemplate: TextButton,
 	StarFrame: Frame?,
 	StarIcons: { ImageLabel },
-	DefaultClearRewardBackgroundTransparency: number,
-	DefaultClearRewardStrokeTransparency: number?,
+	PanelScale: UIScale,
 }
 
 local StageEndUIController = {}
 
 local uiRefs: StageEndUIRefs? = nil
 local isInitialized = false
+local shownVictory: boolean? = nil
+local rewardRefreshBound = false
+local layoutBound = false
 local buttonConnections: { RBXScriptConnection } = {}
 local rewardCells: { Frame } = {}
 local isTeleportingToGame = false
@@ -140,6 +162,69 @@ local function parseEarnedStarsAttribute(value: unknown): { [number]: boolean }
 	return earned
 end
 
+local function modeLocalizationKey(areaType: string): string?
+	if areaType == Enums.AreaType.Normal then
+		return LocalizationKeys.UI.Result.ModeNormal
+	end
+	if areaType == Enums.AreaType.Night then
+		return LocalizationKeys.UI.Result.ModeNight
+	end
+	if areaType == Enums.AreaType.Event then
+		return LocalizationKeys.UI.Result.ModeEvent
+	end
+	return nil
+end
+
+local function applyCorner(parent: Instance, radius: number)
+	local corner = parent:FindFirstChildOfClass("UICorner")
+	if corner == nil then
+		corner = Instance.new("UICorner")
+		corner.Parent = parent
+	end
+	corner.CornerRadius = UDim.new(0, radius)
+end
+
+local function applyStroke(parent: Instance, color: Color3, thickness: number)
+	local stroke = parent:FindFirstChildOfClass("UIStroke")
+	if stroke == nil then
+		stroke = Instance.new("UIStroke")
+		stroke.Parent = parent
+	end
+	stroke.Color = color
+	stroke.Thickness = thickness
+	stroke.Transparency = 0
+end
+
+local function styleText(label: TextLabel, textSize: number, color: Color3)
+	label.AutoLocalize = false
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextColor3 = color
+	label.TextScaled = false
+	label.TextSize = textSize
+	label.TextWrapped = true
+	label.TextXAlignment = Enum.TextXAlignment.Center
+	label.TextYAlignment = Enum.TextYAlignment.Center
+end
+
+local function ensureTextLabel(parent: Instance, name: string, layoutOrder: number): TextLabel
+	local existing = parent:FindFirstChild(name)
+	if existing ~= nil and existing:IsA("TextLabel") then
+		existing.LayoutOrder = layoutOrder
+		return existing
+	end
+	if existing ~= nil then
+		existing:Destroy()
+	end
+
+	local label = Instance.new("TextLabel")
+	label.Name = name
+	label.LayoutOrder = layoutOrder
+	label.Size = UDim2.new(1, 0, 0, 28)
+	label.Parent = parent
+	return label
+end
+
 local function resolveRewardTemplate(template: Frame): boolean
 	local count = template:FindFirstChild("Count")
 	local icon = template:FindFirstChild("Icon")
@@ -196,13 +281,11 @@ local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 		return nil
 	end
 
-	local rewardFrame = asFrame(clearRewardFrame:FindFirstChild("RewardFrame"), "ClearRewardFrame.RewardFrame")
+	local rewardFrame = asFrame(clearRewardFrame:FindFirstChild("RewardFrame", true), "ClearRewardFrame.RewardFrame")
 	local buttonTemplate = asTextButton(buttonFrame:FindFirstChild("ButtonTemplate"), "ButtonTemplate")
 	if rewardFrame == nil or buttonTemplate == nil then
 		return nil
 	end
-
-	local clearRewardStroke = clearRewardFrame:FindFirstChildOfClass("UIStroke")
 
 	local starFrame = asFrame(mainPanel:FindFirstChild("StarFrame"), "StarFrame")
 	local starIcons: { ImageLabel } = {}
@@ -215,17 +298,268 @@ local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 		end
 	end
 
+	root.DisplayOrder = RESULT_DISPLAY_ORDER
+	root.ResetOnSpawn = false
+	root.IgnoreGuiInset = true
+	root.ScreenInsets = Enum.ScreenInsets.None
+	root.ClipToDeviceSafeArea = false
+
+	local letterbox = root:FindFirstChild("LetterboxBackdrop")
+	if letterbox ~= nil and letterbox:IsA("GuiObject") then
+		letterbox.Active = true
+		letterbox.AnchorPoint = Vector2.zero
+		letterbox.Position = UDim2.fromScale(0, 0)
+		letterbox.Size = UDim2.fromScale(1, 1)
+		letterbox.BackgroundColor3 = Color3.new(0, 0, 0)
+		letterbox.BackgroundTransparency = 0.45
+		letterbox.BorderSizePixel = 0
+		letterbox.ZIndex = 1
+	end
+
+	mainPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+	mainPanel.Position = UDim2.fromScale(0.5, 0.5)
+	mainPanel.AutomaticSize = Enum.AutomaticSize.Y
+	mainPanel.Size = UDim2.fromOffset(PANEL_DESIGN_WIDTH, 0)
+	mainPanel.BackgroundColor3 = COLOR_INK
+	mainPanel.BackgroundTransparency = 0
+	mainPanel.BorderSizePixel = 0
+	mainPanel.Active = true
+	mainPanel.ClipsDescendants = true
+	mainPanel.ZIndex = 2
+	applyCorner(mainPanel, 18)
+	applyStroke(mainPanel, COLOR_PURPLE, 1.5)
+
+	local panelPadding = mainPanel:FindFirstChild("ResultPadding")
+	if panelPadding == nil then
+		panelPadding = Instance.new("UIPadding")
+		panelPadding.Name = "ResultPadding"
+		panelPadding.Parent = mainPanel
+	end
+	if panelPadding:IsA("UIPadding") then
+		panelPadding.PaddingTop = UDim.new(0, 16)
+		panelPadding.PaddingBottom = UDim.new(0, 16)
+		panelPadding.PaddingLeft = UDim.new(0, 16)
+		panelPadding.PaddingRight = UDim.new(0, 16)
+	end
+
+	local panelLayout = mainPanel:FindFirstChild("ResultLayout")
+	if panelLayout == nil then
+		panelLayout = Instance.new("UIListLayout")
+		panelLayout.Name = "ResultLayout"
+		panelLayout.Parent = mainPanel
+	end
+	if panelLayout:IsA("UIListLayout") then
+		panelLayout.FillDirection = Enum.FillDirection.Vertical
+		panelLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		panelLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+		panelLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		panelLayout.Padding = UDim.new(0, 10)
+	end
+
+	local existingScale = mainPanel:FindFirstChild("ResultScale")
+	local panelScale: UIScale
+	if existingScale ~= nil and existingScale:IsA("UIScale") then
+		panelScale = existingScale
+	else
+		if existingScale ~= nil then
+			existingScale:Destroy()
+		end
+		panelScale = Instance.new("UIScale")
+		panelScale.Name = "ResultScale"
+		panelScale.Parent = mainPanel
+	end
+
+	titleLabel.LayoutOrder = 1
+	titleLabel.AnchorPoint = Vector2.zero
+	titleLabel.Size = UDim2.new(1, 0, 0, 52)
+	titleLabel.BackgroundColor3 = COLOR_PURPLE
+	titleLabel.BackgroundTransparency = 0
+	titleLabel.TextColor3 = COLOR_TEXT
+	titleLabel.Font = Enum.Font.GothamBlack
+	titleLabel.TextScaled = false
+	titleLabel.TextSize = 28
+	titleLabel.TextWrapped = true
+	titleLabel.AutoLocalize = false
+	applyCorner(titleLabel, 14)
+
+	local infoLabel = ensureTextLabel(mainPanel, "InfoLabel", 2)
+	styleText(infoLabel, 15, COLOR_TEXT)
+	infoLabel.TextScaled = true
+	local infoTextSize = infoLabel:FindFirstChild("ResultTextSize")
+	if infoTextSize == nil then
+		infoTextSize = Instance.new("UITextSizeConstraint")
+		infoTextSize.Name = "ResultTextSize"
+		infoTextSize.Parent = infoLabel
+	end
+	if infoTextSize:IsA("UITextSizeConstraint") then
+		infoTextSize.MaxTextSize = 15
+		infoTextSize.MinTextSize = 11
+	end
+	infoLabel.Size = UDim2.new(1, 0, 0, 28)
+	infoLabel.BackgroundColor3 = COLOR_RAISED
+	infoLabel.BackgroundTransparency = 0.15
+	applyCorner(infoLabel, 12)
+
+	if starFrame ~= nil then
+		starFrame.LayoutOrder = 3
+		starFrame.AnchorPoint = Vector2.zero
+		starFrame.BackgroundTransparency = 1
+		starFrame.Size = UDim2.new(1, 0, 0, 56)
+		local starLayout = starFrame:FindFirstChildOfClass("UIGridLayout")
+		if starLayout == nil then
+			starLayout = Instance.new("UIGridLayout")
+			starLayout.Parent = starFrame
+		end
+		starLayout.FillDirection = Enum.FillDirection.Horizontal
+		starLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		starLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+		starLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		starLayout.CellSize = UDim2.fromOffset(48, 48)
+		starLayout.CellPadding = UDim2.fromOffset(8, 0)
+		starLayout.FillDirectionMaxCells = 5
+	end
+
+	local existingStarCount = mainPanel:FindFirstChild("StarCountLabel")
+	if existingStarCount ~= nil then
+		existingStarCount:Destroy()
+	end
+
+	clearRewardFrame.LayoutOrder = 5
+	clearRewardFrame.AnchorPoint = Vector2.zero
+	clearRewardFrame.AutomaticSize = Enum.AutomaticSize.Y
+	clearRewardFrame.Size = UDim2.new(1, 0, 0, 0)
+	clearRewardFrame.BackgroundColor3 = COLOR_RAISED
+	clearRewardFrame.BackgroundTransparency = 0.2
+	clearRewardFrame.BorderSizePixel = 0
+	applyCorner(clearRewardFrame, 14)
+	local rewardPadding = clearRewardFrame:FindFirstChild("ResultPadding")
+	if rewardPadding == nil then
+		rewardPadding = Instance.new("UIPadding")
+		rewardPadding.Name = "ResultPadding"
+		rewardPadding.Parent = clearRewardFrame
+	end
+	if rewardPadding:IsA("UIPadding") then
+		rewardPadding.PaddingTop = UDim.new(0, 10)
+		rewardPadding.PaddingBottom = UDim.new(0, 10)
+		rewardPadding.PaddingLeft = UDim.new(0, 10)
+		rewardPadding.PaddingRight = UDim.new(0, 10)
+	end
+	local rewardLayout = clearRewardFrame:FindFirstChild("ResultLayout")
+	if rewardLayout == nil then
+		rewardLayout = Instance.new("UIListLayout")
+		rewardLayout.Name = "ResultLayout"
+		rewardLayout.Parent = clearRewardFrame
+	end
+	if rewardLayout:IsA("UIListLayout") then
+		rewardLayout.FillDirection = Enum.FillDirection.Vertical
+		rewardLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		rewardLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		rewardLayout.Padding = UDim.new(0, 8)
+	end
+
+	local existingHeading = clearRewardFrame:FindFirstChild("RewardHeading")
+	if existingHeading ~= nil then
+		existingHeading:Destroy()
+	end
+
+	local existingScroll = clearRewardFrame:FindFirstChild("RewardScroll")
+	local rewardScroll: ScrollingFrame
+	if existingScroll ~= nil and existingScroll:IsA("ScrollingFrame") then
+		rewardScroll = existingScroll
+	else
+		if existingScroll ~= nil then
+			existingScroll:Destroy()
+		end
+		rewardScroll = Instance.new("ScrollingFrame")
+		rewardScroll.Name = "RewardScroll"
+		rewardScroll.Parent = clearRewardFrame
+	end
+	rewardScroll.LayoutOrder = 2
+	rewardScroll.BackgroundTransparency = 1
+	rewardScroll.BorderSizePixel = 0
+	rewardScroll.Size = UDim2.new(1, 0, 0, REWARD_SCROLL_HEIGHT)
+	rewardScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	rewardScroll.CanvasSize = UDim2.fromOffset(0, 0)
+	rewardScroll.ScrollBarThickness = 4
+	rewardScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+	rewardScroll.ElasticBehavior = Enum.ElasticBehavior.Never
+	if rewardFrame.Parent ~= rewardScroll then
+		rewardFrame.Parent = rewardScroll
+	end
+	rewardFrame.BackgroundTransparency = 1
+	rewardFrame.Size = UDim2.new(1, 0, 0, 0)
+	rewardFrame.AutomaticSize = Enum.AutomaticSize.Y
+	rewardFrame.AnchorPoint = Vector2.zero
+	rewardFrame.Position = UDim2.fromOffset(0, 0)
+	local rewardAspect = rewardFrame:FindFirstChildOfClass("UIAspectRatioConstraint")
+	if rewardAspect ~= nil then
+		rewardAspect:Destroy()
+	end
+	local rewardGrid = rewardFrame:FindFirstChildOfClass("UIGridLayout")
+	if rewardGrid == nil then
+		rewardGrid = Instance.new("UIGridLayout")
+		rewardGrid.Parent = rewardFrame
+	end
+	rewardGrid.FillDirection = Enum.FillDirection.Horizontal
+	rewardGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	rewardGrid.SortOrder = Enum.SortOrder.LayoutOrder
+	rewardGrid.CellSize = UDim2.fromOffset(REWARD_CELL_WIDTH, REWARD_CELL_HEIGHT)
+	rewardGrid.CellPadding = UDim2.fromOffset(REWARD_CELL_PADDING, REWARD_CELL_PADDING)
+	rewardGrid.FillDirectionMaxCells = REWARD_COLUMNS
+	if rewardGrid:GetAttribute("ResultSizeBound") ~= true then
+		rewardGrid:SetAttribute("ResultSizeBound", true)
+		rewardGrid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+			rewardFrame.Size = UDim2.new(1, 0, 0, rewardGrid.AbsoluteContentSize.Y)
+		end)
+	end
+	rewardFrame.Size = UDim2.new(1, 0, 0, rewardGrid.AbsoluteContentSize.Y)
+
+	buttonFrame.LayoutOrder = 6
+	buttonFrame.AnchorPoint = Vector2.zero
+	buttonFrame.BackgroundTransparency = 1
+	buttonFrame.Size = UDim2.new(1, 0, 0, 48)
+	local buttonGrid = buttonFrame:FindFirstChildOfClass("UIGridLayout")
+	if buttonGrid ~= nil then
+		buttonGrid:Destroy()
+	end
+	local existingButtonLayout = buttonFrame:FindFirstChild("ResultButtonLayout")
+	local buttonLayout: UIListLayout
+	if existingButtonLayout ~= nil and existingButtonLayout:IsA("UIListLayout") then
+		buttonLayout = existingButtonLayout
+	else
+		if existingButtonLayout ~= nil then
+			existingButtonLayout:Destroy()
+		end
+		buttonLayout = Instance.new("UIListLayout")
+		buttonLayout.Name = "ResultButtonLayout"
+		buttonLayout.Parent = buttonFrame
+	end
+	buttonLayout.FillDirection = Enum.FillDirection.Horizontal
+	buttonLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	buttonLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	buttonLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	buttonLayout.Padding = UDim.new(0, 8)
+
+	buttonTemplate.Visible = false
+	buttonTemplate.AutoLocalize = false
+	buttonTemplate.Font = Enum.Font.GothamBold
+	buttonTemplate.TextSize = 18
+	buttonTemplate.TextScaled = false
+	applyCorner(buttonTemplate, 12)
+
 	return {
 		ScreenGui = root,
+		MainPanel = mainPanel,
 		TitleLabel = titleLabel,
+		InfoLabel = infoLabel,
 		ClearRewardFrame = clearRewardFrame,
+		RewardScroll = rewardScroll,
 		RewardFrame = rewardFrame,
 		ButtonFrame = buttonFrame,
 		ButtonTemplate = buttonTemplate,
 		StarFrame = starFrame,
 		StarIcons = starIcons,
-		DefaultClearRewardBackgroundTransparency = clearRewardFrame.BackgroundTransparency,
-		DefaultClearRewardStrokeTransparency = if clearRewardStroke ~= nil then clearRewardStroke.Transparency else nil,
+		PanelScale = panelScale,
 	}
 end
 
@@ -243,6 +577,88 @@ local function waitForStageEndUI(): StageEndUIRefs?
 	end
 
 	return resolveStageEndUI(screenGui)
+end
+
+local function readSafeRect(viewport: Vector2): (Vector2, Vector2)
+	local player = Players.LocalPlayer
+	local playerGui = if player ~= nil then player:FindFirstChild("PlayerGui") else nil
+	if playerGui ~= nil then
+		local probe = playerGui:FindFirstChild("StageEndSafeProbe")
+		if probe == nil or not probe:IsA("ScreenGui") then
+			local created = Instance.new("ScreenGui")
+			created.Name = "StageEndSafeProbe"
+			created.ResetOnSpawn = false
+			created.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+			created.ClipToDeviceSafeArea = true
+			created.DisplayOrder = 0
+			created.Enabled = true
+			created.Parent = playerGui
+			probe = created
+		end
+		if probe:IsA("ScreenGui") and probe.AbsoluteSize.X > 0 and probe.AbsoluteSize.Y > 0 then
+			return probe.AbsolutePosition, probe.AbsoluteSize
+		end
+	end
+
+	local inset = GuiService:GetGuiInset()
+	return inset, Vector2.new(math.max(0, viewport.X - inset.X), math.max(0, viewport.Y - inset.Y))
+end
+
+local function layoutResult(refs: StageEndUIRefs)
+	local gui = refs.ScreenGui
+	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.None
+	gui.ClipToDeviceSafeArea = false
+
+	local viewport = Vector2.new(1280, 720)
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil and camera.ViewportSize.X > 0 and camera.ViewportSize.Y > 0 then
+		viewport = camera.ViewportSize
+	end
+
+	local letterbox = gui:FindFirstChild("LetterboxBackdrop")
+	if letterbox ~= nil and letterbox:IsA("GuiObject") then
+		letterbox.AnchorPoint = Vector2.zero
+		letterbox.Position = UDim2.fromScale(0, 0)
+		letterbox.Size = UDim2.fromScale(1, 1)
+	end
+
+	local safePosition, safeSize = readSafeRect(viewport)
+	if safeSize.X <= 0 or safeSize.Y <= 0 then
+		safePosition = Vector2.zero
+		safeSize = viewport
+	end
+	local origin = gui.AbsolutePosition
+	refs.MainPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+	refs.MainPanel.Position = UDim2.fromOffset(
+		safePosition.X - origin.X + safeSize.X * 0.5,
+		safePosition.Y - origin.Y + safeSize.Y * 0.5
+	)
+	local chromeHeight = if shownVictory == false then 180 else 286
+	local widthScale = safeSize.X / (PANEL_DESIGN_WIDTH + 24)
+	local heightScale = safeSize.Y / (chromeHeight + REWARD_SCROLL_HEIGHT + 24)
+	local scale = math.clamp(math.min(widthScale, heightScale), 0.62, 1.15)
+	refs.PanelScale.Scale = scale
+	if shownVictory ~= false then
+		refs.RewardScroll.Size = UDim2.new(1, 0, 0, REWARD_SCROLL_HEIGHT)
+	end
+
+	local buttons = {}
+	for _, child in refs.ButtonFrame:GetChildren() do
+		if child:IsA("TextButton") and child.Visible and string.sub(child.Name, 1, 7) == "Result_" then
+			table.insert(buttons, child)
+		end
+	end
+	local buttonCount = #buttons
+	if buttonCount > 0 then
+		local totalGap = 8 * (buttonCount - 1)
+		local baseGap = math.floor(totalGap / buttonCount)
+		local remainder = totalGap - (baseGap * buttonCount)
+		for index, button in buttons do
+			local subtract = baseGap + (if index <= remainder then 1 else 0)
+			button.Size = UDim2.new(1 / buttonCount, -subtract, 1, 0)
+		end
+	end
 end
 
 local function getMatchState(): Folder?
@@ -272,6 +688,30 @@ local function readMatchAreaStage(): (number?, number?)
 	return areaId, stage
 end
 
+local function applyInfoLabel(player: Player)
+	local refs = uiRefs
+	if refs == nil then
+		return
+	end
+
+	local areaId, stage = readMatchAreaStage()
+	if areaId == nil or stage == nil then
+		refs.InfoLabel.Text = ""
+		return
+	end
+
+	local parts = { AreaDisplayTextUtil.getLocalizedAreaName(areaId, player) }
+	local area = AreaData.getArea(areaId)
+	if area ~= nil then
+		local modeKey = modeLocalizationKey(area.AreaType)
+		if modeKey ~= nil then
+			table.insert(parts, Localization.getTextAsync(modeKey, player))
+		end
+	end
+	table.insert(parts, AreaDisplayTextUtil.getStageDisplayName(stage, player))
+	refs.InfoLabel.Text = table.concat(parts, " · ")
+end
+
 local function clearRewardDisplay()
 	for _, cell in rewardCells do
 		cell:Destroy()
@@ -279,55 +719,80 @@ local function clearRewardDisplay()
 	table.clear(rewardCells)
 end
 
-local function populateGoldReward(amount: number, layoutOrder: number)
+local function mountRewardCell(
+	name: string,
+	layoutOrder: number,
+	caption: string,
+	fill: (ImageLabel, TextLabel, UIStroke?) -> ()
+)
 	local refs = uiRefs
 	local template = rewardTemplate
 	if refs == nil or template == nil then
 		return
 	end
 
-	local frame = template:Clone()
-	frame.Name = "StageClearReward_Gold"
-	frame.Visible = true
-	frame.LayoutOrder = layoutOrder
-	frame.Parent = refs.RewardFrame
+	local cell = Instance.new("Frame")
+	cell.Name = name
+	cell.BackgroundColor3 = COLOR_INK
+	cell.BackgroundTransparency = 0.1
+	cell.BorderSizePixel = 0
+	cell.LayoutOrder = layoutOrder
+	cell.Parent = refs.RewardFrame
+	applyCorner(cell, 12)
 
-	local count = frame:FindFirstChild("Count")
-	local icon = frame:FindFirstChild("Icon")
+	local captionLabel = Instance.new("TextLabel")
+	captionLabel.Name = "Caption"
+	captionLabel.BackgroundTransparency = 1
+	captionLabel.AnchorPoint = Vector2.new(0.5, 0)
+	captionLabel.Position = UDim2.new(0.5, 0, 0, 6)
+	captionLabel.Size = UDim2.new(1, -8, 0, 22)
+	captionLabel.Font = Enum.Font.GothamBold
+	captionLabel.Text = caption
+	captionLabel.TextColor3 = COLOR_TEXT
+	captionLabel.TextScaled = true
+	captionLabel.TextSize = 13
+	captionLabel.TextWrapped = true
+	local captionSize = Instance.new("UITextSizeConstraint")
+	captionSize.MaxTextSize = 13
+	captionSize.MinTextSize = 9
+	captionSize.Parent = captionLabel
+	captionLabel.TextXAlignment = Enum.TextXAlignment.Center
+	captionLabel.AutoLocalize = false
+	captionLabel.ZIndex = 2
+	captionLabel.Parent = cell
+
+	local slot = template:Clone()
+	slot.Name = "Slot"
+	slot.Visible = true
+	slot.AnchorPoint = Vector2.new(0.5, 1)
+	slot.Position = UDim2.new(0.5, 0, 1, -8)
+	slot.Size = UDim2.new(1, -16, 1, -36)
+	slot.Parent = cell
+
+	local count = slot:FindFirstChild("Count")
+	local icon = slot:FindFirstChild("Icon")
 	if count == nil or not count:IsA("TextLabel") or icon == nil or not icon:IsA("ImageLabel") then
-		frame:Destroy()
+		cell:Destroy()
 		return
 	end
 
-	count.Visible = true
-	count.Text = `x{amount}`
-	applyItemIcon(icon, Constants.ItemId.Gold, "StageClearGold")
-	table.insert(rewardCells, frame)
+	local stroke = slot:FindFirstChildOfClass("UIStroke")
+	fill(icon, count, stroke)
+	table.insert(rewardCells, cell)
 end
 
-local function populateClearReward(rewardId: number, layoutOrder: number)
-	local refs = uiRefs
-	local template = rewardTemplate
-	if refs == nil or template == nil then
-		return
-	end
+local function populateGoldReward(amount: number, layoutOrder: number, caption: string)
+	mountRewardCell(`StageClearReward_Gold_{layoutOrder}`, layoutOrder, caption, function(icon, count, _stroke: UIStroke?)
+		count.Visible = true
+		count.Text = `x{amount}`
+		applyItemIcon(icon, Constants.ItemId.Gold, "StageClearGold")
+	end)
+end
 
-	local frame = template:Clone()
-	frame.Name = `StageClearReward_{rewardId}`
-	frame.Visible = true
-	frame.LayoutOrder = layoutOrder
-	frame.Parent = refs.RewardFrame
-
-	local count = frame:FindFirstChild("Count")
-	local icon = frame:FindFirstChild("Icon")
-	if count == nil or not count:IsA("TextLabel") or icon == nil or not icon:IsA("ImageLabel") then
-		frame:Destroy()
-		return
-	end
-
-	local stroke = frame:FindFirstChildOfClass("UIStroke")
-	DailyReward.applySlot(icon, count, rewardId, false, stroke, if stroke ~= nil then stroke.Color else nil)
-	table.insert(rewardCells, frame)
+local function populateClearReward(rewardId: number, layoutOrder: number, caption: string)
+	mountRewardCell(`StageClearReward_{rewardId}_{layoutOrder}`, layoutOrder, caption, function(icon, count, stroke)
+		DailyReward.applySlot(icon, count, rewardId, false, stroke, if stroke ~= nil then stroke.Color else nil)
+	end)
 end
 
 local function applyClearRewardFrame(isVictory: boolean, player: Player)
@@ -337,39 +802,43 @@ local function applyClearRewardFrame(isVictory: boolean, player: Player)
 	end
 
 	local clearRewardFrame = refs.ClearRewardFrame
-	local stroke = clearRewardFrame:FindFirstChildOfClass("UIStroke")
+	-- 지급 완료 문구는 두지 않습니다. 골드·일일·지역 보상 속성은 지급 결과이고,
+	-- 서버가 모든 지급을 마쳤다는 별도 신호는 없습니다.
 	clearRewardDisplay()
 
 	if not isVictory then
-		clearRewardFrame.BackgroundTransparency = 1
-		if stroke ~= nil then
-			stroke.Transparency = 1
-		end
+		clearRewardFrame.Visible = false
 		return
 	end
 
-	clearRewardFrame.BackgroundTransparency = refs.DefaultClearRewardBackgroundTransparency
-	if stroke ~= nil then
-		stroke.Transparency = refs.DefaultClearRewardStrokeTransparency or stroke.Transparency
-	end
+	clearRewardFrame.Visible = true
+	clearRewardFrame.BackgroundTransparency = 0.2
 
 	local rewardIdValue = player:GetAttribute(STAGE_CLEAR_REWARD_ATTRIBUTE)
 	local layoutOrder = 1
+	local function rewardCaption(source: string): string
+		local key = if source == "ClearGold"
+			then LocalizationKeys.UI.Result.ClearGold
+			elseif source == "DailyReward" then LocalizationKeys.UI.Result.DailyReward
+			elseif source == "StarReward" then LocalizationKeys.UI.Result.StarReward
+			else LocalizationKeys.UI.Result.Reward
+		return Localization.getTextAsync(key, player)
+	end
 	local goldAmount = player:GetAttribute(STAGE_CLEAR_GOLD_ATTRIBUTE)
 	if typeof(goldAmount) == "number" and goldAmount > 0 then
-		populateGoldReward(math.floor(goldAmount), layoutOrder)
+		populateGoldReward(math.floor(goldAmount), layoutOrder, rewardCaption("ClearGold"))
 		layoutOrder += 1
 	end
 
 	if typeof(rewardIdValue) == "number" and rewardIdValue > 0 then
-		populateClearReward(math.floor(rewardIdValue), layoutOrder)
+		populateClearReward(math.floor(rewardIdValue), layoutOrder, rewardCaption("DailyReward"))
 		layoutOrder += 1
 	end
 
 	for _, rewardId in AreaReward.parseGrantedRewardIdsAttribute(
 		player:GetAttribute(STAGE_CLEAR_AREA_REWARD_ATTRIBUTE)
 	) do
-		populateClearReward(rewardId, layoutOrder)
+		populateClearReward(rewardId, layoutOrder, rewardCaption("StarReward"))
 		layoutOrder += 1
 	end
 end
@@ -381,18 +850,16 @@ local function applyStarFrame(isVictory: boolean, player: Player)
 	end
 
 	local starFrame = refs.StarFrame
-	if starFrame == nil then
-		return
-	end
-
-	if not isVictory then
-		starFrame.Visible = false
+	local earnedThisMatch = parseEarnedStarsAttribute(player:GetAttribute(MATCH_EARNED_STARS_ATTRIBUTE))
+	if not isVictory or starFrame == nil then
+		if starFrame ~= nil then
+			starFrame.Visible = false
+		end
 		return
 	end
 
 	starFrame.Visible = true
 
-	local earnedThisMatch = parseEarnedStarsAttribute(player:GetAttribute(MATCH_EARNED_STARS_ATTRIBUTE))
 	for starIndex, icon in refs.StarIcons do
 		local earned = earnedThisMatch[starIndex] == true
 		applyItemIcon(
@@ -449,9 +916,34 @@ local function createResultButton(
 	button.LayoutOrder = layoutOrder
 	applyButtonText(button, text)
 	button.BackgroundColor3 = backgroundColor
+	button.TextColor3 = if backgroundColor == COLOR_MINT then COLOR_INK else COLOR_TEXT
 	button.AutoButtonColor = true
 	button.Active = true
 	button.TextTransparency = 0
+	button.Font = Enum.Font.GothamBold
+	button.TextScaled = true
+	local textSize = button:FindFirstChild("ResultTextSize")
+	if textSize == nil then
+		textSize = Instance.new("UITextSizeConstraint")
+		textSize.Name = "ResultTextSize"
+		textSize.Parent = button
+	end
+	if textSize:IsA("UITextSizeConstraint") then
+		textSize.MaxTextSize = 18
+		textSize.MinTextSize = 12
+	end
+	applyCorner(button, 12)
+	local stroke = button:FindFirstChildOfClass("UIStroke")
+	if stroke ~= nil then
+		stroke.Color = if backgroundColor == COLOR_MINT then COLOR_TEXT else Color3.fromRGB(143, 116, 184)
+		stroke.Thickness = 1.5
+		stroke.Transparency = 0
+	end
+	for _, descendant in button:GetDescendants() do
+		if descendant:IsA("TextLabel") then
+			descendant.TextColor3 = button.TextColor3
+		end
+	end
 	button.Parent = refs.ButtonFrame
 
 	table.insert(buttonConnections, button.Activated:Connect(onActivated))
@@ -524,7 +1016,7 @@ local function populateButtons(isVictory: boolean, player: Player)
 	local confirmText = Localization.getTextAsync(LocalizationKeys.UI.Result.Confirm, player)
 	local layoutOrder = 1
 
-	createResultButton(refs, "PlayAgain", playAgainText, ColorConstants.Button.Play, layoutOrder, function()
+	createResultButton(refs, "PlayAgain", playAgainText, COLOR_PURPLE, layoutOrder, function()
 		teleportToGame(areaId, stage)
 	end)
 	layoutOrder += 1
@@ -534,14 +1026,15 @@ local function populateButtons(isVictory: boolean, player: Player)
 		local nextAreaId, nextStage = AreaProgress.getNextPlayableAreaStage(playerData, areaId, stage, true)
 		if nextAreaId ~= nil and nextStage ~= nil then
 			local playNextText = Localization.getTextAsync(LocalizationKeys.UI.Result.PlayNext, player)
-			createResultButton(refs, "PlayNext", playNextText, ColorConstants.Button.Play, layoutOrder, function()
+			createResultButton(refs, "PlayNext", playNextText, COLOR_PURPLE, layoutOrder, function()
 				teleportToGame(nextAreaId, nextStage)
 			end)
 			layoutOrder += 1
 		end
 	end
 
-	createResultButton(refs, "Confirm", confirmText, ColorConstants.Button.Confirm, layoutOrder, teleportToLobby)
+	createResultButton(refs, "Confirm", confirmText, COLOR_MINT, layoutOrder, teleportToLobby)
+	layoutResult(refs)
 end
 
 function StageEndUIController.hide()
@@ -574,15 +1067,67 @@ function StageEndUIController.show(isVictory: boolean, player: Player)
 
 	SoundManager.playMatchResult(isVictory)
 
+	shownVictory = isVictory
 	refs.TitleLabel.Text = if isVictory
 		then Localization.getTextAsync(LocalizationKeys.UI.Result.StageClear, player)
 		else Localization.getTextAsync(LocalizationKeys.UI.Result.Defeated, player)
-	refs.TitleLabel.TextColor3 = if isVictory then VICTORY_TITLE_COLOR else DEFEAT_TITLE_COLOR
-
+	refs.TitleLabel.TextColor3 = if isVictory then COLOR_TEXT else DEFEAT_TITLE_COLOR
+	refs.TitleLabel.BackgroundColor3 = if isVictory then COLOR_PURPLE else COLOR_RAISED
+	applyInfoLabel(player)
 	applyClearRewardFrame(isVictory, player)
 	applyStarFrame(isVictory, player)
 	populateButtons(isVictory, player)
+	layoutResult(refs)
 	refs.ScreenGui.Enabled = true
+	task.defer(layoutResult, refs)
+end
+
+local function bindResultLayout(refs: StageEndUIRefs)
+	if layoutBound then
+		return
+	end
+	layoutBound = true
+
+	local function relayout()
+		if uiRefs ~= nil then
+			layoutResult(uiRefs)
+		end
+	end
+
+	refs.ScreenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(relayout)
+	refs.ScreenGui:GetPropertyChangedSignal("AbsolutePosition"):Connect(relayout)
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(relayout)
+	end
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+		local nextCamera = Workspace.CurrentCamera
+		if nextCamera ~= nil then
+			nextCamera:GetPropertyChangedSignal("ViewportSize"):Connect(relayout)
+		end
+		relayout()
+	end)
+end
+
+local function bindRewardRefresh(player: Player)
+	if rewardRefreshBound then
+		return
+	end
+	rewardRefreshBound = true
+
+	local function refresh()
+		local refs = uiRefs
+		if refs == nil or not refs.ScreenGui.Enabled or shownVictory ~= true then
+			return
+		end
+		applyClearRewardFrame(true, player)
+		applyStarFrame(true, player)
+	end
+
+	player:GetAttributeChangedSignal(STAGE_CLEAR_GOLD_ATTRIBUTE):Connect(refresh)
+	player:GetAttributeChangedSignal(STAGE_CLEAR_REWARD_ATTRIBUTE):Connect(refresh)
+	player:GetAttributeChangedSignal(STAGE_CLEAR_AREA_REWARD_ATTRIBUTE):Connect(refresh)
+	player:GetAttributeChangedSignal(MATCH_EARNED_STARS_ATTRIBUTE):Connect(refresh)
 end
 
 function StageEndUIController.init()
@@ -640,6 +1185,12 @@ function StageEndUIController.init()
 			refs.ButtonTemplate.Parent = refs.ScreenGui
 		end
 		refs.ScreenGui.Enabled = false
+		layoutResult(refs)
+		bindResultLayout(refs)
+		local player = Players.LocalPlayer
+		if player ~= nil then
+			bindRewardRefresh(player)
+		end
 	end)
 end
 

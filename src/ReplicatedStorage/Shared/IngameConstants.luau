@@ -123,6 +123,20 @@ function IngameConstants.applyPhaseCameraFieldOfView(viewportSize: Vector2)
 		+ (PHASE_CAMERA_FOV_PHONE - PHASE_CAMERA_FOV_PAD) * alpha
 end
 
+-- 세로 시야각과 화면 높이에서 카메라 깊이 1픽셀이 차지하는 월드 높이입니다.
+function IngameConstants.verticalStudsPerPixel(depth: number, fieldOfViewDegrees: number, viewportY: number): number
+	if depth <= 0 or viewportY < 1 then
+		return 0
+	end
+	return (2 * depth * math.tan(math.rad(fieldOfViewDegrees) * 0.5)) / viewportY
+end
+
+-- 디바이스 시뮬레이터에서 맞춰 둔 패드 화면입니다.
+-- 실제 폰은 세로가 더 짧아 같은 픽셀 게이지가 유닛을 더 많이 덮습니다.
+function IngameConstants.referenceVerticalStudsPerPixel(depth: number): number
+	return IngameConstants.verticalStudsPerPixel(depth, PHASE_CAMERA_FOV_PAD, PHASE_CAMERA_PAD_RESOLUTION.Y)
+end
+
 IngameConstants.TeamYawDegrees = {
 	Blue = 0,
 	Red = 180,

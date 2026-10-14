@@ -18,6 +18,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local ElementStatusVisualData = require(Shared:WaitForChild("Data"):WaitForChild("ElementStatusVisualData"))
 local ElementStatusVisualUtil = require(Shared:WaitForChild("Util"):WaitForChild("ElementStatusVisualUtil"))
 
@@ -26,6 +27,7 @@ local HealthBarController = {}
 local BILLBOARD_NAME = "UnitHealthBillboard"
 local UNIT_READY_TIMEOUT = 10
 local HEAD_OFFSET = Vector3.new(0, 3, 0)
+local UNIT_HP_GAUGE_SCALE = 0.7
 local HP_FILL_COLOR_RED = ColorConstants.HealthBar.FillRed
 local HP_FILL_COLOR_BLUE = ColorConstants.HealthBar.FillBlue
 
@@ -59,6 +61,7 @@ local trackedModels: { [Model]: boolean } = {}
 local barWidgets: { [Model]: BarWidgets } = {}
 local showHealthNumbers = true
 local settingsBound = false
+local MAX_SCREEN_CLEARANCE_STUDS = 3
 local statusForced: { [Model]: boolean } = {}
 local barReadyListener: ((Model) -> ())? = nil
 local revealedBars: { [Model]: boolean } = {}
@@ -213,6 +216,14 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	container.BackgroundTransparency = 1
 	container.Size = UDim2.fromScale(1, 1)
 	container.Parent = billboard
+	if not towerProfile then
+		container.AnchorPoint = Vector2.new(0.5, 0.5)
+		container.Position = UDim2.fromScale(0.5, 0.5)
+		local gaugeScale = Instance.new("UIScale")
+		gaugeScale.Name = "UnitGaugeScale"
+		gaugeScale.Scale = UNIT_HP_GAUGE_SCALE
+		gaugeScale.Parent = container
+	end
 
 	-- Level 숫자보다 조금 큰 배지 배경으로 가독성 확보
 	local levelBadge = Instance.new("Frame")
@@ -384,6 +395,33 @@ local function measureUprightOffsetY(model: Model): number
 	return HEAD_OFFSET.Y
 end
 
+-- 짧은 화면에서 픽셀 게이지가 유닛을 더 덮는 만큼만 월드 위로 올립니다.
+-- StudsOffset 은 빌보드 크기를 0으로 만들어 게이지가 사라지므로 쓰지 않습니다.
+local function screenClearanceStuds(worldPosition: Vector3, halfPixels: number): number
+	local camera = Workspace.CurrentCamera
+	if camera == nil or halfPixels <= 0 then
+		return 0
+	end
+
+	local viewportY = camera.ViewportSize.Y
+	if viewportY < 100 then
+		return 0
+	end
+
+	local depth = (worldPosition - camera.CFrame.Position):Dot(camera.CFrame.LookVector)
+	if depth <= 0.1 then
+		return 0
+	end
+
+	local actual = IngameConstants.verticalStudsPerPixel(depth, camera.FieldOfView, viewportY)
+	local reference = IngameConstants.referenceVerticalStudsPerPixel(depth)
+	local lift = (actual - reference) * halfPixels
+	if lift ~= lift then
+		return 0
+	end
+	return math.clamp(lift, 0, MAX_SCREEN_CLEARANCE_STUDS)
+end
+
 local function getAnchorFolder(): Folder
 	local existing = Workspace:FindFirstChild(ANCHOR_FOLDER_NAME)
 	if existing ~= nil and existing:IsA("Folder") then
@@ -442,11 +480,19 @@ local function stepUprightAnchors()
 				widgets.BoundsMeasuredAt = os.clock()
 			end
 		end
+		local offset = if widgets.UseBoundsTop == true and widgets.BoundsOffset ~= nil
+			then widgets.BoundsOffset
+			else Vector3.new(0, widgets.UprightOffsetY or HEAD_OFFSET.Y, 0)
+		local base = center + offset
+		if not locomoting and widgets.AnchorSettled and not moved and widgets.SettledCenter ~= nil then
+			base = widgets.SettledCenter + offset
+		end
+		local clearance = 0
+		if isInstanceAlive(widgets.Billboard) then
+			clearance = screenClearanceStuds(base, widgets.Billboard.Size.Y.Offset * 0.5)
+		end
+		anchor.CFrame = CFrame.new(base + Vector3.new(0, clearance, 0))
 		if locomoting or not widgets.AnchorSettled or moved then
-			local offset = if widgets.UseBoundsTop == true and widgets.BoundsOffset ~= nil
-				then widgets.BoundsOffset
-				else Vector3.new(0, widgets.UprightOffsetY or HEAD_OFFSET.Y, 0)
-			anchor.CFrame = CFrame.new(center + offset)
 			widgets.AnchorSettled = not locomoting
 			widgets.SettledCenter = center
 		end
