@@ -11,13 +11,13 @@ Area.Area6.Name,Area.Area6.Name,,,Area.Area6.Name
 Area.Area7.Name,Area.Area7.Name,,,Area.Area7.Name
 Area.Area8.Name,Area.Area8.Name,,,Area.Area8.Name
 Area.Area9.Name,Area.Area9.Name,,,Area.Area9.Name
-Aura.AttackBonus.Desc,Aura.AttackBonus.Desc,,,Aura.AttackBonus.Desc
+Aura.AttackBonus.Desc,Increases the attack power of allies in range by the listed percent.,Aura effect,,범위 안의 적용 대상 공격력을 표의 퍼센트만큼 올립니다.
 Aura.AttackBonus.Name,Attack Bonus,Aura type name,,공격력 보너스
-Aura.AttackSpeedBonus.Desc,Aura.AttackSpeedBonus.Desc,,,Aura.AttackSpeedBonus.Desc
+Aura.AttackSpeedBonus.Desc,Increases the attack speed of allies in range by the listed percent.,Aura effect,,범위 안의 적용 대상 공격 속도를 표의 퍼센트만큼 올립니다.
 Aura.AttackSpeedBonus.Name,Attack Speed Bonus,Aura type name,,공격 속도 보너스
-Aura.DamageReduction.Desc,Aura.DamageReduction.Desc,,,Aura.DamageReduction.Desc
+Aura.DamageReduction.Desc,Reduces damage taken by allies in range by the listed percent.,Aura effect,,범위 안의 적용 대상이 받는 피해를 표의 퍼센트만큼 줄입니다.
 Aura.DamageReduction.Name,Damage Reduction,Aura type name,,피해 감소
-Aura.HealthRegen.Desc,Aura.HealthRegen.Desc,,,Aura.HealthRegen.Desc
+Aura.HealthRegen.Desc,Restores the listed HP each second to allies in range.,Aura effect,,범위 안의 적용 대상에게 초당 표시된 HP만큼 회복합니다.
 Aura.HealthRegen.Name,Health Regen,Aura type name,,체력 재생
 Grade.Champion.Name,Grade.Champion.Name,,,챔피언
 Grade.Common.Name,Common,Grade display name,,일반
@@ -47,17 +47,47 @@ Item.ShardTicket.Rare.Name,Rare Shard Ticket,Item display name,,Rare 등급 유�
 Item.SpecialSummonTicket.Desc,Summons Rare Epic or Legendary grade units,Item description,,유닛 소환에서 Rare Epic Legendary 등급 유닛이 나옵니다.
 Item.SpecialSummonTicket.Name,Special Summon Ticket,Item display name,,특수 소환권
 Tower.Basic.Name,Basic Tower,Tower display name,,기본 타워
+UI.AreaEntry.AutoGrant,Granted automatically on clear after the condition is met,Area entry reward notice,,조건 달성 후 클리어 시 자동 지급
 UI.AreaEntry.Condition1,Clear the stage,Area entry star condition 1,,스테이지를 클리어하세요
 UI.AreaEntry.Condition2,Clear with 2 minutes remaining,Area entry star condition 2,,2분 이상 남기고 클리어
 UI.AreaEntry.Condition3,Clear with 2 minutes 30 seconds remaining,Area entry star condition 3,,2분 30초 이상 남기고 클리어
 UI.AreaEntry.Condition4,Clear with 3 minutes remaining,Area entry star condition 4,,3분 이상 남기고 클리어
 UI.AreaEntry.Condition5,Clear with 4 minutes remaining,Area entry star condition 5,,4분 이상 남기고 클리어
-UI.AreaEntry.ConditionsTitle,Clear Conditions,Area entry conditions title,,클리어 조건
+UI.AreaEntry.ConditionsTitle,Star Conditions,Area entry conditions title,,별 획득 조건
+UI.AreaEntry.DailyReward,Daily Reward,Area entry daily reward title,,일일 보상
+UI.AreaEntry.EarnedStars,Earned Stars,Area entry cumulative star label,,누적 별
+UI.AreaEntry.Enter,Enter,Area entry play button,,입장
+UI.AreaEntry.Selected,Selected,Area entry selected stage label,,선택
 UI.AreaEntry.Stage,Stage,Area entry stage cell label,,스테이지
-UI.AreaEntry.StarReward,Star Reward,Area entry star reward label,,별 보상
+UI.AreaEntry.StarReward,Area Star Rewards,Area entry star reward label,,지역 별 보상
 UI.Aura.Activate,Activate,Aura type unlock label,,활성화
+UI.Aura.Change,Change Aura,Apply the previewed aura,,오오라 변경
+UI.Aura.ChangeFailed,Could not change the aura.,Aura change was rejected or timed out,,오오라를 변경하지 못했습니다.
+UI.Aura.ChangeNote,Press Change Aura to apply.,Shown while previewing another unlocked aura,,변경 버튼을 누르면 적용됩니다.
+UI.Aura.Changing,Changing aura,Aura change in progress,,오오라 변경 중
+UI.Aura.Current,Current,Aura power list current badge,,현재
+UI.Aura.EffectsTitle,{name} · Effects by Power,Aura power list title,,{name} · 파워별 효과
+UI.Aura.FixedHeal,Fixed amount · per second,Health regen is a flat HP amount,,고정 수치 · 초당 회복
+UI.Aura.InUse,In-use,Equipped aura badge,,사용 중
+UI.Aura.Locked,Unlocks at power {power},Locked aura cannot be equipped yet,,파워 {power}에 해금
+UI.Aura.MaxPower,Max Power,Aura is already at the last power,,최대 파워
+UI.Aura.NeedGold,Not enough gold,Aura power up shortage,,골드 부족
+UI.Aura.NeedShard,Not enough aura shards,Aura power up shortage,,오오라 조각 부족
+UI.Aura.NeedShardGold,Not enough aura shards and gold,Aura power up shortage,,오오라 조각 · 골드 부족
+UI.Aura.Next,Next,Aura power list next badge,,다음
+UI.Aura.NextPower,Next Power {power},Aura upgrade preview title,,다음 파워 {power}
+UI.Aura.Power,Power,Aura power list column,,파워
+UI.Aura.PowerUp,Power Up,Aura upgrade button,,파워 업
+UI.Aura.Preview,{label}: {current} → {next},Aura next-power preview line,,{label}: {current} → {next}
+UI.Aura.PreviewBadge,Preview,Aura card preview badge,,미리보기
 UI.Aura.Radius,Radius,Aura list radius column,,범위
+UI.Aura.SharedPower,Shared Power,Shared aura power label,,공유 파워
+UI.Aura.StatAttack,Attack power,Attack aura column,,공격력
+UI.Aura.StatAttackSpeed,Attack speed,Attack speed aura column,,공격 속도
+UI.Aura.StatHealthRegen,HP per second,Health regen column. Flat HP not percent,,초당 체력 회복량
+UI.Aura.StatReduction,Damage reduction,Damage reduction aura column,,피해 감소
 UI.Aura.Title,Aura,Aura gui title,,오오라
+UI.Aura.UnlockAt,Power {power},Locked aura required shared power,,파워 {power}
 UI.Deck.All,All,Deck info attack target all,,전체
 UI.Deck.AttackSpeed,Attack Speed,Deck info attack speed stat,,Attack Speed
 UI.Deck.AttackTarget,Attack Target,Deck info attack target stat,,공격 대상
@@ -80,6 +110,48 @@ UI.Deck.Unit,Unit,Deck info generic unit move type,,Unit
 UI.Deck.UnitTitle,Unit,Deck gui unit list title,,유닛
 UI.Deck.UnitType,Unit Type,Deck info unit type title,,UnitType
 UI.Deck.Use,Use,Deck etc button use label,,사용
+UI.Gacha.AgainTicket,{count} Normal Summon Tickets,Gacha result pull cost,,일반 소환권 {count}장
+UI.Gacha.AgainTicketOne,1 Normal Summon Ticket,Gacha result pull cost when pulling once more,,일반 소환권 1장
+UI.Gacha.Busy,Summon in progress,Gacha status while a request is in flight,,처리 중
+UI.Gacha.Confirm,Confirm,Gacha result confirm button,,확인
+UI.Gacha.EmptyPool,No units can be summoned right now,Gacha odds when every grade is excluded,,지금 소환할 수 있는 유닛이 없습니다
+UI.Gacha.EqualUnits,Units in the same grade have an equal chance,Gacha odds note,,같은 등급 안에서는 유닛마다 같은 확률입니다
+UI.Gacha.Failed,Summon failed,Gacha failure status,,소환에 실패했습니다
+UI.Gacha.Fragment,Unit Fragment,Gacha result kind,,유닛 조각
+UI.Gacha.FragmentGain,+{count},Fragments gained from this pull. The live grant is one fragment,,+{count}
+UI.Gacha.FragmentNote,Check owned fragments in the result,Gacha guidance,,결과에서 보유 조각 수 확인
+UI.Gacha.GrantApplied,Added to your owned amount.,Gacha result footer,,보유 수량에 반영되었습니다.
+UI.Gacha.GuideOr,Obtain a unit or a unit fragment,Gacha guidance. One reward is granted per pull,,유닛 또는 유닛 조각 획득
+UI.Gacha.GuideTitle,Summon Guide,Gacha guidance title,,소환 안내
+UI.Gacha.Loading,Loading,Gacha status before player data is ready,,불러오는 중
+UI.Gacha.NewBadge,NEW,Badge on a newly obtained unit,,NEW
+UI.Gacha.NewUnit,New unit,Caption on the new-unit reveal,,신규 유닛
+UI.Gacha.Normal,Normal Summon,Gacha banner,,일반 소환
+UI.Gacha.NotEnough,Not enough Normal Summon Tickets,Gacha status when the ticket balance is short,,일반 소환권 부족
+UI.Gacha.Odds,Odds,Gacha odds button,,확률 정보
+UI.Gacha.OddsNote,Each percent is that unit's chance in one summon. Grades with no eligible units are left out and the remaining weights are recalculated,Gacha odds summary,,각 확률은 그 유닛이 1회 소환에서 나올 확률입니다. 추첨 대상이 없는 등급은 제외하고 남은 가중치로 다시 계산합니다
+UI.Gacha.OddsOwnedOnly,Some units join this pool only after you own them and that changes these chances,Gacha odds when an owned-only unit exists,,보유한 뒤에만 추첨에 들어가는 유닛이 있습니다. 그 유닛을 보유하면 여기 확률이 바뀝니다.
+UI.Gacha.OddsOwnership,If you do not own the unit you receive that unit. If you already own it you receive one fragment. Fragments are not drawn separately,Gacha reward rule note,,보유하지 않은 유닛은 유닛으로 지급되고 이미 보유한 유닛은 조각 1개로 지급됩니다. 조각은 따로 추첨하지 않습니다
+UI.Gacha.OddsRounding,Shown percents are rounded to two decimal places so the total may not equal exactly 100%,Gacha odds rounding note,,표시 확률은 소수점 둘째 자리로 반올림되어 합계가 100%와 조금 다를 수 있습니다
+UI.Gacha.OddsTitle,Normal Summon Odds,Gacha odds title,,일반 소환 확률
+UI.Gacha.Or,or,Separator between the unit example and the fragment example,,또는
+UI.Gacha.OwnedFragments,Owned fragments {count},Gacha result fragment count,,보유 조각 {count}
+UI.Gacha.PullAgainOnce,Pull once more,Gacha result button,,1번 더 뽑기
+UI.Gacha.PullAgainTen,Pull 10 more,Gacha result button,,10번 더 뽑기
+UI.Gacha.PullOnce,Pull once,Gacha button,,1번 뽑기
+UI.Gacha.PullTen,Pull 10 times,Gacha button,,10번 뽑기
+UI.Gacha.ResultCount,Normal Summon · {count},Gacha result subtitle. Count is 1 or 10,,일반 소환 · {count}회
+UI.Gacha.ResultTitle,Summon Result,Gacha result title,,소환 결과
+UI.Gacha.RevealSkip,Continue,Continue to the next new unit or the result screen,,계속
+UI.Gacha.RevealSkipAll,Skip all,Skip every remaining new-unit reveal,,모두 건너뛰기
+UI.Gacha.TicketAmount,{count} tickets,Gacha ticket balance and pull cost when the count is not one,,{count}장
+UI.Gacha.TicketAmountOne,{count} ticket,Gacha ticket balance and pull cost when the count is one,,{count}장
+UI.Gacha.Title,Summon,Gacha window title,,소환
+UI.Gacha.Unconfirmed,The summon response was not received. The balance shown is the saved data,Gacha status when the request does not return,,소환 응답을 받지 못했습니다. 보유량은 저장된 데이터를 표시합니다
+UI.Gacha.Unit,Unit,Gacha result kind,,유닛
+UI.Gacha.UnitObtained,Unit obtained,Shown when the server result kind is a new unit,,유닛 획득
+UI.Gacha.UnnamedUnit,Unit {id},Fallback when a unit name translation equals its key,,유닛 {id}
+UI.Gacha.UsesNormalTicket,Uses a Normal Summon Ticket.,Gacha footer,,일반 소환권을 사용합니다.
 UI.HUD.Area,Area,HUD area name label,,지역
 UI.HUD.Energy,Energy,In-game energy gauge label,,에너지
 UI.HUD.EnergyMax,Max,HUD energy max label,,최대

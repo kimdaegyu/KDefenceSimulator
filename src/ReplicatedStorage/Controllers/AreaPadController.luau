@@ -1,7 +1,8 @@
 --!strict
 --[[
 	AreaPadController (Client)
-	역할: Workspace.Areas.Area*.AreaBase (또는 Stage_*.Base) 위에 2초간 서 있으면
+	역할: Workspace.Areas.Area*.AreaBase (또는 Stage_*.Base) 위에
+	      IngameConstants.AreaEntryPad.StandSeconds 동안 서 있으면
 	      해당 AreaBase.Value(AreaDataSheet.Id) 로 AreaEntryGui 를 엽니다.
 	      서 있는 동안 세로 캡슐 게이지가 아래에서 위로 녹색으로 채워지고,
 	      GUI 가 열리거나 발판에서 내려오면 게이지가 사라지며 시간이 리셋됩니다.
@@ -18,6 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local AreaEntryUIController = require(Controllers:WaitForChild("AreaEntryUIController"))
 
@@ -29,7 +31,7 @@ local BASE_NAMES: { [string]: boolean } = {
 }
 local VALUE_NAME = "Value"
 local GAUGE_NAME = "StagePadStandGauge"
-local STAND_SECONDS = 2
+local STAND_SECONDS = IngameConstants.AreaEntryPad.StandSeconds
 local STAGES_WAIT_SECONDS = 30
 local RAY_EXTRA_LENGTH = 4
 local PAD_XZ_PADDING = 1.5

@@ -57,6 +57,32 @@ function AreaData.getAreaIdsByType(areaType: Enums.AreaType): { number }
 	return areaIds
 end
 
+-- 같은 맵의 일반 지역 Id와 나이트 지역 Id. 짝이 없으면 nil 입니다.
+function AreaData.getModePair(areaId: number): (number?, number?)
+	local area = AreaData.getArea(areaId)
+	if area == nil then
+		return nil, nil
+	end
+
+	if area.AreaType == Enums.AreaType.Night then
+		local normalId = areaId - NIGHT_AREA_ID_OFFSET
+		if AreaData.getArea(normalId) == nil then
+			return nil, areaId
+		end
+		return normalId, areaId
+	end
+
+	if area.AreaType == Enums.AreaType.Normal then
+		local nightId = areaId + NIGHT_AREA_ID_OFFSET
+		if AreaData.getArea(nightId) == nil then
+			return areaId, nil
+		end
+		return areaId, nightId
+	end
+
+	return nil, nil
+end
+
 function AreaData.getAssetAreaId(areaId: number): number
 	local area = AreaData.getArea(areaId)
 	if area == nil or area.AreaType ~= Enums.AreaType.Night then
@@ -72,7 +98,12 @@ function AreaData.getLocalizedName(areaId: number, player: Player?): string?
 		return nil
 	end
 
-	return Localization.getTextAsync(area.NameKey, player)
+	local text = Localization.getTextAsync(area.NameKey, player)
+	if text == "" or text == area.NameKey then
+		return nil
+	end
+
+	return text
 end
 
 return AreaData

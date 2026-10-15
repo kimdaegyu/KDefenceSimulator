@@ -1,0 +1,4 @@
+{
+  "prompt": "Edit ONLY the locked night mode tab in this Ghost Rush UI mockup. Preserve every other pixel/layout/text/icon/stage/reward/background as closely as possible. In the right mode tab: completely REMOVE the text '미해금' and its small adjacent lock on the right. Make the existing '나이트 모드' text fully transparent/invisible, maintaining its conceptual layout space. Put ONE clearly visible lavender padlock icon centered ON TOP of the former night-mode text area, not next to it. Retain the dim crescent moon on the left and muted purple tab background and border. Result tab contains only dim moon on left plus padlock centered over the invisible label area; no visible Korean text within this tab. Keep tab size and all other screen content unchanged. Same output dimensions.",
+  "output": "03-Lobby-GameEnter-v4.png"
+}

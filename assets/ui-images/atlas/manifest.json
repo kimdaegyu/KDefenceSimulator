@@ -29,6 +29,13 @@
         1024
       ]
     },
+    "UIArt_3": {
+      "file": "UIArt_3.png",
+      "size": [
+        1024,
+        1024
+      ]
+    },
     "SummonHero": {
       "file": "SummonHero.png",
       "size": [
@@ -212,6 +219,42 @@
         504
       ],
       "source": "assets/ui-images/source/summon-sparkle.png"
+    },
+    "summon-glow-neutral": {
+      "atlas": "UIArt_2",
+      "offset": [
+        4,
+        516
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/ui-images/source/summon-glow-neutral.png"
+    },
+    "summon-sparkle-neutral": {
+      "atlas": "UIArt_2",
+      "offset": [
+        704,
+        704
+      ],
+      "size": [
+        128,
+        128
+      ],
+      "source": "assets/ui-images/source/summon-sparkle-neutral.png"
+    },
+    "summon-burst-neutral": {
+      "atlas": "UIArt_3",
+      "offset": [
+        4,
+        4
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/ui-images/source/summon-burst-neutral.png"
     },
     "summon-portal-hero": {
       "atlas": "SummonHero",

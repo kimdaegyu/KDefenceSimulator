@@ -1,0 +1,20 @@
+{
+  "tool": "built-in image_gen",
+  "assets": [
+    {
+      "name": "glow",
+      "size": 512,
+      "prompt": "Use case: stylized-concept. Production game VFX sprite for Roblox UI recoloring. A single perfectly centered circular soft glow. Opaque pure white center smoothly fading outward entirely through alpha to transparent edges, Gaussian radial falloff, no rays, no ring, no outline. White only neutral texture, absolutely no colored tint and no gray or black painted backdrop. Genuine transparent RGBA background, soft translucent alpha edges, entire effect within canvas with transparent margin. No text, checkerboard, borders, objects or mockup. Square 512x512 PNG requested."
+    },
+    {
+      "name": "sparkle",
+      "size": 128,
+      "prompt": "Use case: stylized-concept. Production game VFX sprite for Roblox UI recoloring. A single centered four pointed white sparkle, four tapered smooth rays, compact bright center, delicate soft alpha glow, symmetric, no secondary stars. White only neutral texture, absolutely no colored tint and no gray or black painted backdrop. Genuine transparent RGBA background, soft translucent alpha edges, entire effect within canvas with transparent margin. No text, checkerboard, borders, objects or mockup. Square 128x128 PNG requested."
+    },
+    {
+      "name": "burst",
+      "size": 512,
+      "prompt": "Use case: stylized-concept. Production game VFX sprite for Roblox UI recoloring. A single centered radial white light burst with 16 to 24 varied tapered rays radiating in all directions from a bright compact center, soft glow, balanced circular silhouette, no debris, no surrounding secondary stars. White only neutral texture, absolutely no colored tint and no gray or black painted backdrop. Genuine transparent RGBA background, soft translucent alpha edges, entire effect within canvas with transparent margin. No text, checkerboard, borders, objects or mockup. Square 512x512 PNG requested."
+    }
+  ]
+}

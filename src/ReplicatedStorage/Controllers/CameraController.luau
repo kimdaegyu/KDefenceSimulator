@@ -4,8 +4,9 @@
 	역할: 인게임 카메라를 기본 뷰로 시작하고, 줌·회전 입력을 받습니다.
 	      리셋 시 지정된 기본 높이·각도로 되돌립니다.
 	      Game Place 진입~결과 화면까지 지정 위치/각도로 고정하고,
-	      마우스 휠·터치 스와이프로 FieldOfView 를 기본값 기준 +30% ~ -40% 줌합니다.
-	      기본값보다 줌인하면 각도와 Y 를 유지한 채 X·Z 가 로컬 캐릭터를 따라갑니다.
+	      마우스 휠·터치 스와이프로 FieldOfView 를 기본값 기준 +30% ~ -50% 줌합니다.
+	      기본값보다 줌인하면 각도를 유지한 채 X·Z 가 로컬 캐릭터를 따라가고,
+	      Y 는 FollowYOffset 만큼 내려갑니다.
 	      줌인하지 않은 고정 카메라에서는 Area Distance 범위 안에서 캐릭터 Z 만큼
 	      Camera/Focus Z 만 기존 Follow smoothing 으로 이동합니다.
 ]]
@@ -63,11 +64,18 @@ local isMatchCameraLocked = false
 local savedFieldOfView: number? = nil
 local phaseFov: number? = nil
 local phaseFollowXOffset = 0
+local phaseFollowYOffset = 0
 local phaseFollowZOffset = 0
 local lastPhaseFollowClock: number? = nil
 -- Phase 시작/AreaId 변경 시 한 번만 읽습니다. 카메라 루프에서는 이 값만 사용합니다.
 local phaseAreaDistance = 0
 local isPhaseAreaDistanceBound = false
+local readyFovSweepStartClock: number? = nil
+local readyFovSweepDuration = 0
+local readyFovSweepStartPercent = 0
+local readyFovSweepMidPercent = 0
+local readyFovSweepRise = 0
+local readyFovSweepFall = 0
 local cameraTween: {
 	StartPitch: number,
 	StartYaw: number,
@@ -190,15 +198,42 @@ local function getPhaseBaseFov(): number
 	return IngameConstants.PhaseCamera.FieldOfView
 end
 
+-- 앞 절반은 Ease-Out, 뒤 절반은 Ease-In. 비율은 시작 시 캐시한 값을 사용합니다.
+local function updateReadyFovSweep()
+	local startClock = readyFovSweepStartClock
+	if startClock == nil then
+		return
+	end
+
+	local duration = readyFovSweepDuration
+	local alpha = if duration <= 0 then 1 else (os.clock() - startClock) / duration
+	local percent
+	if alpha <= 0.5 then
+		local inverse = 1 - alpha * 2
+		percent = readyFovSweepStartPercent + readyFovSweepRise * (1 - inverse * inverse)
+	elseif alpha >= 1 then
+		percent = readyFovSweepMidPercent + readyFovSweepFall
+	else
+		local u = alpha * 2 - 1
+		percent = readyFovSweepMidPercent + readyFovSweepFall * (u * u)
+	end
+
+	phaseFov = getPhaseBaseFov() * (1 + percent)
+	if alpha >= 1 then
+		readyFovSweepStartClock = nil
+	end
+end
+
 local function getPhaseMinFov(): number
-	return getPhaseBaseFov() * (1 - IngameConstants.PhaseCamera.FovMaxDecreasePercent)
+	return getPhaseBaseFov() * (1 + IngameConstants.PhaseCamera.FovChangeMinPercent)
 end
 
 local function getPhaseMaxFov(): number
-	return getPhaseBaseFov() * (1 + IngameConstants.PhaseCamera.FovMaxIncreasePercent)
+	return getPhaseBaseFov() * (1 + IngameConstants.PhaseCamera.FovChangeMaxPercent)
 end
 
 local function getClampedPhaseFov(): number
+	updateReadyFovSweep()
 	local minFov = getPhaseMinFov()
 	local maxFov = getPhaseMaxFov()
 	local current = phaseFov
@@ -291,6 +326,7 @@ local function resetPhaseFov()
 	refreshPhaseAreaDistance()
 	phaseFov = getPhaseBaseFov()
 	phaseFollowXOffset = 0
+	phaseFollowYOffset = 0
 	phaseFollowZOffset = 0
 	local desiredX, desiredZ = computePhaseFollowTarget()
 	phaseFollowXOffset = desiredX
@@ -305,8 +341,10 @@ local function updatePhaseFollowOffset()
 	local dt = if last ~= nil then math.clamp(now - last, 0, 0.1) else 1 / 60
 
 	local desiredX, desiredZ = computePhaseFollowTarget()
+	local desiredY = if isPhaseZoomedIn() then IngameConstants.PhaseCamera.FollowYOffset else 0
 	local alpha = 1 - math.exp(-PHASE_FOLLOW_SMOOTH * dt)
 	phaseFollowXOffset += (desiredX - phaseFollowXOffset) * alpha
+	phaseFollowYOffset += (desiredY - phaseFollowYOffset) * alpha
 	phaseFollowZOffset += (desiredZ - phaseFollowZOffset) * alpha
 end
 
@@ -371,8 +409,8 @@ local function getPhaseLockCFrame(phase: number): CFrame?
 
 	updatePhaseFollowOffset()
 	followZ += phaseFollowZOffset
-	local cameraPosition = Vector3.new(phaseCamera.CameraX + phaseFollowXOffset, phaseCamera.CameraY, followZ)
-	local focusPosition = Vector3.new(phaseCamera.FocusX + phaseFollowXOffset, phaseCamera.FocusY, followZ)
+	local cameraPosition = Vector3.new(phaseCamera.CameraX + phaseFollowXOffset, phaseCamera.CameraY + phaseFollowYOffset, followZ)
+	local focusPosition = Vector3.new(phaseCamera.FocusX + phaseFollowXOffset, phaseCamera.FocusY + phaseFollowYOffset, followZ)
 	return CFrame.lookAt(cameraPosition, focusPosition)
 end
 
@@ -413,7 +451,9 @@ local function syncPhaseCameraLock(): number?
 		viewTween = nil
 		phaseFov = nil
 		phaseFollowXOffset = 0
+		phaseFollowYOffset = 0
 		phaseFollowZOffset = 0
+		readyFovSweepStartClock = nil
 		lastPhaseFollowClock = nil
 	end
 
@@ -682,6 +722,21 @@ function CameraController.resetToDefault()
 	cameraTween = nil
 	resetToDefaultValues()
 	applyCamera()
+end
+
+function CameraController.playReadyFovSweep()
+	local phaseCamera = IngameConstants.PhaseCamera
+	local percents = phaseCamera.ReadyFovSweepPercents
+	local startPercent = percents[1] or 0
+	local midPercent = percents[2] or startPercent
+	local endPercent = percents[3] or midPercent
+	readyFovSweepStartPercent = startPercent
+	readyFovSweepMidPercent = midPercent
+	readyFovSweepRise = midPercent - startPercent
+	readyFovSweepFall = endPercent - midPercent
+	readyFovSweepDuration = phaseCamera.ReadyFovSweepSeconds
+	readyFovSweepStartClock = os.clock()
+	phaseFov = getPhaseBaseFov() * (1 + startPercent)
 end
 
 function CameraController.setInputLocked(isLocked: boolean)

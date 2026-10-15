@@ -60,11 +60,17 @@
 
 ## 03. 게임 진입창
 
-![게임 진입창](assets/ui-mint-purple/03-Lobby-GameEnter-v2.png)
+![게임 진입창](assets/ui-mint-purple/03-Lobby-GameEnter-v5.png)
 
-- 상단에 ‘일반 모드 / 나이트 모드’를 추가한다. 선택한 모드는 민트, 다른 모드는 보라색으로 구분한다.
+- 지역명 제목은 헤더 전체의 가로·세로 중앙에 배치한다. 시안의 ‘피라미드’는 실제 지역명으로 대체한다. ‘스테이지 선택’ 부제는 제거하고 닫기 X는 우상단에 유지한다. 제목 중앙 정렬이 닫기 버튼 때문에 치우치지 않게 하며 긴 번역명은 닫기 영역과 겹치지 않게 한다.
+
+- 상단에 ‘일반 모드 / 나이트 모드’를 추가한다. 선택한 모드는 민트, 해금된 비선택 모드는 보라색으로 구분한다. 나이트 모드 미해금 상태에서는 달 아이콘을 어둡게 하고 테두리 강조를 줄인다. ‘미해금’ 문구는 표시하지 않는다. ‘나이트 모드’ 라벨은 공간을 유지한 채 TextTransparency=1 및 TextStrokeTransparency=1로 숨기고, 라벨 영역 중앙에 잠금 아이콘을 더 높은 ZIndex로 겹쳐 표시한다. 해금되면 잠금 아이콘을 숨기고 번역된 라벨과 정상 탭 스타일을 복원한다. 클릭·탭·키보드·게임패드로 선택하거나 입장 요청을 보낼 수 없게 하고, 활성 버튼처럼 호버·눌림 효과를 주지 않는다. 시안은 일반 모드 선택 / 나이트 미해금 상태다. 해금 조건은 기존 데이터와 서버 판정을 사용하며 임의로 정하지 않는다.
 - 스테이지 10개와 각 스테이지의 별 5개를 유지한다. 현재 선택은 민트 테두리, 미해금은 자물쇠와 어두운 면으로 표시한다.
 - 하단을 ‘별 획득 조건 / 지역 별 보상 / 일일 보상’으로 분리한다. 지역 누적 별 보상과 일일 보상이 같은 보상처럼 보이지 않게 한다.
+- 지역 별 보상과 일일 보상은 조건에 맞는 인게임 클리어 시 자동 지급된다. 별도 ‘받기’ 버튼·수령 가능 CTA·팝업에서 지급하는 요청은 만들지 않는다. 이 화면은 보상 내용과 지급 상태를 확인하는 화면이다.
+- 두 보상 영역의 수령 완료 표현을 통일한다. 원래 아이콘·수량을 유지하고 그 위에 카드 전체를 덮는 검은 반투명 패널, 그 위에 카드 중앙 체크 아이콘을 배치한다. 기본 검정 불투명도 약55%(BackgroundTransparency 약0.45)를 제안하며 내용 식별이 가능하게 조정한다. 체크는 AnchorPoint(0.5,0.5), Position(0.5,0.5)로 카드 중앙에 고정하고 수량 위치에 따라 움직이지 않게 한다. 덮개와 체크는 입력을 가로채지 않는 장식 요소다.
+- 미수령 보상에는 수령 완료 덮개·체크를 표시하지 않는다. 체크는 누적 별 임계값만으로 추정하지 않고 실제 서버 지급 기록을 따른다. 일일 보상은 현재 일일 주기의 지급 기록과 초기화 규칙을 사용한다. 데이터 로딩 중에는 미수령이나 수령 완료로 임의 확정하지 않는다.
+- 지역별 이미지는 제작·사용하지 않는다. 헤더의 지역 일러스트·피라미드 상징 그림과 각 스테이지 썸네일을 제거하고 공통 패널에 지역명·스테이지 번호·별·잠금 상태만 표시한다. 팝업 뒤의 기존 3D 로비는 유지하며 지역 배경 이미지로 대체하지 않는다.
 - 입장 버튼에 선택 스테이지를 함께 표시한다. 모드 전환 시 해당 모드의 진행도·선택 스테이지·보상 정보를 함께 갱신한다. 두 모드의 진행도와 보상 공유 여부는 별도 게임 규칙 확정이 필요하다.
 - 별 목표 숫자 10·20·30·40·50은 수령 조건이다. 이미지의 보상 카드 수량과 혼동하지 않는다. 실제 지급 아이템·수량과 일일 보상 수령 조건은 기존 데이터에 맞춘다.
 
@@ -181,7 +187,7 @@
 
 런칭 소환 수정 요청: 소환은 NormalSummonTicket(Id=18)만 사용해주세요. 05 v2를 기준으로 권종 탭과 SpecialSummonTicket 잔액·소모 표시를 제거하고, 1회/10회 및 결과 화면 추가 소환을 일반 소환권에 연결해주세요. 패스의 소환권 보상 시안도 07 v2처럼 일반 소환권으로 통일하되 프리미엄 패스 구매 기능은 유지해주세요. 이번 변경은 UI 시안 범위이며 기존 SpecialSummonTicket 데이터·보유량·원본 에셋을 삭제하거나 초기화하라는 요청이 아닙니다. 일반 소환권 잔액 0·1·9·10에서 버튼 활성 상태와 소비 표시를 검증해주세요.
 
-제작 도구: 내장 image_gen. 생성 프롬프트 원본: [Generation-Prompts.json](assets/ui-mint-purple/Generation-Prompts.json). 이전 수정: [Refinement-Prompts.json](assets/ui-mint-purple/Refinement-Prompts.json). 오브 추가: [Orb-Update-Prompts.json](assets/ui-mint-purple/Orb-Update-Prompts.json). HUD 간소화: [Orb-Compact-Prompts.json](assets/ui-mint-purple/Orb-Compact-Prompts.json). 일반 소환권 전용 수정: [Normal-Summon-Only-Prompts.json](assets/ui-mint-purple/Normal-Summon-Only-Prompts.json). 최종 파일은 01 v5와 01 상세 펼침, 02~03 v2, 05·07 v2, 04·06 기본 파일, 08-Unified-Shop-v2.png, 09-Aura-System.png다. 이전 09-Orb-Shop.png는 통합 전 이력이며 신규 09 오오라와 구분한다. 이전 이미지와 프롬프트는 이력으로 보관하며 현재 사양보다 우선하지 않는다.
+제작 도구: 내장 image_gen. 생성 프롬프트 원본: [Generation-Prompts.json](assets/ui-mint-purple/Generation-Prompts.json). 이전 수정: [Refinement-Prompts.json](assets/ui-mint-purple/Refinement-Prompts.json). 오브 추가: [Orb-Update-Prompts.json](assets/ui-mint-purple/Orb-Update-Prompts.json). HUD 간소화: [Orb-Compact-Prompts.json](assets/ui-mint-purple/Orb-Compact-Prompts.json). 일반 소환권 전용 수정: [Normal-Summon-Only-Prompts.json](assets/ui-mint-purple/Normal-Summon-Only-Prompts.json). 최종 파일은 01 v5와 01 상세 펼침, 02 v2, 03 v5, 05·07 v2, 04·06 기본 파일, 08-Unified-Shop-v2.png, 09-Aura-System.png다. 이전 09-Orb-Shop.png는 통합 전 이력이며 신규 09 오오라와 구분한다. 이전 이미지와 프롬프트는 이력으로 보관하며 현재 사양보다 우선하지 않는다.
 
 통합 상점 수정 요청: 골드/오브 별도 팝업을 하나의 상점으로 합쳐주세요. 상단 골드 4개, 하단 오브 4개이며 동일한 상품 카드 컴포넌트를 사용해주세요. 두 재화 +는 같은 상점의 해당 영역을 안내하고 별도 탭이나 팝업을 만들지 않습니다. 작은 화면은 카드 비율을 유지하며 스크롤/열 수로 대응해주세요. 기존 상품별 지급 재화와 무료 오브 충전 규칙을 보존해주세요.
 

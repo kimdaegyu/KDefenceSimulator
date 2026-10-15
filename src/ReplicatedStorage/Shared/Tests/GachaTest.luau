@@ -58,6 +58,15 @@ function GachaTest.run()
 	check(conditionOf(132) == Enums.GachaCondition.OwnedOnly, "132 is OwnedOnly")
 	check(conditionOf(101) == Enums.GachaCondition.Never, "default unit 101 is Never")
 
+	local mixed = {
+		{ UnitId = 104, Kind = "Fragment" :: "Fragment", RemainingFragments = 2 },
+		{ UnitId = 110, Kind = "Unit" :: "Unit", RemainingFragments = 0 },
+		{ UnitId = 125, Kind = "Fragment" :: "Fragment", RemainingFragments = 1 },
+		{ UnitId = 104, Kind = "Unit" :: "Unit", RemainingFragments = 0 },
+	}
+	local revealed = Gacha.newUnitResults(mixed)
+	check(#revealed == 2 and revealed[1].UnitId == 110 and revealed[2].UnitId == 104, "new units keep server order and skip fragments")
+
 	local common = GradeData.getGrade(Enums.Grade.Common)
 	local rare = GradeData.getGrade(Enums.Grade.Rare)
 	local epic = GradeData.getGrade(Enums.Grade.Epic)
@@ -132,6 +141,33 @@ function GachaTest.run()
 	local premiumResult = Gacha.tryPull(premium, Constants.ItemId.SpecialSummonTicket, 1, alwaysZero)
 	check(premiumResult.Success and premiumResult.Results[1].UnitId == 110 and premiumResult.Results[1].Kind == "Unit", "premium starts at the first rare unit")
 	check(premium.Items.SpecialSummonTicket == 0 and premium.Items.NormalSummonTicket == 0, "premium pull spends only the special ticket")
+
+	local oddsData = PlayerDataSchema.createDefault()
+	local odds = Gacha.getCurrentOdds(oddsData, Constants.ItemId.NormalSummonTicket)
+	local chanceTotal = 0
+	local commonChance = 0
+	local rareChance = 0
+	local epicChance = 0
+	for _, row in odds do
+		chanceTotal += row.Chance
+		check(row.GradeId ~= Enums.Grade.Legendary and row.GradeId ~= Enums.Grade.Champion, "normal odds omit zero-rate grades")
+		check(#row.UnitIds > 0 and row.Weight > 0, "odds rows keep a real bucket")
+		if row.GradeId == Enums.Grade.Common then
+			commonChance = row.Chance
+		elseif row.GradeId == Enums.Grade.Rare then
+			rareChance = row.Chance
+		elseif row.GradeId == Enums.Grade.Epic then
+			epicChance = row.Chance
+		end
+	end
+	check(math.abs(chanceTotal - 1) < 0.000001, "normal odds renormalize to 1")
+	if common ~= nil and rare ~= nil and epic ~= nil then
+		local normalWeight = common.NormalGachaRate + rare.NormalGachaRate + epic.NormalGachaRate
+		check(math.abs(commonChance - common.NormalGachaRate / normalWeight) < 0.000001, "common chance matches the remaining weight")
+		check(math.abs(rareChance - rare.NormalGachaRate / normalWeight) < 0.000001, "rare chance matches the remaining weight")
+		check(math.abs(epicChance - epic.NormalGachaRate / normalWeight) < 0.000001, "epic chance matches the remaining weight")
+	end
+	check(#Gacha.getCurrentOdds(oddsData, Constants.ItemId.Gold) == 0, "gold has no summon odds")
 
 	if #failures > 0 then
 		error(`[GachaTest] {#failures} failed: {table.concat(failures, " | ")}`)

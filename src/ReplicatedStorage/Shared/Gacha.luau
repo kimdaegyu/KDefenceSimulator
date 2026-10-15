@@ -37,6 +37,13 @@ export type GachaResponse = {
 	Results: { GachaResultEntry },
 }
 
+export type GachaGradeOdds = {
+	GradeId: Enums.Grade,
+	Weight: number,
+	Chance: number,
+	UnitIds: { number },
+}
+
 local Gacha = {}
 
 Gacha.MAX_PULL_COUNT = 10
@@ -211,6 +218,52 @@ function Gacha.getEligibleUnitIds(data: PlayerData, itemId: number): { number }
 	return unitIds
 end
 
+function Gacha.getCurrentOdds(data: PlayerData, itemId: number): { GachaGradeOdds }
+	if not isSummonTicket(itemId) then
+		return {}
+	end
+
+	local owned: { [number]: boolean } = {}
+	for _, unitId in UnitData.getAllUnitIds() do
+		if data.Units[PlayerDataSchema.unitKey(unitId)] ~= nil then
+			owned[unitId] = true
+		end
+	end
+
+	local buckets = collectBuckets(owned, itemId)
+	local totalWeight = 0
+	for _, bucket in buckets do
+		totalWeight += bucket.Weight
+	end
+
+	local odds: { GachaGradeOdds } = {}
+	if totalWeight <= 0 then
+		return odds
+	end
+
+	for _, bucket in buckets do
+		local firstId = bucket.UnitIds[1]
+		local unit = if firstId ~= nil then UnitData.getUnit(firstId) else nil
+		if unit == nil then
+			continue
+		end
+
+		local unitIds: { number } = {}
+		for _, unitId in bucket.UnitIds do
+			table.insert(unitIds, unitId)
+		end
+
+		table.insert(odds, {
+			GradeId = unit.Grade,
+			Weight = bucket.Weight,
+			Chance = bucket.Weight / totalWeight,
+			UnitIds = unitIds,
+		})
+	end
+
+	return odds
+end
+
 local function grantPlanned(data: PlayerData, unitId: number, kind: GachaRewardKind): number
 	local key = PlayerDataSchema.unitKey(unitId)
 	if kind == "Unit" then
@@ -235,6 +288,17 @@ local function grantPlanned(data: PlayerData, unitId: number, kind: GachaRewardK
 	record.TotalFragments += 1
 	record.RemainingFragments += 1
 	return record.RemainingFragments
+end
+
+-- 서버가 유닛으로 지급한 항목만, 응답 순서 그대로 돌려줍니다.
+function Gacha.newUnitResults(results: { GachaResultEntry }): { GachaResultEntry }
+	local units: { GachaResultEntry } = {}
+	for _, entry in results do
+		if entry.Kind == "Unit" then
+			table.insert(units, entry)
+		end
+	end
+	return units
 end
 
 function Gacha.tryPull(data: PlayerData, itemId: number, count: number, random01: Random01?): GachaResponse

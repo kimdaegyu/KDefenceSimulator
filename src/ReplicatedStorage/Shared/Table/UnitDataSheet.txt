@@ -18,14 +18,14 @@ Id,NameKey,Concept,UnitAsset,Grade,ElementType,ReqEnergy,SummonUnitCount,Range,A
 115,Unit115.Name,09_리치_Nature,Lich,Rare,Nature,4,1,12,15,1268,7392,2,1,Ground,Walk,3,Ranged,1115,0,Single,Gacha,0,1.1,Always
 116,Unit116.Name,04_무덤 골렘,GraveGolem,Rare,None,5,1,5,10,2800,15750,4,2,Ground,Walk,3,Melee,,0,Single,Gacha,0,1.5,Always
 117,Unit117.Name,08_사신_Dark,Reaper,Rare,Dark,4,1,13,20,1043,4570,1.5,0,All,Fly,3,Ranged,1117,0,Single,Gacha,0,0.8,Always
-118,Unit118.Name,10_가고일_Stone,Gargoyle,Common,Earth,6,1,8,10,1635,8160,2,1,All,Fly,4,Ranged,1118,0,Single,Default,0,1,Never
+118,Unit118.Name,10_가고일_Stone,Gargoyle,Rare,Earth,6,1,8,10,1635,8160,2,1,All,Fly,4,Ranged,1118,0,Single,Default,0,1,Never
 119,Unit119.Name,03_늑대인간_Fire,Werewolf,Rare,Fire,3,1,5,10,740,5040,1,0,Ground,Walk,5,Melee,,0,Single,Gacha,0,0.8,Always
-120,Unit120.Name,06_프랑켄슈타인 몬스터_Lightning,Franken,Rare,Lightning,6,1,5,10,1638,12600,2,0.5,Ground,Walk,3,Melee,,0,Multi,Gacha,0,1,Always
-121,Unit121.Name,Zombie,Zombie,Common,Nature,4,1,4,10,1194,10400,2,0.5,Ground,Walk,4,Melee,,0,Single,Default,0,1.3,Never
+120,Unit120.Name,06_프랑켄슈타인 몬스터_Lightning,Franken,Epic,Lightning,6,1,5,10,1638,12600,2,0.5,Ground,Walk,3,Melee,,0,Multi,Gacha,0,1,Always
+121,Unit121.Name,Zombie,Zombie,Rare,Nature,4,1,4,10,1194,10400,2,0.5,Ground,Walk,4,Melee,,0,Single,Default,0,1.3,Never
 122,Unit122.Name,Succubus,Succubus,Rare,Dark,3,1,12,15,602,4032,1,0,All,Walk,4,Ranged,1122,0,Single,Gacha,0,0.8,Always
 123,Unit123.Name,Knight,Knight,Rare,None,8,1,5,10,1551,21840,1.2,0,Ground,Walk,3,Melee,,0,Single,Gacha,0,1.3,Always
 124,Unit124.Name,Banshee,Banshee,Rare,Water,4,1,10,15,1098,5440,2,0.3,All,Fly,3,Ranged,1124,0,Single,Gacha,0,1,Always
-125,Unit125.Name,Gumiho,Gumiho,Epic,Fire,8,1,15,20,1682,9856,1,0,All,Walk,7,Ranged,1125,0,Single,Gacha,0,0.7,Always
+125,Unit125.Name,Gumiho,Gumiho,Epic,Fire,8,1,15,20,1682,9856,0.8,0,All,Walk,7,Ranged,1125,0,Single,Gacha,0,0.7,Always
 126,Unit126.Name,Gangsi,Gangsi,Common,None,6,1,5,10,1940,18000,2,1.2,Tower,Walk,2,Melee,,0,Single,Gacha,0,1.5,Always
 127,Unit127.Name,Ghoul,Ghoul,Common,Nature,5,1,5,10,1617,12000,2,0.8,Ground,Walk,4,Melee,,0,Single,Gacha,0,1.2,Always
 128,Unit128.Name,Ifrit,Ifrit,Rare,Fire,4,1,12,15,1076,5376,2,0.7,All,Walk,2,Ranged,1128,4,Multi,Gacha,0,0.8,Always
@@ -37,7 +37,7 @@ Id,NameKey,Concept,UnitAsset,Grade,ElementType,ReqEnergy,SummonUnitCount,Range,A
 134,Unit134.Name,Pirate,Pirate,Common,None,3,1,4,10,910,5400,1.5,0.5,Ground,Walk,6,Melee,,0,Single,Gacha,0,0.9,Always
 135,Unit135.Name,Imp,Imp,Common,None,3,3,10,15,261,1440,1.5,0.3,All,Walk,4,Ranged,1135,0,Single,Gacha,0,0.9,Always
 136,Unit136.Name,Poltergeist,Poltergeist,Common,None,4,1,11,15,1206,4896,1,0,All,Fly,3,Ranged,1136,0,Single,Gacha,0,0.9,Always
-137,Unit137.Name,SnowGirl,SnowGirl,Rare,Water,4,1,10,15,980,6048,2,1,All,Walk,3,Ranged,1137,4,Multi,Gacha,0,0.9,Always
+137,Unit137.Name,SnowGirl,SnowGirl,Epic,Water,4,1,10,15,980,6048,2,1,All,Walk,3,Ranged,1137,4,Multi,Gacha,0,0.9,Always
 138,Unit138.Name,Onryo,Onryo,Common,None,2,1,3,10,588,6800,2,0,Tower,Walk,3,Melee,,0,Single,Gacha,0,1.7,Always
 139,Unit139.Name,Saja,Saja,Epic,Dark,10,1,7,10,3065,13200,1,0,All,Walk,7,Melee,,0,Single,RobuxPurchase,1899,0.6,Never
 140,Unit140.Name,Horse,Horse,Common,None,5,1,6,10,882,11000,1,0,Ground,Walk,4,Melee,,0,Single,Gacha,0,1.1,Always

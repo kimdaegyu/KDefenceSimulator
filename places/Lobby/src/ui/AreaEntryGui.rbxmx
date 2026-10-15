@@ -1,0 +1,343 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<Meta name="ExplicitAutoJoints">true</Meta>
+	<External>null</External>
+	<External>nil</External>
+	<Item class="ScreenGui" referent="RBXAE0SCREEN">
+		<Properties>
+			<bool name="ClipToDeviceSafeArea">false</bool>
+			<int name="DisplayOrder">30</int>
+			<bool name="IgnoreGuiInset">true</bool>
+			<token name="ScreenInsets">0</token>
+			<bool name="Enabled">false</bool>
+			<bool name="ResetOnSpawn">false</bool>
+			<token name="ZIndexBehavior">1</token>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Name">AreaEntryGui</string>
+		</Properties>
+		<Item class="Frame" referent="RBXAE0DIM">
+			<Properties>
+				<bool name="Active">true</bool>
+				<Color3 name="BackgroundColor3"><R>0</R><G>0</G><B>0</B></Color3>
+				<float name="BackgroundTransparency">0.45</float>
+				<int name="BorderSizePixel">0</int>
+				<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+				<int name="ZIndex">1</int>
+				<string name="Name">LetterboxBackdrop</string>
+			</Properties>
+		</Item>
+		<Item class="Frame" referent="RBXAE0PANEL">
+			<Properties>
+				<bool name="Active">true</bool>
+				<Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
+				<token name="AutomaticSize">2</token>
+				<Color3 name="BackgroundColor3"><R>0.12941177</R><G>0.10980392</G><B>0.1882353</B></Color3>
+				<float name="BackgroundTransparency">0</float>
+				<int name="BorderSizePixel">0</int>
+				<bool name="ClipsDescendants">false</bool>
+				<UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+				<UDim2 name="Size"><XS>0</XS><XO>980</XO><YS>0</YS><YO>0</YO></UDim2>
+				<int name="ZIndex">2</int>
+				<string name="Name">MainPanel</string>
+			</Properties>
+			<Item class="UICorner" referent="RBXAE0PC"><Properties><UDim name="CornerRadius"><S>0</S><O>18</O></UDim></Properties></Item>
+			<Item class="UIStroke" referent="RBXAE0PS"><Properties><Color3 name="Color"><R>0.4627451</R><G>0.35686275</G><B>0.62352943</B></Color3><float name="Thickness">1.5</float></Properties></Item>
+			<Item class="UIPadding" referent="RBXAE0PP"><Properties><string name="Name">ResultPadding</string><UDim name="PaddingTop"><S>0</S><O>16</O></UDim><UDim name="PaddingBottom"><S>0</S><O>16</O></UDim><UDim name="PaddingLeft"><S>0</S><O>16</O></UDim><UDim name="PaddingRight"><S>0</S><O>16</O></UDim></Properties></Item>
+			<Item class="UIListLayout" referent="RBXAE0PL"><Properties><string name="Name">ResultLayout</string><token name="FillDirection">1</token><token name="HorizontalAlignment">0</token><UDim name="Padding"><S>0</S><O>10</O></UDim><token name="SortOrder">2</token></Properties></Item>
+			<Item class="UIScale" referent="RBXAE0SCALE"><Properties><string name="Name">ResultScale</string><float name="Scale">1</float></Properties></Item>
+			<Item class="Frame" referent="RBXAE0HEADER">
+				<Properties>
+					<float name="BackgroundTransparency">1</float>
+					<int name="BorderSizePixel">0</int>
+					<int name="LayoutOrder">1</int>
+					<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>52</YO></UDim2>
+					<string name="Name">Header</string>
+				</Properties>
+				<Item class="TextLabel" referent="RBXAE0TITLE">
+					<Properties>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>900</Weight><Style>Normal</Style></Font>
+						<bool name="AutoLocalize">false</bool>
+						<float name="BackgroundTransparency">1</float>
+						<int name="BorderSizePixel">0</int>
+						<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+						<string name="Text">Area</string>
+						<Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3>
+						<bool name="TextScaled">false</bool>
+						<float name="TextSize">28</float>
+						<bool name="TextWrapped">true</bool>
+						<token name="TextXAlignment">2</token>
+						<token name="TextYAlignment">1</token>
+						<int name="ZIndex">1</int>
+						<string name="Name">TitleLabel</string>
+					</Properties>
+					<Item class="UIPadding" referent="RBXAE0TITLEPAD"><Properties><UDim name="PaddingLeft"><S>0</S><O>48</O></UDim><UDim name="PaddingRight"><S>0</S><O>48</O></UDim></Properties></Item>
+					<Item class="UITextSizeConstraint" referent="RBXAE0TITLESZ"><Properties><int name="MaxTextSize">32</int><int name="MinTextSize">16</int></Properties></Item>
+				</Item>
+				<Item class="TextButton" referent="RBXAE0CLOSE">
+					<Properties>
+						<bool name="AutoButtonColor">true</bool>
+						<Color3 name="BackgroundColor3"><R>0.1882353</R><G>0.14901961</G><B>0.24705882</B></Color3>
+						<int name="BorderSizePixel">0</int>
+						<Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2>
+						<UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+						<UDim2 name="Size"><XS>0</XS><XO>40</XO><YS>0</YS><YO>40</YO></UDim2>
+						<int name="ZIndex">3</int>
+						<string name="Text"></string>
+						<string name="Name">CloseButton</string>
+					</Properties>
+					<Item class="UICorner" referent="RBXAE0CLOSEC"><Properties><UDim name="CornerRadius"><S>0</S><O>10</O></UDim></Properties></Item>
+					<Item class="ImageLabel" referent="RBXAE0CLOSEICON">
+						<Properties>
+							<float name="BackgroundTransparency">1</float>
+							<Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
+							<UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+							<UDim2 name="Size"><XS>0.55</XS><XO>0</XO><YS>0.55</YS><YO>0</YO></UDim2>
+							<int name="ZIndex">4</int>
+							<string name="Name">Icon</string>
+						</Properties>
+					</Item>
+				</Item>
+			</Item>
+			<Item class="Frame" referent="RBXAE0MODE">
+				<Properties>
+					<float name="BackgroundTransparency">1</float>
+					<int name="BorderSizePixel">0</int>
+					<int name="LayoutOrder">2</int>
+					<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>48</YO></UDim2>
+					<string name="Name">ModeBar</string>
+				</Properties>
+				<Item class="UIListLayout" referent="RBXAE0MODEL"><Properties><token name="FillDirection">0</token><UDim name="Padding"><S>0</S><O>8</O></UDim><token name="SortOrder">2</token></Properties></Item>
+				<Item class="TextButton" referent="RBXAE0NORMAL">
+					<Properties>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+						<bool name="AutoButtonColor">false</bool>
+						<bool name="AutoLocalize">false</bool>
+						<Color3 name="BackgroundColor3"><R>0.38431373</R><G>0.91764706</G><B>0.83137256</B></Color3>
+						<int name="BorderSizePixel">0</int>
+						<int name="LayoutOrder">1</int>
+						<UDim2 name="Size"><XS>0.5</XS><XO>-4</XO><YS>1</YS><YO>0</YO></UDim2>
+						<string name="Text"></string>
+						<string name="Name">NormalTab</string>
+					</Properties>
+					<Item class="UICorner" referent="RBXAE0NC"><Properties><UDim name="CornerRadius"><S>0</S><O>12</O></UDim></Properties></Item>
+					<Item class="UIStroke" referent="RBXAE0NS"><Properties><Color3 name="Color"><R>0.38431373</R><G>0.91764706</G><B>0.83137256</B></Color3><float name="Thickness">1.5</float></Properties></Item>
+					<Item class="Frame" referent="RBXAE0NCONTENT">
+						<Properties>
+							<float name="BackgroundTransparency">1</float>
+							<Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
+							<token name="AutomaticSize">1</token>
+							<UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+							<UDim2 name="Size"><XS>0</XS><XO>0</XO><YS>0</YS><YO>28</YO></UDim2>
+							<string name="Name">Content</string>
+						</Properties>
+						<Item class="UIListLayout" referent="RBXAE0NCL"><Properties><token name="FillDirection">0</token><token name="HorizontalAlignment">0</token><UDim name="Padding"><S>0</S><O>8</O></UDim><token name="SortOrder">2</token><token name="VerticalAlignment">0</token></Properties></Item>
+						<Item class="ImageLabel" referent="RBXAE0NI"><Properties><string name="Name">Icon</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2></Properties></Item>
+						<Item class="TextLabel" referent="RBXAE0NL"><Properties><string name="Name">Label</string><bool name="AutoLocalize">false</bool><token name="AutomaticSize">1</token><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>0</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2><string name="Text">Normal Mode</string><Color3 name="TextColor3"><R>0.12941177</R><G>0.10980392</G><B>0.1882353</B></Color3><bool name="TextScaled">false</bool><float name="TextSize">18</float><token name="TextXAlignment">2</token><token name="TextYAlignment">1</token><float name="TextStrokeTransparency">1</float></Properties></Item>
+					</Item>
+				</Item>
+				<Item class="TextButton" referent="RBXAE0NIGHT">
+					<Properties>
+						<bool name="AutoButtonColor">false</bool>
+						<bool name="AutoLocalize">false</bool>
+						<Color3 name="BackgroundColor3"><R>0.12941177</R><G>0.10980392</G><B>0.1882353</B></Color3>
+						<int name="BorderSizePixel">0</int>
+						<int name="LayoutOrder">2</int>
+						<UDim2 name="Size"><XS>0.5</XS><XO>-4</XO><YS>1</YS><YO>0</YO></UDim2>
+						<string name="Text"></string>
+						<string name="Name">NightTab</string>
+					</Properties>
+					<Item class="UICorner" referent="RBXAE0KC"><Properties><UDim name="CornerRadius"><S>0</S><O>12</O></UDim></Properties></Item>
+					<Item class="UIStroke" referent="RBXAE0KS"><Properties><Color3 name="Color"><R>0.25</R><G>0.22</G><B>0.32</B></Color3><float name="Thickness">1.5</float><float name="Transparency">0.35</float></Properties></Item>
+					<Item class="Frame" referent="RBXAE0KCONTENT">
+						<Properties>
+							<float name="BackgroundTransparency">1</float>
+							<Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
+							<token name="AutomaticSize">1</token>
+							<UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+							<UDim2 name="Size"><XS>0</XS><XO>0</XO><YS>0</YS><YO>28</YO></UDim2>
+							<string name="Name">Content</string>
+						</Properties>
+						<Item class="UIListLayout" referent="RBXAE0KCL"><Properties><token name="FillDirection">0</token><token name="HorizontalAlignment">0</token><UDim name="Padding"><S>0</S><O>8</O></UDim><token name="SortOrder">2</token><token name="VerticalAlignment">0</token></Properties></Item>
+						<Item class="ImageLabel" referent="RBXAE0KI"><Properties><string name="Name">Icon</string><float name="BackgroundTransparency">1</float><float name="ImageTransparency">0.55</float><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2></Properties></Item>
+						<Item class="TextLabel" referent="RBXAE0KL"><Properties><string name="Name">Label</string><bool name="AutoLocalize">false</bool><token name="AutomaticSize">1</token><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>0</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2><string name="Text">Night Mode</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><bool name="TextScaled">false</bool><float name="TextSize">18</float><float name="TextTransparency">0.5</float><float name="TextStrokeTransparency">1</float><token name="TextXAlignment">2</token><token name="TextYAlignment">1</token><int name="ZIndex">2</int></Properties>
+						</Item>
+					</Item>
+				</Item>
+			</Item>
+			<Item class="Frame" referent="RBXAE0STAGESCROLL">
+				<Properties>
+					<float name="BackgroundTransparency">1</float>
+					<int name="BorderSizePixel">0</int>
+					<bool name="ClipsDescendants">false</bool>
+					<int name="LayoutOrder">3</int>
+					<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>200</YO></UDim2>
+					<string name="Name">StageScroll</string>
+				</Properties>
+				<Item class="Frame" referent="RBXAE0GRID">
+					<Properties>
+						<token name="AutomaticSize">2</token>
+						<float name="BackgroundTransparency">1</float>
+						<int name="BorderSizePixel">0</int>
+						<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+						<string name="Name">StageGrid</string>
+					</Properties>
+					<Item class="UIGridLayout" referent="RBXAE0GRIDL"><Properties><UDim2 name="CellPadding"><XS>0</XS><XO>8</XO><YS>0</YS><YO>8</YO></UDim2><UDim2 name="CellSize"><XS>0</XS><XO>180</XO><YS>0</YS><YO>96</YO></UDim2><int name="FillDirectionMaxCells">5</int><token name="FillDirection">0</token><token name="HorizontalAlignment">0</token><token name="SortOrder">2</token></Properties></Item>
+					<Item class="Frame" referent="RBXAE0CELL">
+						<Properties>
+							<Color3 name="BackgroundColor3"><R>0.1882353</R><G>0.14901961</G><B>0.24705882</B></Color3>
+							<int name="BorderSizePixel">0</int>
+							<bool name="Visible">false</bool>
+							<string name="Name">StageCellTemplate</string>
+						</Properties>
+						<Item class="UICorner" referent="RBXAE0CELLC"><Properties><UDim name="CornerRadius"><S>0</S><O>12</O></UDim></Properties></Item>
+						<Item class="UIStroke" referent="RBXAE0CELLS"><Properties><Color3 name="Color"><R>0.4627451</R><G>0.35686275</G><B>0.62352943</B></Color3><float name="Thickness">2</float><token name="BorderStrokePosition">2</token></Properties></Item>
+						<Item class="Frame" referent="RBXAE0CELLBODY"><Properties><string name="Name">Body</string><float name="BackgroundTransparency">1</float><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2></Properties>
+							<Item class="UIPadding" referent="RBXAE0CELLBP"><Properties><UDim name="PaddingTop"><S>0</S><O>6</O></UDim><UDim name="PaddingBottom"><S>0</S><O>6</O></UDim><UDim name="PaddingLeft"><S>0</S><O>4</O></UDim><UDim name="PaddingRight"><S>0</S><O>4</O></UDim></Properties></Item>
+							<Item class="UIListLayout" referent="RBXAE0CELLBL"><Properties><token name="FillDirection">1</token><token name="HorizontalAlignment">0</token><UDim name="Padding"><S>0</S><O>2</O></UDim><token name="SortOrder">2</token><token name="VerticalAlignment">0</token></Properties></Item>
+						<Item class="TextLabel" referent="RBXAE0CELLN"><Properties><string name="Name">StageName</string><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text">Stage</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">15</float><token name="TextXAlignment">2</token></Properties></Item>
+						<Item class="Frame" referent="RBXAE0STARS"><Properties><string name="Name">StarsContainer</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>22</YO></UDim2></Properties>
+							<Item class="UIListLayout" referent="RBXAE0STARL"><Properties><token name="FillDirection">0</token><token name="HorizontalAlignment">0</token><UDim name="Padding"><S>0</S><O>2</O></UDim><token name="VerticalAlignment">0</token></Properties></Item>
+							<Item class="ImageLabel" referent="RBXAE0S1"><Properties><string name="Name">Star1</string><float name="BackgroundTransparency">1</float><UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2><int name="LayoutOrder">1</int></Properties></Item>
+							<Item class="ImageLabel" referent="RBXAE0S2"><Properties><string name="Name">Star2</string><float name="BackgroundTransparency">1</float><UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2><int name="LayoutOrder">2</int></Properties></Item>
+							<Item class="ImageLabel" referent="RBXAE0S3"><Properties><string name="Name">Star3</string><float name="BackgroundTransparency">1</float><UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2><int name="LayoutOrder">3</int></Properties></Item>
+							<Item class="ImageLabel" referent="RBXAE0S4"><Properties><string name="Name">Star4</string><float name="BackgroundTransparency">1</float><UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2><int name="LayoutOrder">4</int></Properties></Item>
+							<Item class="ImageLabel" referent="RBXAE0S5"><Properties><string name="Name">Star5</string><float name="BackgroundTransparency">1</float><UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2><int name="LayoutOrder">5</int></Properties></Item>
+						</Item>
+						</Item>
+						<Item class="ImageLabel" referent="RBXAE0CLOCK"><Properties><string name="Name">LockIcon</string><bool name="Active">false</bool><bool name="Visible">false</bool><float name="BackgroundTransparency">1</float><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>1</XS><XO>-8</XO><YS>0</YS><YO>8</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>18</XO><YS>0</YS><YO>18</YO></UDim2><int name="ZIndex">4</int></Properties></Item>
+					</Item>
+				</Item>
+			</Item>
+			<Item class="Frame" referent="RBXAE0BOTTOM">
+				<Properties>
+					<float name="BackgroundTransparency">1</float>
+					<int name="BorderSizePixel">0</int>
+					<token name="AutomaticSize">2</token>
+					<int name="LayoutOrder">4</int>
+					<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+					<string name="Name">BottomRow</string>
+				</Properties>
+				<Item class="UIListLayout" referent="RBXAE0BOTTOML"><Properties><token name="FillDirection">0</token><UDim name="Padding"><S>0</S><O>8</O></UDim><token name="SortOrder">2</token><token name="VerticalAlignment">1</token></Properties></Item>
+				<Item class="Frame" referent="RBXAE0COND">
+					<Properties>
+						<Color3 name="BackgroundColor3"><R>0.1882353</R><G>0.14901961</G><B>0.24705882</B></Color3>
+						<int name="BorderSizePixel">0</int>
+						<token name="AutomaticSize">2</token>
+						<int name="LayoutOrder">1</int>
+						<UDim2 name="Size"><XS>0.3</XS><XO>-6</XO><YS>0</YS><YO>0</YO></UDim2>
+						<string name="Name">ConditionsFrame</string>
+					</Properties>
+					<Item class="UICorner" referent="RBXAE0CONDC"><Properties><UDim name="CornerRadius"><S>0</S><O>14</O></UDim></Properties></Item>
+					<Item class="UIPadding" referent="RBXAE0CONDP"><Properties><UDim name="PaddingTop"><S>0</S><O>10</O></UDim><UDim name="PaddingBottom"><S>0</S><O>10</O></UDim><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingRight"><S>0</S><O>10</O></UDim></Properties></Item>
+					<Item class="UIListLayout" referent="RBXAE0CONDL"><Properties><token name="FillDirection">1</token><UDim name="Padding"><S>0</S><O>4</O></UDim><token name="SortOrder">2</token></Properties></Item>
+					<Item class="Frame" referent="RBXAE0CONDTITLE"><Properties><string name="Name">TitleRow</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>22</YO></UDim2></Properties>
+						<Item class="UIListLayout" referent="RBXAE0CONDTL"><Properties><token name="FillDirection">0</token><token name="HorizontalAlignment">1</token><UDim name="Padding"><S>0</S><O>6</O></UDim><token name="SortOrder">2</token><token name="VerticalAlignment">0</token></Properties></Item>
+						<Item class="ImageLabel" referent="RBXAE0CONDI"><Properties><string name="Name">Icon</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>0</XS><XO>16</XO><YS>0</YS><YO>16</YO></UDim2></Properties></Item>
+						<Item class="TextLabel" referent="RBXAE0CONDT"><Properties><string name="Name">ConditionsTitle</string><bool name="AutoLocalize">false</bool><token name="AutomaticSize">1</token><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>0</XS><XO>0</XO><YS>0</YS><YO>20</YO></UDim2><string name="Text">Star Conditions</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">16</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item>
+					</Item>
+					<Item class="Frame" referent="RBXAE0CR1"><Properties><string name="Name">ConditionRow1</string><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2></Properties><Item class="UIListLayout" referent="RBXAE0CR1L"><Properties><token name="FillDirection">0</token><token name="HorizontalAlignment">1</token><UDim name="Padding"><S>0</S><O>6</O></UDim><token name="SortOrder">2</token><token name="VerticalAlignment">0</token></Properties></Item><Item class="ImageLabel" referent="RBXAE0CR1S"><Properties><string name="Name">Star</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>0</XS><XO>12</XO><YS>0</YS><YO>12</YO></UDim2></Properties></Item><Item class="TextLabel" referent="RBXAE0C1"><Properties><string name="Name">Condition1</string><bool name="AutoLocalize">false</bool><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>1</XS><XO>-18</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Condition</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><bool name="TextScaled">false</bool><float name="TextSize">13</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token><bool name="TextWrapped">true</bool></Properties></Item></Item>
+					<Item class="Frame" referent="RBXAE0CR2"><Properties><string name="Name">ConditionRow2</string><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><int name="LayoutOrder">3</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2></Properties><Item class="UIListLayout" referent="RBXAE0CR2L"><Properties><token name="FillDirection">0</token><token name="HorizontalAlignment">1</token><UDim name="Padding"><S>0</S><O>6</O></UDim><token name="SortOrder">2</token><token name="VerticalAlignment">0</token></Properties></Item><Item class="ImageLabel" referent="RBXAE0CR2S"><Properties><string name="Name">Star</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>0</XS><XO>12</XO><YS>0</YS><YO>12</YO></UDim2></Properties></Item><Item class="TextLabel" referent="RBXAE0C2"><Properties><string name="Name">Condition2</string><bool name="AutoLocalize">false</bool><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>1</XS><XO>-18</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Condition</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><bool name="TextScaled">false</bool><float name="TextSize">13</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token><bool name="TextWrapped">true</bool></Properties></Item></Item>
+					<Item class="Frame" referent="RBXAE0CR3"><Properties><string name="Name">ConditionRow3</string><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><int name="LayoutOrder">4</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2></Properties><Item class="UIListLayout" referent="RBXAE0CR3L"><Properties><token name="FillDirection">0</token><token name="HorizontalAlignment">1</token><UDim name="Padding"><S>0</S><O>6</O></UDim><token name="SortOrder">2</token><token name="VerticalAlignment">0</token></Properties></Item><Item class="ImageLabel" referent="RBXAE0CR3S"><Properties><string name="Name">Star</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>0</XS><XO>12</XO><YS>0</YS><YO>12</YO></UDim2></Properties></Item><Item class="TextLabel" referent="RBXAE0C3"><Properties><string name="Name">Condition3</string><bool name="AutoLocalize">false</bool><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>1</XS><XO>-18</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Condition</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><bool name="TextScaled">false</bool><float name="TextSize">13</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token><bool name="TextWrapped">true</bool></Properties></Item></Item>
+					<Item class="Frame" referent="RBXAE0CR4"><Properties><string name="Name">ConditionRow4</string><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><int name="LayoutOrder">5</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2></Properties><Item class="UIListLayout" referent="RBXAE0CR4L"><Properties><token name="FillDirection">0</token><token name="HorizontalAlignment">1</token><UDim name="Padding"><S>0</S><O>6</O></UDim><token name="SortOrder">2</token><token name="VerticalAlignment">0</token></Properties></Item><Item class="ImageLabel" referent="RBXAE0CR4S"><Properties><string name="Name">Star</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>0</XS><XO>12</XO><YS>0</YS><YO>12</YO></UDim2></Properties></Item><Item class="TextLabel" referent="RBXAE0C4"><Properties><string name="Name">Condition4</string><bool name="AutoLocalize">false</bool><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>1</XS><XO>-18</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Condition</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><bool name="TextScaled">false</bool><float name="TextSize">13</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token><bool name="TextWrapped">true</bool></Properties></Item></Item>
+					<Item class="Frame" referent="RBXAE0CR5"><Properties><string name="Name">ConditionRow5</string><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><int name="LayoutOrder">6</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2></Properties><Item class="UIListLayout" referent="RBXAE0CR5L"><Properties><token name="FillDirection">0</token><token name="HorizontalAlignment">1</token><UDim name="Padding"><S>0</S><O>6</O></UDim><token name="SortOrder">2</token><token name="VerticalAlignment">0</token></Properties></Item><Item class="ImageLabel" referent="RBXAE0CR5S"><Properties><string name="Name">Star</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>0</XS><XO>12</XO><YS>0</YS><YO>12</YO></UDim2></Properties></Item><Item class="TextLabel" referent="RBXAE0C5"><Properties><string name="Name">Condition5</string><bool name="AutoLocalize">false</bool><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>1</XS><XO>-18</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Condition</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><bool name="TextScaled">false</bool><float name="TextSize">13</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token><bool name="TextWrapped">true</bool></Properties></Item></Item>
+				</Item>
+				<Item class="Frame" referent="RBXAE0REWARDS">
+					<Properties>
+						<Color3 name="BackgroundColor3"><R>0.1882353</R><G>0.14901961</G><B>0.24705882</B></Color3>
+						<int name="BorderSizePixel">0</int>
+						<token name="AutomaticSize">2</token>
+						<int name="LayoutOrder">2</int>
+						<UDim2 name="Size"><XS>0.4</XS><XO>-4</XO><YS>0</YS><YO>0</YO></UDim2>
+						<string name="Name">RewardsFrame</string>
+					</Properties>
+					<Item class="UICorner" referent="RBXAE0REWC"><Properties><UDim name="CornerRadius"><S>0</S><O>14</O></UDim></Properties></Item>
+					<Item class="UIPadding" referent="RBXAE0REWP"><Properties><UDim name="PaddingTop"><S>0</S><O>10</O></UDim><UDim name="PaddingBottom"><S>0</S><O>8</O></UDim><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingRight"><S>0</S><O>10</O></UDim></Properties></Item>
+					<Item class="UIListLayout" referent="RBXAE0REWL"><Properties><token name="FillDirection">1</token><UDim name="Padding"><S>0</S><O>6</O></UDim><token name="SortOrder">2</token></Properties></Item>
+					<Item class="Frame" referent="RBXAE0REWTITLE"><Properties><string name="Name">TitleRow</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>22</YO></UDim2></Properties>
+						<Item class="UIListLayout" referent="RBXAE0REWTL"><Properties><token name="FillDirection">0</token><token name="HorizontalAlignment">1</token><UDim name="Padding"><S>0</S><O>6</O></UDim><token name="SortOrder">2</token><token name="VerticalAlignment">0</token></Properties></Item>
+						<Item class="ImageLabel" referent="RBXAE0REWI"><Properties><string name="Name">Icon</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>0</XS><XO>16</XO><YS>0</YS><YO>16</YO></UDim2></Properties></Item>
+						<Item class="TextLabel" referent="RBXAE0REWT"><Properties><string name="Name">Title</string><bool name="AutoLocalize">false</bool><token name="AutomaticSize">1</token><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>0</XS><XO>0</XO><YS>0</YS><YO>20</YO></UDim2><string name="Text">Area Star Rewards</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">16</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item>
+					</Item>
+					<Item class="TextLabel" referent="RBXAE0REWPROG"><Properties><string name="Name">StarProgress</string><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text">Earned Stars</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">13</float><token name="TextXAlignment">2</token></Properties></Item>
+					<Item class="Frame" referent="RBXAE0REWSCROLL">
+						<Properties>
+							<float name="BackgroundTransparency">1</float>
+							<int name="BorderSizePixel">0</int>
+							<bool name="ClipsDescendants">false</bool>
+							<int name="LayoutOrder">3</int>
+							<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>90</YO></UDim2>
+							<string name="Name">RewardRowsFrame</string>
+						</Properties>
+						<Item class="UIListLayout" referent="RBXAE0REWROWL"><Properties><token name="FillDirection">0</token><bool name="Wraps">false</bool><UDim name="Padding"><S>0</S><O>8</O></UDim><token name="SortOrder">2</token><token name="VerticalAlignment">0</token></Properties></Item>
+						<Item class="Frame" referent="RBXAE0ROW">
+							<Properties>
+								<float name="BackgroundTransparency">1</float>
+								<int name="BorderSizePixel">0</int>
+								<bool name="Visible">false</bool>
+								<UDim2 name="Size"><XS>0</XS><XO>72</XO><YS>1</YS><YO>0</YO></UDim2>
+								<string name="Name">RewardRowTemplate</string>
+							</Properties>
+							<Item class="UIListLayout" referent="RBXAE0ROWL"><Properties><token name="FillDirection">1</token><token name="HorizontalAlignment">0</token><UDim name="Padding"><S>0</S><O>4</O></UDim><token name="SortOrder">2</token></Properties></Item>
+							<Item class="TextLabel" referent="RBXAE0REQ"><Properties><string name="Name">RequirementText</string><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text">0</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">13</float><token name="TextXAlignment">2</token></Properties></Item>
+							<Item class="Frame" referent="RBXAE0RICON"><Properties><string name="Name">RewardIcon</string><Color3 name="BackgroundColor3"><R>0.12941177</R><G>0.10980392</G><B>0.1882353</B></Color3><int name="BorderSizePixel">0</int><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>0</XS><XO>64</XO><YS>0</YS><YO>72</YO></UDim2></Properties><Item class="UICorner" referent="RBXAE0RICONC"><Properties><UDim name="CornerRadius"><S>0</S><O>10</O></UDim></Properties></Item></Item>
+						</Item>
+					</Item>
+					<Item class="TextLabel" referent="RBXAE0AUTO"><Properties><string name="Name">AutoGrant</string><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">4</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>32</YO></UDim2><string name="Text">Granted automatically on clear after the condition is met</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><bool name="TextScaled">true</bool><bool name="TextWrapped">true</bool><token name="TextXAlignment">0</token></Properties><Item class="UITextSizeConstraint" referent="RBXAE0AUTOS"><Properties><int name="MaxTextSize">12</int><int name="MinTextSize">9</int></Properties></Item></Item>
+				</Item>
+				<Item class="Frame" referent="RBXAE0DAILYCOL">
+					<Properties>
+						<float name="BackgroundTransparency">1</float>
+						<int name="BorderSizePixel">0</int>
+						<token name="AutomaticSize">2</token>
+						<int name="LayoutOrder">3</int>
+						<UDim2 name="Size"><XS>0.3</XS><XO>-4</XO><YS>0</YS><YO>0</YO></UDim2>
+						<string name="Name">DailyColumn</string>
+					</Properties>
+					<Item class="UIListLayout" referent="RBXAE0DAILYCOLL"><Properties><token name="FillDirection">1</token><UDim name="Padding"><S>0</S><O>8</O></UDim><token name="SortOrder">2</token></Properties></Item>
+					<Item class="Frame" referent="RBXAE0DAILY">
+						<Properties>
+							<Color3 name="BackgroundColor3"><R>0.1882353</R><G>0.14901961</G><B>0.24705882</B></Color3>
+							<int name="BorderSizePixel">0</int>
+							<token name="AutomaticSize">2</token>
+							<int name="LayoutOrder">1</int>
+							<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+							<string name="Name">DailyRewardFrame</string>
+						</Properties>
+						<Item class="UICorner" referent="RBXAE0DAILYC"><Properties><UDim name="CornerRadius"><S>0</S><O>14</O></UDim></Properties></Item>
+						<Item class="UIPadding" referent="RBXAE0DAILYP"><Properties><UDim name="PaddingTop"><S>0</S><O>8</O></UDim><UDim name="PaddingBottom"><S>0</S><O>8</O></UDim><UDim name="PaddingLeft"><S>0</S><O>8</O></UDim><UDim name="PaddingRight"><S>0</S><O>8</O></UDim></Properties></Item>
+						<Item class="UIListLayout" referent="RBXAE0DAILYL"><Properties><token name="FillDirection">1</token><UDim name="Padding"><S>0</S><O>6</O></UDim><token name="SortOrder">2</token></Properties></Item>
+						<Item class="Frame" referent="RBXAE0DAILYTITLE"><Properties><string name="Name">TitleRow</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>22</YO></UDim2></Properties>
+							<Item class="UIListLayout" referent="RBXAE0DAILYTL"><Properties><token name="FillDirection">0</token><token name="HorizontalAlignment">1</token><UDim name="Padding"><S>0</S><O>6</O></UDim><token name="SortOrder">2</token><token name="VerticalAlignment">0</token></Properties></Item>
+							<Item class="ImageLabel" referent="RBXAE0DAILYI"><Properties><string name="Name">Icon</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>0</XS><XO>16</XO><YS>0</YS><YO>16</YO></UDim2></Properties></Item>
+							<Item class="TextLabel" referent="RBXAE0DAILYT"><Properties><string name="Name">DailyTitle</string><bool name="AutoLocalize">false</bool><token name="AutomaticSize">1</token><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>0</XS><XO>0</XO><YS>0</YS><YO>20</YO></UDim2><string name="Text">Daily Reward</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">16</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item>
+						</Item>
+						<Item class="Frame" referent="RBXAE0DAILYGRID"><Properties><string name="Name">RewardFrame</string><float name="BackgroundTransparency">1</float><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>72</YO></UDim2></Properties>
+							<Item class="UIGridLayout" referent="RBXAE0DAILYGL"><Properties><UDim2 name="CellPadding"><XS>0</XS><XO>8</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="CellSize"><XS>0</XS><XO>64</XO><YS>0</YS><YO>72</YO></UDim2><int name="FillDirectionMaxCells">4</int><token name="FillDirection">0</token><token name="HorizontalAlignment">0</token><token name="SortOrder">2</token></Properties></Item>
+						</Item>
+					</Item>
+					<Item class="TextButton" referent="RBXAE0PLAY">
+						<Properties>
+							<Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+							<bool name="AutoButtonColor">true</bool>
+							<bool name="AutoLocalize">false</bool>
+							<Color3 name="BackgroundColor3"><R>0.38431373</R><G>0.91764706</G><B>0.83137256</B></Color3>
+							<int name="BorderSizePixel">0</int>
+							<int name="LayoutOrder">2</int>
+							<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>56</YO></UDim2>
+							<string name="Text">Enter</string>
+							<Color3 name="TextColor3"><R>0.12941177</R><G>0.10980392</G><B>0.1882353</B></Color3>
+							<bool name="TextScaled">false</bool>
+							<float name="TextSize">22</float>
+							<token name="TextXAlignment">2</token>
+							<token name="TextYAlignment">1</token>
+							<bool name="TextWrapped">false</bool>
+							<string name="Name">PlayButton</string>
+						</Properties>
+						<Item class="UICorner" referent="RBXAE0PLAYC"><Properties><UDim name="CornerRadius"><S>0</S><O>12</O></UDim></Properties></Item>
+						<Item class="UIPadding" referent="RBXAE0PLAYP"><Properties><UDim name="PaddingTop"><S>0</S><O>4</O></UDim><UDim name="PaddingBottom"><S>0</S><O>4</O></UDim><UDim name="PaddingLeft"><S>0</S><O>8</O></UDim><UDim name="PaddingRight"><S>0</S><O>8</O></UDim></Properties></Item>
+						<Item class="UITextSizeConstraint" referent="RBXAE0PLAYS"><Properties><int name="MaxTextSize">18</int><int name="MinTextSize">11</int></Properties></Item>
+					</Item>
+				</Item>
+			</Item>
+		</Item>
+	</Item>
+</roblox>

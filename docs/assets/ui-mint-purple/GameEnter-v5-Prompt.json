@@ -1,0 +1,4 @@
+{
+  "prompt": "Make a precise minimal edit to this Ghost Rush UI mockup. Change ONLY header text placement. Move the large Korean title '피라미드' from the left to the exact horizontal center of the popup header (center of popup spanning x214 to1390, title center approx x802 in1536wide image), vertically centered within header band y120-237. Retain same title size and font/bevel color. Completely remove subtitle '스테이지 선택', leaving no subtitle. Keep close X unchanged at upperright. Preserve all other content including locked night tab with only dim moon and centered padlock NO visible label, all stage cards stars rewards and checks, background and dimensions. Do not add any decorative region images.",
+  "output": "03-Lobby-GameEnter-v5.png"
+}

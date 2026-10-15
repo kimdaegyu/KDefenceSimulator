@@ -5,8 +5,11 @@
 	      스테이지 선택·인게임 Place 이동·닫기를 처리합니다.
 ]]
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -15,11 +18,11 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 
-local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
+local AreaReward = require(Shared:WaitForChild("AreaReward"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local Orb = require(Shared:WaitForChild("Orb"))
@@ -29,6 +32,7 @@ local PlayerDataController = require(Controllers:WaitForChild("PlayerDataControl
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local AreaDisplayTextUtil = require(Util:WaitForChild("AreaDisplayTextUtil"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 
@@ -40,16 +44,20 @@ local UI_FOLDER_NAME = "ui"
 local REWARD_TEMPLATE_NAME = "RewardTemplate"
 local TELEPORT_REMOTE_FOLDER_NAME = "AreaTeleportRemotes"
 local TELEPORT_REQUEST_REMOTE_NAME = "RequestTeleport"
-local REWARDS_TITLE_LAYOUT_ORDER = 0
-local REWARDS_ROWS_FRAME_LAYOUT_ORDER = 1
 local REWARDS_ROW_LAYOUT_ORDER_START = 1
 local CONDITION_COUNT = 5
 local STAR_COUNT = AreaStageStars.StarCount
 local ITEM_ID_STAR_EARNED = 10011
 local ITEM_ID_STAR_UNEARNED = 10012
-local SELECTED_STROKE_COLOR = ColorConstants.Entry.SelectedStroke
-local LOCKED_TEXT_TRANSPARENCY = 0.45
-local LOCKED_BACKGROUND_BONUS = 0.28
+local SELECTED_STROKE_COLOR = Color3.fromRGB(98, 234, 212)
+local COLOR_MINT = Color3.fromRGB(98, 234, 212)
+local COLOR_PURPLE = Color3.fromRGB(118, 91, 159)
+local COLOR_INK = Color3.fromRGB(33, 28, 48)
+local COLOR_TEXT = Color3.fromRGB(245, 247, 251)
+local STAR_YELLOW_HEX = "#FFD64A"
+local LOCKED_BACKGROUND = Color3.fromRGB(22, 18, 32)
+local PANEL_DESIGN_WIDTH = 980
+local RESULT_DISPLAY_ORDER = 30
 
 type StageCellRefs = {
 	Frame: Frame,
@@ -58,8 +66,10 @@ type StageCellRefs = {
 	Stroke: UIStroke?,
 	DefaultStrokeColor: Color3?,
 	DefaultStrokeThickness: number?,
+	DefaultBackgroundColor: Color3,
 	DefaultBackgroundTransparency: number,
 	DefaultTextTransparency: number,
+	LockIcon: ImageLabel?,
 	Stage: number,
 	IsEnterable: boolean,
 }
@@ -95,13 +105,19 @@ type AreaEntryUIRefs = {
 	ConditionLabels: { TextLabel },
 	PlayButton: TextButton,
 	CloseButton: TextButton,
+	NormalTab: TextButton?,
+	NightTab: TextButton?,
+	StarProgress: TextLabel?,
+	AutoGrant: TextLabel?,
+	DailyTitle: TextLabel?,
+	PanelScale: UIScale?,
 	DailyRewardFrame: Frame?,
 	DailyRewardGrid: Frame?,
 	DailyRewardTemplate: Frame?,
 	DailyRewardCells: { DailyRewardCellRefs },
 	RewardsFrame: Frame?,
 	RewardsTitle: TextLabel?,
-	RewardRowsFrame: Frame?,
+	RewardRowsFrame: GuiObject?,
 	RewardRowTemplate: Frame?,
 	AreaRewardRows: { AreaRewardRowRefs },
 }
@@ -116,6 +132,9 @@ local pendingAreaId: number? = nil
 local isTeleporting = false
 local teleportRequestRemote: RemoteEvent? = nil
 local cellActivatedConnections: { RBXScriptConnection } = {}
+local modeBound = false
+local layoutEntry: (AreaEntryUIRefs) -> ()
+local layoutFitGeneration = 0
 local dailyResetThread: thread? = nil
 
 local function disconnectCellConnections()
@@ -168,8 +187,8 @@ local function resolveStars(starsContainer: Instance): { ImageLabel }?
 end
 
 local function resolveCellTemplate(template: Frame): boolean
-	local stageName = template:FindFirstChild("StageName")
-	local starsContainer = template:FindFirstChild("StarsContainer")
+	local stageName = template:FindFirstChild("StageName", true)
+	local starsContainer = template:FindFirstChild("StarsContainer", true)
 	if stageName == nil or not stageName:IsA("TextLabel") then
 		warn("[AreaEntryUIController] StageCellTemplate.StageName TextLabel 을 찾지 못했습니다.")
 		return false
@@ -211,14 +230,14 @@ local function resolveRewardRowTemplate(template: Frame): boolean
 	return true
 end
 
-local function resolveRewardsFrameUI(mainPanel: Frame): (Frame?, TextLabel?, Frame?, Frame?)
+local function resolveRewardsFrameUI(mainPanel: Frame): (Frame?, TextLabel?, GuiObject?, Frame?)
 	local rewardsFrame = findFrameByName(mainPanel, "RewardsFrame")
 	if rewardsFrame == nil then
 		warn("[AreaEntryUIController] RewardsFrame 을 찾지 못했습니다.")
 		return nil, nil, nil, nil
 	end
 
-	local rewardsTitle = asTextLabel(rewardsFrame:FindFirstChild("Title"), "RewardsFrame.Title")
+	local rewardsTitle = asTextLabel(rewardsFrame:FindFirstChild("Title", true), "RewardsFrame.Title")
 
 	local rewardRowTemplateInstance = rewardsFrame:FindFirstChild("RewardRowTemplate", true)
 	local rewardRowTemplate = asFrame(rewardRowTemplateInstance, "RewardsFrame.RewardRowTemplate")
@@ -227,7 +246,7 @@ local function resolveRewardsFrameUI(mainPanel: Frame): (Frame?, TextLabel?, Fra
 	end
 
 	local rewardRowsFrame = rewardRowTemplate.Parent
-	if rewardRowsFrame == nil or not rewardRowsFrame:IsA("Frame") then
+	if rewardRowsFrame == nil or not rewardRowsFrame:IsA("GuiObject") then
 		warn("[AreaEntryUIController] RewardRowTemplate 의 부모 Frame 을 찾지 못했습니다.")
 		return rewardsFrame, rewardsTitle, nil, nil
 	end
@@ -335,32 +354,35 @@ local function resolveAreaEntryUI(root: Instance): AreaEntryUIRefs?
 		return nil
 	end
 
-	local titleLabel = asTextLabel(mainPanel:FindFirstChild("TitleLabel"), "TitleLabel")
-	local stageGrid = asFrame(mainPanel:FindFirstChild("StageGrid"), "StageGrid")
-	local playButton = asTextButton(mainPanel:FindFirstChild("PlayButton"), "PlayButton")
-	local closeButton = asTextButton(mainPanel:FindFirstChild("CloseButton"), "CloseButton")
+	root.IgnoreGuiInset = true
+	root.ScreenInsets = Enum.ScreenInsets.None
+	root.ClipToDeviceSafeArea = false
+	root.DisplayOrder = RESULT_DISPLAY_ORDER
+
+	local titleLabel = asTextLabel(mainPanel:FindFirstChild("TitleLabel", true), "TitleLabel")
+	local stageGrid = asFrame(mainPanel:FindFirstChild("StageGrid", true), "StageGrid")
+	local playButton = asTextButton(mainPanel:FindFirstChild("PlayButton", true), "PlayButton")
+	local closeButton = asTextButton(mainPanel:FindFirstChild("CloseButton", true), "CloseButton")
 	if titleLabel == nil or stageGrid == nil or playButton == nil or closeButton == nil then
 		return nil
 	end
-
-	playButton.BackgroundColor3 = ColorConstants.Button.Play
 
 	local cellTemplate = asFrame(stageGrid:FindFirstChild("StageCellTemplate"), "StageCellTemplate")
 	if cellTemplate == nil or not resolveCellTemplate(cellTemplate) then
 		return nil
 	end
 
-	local conditionsFrame = mainPanel:FindFirstChild("ConditionsFrame")
+	local conditionsFrame = mainPanel:FindFirstChild("ConditionsFrame", true)
 	local conditionsTitle: TextLabel? = nil
 	local conditionLabels: { TextLabel } = {}
 	if conditionsFrame ~= nil and conditionsFrame:IsA("Frame") then
-		local title = conditionsFrame:FindFirstChild("ConditionsTitle")
+		local title = conditionsFrame:FindFirstChild("ConditionsTitle", true)
 		if title ~= nil and title:IsA("TextLabel") then
 			conditionsTitle = title
 		end
 
 		for conditionIndex = 1, CONDITION_COUNT do
-			local conditionLabel = conditionsFrame:FindFirstChild(`Condition{conditionIndex}`)
+			local conditionLabel = conditionsFrame:FindFirstChild(`Condition{conditionIndex}`, true)
 			if conditionLabel ~= nil and conditionLabel:IsA("TextLabel") then
 				table.insert(conditionLabels, conditionLabel)
 			end
@@ -369,6 +391,12 @@ local function resolveAreaEntryUI(root: Instance): AreaEntryUIRefs?
 
 	local dailyRewardFrame, dailyRewardGrid = resolveDailyRewardUI(root)
 	local rewardsFrame, rewardsTitle, rewardRowsFrame, rewardRowTemplate = resolveRewardsFrameUI(mainPanel)
+	local normalTab = mainPanel:FindFirstChild("NormalTab", true)
+	local nightTab = mainPanel:FindFirstChild("NightTab", true)
+	local starProgress = mainPanel:FindFirstChild("StarProgress", true)
+	local autoGrant = mainPanel:FindFirstChild("AutoGrant", true)
+	local dailyTitle = mainPanel:FindFirstChild("DailyTitle", true)
+	local panelScale = mainPanel:FindFirstChild("ResultScale")
 
 	return {
 		ScreenGui = root,
@@ -380,6 +408,12 @@ local function resolveAreaEntryUI(root: Instance): AreaEntryUIRefs?
 		ConditionLabels = conditionLabels,
 		PlayButton = playButton,
 		CloseButton = closeButton,
+		NormalTab = if normalTab ~= nil and normalTab:IsA("TextButton") then normalTab else nil,
+		NightTab = if nightTab ~= nil and nightTab:IsA("TextButton") then nightTab else nil,
+		StarProgress = if starProgress ~= nil and starProgress:IsA("TextLabel") then starProgress else nil,
+		AutoGrant = if autoGrant ~= nil and autoGrant:IsA("TextLabel") then autoGrant else nil,
+		DailyTitle = if dailyTitle ~= nil and dailyTitle:IsA("TextLabel") then dailyTitle else nil,
+		PanelScale = if panelScale ~= nil and panelScale:IsA("UIScale") then panelScale else nil,
 		DailyRewardFrame = dailyRewardFrame,
 		DailyRewardGrid = dailyRewardGrid,
 		DailyRewardTemplate = nil,
@@ -430,6 +464,14 @@ local function getConditionKey(conditionIndex: number): string
 	return LocalizationKeys.UI.AreaEntry.Condition5
 end
 
+local function applySiblingIcon(label: TextLabel, itemId: number, contextName: string)
+	local parent = label.Parent
+	local icon = if parent ~= nil then parent:FindFirstChild("Icon") else nil
+	if icon ~= nil and icon:IsA("ImageLabel") then
+		applyItemIcon(icon, itemId, contextName)
+	end
+end
+
 local function applyStaticTexts(refs: AreaEntryUIRefs, player: Player)
 	Localization.preloadAsync(player)
 
@@ -445,8 +487,56 @@ local function applyStaticTexts(refs: AreaEntryUIRefs, player: Player)
 	local rewardsTitle = refs.RewardsTitle
 	if rewardsTitle ~= nil then
 		rewardsTitle.AutoLocalize = false
-		rewardsTitle.LayoutOrder = REWARDS_TITLE_LAYOUT_ORDER
 		rewardsTitle.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.StarReward, player)
+	end
+
+	if refs.AutoGrant ~= nil then
+		refs.AutoGrant.AutoLocalize = false
+		refs.AutoGrant.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.AutoGrant, player)
+	end
+	if refs.DailyTitle ~= nil then
+		refs.DailyTitle.AutoLocalize = false
+		refs.DailyTitle.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.DailyReward, player)
+	end
+
+	if conditionsTitle ~= nil then
+		applySiblingIcon(conditionsTitle, ITEM_ID_STAR_EARNED, "ConditionsTitle")
+	end
+	if rewardsTitle ~= nil then
+		applySiblingIcon(rewardsTitle, UIIconIds.Gift, "RewardsTitle")
+	end
+	if refs.DailyTitle ~= nil then
+		applySiblingIcon(refs.DailyTitle, UIIconIds.DailyReward, "DailyTitle")
+	end
+	for _, conditionLabel in refs.ConditionLabels do
+		local star = if conditionLabel.Parent ~= nil then conditionLabel.Parent:FindFirstChild("Star") else nil
+		if star ~= nil and star:IsA("ImageLabel") then
+			applyItemIcon(star, ITEM_ID_STAR_UNEARNED, "ConditionStar")
+		end
+	end
+
+	local normalLabel = if refs.NormalTab ~= nil then refs.NormalTab:FindFirstChild("Label", true) else nil
+	local nightLabel = if refs.NightTab ~= nil then refs.NightTab:FindFirstChild("Label", true) else nil
+	if normalLabel ~= nil and normalLabel:IsA("TextLabel") then
+		normalLabel.AutoLocalize = false
+		normalLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.Result.ModeNormal, player)
+	end
+	if nightLabel ~= nil and nightLabel:IsA("TextLabel") then
+		nightLabel.AutoLocalize = false
+		nightLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.Result.ModeNight, player)
+	end
+
+	local closeIcon = refs.CloseButton:FindFirstChild("Icon")
+	if closeIcon ~= nil and closeIcon:IsA("ImageLabel") then
+		applyItemIcon(closeIcon, UIIconIds.Close, "CloseButton")
+	end
+	local normalIcon = if refs.NormalTab ~= nil then refs.NormalTab:FindFirstChild("Icon", true) else nil
+	local nightIcon = if refs.NightTab ~= nil then refs.NightTab:FindFirstChild("Icon", true) else nil
+	if normalIcon ~= nil and normalIcon:IsA("ImageLabel") then
+		applyItemIcon(normalIcon, UIIconIds.ModeNormal, "NormalTab")
+	end
+	if nightIcon ~= nil and nightIcon:IsA("ImageLabel") then
+		applyItemIcon(nightIcon, UIIconIds.ModeNight, "NightTab")
 	end
 end
 
@@ -553,7 +643,7 @@ local function buildAreaRewardRows(refs: AreaEntryUIRefs, areaId: number)
 			continue
 		end
 
-		requirementText.Text = `★ x{math.floor(entry.ReqStar)}`
+		requirementText.Text = tostring(math.floor(entry.ReqStar))
 
 		local count, icon, stroke, defaultStrokeColor = mountRewardSlot(rewardIcon, slotTemplate, entry.RewardId)
 		if count == nil or icon == nil then
@@ -575,6 +665,38 @@ local function buildAreaRewardRows(refs: AreaEntryUIRefs, areaId: number)
 	end
 end
 
+local function setClaimOverlay(card: GuiObject, claimed: boolean)
+	local overlay = card:FindFirstChild("ClaimedOverlay")
+	if overlay == nil or not overlay:IsA("Frame") then
+		local created = Instance.new("Frame")
+		created.Name = "ClaimedOverlay"
+		created.BackgroundColor3 = Color3.new(0, 0, 0)
+		created.BackgroundTransparency = 0.45
+		created.BorderSizePixel = 0
+		created.Size = UDim2.fromScale(1, 1)
+		created.Active = false
+		created.Interactable = false
+		created.ZIndex = 10
+		created.Parent = card
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 10)
+		corner.Parent = created
+		local check = Instance.new("ImageLabel")
+		check.Name = "Check"
+		check.BackgroundTransparency = 1
+		check.AnchorPoint = Vector2.new(0.5, 0.5)
+		check.Position = UDim2.fromScale(0.5, 0.5)
+		check.Size = UDim2.fromOffset(28, 28)
+		check.Active = false
+		check.Interactable = false
+		check.ZIndex = 11
+		check.Parent = created
+		applyItemIcon(check, DailyReward.ItemIdClaimed, "ClaimedOverlay")
+		overlay = created
+	end
+	overlay.Visible = claimed
+end
+
 local function refreshAreaRewards()
 	local refs = uiRefs
 	local areaId = currentAreaId
@@ -584,16 +706,28 @@ local function refreshAreaRewards()
 
 	local playerData = PlayerDataController.get()
 	local areaKey = PlayerDataSchema.areaKey(areaId)
+	local dataReady = playerData ~= nil
 	for _, row in refs.AreaRewardRows do
-		local claimed = PlayerDataSchema.IsRewardClaimed(playerData, areaKey, row.RewardIndex)
-		DailyReward.applySlot(
-			row.Icon,
-			row.Count,
-			row.RewardId,
-			claimed,
-			row.Stroke,
-			row.DefaultStrokeColor
-		)
+		DailyReward.applySlot(row.Icon, row.Count, row.RewardId, false, row.Stroke, row.DefaultStrokeColor)
+		local claimed = dataReady and PlayerDataSchema.IsRewardClaimed(playerData, areaKey, row.RewardIndex)
+		local card = row.Icon.Parent
+		if card ~= nil and card:IsA("GuiObject") then
+			setClaimOverlay(card, claimed)
+		end
+	end
+
+	local progress = refs.StarProgress
+	local progressPlayer = Players.LocalPlayer
+	if progress ~= nil and progressPlayer ~= nil then
+		local label = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.EarnedStars, progressPlayer)
+		progress.RichText = true
+		if not dataReady then
+			progress.Text = label
+		else
+			local earned = AreaReward.getEarnedStarCount(playerData, areaId)
+			local total = math.max(1, AreaStageData.getMaxStage(areaId)) * STAR_COUNT
+			progress.Text = `{label} <font color="{STAR_YELLOW_HEX}">{earned} / {total}</font>`
+		end
 	end
 end
 
@@ -604,15 +738,10 @@ local function refreshDailyRewards()
 	end
 
 	local playerData = PlayerDataController.get()
+	local dataReady = playerData ~= nil
 	for _, cell in refs.DailyRewardCells do
-		DailyReward.applySlot(
-			cell.Icon,
-			cell.Count,
-			cell.RewardId,
-			DailyReward.isClaimed(playerData, cell.RewardId),
-			cell.Stroke,
-			cell.DefaultStrokeColor
-		)
+		DailyReward.applySlot(cell.Icon, cell.Count, cell.RewardId, false, cell.Stroke, cell.DefaultStrokeColor)
+		setClaimOverlay(cell.Frame, dataReady and DailyReward.isClaimed(playerData, cell.RewardId))
 	end
 end
 
@@ -639,14 +768,15 @@ end
 
 local function applyCellAccess(cell: StageCellRefs, isEnterable: boolean)
 	cell.IsEnterable = isEnterable
-	cell.Frame.BackgroundTransparency = if isEnterable
-		then cell.DefaultBackgroundTransparency
-		else math.clamp(cell.DefaultBackgroundTransparency + LOCKED_BACKGROUND_BONUS, 0, 1)
-	cell.StageName.TextTransparency = if isEnterable then cell.DefaultTextTransparency else LOCKED_TEXT_TRANSPARENCY
-
-	for _, star in cell.Stars do
-		if not isEnterable and star.ImageTransparency < 1 then
-			star.ImageTransparency = math.max(star.ImageTransparency, 0.35)
+	cell.Frame.Active = isEnterable
+	cell.Frame.Selectable = isEnterable
+	cell.Frame.BackgroundColor3 = if isEnterable then cell.DefaultBackgroundColor else LOCKED_BACKGROUND
+	cell.Frame.BackgroundTransparency = cell.DefaultBackgroundTransparency
+	cell.StageName.TextTransparency = if isEnterable then cell.DefaultTextTransparency else 0.45
+	if cell.LockIcon ~= nil then
+		cell.LockIcon.Visible = not isEnterable
+		if not isEnterable then
+			applyItemIcon(cell.LockIcon, UIIconIds.Lock, "StageLock")
 		end
 	end
 end
@@ -659,7 +789,8 @@ local function applyCellSelection(cell: StageCellRefs, isSelected: boolean)
 
 	if isSelected and cell.IsEnterable then
 		stroke.Color = SELECTED_STROKE_COLOR
-		stroke.Thickness = math.max(cell.DefaultStrokeThickness or stroke.Thickness, 2)
+		stroke.Thickness = cell.DefaultStrokeThickness or stroke.Thickness
+		stroke.BorderStrokePosition = Enum.BorderStrokePosition.Inner
 		return
 	end
 
@@ -672,20 +803,98 @@ local function applyCellSelection(cell: StageCellRefs, isSelected: boolean)
 end
 
 local function applyPlayButtonState(refs: AreaEntryUIRefs, areaId: number, playerData: PlayerData?)
-	local canPlay = selectedStage > 0 and AreaProgress.canEnter(playerData, areaId, selectedStage)
+	local player = Players.LocalPlayer
+	local canPlay = not isTeleporting and selectedStage > 0 and AreaProgress.canEnter(playerData, areaId, selectedStage)
 	if canPlay then
 		canPlay = Orb.canAfford(playerData, Orb.getReqOrb(areaId, selectedStage))
 	end
 	refs.PlayButton.Active = canPlay
 	refs.PlayButton.AutoButtonColor = canPlay
 	refs.PlayButton.TextTransparency = if canPlay then 0 else 0.45
+	refs.PlayButton.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.Enter, player)
 end
 
 local function applyTitle(refs: AreaEntryUIRefs, areaId: number, player: Player)
-	if selectedStage > 0 then
-		refs.TitleLabel.Text = AreaDisplayTextUtil.getEntryTitle(areaId, selectedStage, player)
-	else
-		refs.TitleLabel.Text = AreaDisplayTextUtil.getLocalizedAreaName(areaId, player)
+	refs.TitleLabel.Text = AreaDisplayTextUtil.getLocalizedAreaName(areaId, player)
+end
+
+local function applyConditionState(refs: AreaEntryUIRefs, areaId: number, playerData: PlayerData?)
+	local areaKey = PlayerDataSchema.areaKey(areaId)
+	for index, label in refs.ConditionLabels do
+		local earned = selectedStage > 0 and playerData ~= nil and PlayerDataSchema.IsStarEarned(playerData, areaKey, selectedStage, index)
+		label.TextTransparency = if playerData == nil then 0.35 elseif earned then 0 else 0.35
+		label.TextColor3 = if earned then COLOR_MINT else COLOR_TEXT
+		local star = if label.Parent ~= nil then label.Parent:FindFirstChild("Star") else nil
+		if star ~= nil and star:IsA("ImageLabel") then
+			applyItemIcon(star, if earned then ITEM_ID_STAR_EARNED else ITEM_ID_STAR_UNEARNED, "ConditionStar")
+			star.ImageTransparency = if playerData == nil then 0.35 elseif earned then 0 else 0.35
+		end
+	end
+end
+
+local function styleModeTab(tab: TextButton, selected: boolean, locked: boolean)
+	local label = tab:FindFirstChild("Label", true)
+	local icon = tab:FindFirstChild("Icon", true)
+	local lockIcon = tab:FindFirstChild("LockIcon", true)
+	local stroke = tab:FindFirstChildOfClass("UIStroke")
+	tab.Active = not locked
+	tab.Selectable = not locked
+	tab.Interactable = not locked
+	tab.AutoButtonColor = false
+	if locked then
+		tab.BackgroundColor3 = COLOR_INK
+		if label ~= nil and label:IsA("TextLabel") then
+			label.TextTransparency = 0.5
+			label.TextStrokeTransparency = 1
+		end
+		if icon ~= nil and icon:IsA("ImageLabel") then
+			icon.ImageTransparency = 0.55
+		end
+		if lockIcon ~= nil and lockIcon:IsA("ImageLabel") then
+			lockIcon.Visible = false
+		end
+		if stroke ~= nil then
+			stroke.Transparency = 0.45
+			stroke.Color = Color3.fromRGB(64, 56, 82)
+		end
+		return
+	end
+
+	tab.BackgroundColor3 = if selected then COLOR_MINT else COLOR_PURPLE
+	if label ~= nil and label:IsA("TextLabel") then
+		label.TextTransparency = 0
+		label.TextStrokeTransparency = 1
+		label.TextColor3 = if selected then COLOR_INK else COLOR_TEXT
+	end
+	if icon ~= nil and icon:IsA("ImageLabel") then
+		icon.ImageTransparency = 0
+	end
+	if lockIcon ~= nil and lockIcon:IsA("ImageLabel") then
+		lockIcon.Visible = false
+	end
+	if stroke ~= nil then
+		stroke.Transparency = 0
+		stroke.Color = if selected then COLOR_MINT else COLOR_PURPLE
+	end
+end
+
+local function applyModeTabs(refs: AreaEntryUIRefs, areaId: number, playerData: PlayerData?)
+	local normalId, nightId = AreaData.getModePair(areaId)
+	local showTabs = normalId ~= nil or nightId ~= nil
+	local modeBar = if refs.NormalTab ~= nil then refs.NormalTab.Parent elseif refs.NightTab ~= nil then refs.NightTab.Parent else nil
+	if modeBar ~= nil and modeBar:IsA("GuiObject") then
+		modeBar.Visible = showTabs
+	end
+	if refs.NormalTab ~= nil then
+		refs.NormalTab.Visible = showTabs and normalId ~= nil
+		if normalId ~= nil then
+			styleModeTab(refs.NormalTab, areaId == normalId, false)
+		end
+	end
+	if refs.NightTab ~= nil then
+		refs.NightTab.Visible = showTabs
+		local locked = nightId == nil or not AreaProgress.isAreaUnlocked(playerData, nightId)
+		styleModeTab(refs.NightTab, nightId ~= nil and areaId == nightId, locked)
 	end
 end
 
@@ -720,9 +929,11 @@ local function bindCellInput(cell: StageCellRefs)
 			return
 		end
 
+		local playerData = PlayerDataController.get()
 		applySelectionVisuals(refs)
 		applyTitle(refs, currentAreaId, player)
-		applyPlayButtonState(refs, currentAreaId, PlayerDataController.get())
+		applyConditionState(refs, currentAreaId, playerData)
+		applyPlayButtonState(refs, currentAreaId, playerData)
 	end
 
 	table.insert(
@@ -761,8 +972,8 @@ local function buildCells(refs: AreaEntryUIRefs, areaId: number, player: Player,
 		frame.LayoutOrder = stage
 		frame.Parent = refs.StageGrid
 
-		local stageName = frame:FindFirstChild("StageName")
-		local starsContainer = frame:FindFirstChild("StarsContainer")
+		local stageName = frame:FindFirstChild("StageName", true)
+		local starsContainer = frame:FindFirstChild("StarsContainer", true)
 		if stageName == nil or not stageName:IsA("TextLabel") then
 			frame:Destroy()
 			continue
@@ -781,6 +992,10 @@ local function buildCells(refs: AreaEntryUIRefs, areaId: number, player: Player,
 		stageName.Text = AreaDisplayTextUtil.getStageDisplayName(stage, player)
 
 		local stroke = frame:FindFirstChildOfClass("UIStroke")
+		if stroke ~= nil then
+			stroke.BorderStrokePosition = Enum.BorderStrokePosition.Inner
+		end
+		local lockIcon = frame:FindFirstChild("LockIcon")
 		local cell: StageCellRefs = {
 			Frame = frame,
 			StageName = stageName,
@@ -788,8 +1003,10 @@ local function buildCells(refs: AreaEntryUIRefs, areaId: number, player: Player,
 			Stroke = stroke,
 			DefaultStrokeColor = if stroke ~= nil then stroke.Color else nil,
 			DefaultStrokeThickness = if stroke ~= nil then stroke.Thickness else nil,
+			DefaultBackgroundColor = frame.BackgroundColor3,
 			DefaultBackgroundTransparency = frame.BackgroundTransparency,
 			DefaultTextTransparency = stageName.TextTransparency,
+			LockIcon = if lockIcon ~= nil and lockIcon:IsA("ImageLabel") then lockIcon else nil,
 			Stage = stage,
 			IsEnterable = false,
 		}
@@ -809,6 +1026,8 @@ local function buildCells(refs: AreaEntryUIRefs, areaId: number, player: Player,
 
 	applySelectionVisuals(refs)
 	applyTitle(refs, areaId, player)
+	applyConditionState(refs, areaId, playerData)
+	applyModeTabs(refs, areaId, playerData)
 	applyPlayButtonState(refs, areaId, playerData)
 end
 
@@ -832,6 +1051,8 @@ local function refreshOpenArea()
 
 	applySelectionVisuals(refs)
 	applyTitle(refs, areaId, player)
+	applyConditionState(refs, areaId, playerData)
+	applyModeTabs(refs, areaId, playerData)
 	applyPlayButtonState(refs, areaId, playerData)
 	refreshDailyRewards()
 	refreshAreaRewards()
@@ -851,6 +1072,7 @@ local function applyOpenArea(areaId: number)
 	buildAreaRewardRows(refs, areaId)
 	refreshDailyRewards()
 	refreshAreaRewards()
+	layoutEntry(refs)
 	GuiController.showAreaEntry()
 end
 
@@ -914,12 +1136,357 @@ local function teleportToGame()
 		local SettingsController = require(Controllers:WaitForChild("SettingsController"))
 		if not SettingsController.flushForTeleport() then
 			isTeleporting = false
+			local refs = uiRefs
+			if refs ~= nil and currentAreaId ~= nil then
+				applyPlayButtonState(refs, currentAreaId, PlayerDataController.get())
+			end
 			SoundManager.playSfx("UIError")
 			warn("[AreaEntryUIController] 설정 동기화에 실패해 이동하지 않습니다.")
 			return
 		end
 		requestRemote:FireServer(areaId, selectedStage)
 	end)
+end
+
+local function readSafeRect(viewport: Vector2): (Vector2, Vector2)
+	local player = Players.LocalPlayer
+	local playerGui = if player ~= nil then player:FindFirstChild("PlayerGui") else nil
+	if playerGui ~= nil then
+		local probe = playerGui:FindFirstChild("AreaEntrySafeProbe")
+		if probe == nil or not probe:IsA("ScreenGui") then
+			local created = Instance.new("ScreenGui")
+			created.Name = "AreaEntrySafeProbe"
+			created.ResetOnSpawn = false
+			created.DisplayOrder = 0
+			created.Enabled = true
+			created.Parent = playerGui
+			probe = created
+		end
+		if probe:IsA("ScreenGui") then
+			probe.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+			probe.ClipToDeviceSafeArea = true
+		end
+		if probe:IsA("ScreenGui") and probe.AbsoluteSize.X > 0 and probe.AbsoluteSize.Y > 0 then
+			return probe.AbsolutePosition, probe.AbsoluteSize
+		end
+	end
+
+	local inset = GuiService:GetGuiInset()
+	return inset, Vector2.new(math.max(0, viewport.X - inset.X), math.max(0, viewport.Y - inset.Y))
+end
+
+layoutEntry = function(refs: AreaEntryUIRefs)
+	local gui = refs.ScreenGui
+	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.None
+	gui.ClipToDeviceSafeArea = false
+
+	local viewport = Vector2.new(1280, 720)
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil and camera.ViewportSize.X > 0 and camera.ViewportSize.Y > 0 then
+		viewport = camera.ViewportSize
+	end
+
+	local letterbox = gui:FindFirstChild("LetterboxBackdrop")
+	if letterbox ~= nil and letterbox:IsA("GuiObject") then
+		letterbox.AnchorPoint = Vector2.zero
+		letterbox.Position = UDim2.fromScale(0, 0)
+		letterbox.Size = UDim2.fromScale(1, 1)
+	end
+
+	local safePosition, safeSize = readSafeRect(viewport)
+	if safeSize.X <= 0 or safeSize.Y <= 0 then
+		safePosition = Vector2.zero
+		safeSize = viewport
+	end
+
+	local mainPanel = gui:FindFirstChild(MAIN_PANEL_NAME)
+	if mainPanel == nil or not mainPanel:IsA("Frame") then
+		return
+	end
+
+	local compact = safeSize.Y < 640 or safeSize.X < 900
+	local pad = if compact then 8 else 14
+	local gap = if compact then 6 else 8
+	local headerHeight = if compact then 40 else 50
+	local modeHeight = if compact then 38 else 46
+	local panelWidth = math.clamp(safeSize.X - 8, 360, PANEL_DESIGN_WIDTH)
+	mainPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+	mainPanel.AutomaticSize = Enum.AutomaticSize.Y
+	mainPanel.Size = UDim2.fromOffset(panelWidth, 0)
+	mainPanel.ClipsDescendants = false
+	local origin = gui.AbsolutePosition
+	mainPanel.Position = UDim2.fromOffset(
+		safePosition.X - origin.X + safeSize.X * 0.5,
+		safePosition.Y - origin.Y + safeSize.Y * 0.5
+	)
+
+	local panelPadding = mainPanel:FindFirstChild("ResultPadding")
+	if panelPadding ~= nil and panelPadding:IsA("UIPadding") then
+		local padDim = UDim.new(0, pad)
+		panelPadding.PaddingTop = padDim
+		panelPadding.PaddingBottom = padDim
+		panelPadding.PaddingLeft = padDim
+		panelPadding.PaddingRight = padDim
+	end
+	local panelLayout = mainPanel:FindFirstChild("ResultLayout")
+	if panelLayout ~= nil and panelLayout:IsA("UIListLayout") then
+		panelLayout.Padding = UDim.new(0, gap)
+	end
+
+	refs.TitleLabel.TextScaled = false
+	refs.TitleLabel.TextSize = if compact then 22 else 28
+	refs.TitleLabel.TextWrapped = true
+	local header = mainPanel:FindFirstChild("Header")
+	if header ~= nil and header:IsA("GuiObject") then
+		header.Size = UDim2.new(1, 0, 0, headerHeight)
+	end
+	local modeBar = mainPanel:FindFirstChild("ModeBar")
+	if modeBar ~= nil and modeBar:IsA("GuiObject") then
+		modeBar.Size = UDim2.new(1, 0, 0, modeHeight)
+	end
+	local modeTextSize = if compact then 15 else 18
+	for _, tab in { refs.NormalTab, refs.NightTab } do
+		local modeLabel = if tab ~= nil then tab:FindFirstChild("Label", true) else nil
+		if modeLabel ~= nil and modeLabel:IsA("TextLabel") then
+			modeLabel.TextScaled = false
+			modeLabel.TextSize = modeTextSize
+		end
+	end
+
+	local innerWidth = math.max(160, panelWidth - (pad * 2))
+	local cellGap = if compact then 6 else 8
+	local stageColumns = 5
+	local stageRows = 2
+	local cellWidth = math.floor((innerWidth - (cellGap * (stageColumns - 1))) / stageColumns)
+	local cellHeight = math.clamp(math.floor(cellWidth * 96 / 180), if compact then 58 else 72, 100)
+	local grid = refs.StageGrid:FindFirstChildOfClass("UIGridLayout")
+	if grid ~= nil then
+		grid.FillDirectionMaxCells = stageColumns
+		grid.CellPadding = UDim2.fromOffset(cellGap, cellGap)
+		grid.CellSize = UDim2.fromOffset(cellWidth, cellHeight)
+	end
+	local stageHeight = (stageRows * cellHeight) + ((stageRows - 1) * cellGap)
+	local starSize = math.clamp(math.floor((cellWidth - 16) / STAR_COUNT), 10, 18)
+	for _, child in refs.StageGrid:GetChildren() do
+		if child:IsA("Frame") then
+			local stars = child:FindFirstChild("StarsContainer", true)
+			if stars ~= nil and stars:IsA("GuiObject") then
+				stars.Size = UDim2.new(1, 0, 0, starSize)
+				for _, star in stars:GetChildren() do
+					if star:IsA("ImageLabel") then
+						star.Size = UDim2.fromOffset(starSize, starSize)
+					end
+				end
+			end
+			local stageName = child:FindFirstChild("StageName", true)
+			if stageName ~= nil and stageName:IsA("TextLabel") then
+				stageName.TextSize = if starSize < 14 then 12 else 15
+			end
+		end
+	end
+	refs.StageGrid.AutomaticSize = Enum.AutomaticSize.None
+	refs.StageGrid.Size = UDim2.fromOffset(innerWidth, stageHeight)
+	local stageHost = refs.StageGrid.Parent
+	if stageHost ~= nil and stageHost:IsA("GuiObject") then
+		stageHost.ClipsDescendants = false
+		stageHost.AutomaticSize = Enum.AutomaticSize.None
+		stageHost.Size = UDim2.new(1, 0, 0, stageHeight)
+		if stageHost:IsA("ScrollingFrame") then
+			local scrolling = stageHost :: ScrollingFrame
+			scrolling.ScrollingEnabled = false
+			scrolling.ScrollBarThickness = 0
+			scrolling.AutomaticCanvasSize = Enum.AutomaticSize.None
+			scrolling.CanvasSize = UDim2.fromOffset(0, stageHeight)
+		end
+	end
+
+	local columnGap = gap
+	local rewardsWidth = math.floor(innerWidth * 0.4)
+	local dailyWidth = math.floor(innerWidth * 0.3)
+	local conditionsWidth = innerWidth - rewardsWidth - dailyWidth - (columnGap * 2)
+	local bottom = mainPanel:FindFirstChild("BottomRow")
+	if bottom ~= nil and bottom:IsA("GuiObject") then
+		bottom.AutomaticSize = Enum.AutomaticSize.Y
+		bottom.Size = UDim2.new(1, 0, 0, 0)
+		local bottomLayout = bottom:FindFirstChildOfClass("UIListLayout")
+		if bottomLayout ~= nil then
+			bottomLayout.Padding = UDim.new(0, columnGap)
+			bottomLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+		end
+	end
+
+	local sectionSize = if compact then 15 else 16
+	local bodySize = if compact then 12 else 13
+	if refs.ConditionsTitle ~= nil then
+		refs.ConditionsTitle.TextScaled = false
+		refs.ConditionsTitle.TextSize = sectionSize
+	end
+	for _, conditionLabel in refs.ConditionLabels do
+		conditionLabel.TextScaled = false
+		conditionLabel.TextSize = bodySize
+		conditionLabel.TextWrapped = true
+	end
+	if refs.RewardsTitle ~= nil then
+		refs.RewardsTitle.TextScaled = false
+		refs.RewardsTitle.TextSize = sectionSize
+	end
+	if refs.StarProgress ~= nil then
+		refs.StarProgress.TextScaled = false
+		refs.StarProgress.TextSize = bodySize
+		refs.StarProgress.TextXAlignment = Enum.TextXAlignment.Center
+	end
+	if refs.DailyTitle ~= nil then
+		refs.DailyTitle.TextScaled = false
+		refs.DailyTitle.TextSize = sectionSize
+	end
+	if refs.AutoGrant ~= nil then
+		refs.AutoGrant.TextScaled = false
+		refs.AutoGrant.TextWrapped = true
+		refs.AutoGrant.TextSize = if compact then 11 else 12
+		refs.AutoGrant.Size = UDim2.new(1, 0, 0, if compact then 28 else 32)
+	end
+
+	local function setColumn(frame: GuiObject?, width: number)
+		if frame == nil then
+			return
+		end
+		frame.AutomaticSize = Enum.AutomaticSize.Y
+		frame.Size = UDim2.fromOffset(width, 0)
+	end
+	setColumn(if bottom ~= nil then bottom:FindFirstChild("ConditionsFrame") :: GuiObject? else nil, conditionsWidth)
+	setColumn(refs.RewardsFrame, rewardsWidth)
+	setColumn(if bottom ~= nil then bottom:FindFirstChild("DailyColumn") :: GuiObject? else nil, dailyWidth)
+
+	local rewardItemGap = 8
+	local rewardSlots = 5
+	local rewardPadding = 0
+	if refs.RewardsFrame ~= nil then
+		local rewardInset = refs.RewardsFrame:FindFirstChildOfClass("UIPadding")
+		if rewardInset ~= nil then
+			rewardPadding = rewardInset.PaddingLeft.Offset + rewardInset.PaddingRight.Offset
+		end
+	end
+	local rewardInner = math.max(rewardSlots, rewardsWidth - rewardPadding)
+	local rewardGaps = rewardItemGap * (rewardSlots - 1)
+	local cardWidth = math.max(1, math.floor((rewardInner - rewardGaps) / rewardSlots))
+	local iconHeight = math.max(1, math.floor(cardWidth * 72 / 64))
+	local requirementHeight = if compact then 14 else 16
+	local rowHeight = requirementHeight + 2 + iconHeight
+	if refs.RewardRowsFrame ~= nil then
+		refs.RewardRowsFrame.AutomaticSize = Enum.AutomaticSize.None
+		refs.RewardRowsFrame.ClipsDescendants = false
+		refs.RewardRowsFrame.Size = UDim2.new(1, 0, 0, rowHeight)
+		local rewardLayout = refs.RewardRowsFrame:FindFirstChildOfClass("UIListLayout")
+		if rewardLayout ~= nil then
+			rewardLayout.FillDirection = Enum.FillDirection.Horizontal
+			rewardLayout.Wraps = false
+			rewardLayout.Padding = UDim.new(0, rewardItemGap)
+			rewardLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		end
+		if refs.RewardRowsFrame:IsA("ScrollingFrame") then
+			local rewardScroll = refs.RewardRowsFrame :: ScrollingFrame
+			rewardScroll.ScrollingEnabled = false
+			rewardScroll.ScrollBarThickness = 0
+			rewardScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
+			rewardScroll.CanvasSize = UDim2.fromOffset(rewardInner, rowHeight)
+		end
+	end
+	for _, row in refs.AreaRewardRows do
+		row.Frame.Size = UDim2.fromOffset(cardWidth, rowHeight)
+		row.RequirementText.Size = UDim2.new(1, 0, 0, requirementHeight)
+		row.RequirementText.TextSize = bodySize
+		row.RequirementText.TextXAlignment = Enum.TextXAlignment.Center
+		local rewardIcon = row.Frame:FindFirstChild("RewardIcon")
+		if rewardIcon ~= nil and rewardIcon:IsA("GuiObject") then
+			rewardIcon.Size = UDim2.fromOffset(cardWidth, iconHeight)
+		end
+	end
+
+	local dailyItemGap = 8
+	local dailySlots = 4
+	local dailyPadding = 0
+	if refs.DailyRewardFrame ~= nil then
+		local dailyInset = refs.DailyRewardFrame:FindFirstChildOfClass("UIPadding")
+		if dailyInset ~= nil then
+			dailyPadding = dailyInset.PaddingLeft.Offset + dailyInset.PaddingRight.Offset
+		end
+	end
+	local dailyInner = math.max(dailySlots, dailyWidth - dailyPadding)
+	local dailyCardWidth = math.max(1, math.floor((dailyInner - (dailyItemGap * (dailySlots - 1))) / dailySlots))
+	local dailyCardHeight = math.max(1, math.floor(dailyCardWidth * 72 / 64))
+	if refs.DailyRewardGrid ~= nil then
+		refs.DailyRewardGrid.AutomaticSize = Enum.AutomaticSize.None
+		refs.DailyRewardGrid.ClipsDescendants = false
+		refs.DailyRewardGrid.Size = UDim2.new(1, 0, 0, dailyCardHeight)
+		local dailyGrid = refs.DailyRewardGrid:FindFirstChildOfClass("UIGridLayout")
+		if dailyGrid ~= nil then
+			dailyGrid.FillDirectionMaxCells = dailySlots
+			dailyGrid.FillDirection = Enum.FillDirection.Horizontal
+			dailyGrid.CellPadding = UDim2.fromOffset(dailyItemGap, 0)
+			dailyGrid.CellSize = UDim2.fromOffset(dailyCardWidth, dailyCardHeight)
+		end
+	end
+	local dailyFrame = refs.DailyRewardFrame
+	if dailyFrame ~= nil then
+		dailyFrame.AutomaticSize = Enum.AutomaticSize.Y
+		dailyFrame.Size = UDim2.new(1, 0, 0, 0)
+	end
+
+	local enterHeight = if compact then 42 else 52
+	refs.PlayButton.Size = UDim2.new(1, 0, 0, enterHeight)
+	refs.PlayButton.TextScaled = false
+	refs.PlayButton.TextWrapped = false
+	refs.PlayButton.TextSize = if compact then 18 else 22
+	refs.PlayButton.TextXAlignment = Enum.TextXAlignment.Center
+	refs.PlayButton.TextYAlignment = Enum.TextYAlignment.Center
+
+	if refs.PanelScale ~= nil then
+		refs.PanelScale.Scale = 1
+	end
+	layoutFitGeneration += 1
+	local fitGeneration = layoutFitGeneration
+	local fitPanel = mainPanel
+	local fitScale = refs.PanelScale
+	local fitSafeSize = safeSize
+	task.spawn(function()
+		RunService.Heartbeat:Wait()
+		if fitGeneration ~= layoutFitGeneration or fitScale == nil then
+			return
+		end
+		for _, tab in { refs.NormalTab, refs.NightTab } do
+			local modeLabel = if tab ~= nil then tab:FindFirstChild("Label", true) else nil
+			if modeLabel ~= nil and modeLabel:IsA("TextLabel") and modeLabel.TextBounds.X > 0 then
+				modeLabel.AutomaticSize = Enum.AutomaticSize.None
+				modeLabel.Size = UDim2.fromOffset(math.ceil(modeLabel.TextBounds.X) + 2, 24)
+			end
+		end
+		RunService.Heartbeat:Wait()
+		if fitGeneration ~= layoutFitGeneration then
+			return
+		end
+		local width = fitPanel.AbsoluteSize.X
+		local height = fitPanel.AbsoluteSize.Y
+		if width < 2 or height < 2 then
+			return
+		end
+		local margin = 8
+		fitScale.Scale = math.min(1, (fitSafeSize.X - margin) / width, (fitSafeSize.Y - margin) / height)
+	end)
+end
+
+local function selectModeArea(targetAreaId: number?)
+	if targetAreaId == nil or isTeleporting or currentAreaId == targetAreaId then
+		return
+	end
+	if AreaData.getArea(targetAreaId) == nil then
+		return
+	end
+	if not AreaProgress.isAreaUnlocked(PlayerDataController.get(), targetAreaId) then
+		return
+	end
+
+	applyOpenArea(targetAreaId)
 end
 
 function AreaEntryUIController.init()
@@ -945,6 +1512,10 @@ function AreaEntryUIController.init()
 		teleportRequestRemote = requestRemote
 		requestRemote.OnClientEvent:Connect(function(err: unknown)
 			isTeleporting = false
+			local refs = uiRefs
+			if refs ~= nil and currentAreaId ~= nil then
+				applyPlayButtonState(refs, currentAreaId, PlayerDataController.get())
+			end
 			warn(`[AreaEntryUIController] 인게임 Place 이동에 실패했습니다: {err}`)
 		end)
 	end)
@@ -975,10 +1546,6 @@ function AreaEntryUIController.init()
 			end
 		end
 
-		if refs.RewardRowsFrame ~= nil then
-			refs.RewardRowsFrame.LayoutOrder = REWARDS_ROWS_FRAME_LAYOUT_ORDER
-		end
-
 		buildDailyRewardCells(refs)
 		refreshDailyRewards()
 		scheduleDailyResetRefresh()
@@ -988,6 +1555,58 @@ function AreaEntryUIController.init()
 			AreaEntryUIController.close()
 		end)
 		refs.PlayButton.Activated:Connect(teleportToGame)
+		if not modeBound then
+			modeBound = true
+			if refs.NormalTab ~= nil then
+				refs.NormalTab.Activated:Connect(function()
+					if currentAreaId == nil then
+						return
+					end
+					local normalId = AreaData.getModePair(currentAreaId)
+					selectModeArea(normalId)
+				end)
+			end
+			if refs.NightTab ~= nil then
+				refs.NightTab.Activated:Connect(function()
+					if currentAreaId == nil then
+						return
+					end
+					local _normalId, nightId = AreaData.getModePair(currentAreaId)
+					selectModeArea(nightId)
+				end)
+			end
+		end
+
+		layoutEntry(refs)
+		task.defer(function()
+			if uiRefs ~= nil then
+				layoutEntry(uiRefs)
+			end
+		end)
+
+		local viewportConnection: RBXScriptConnection? = nil
+		local function bindViewport(camera: Camera)
+			if viewportConnection ~= nil then
+				viewportConnection:Disconnect()
+			end
+			viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+				if uiRefs ~= nil then
+					layoutEntry(uiRefs)
+				end
+			end)
+		end
+		if Workspace.CurrentCamera ~= nil then
+			bindViewport(Workspace.CurrentCamera)
+		end
+		Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+			local nextCamera = Workspace.CurrentCamera
+			if nextCamera ~= nil then
+				bindViewport(nextCamera)
+			end
+			if uiRefs ~= nil then
+				layoutEntry(uiRefs)
+			end
+		end)
 
 		PlayerDataController.onChanged(function()
 			refreshDailyRewards()

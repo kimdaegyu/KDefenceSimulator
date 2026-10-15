@@ -168,7 +168,7 @@ Enums.AuraType = {
 	AttackBonus = "AttackBonus" :: AuraType, -- 추가 공격력 n% 증가
 	AttackSpeedBonus = "AttackSpeedBonus" :: AuraType, -- 공격 속도 n% 증가
 	DamageReduction = "DamageReduction" :: AuraType, -- 데미지 감소 n%
-	HealthRegen = "HealthRegen" :: AuraType, -- 1초마다 HP n% 회복
+	HealthRegen = "HealthRegen" :: AuraType, -- 1초마다 시트 HealthRegen 만큼 HP 회복
 }
 
 -- 속성 타입: 전투 속성 및 VFX 표현에 공통 사용

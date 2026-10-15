@@ -9,13 +9,24 @@ export type EnergyConstants = {
 	Starting: number,
 }
 
+export type AreaEntryPadConstants = {
+	-- Workspace.Areas.AreaN.AreaBase 위에 서서 진입창 게이지가 가득 차기까지 걸리는 시간(초).
+	StandSeconds: number,
+}
+
 export type PhaseCameraConstants = {
 	-- 해상도 비율에 따라 40(핸드폰 874x402)~60(패드 1376x1032)으로 클라이언트에서 할당합니다.
 	FieldOfView: number,
-	-- 고정 카메라 FOV 확대 폭. 0.3 이면 기본 FOV 의 130%.
-	FovMaxIncreasePercent: number,
-	-- 고정 카메라 FOV 축소 폭. 0.4 이면 기본 FOV 의 60%.
-	FovMaxDecreasePercent: number,
+	-- 기본 FOV 대비 줌 변화량 최소. -0.5 이면 기본 FOV 의 50%까지 줌인.
+	FovChangeMinPercent: number,
+	-- 기본 FOV 대비 줌 변화량 최대. 0.3 이면 기본 FOV 의 130%까지 줌아웃.
+	FovChangeMaxPercent: number,
+	-- Ready 문구가 뜬 뒤 기본 FOV 대비 0 -> +0.3 -> -0.3 을 Ease-Out-In 으로 잇는 비율.
+	ReadyFovSweepPercents: { number },
+	-- 위 FOV 변화가 끝나는 시간(초).
+	ReadyFovSweepSeconds: number,
+	-- 줌인하여 캐릭터를 따라갈 때 Camera/Focus Y에 더하는 값.
+	FollowYOffset: number,
 	CameraX: number,
 	CameraY: number,
 	FocusX: number,
@@ -86,6 +97,10 @@ IngameConstants.Energy = {
 	Starting = 1,
 } :: EnergyConstants
 
+IngameConstants.AreaEntryPad = {
+	StandSeconds = 1.2,
+} :: AreaEntryPadConstants
+
 -- 패드형 1376x1032 → FOV 60, 핸드폰형 874x402 → FOV 40. 그 사이 비율은 선형 보간합니다.
 local PHASE_CAMERA_PAD_RESOLUTION = Vector2.new(1376, 1032)
 local PHASE_CAMERA_PHONE_RESOLUTION = Vector2.new(874, 402)
@@ -94,8 +109,11 @@ local PHASE_CAMERA_FOV_PHONE = 40
 
 IngameConstants.PhaseCamera = {
 	FieldOfView = PHASE_CAMERA_FOV_PHONE,
-	FovMaxIncreasePercent = 0.3,
-	FovMaxDecreasePercent = 0.4,
+	FovChangeMinPercent = -0.5,
+	FovChangeMaxPercent = 0.3,
+	ReadyFovSweepPercents = { 0, 0.3, -0.3 },
+	ReadyFovSweepSeconds = 2,
+	FollowYOffset = -5,
 	CameraX = -55,
 	CameraY = 37,
 	FocusX = 0,

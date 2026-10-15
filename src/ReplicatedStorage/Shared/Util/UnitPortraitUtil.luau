@@ -2,8 +2,10 @@
 --[[
 	UnitPortraitUtil
 	역할: UnitModelDataSheet.Id 로 1024x1024 초상화 아틀라스에서 셀을 조회합니다.
-	      셀은 128x128, 테두리 2px 패딩, 한 장에 7x7(49) 슬롯입니다.
-	      슬롯은 정렬된 UnitModelDataSheet.Id 순서(0부터)로 자동 배정됩니다.
+	      셀은 256x256, 사방 2px 패딩, 그림 영역은 252x252 입니다.
+	      한 장에 4x4(16) 슬롯이며, 넘치면 UnitPortraitAtlas_2.png 부터 순서대로 나뉩니다.
+	      슬롯은 오름차순으로 정렬된 UnitModelDataSheet.Id 순서(0부터)입니다.
+	      pack-unit-portraits.ps1 과 같은 정렬을 사용합니다.
 
 	사용 예:
 	  local info = UnitPortraitUtil.get(101)
@@ -15,18 +17,20 @@ local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Data = Shared:WaitForChild("Data")
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 
-local CELL_SIZE = 128
+local CELL_SIZE = 256
 local PADDING = 2
-local GRID = 7
+local GRID = 4
 local ATLAS_SIZE = 1024
 local SLOTS_PER_ATLAS = GRID * GRID
 local CONTENT_SIZE = CELL_SIZE - PADDING * 2
 
--- Studio에서 assets/unit-portraits/atlas/UnitPortraitAtlas_N.png 를 업로드한 뒤
--- 해당 아틀라스의 Image AssetId 를 넣습니다. 0 이면 액세서리/셔츠 rbxthumb 폴백.
-local ATLAS_IMAGE_IDS: { [number]: number } = {
-	[1] = 130963352108249,
-}
+-- 4x4 레이아웃으로 다시 만든 PNG를 Roblox에 업로드한 뒤 새 Image AssetId를 넣습니다.
+--   [1] = UnitPortraitAtlas_1.png
+--   [2] = UnitPortraitAtlas_2.png
+--   [3] = UnitPortraitAtlas_3.png
+-- 이전 7x7 아틀라스 AssetId는 슬롯 배치가 다르므로 여기에 넣지 않습니다.
+-- 키가 없거나 0이면 액세서리/셔츠 rbxthumb 폴백을 사용합니다.
+local ATLAS_IMAGE_IDS: { [number]: number } = {[1]=108948810698812,[2]=135359818258218,[3]=116246497733806}
 
 export type PortraitInfo = {
 	Image: string,
@@ -142,8 +146,8 @@ function UnitPortraitUtil.get(unitModelId: number): PortraitInfo?
 	if typeof(atlasAssetId) == "number" and atlasAssetId > 0 then
 		return {
 			Image = toAssetUrl(atlasAssetId),
-			ImageRectOffset = Vector2.new(column * CELL_SIZE, row * CELL_SIZE),
-			ImageRectSize = Vector2.new(CELL_SIZE, CELL_SIZE),
+			ImageRectOffset = Vector2.new(column * CELL_SIZE + PADDING, row * CELL_SIZE + PADDING),
+			ImageRectSize = Vector2.new(CONTENT_SIZE, CONTENT_SIZE),
 			AtlasIndex = atlasIndex,
 			SlotIndex = slotIndex,
 			HasAtlas = true,

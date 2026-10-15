@@ -66,7 +66,7 @@ local hasShownMatchHud = false
 local isMatchResultPlaying = false
 local isMatchInputLocked = false
 local kickoffGeneration = 0
-local VICTORY_CLEAR_TEXT = "CLEAR!"
+local VICTORY_CLEAR_TEXT = "VICTORY"
 local VICTORY_CLEAR_SECONDS = 2
 local cardPressedListeners: { (index: number, input: InputObject) -> () } = {}
 local matchInputLockedListeners: { () -> () } = {}
@@ -445,6 +445,7 @@ local function beginKickoffSequence(player: Player)
 			Localization.getTextAsync(LocalizationKeys.UI.HUD.Ready, player)
 		)
 		SoundManager.playMatchCue("MatchReady")
+		CameraController.playReadyFovSweep()
 
 		now = TimeUtil.getCurrentUnixTime()
 		while now < readyEndsAt or (not isAnimPreloadReady() and now < preloadDeadline) do

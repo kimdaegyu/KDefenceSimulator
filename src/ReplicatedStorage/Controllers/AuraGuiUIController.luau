@@ -5,9 +5,11 @@
 	      오오라 타입 선택·파워 목록·파워업 UI 를 처리합니다.
 ]]
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
@@ -28,6 +30,8 @@ local AuraUIUtil = require(Util:WaitForChild("AuraUIUtil"))
 local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local UIIconIds = require(Util:WaitForChild("UIIconIds"))
+local UIImageUtil = require(Util:WaitForChild("UIImageUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 export type AuraType = Enums.AuraType
@@ -42,8 +46,11 @@ local LIST_ROW_TEMPLATE_NAME = "Template"
 local CHOICE_FRAME_NAME = "Choice"
 local CHOICE_GRID_FRAME_NAME = "Frame"
 local POWER_UP_FRAME_NAME = "PowerUP"
-local POWER_TITLE_PREFIX = "Power "
 local SELECTED_ROW_SCROLL_TOP_GAP = 8
+local PANEL_WIDTH = 960
+local PANEL_HEIGHT = 540
+local MINT = Color3.fromRGB(98, 234, 212)
+local MINT_HEX = "62EAD4"
 
 local ITEM_ID_GOLD = 1
 local ITEM_ID_AURA_SHARD = 16
@@ -68,6 +75,7 @@ type PowerListRowRefs = {
 	Power: TextLabel,
 	Radius: TextLabel,
 	Stat: TextLabel,
+	Badge: TextLabel?,
 	Stroke: UIStroke,
 	AuraPowerId: number,
 }
@@ -95,8 +103,24 @@ type PowerUpShardVisualRefs = {
 
 type AuraGuiUIRefs = {
 	ScreenGui: ScreenGui,
+	MainPanel: Frame,
+	Scale: UIScale?,
 	TitleLabel: TextLabel?,
 	PowerTitle: TextLabel?,
+	ListFrame: Frame,
+	ListTitle: TextLabel?,
+	ListIcon: ImageLabel?,
+	ListNote: TextLabel?,
+	ListTitlePower: TextLabel?,
+	NextTitle: TextLabel?,
+	RadiusPreview: TextLabel?,
+	StatPreview: TextLabel?,
+	Hint: TextLabel?,
+	CostFrame: Frame?,
+	Ghost: ImageLabel?,
+	ChangeButton: TextButton?,
+	ChangeLabel: TextLabel?,
+	ChangeHint: TextLabel?,
 	ChoiceOptions: { AuraUIUtil.AuraChoiceOptionRefs }?,
 	CloseButton: TextButton?,
 	ListTitleRadius: TextLabel,
@@ -116,6 +140,15 @@ local powerUpAuraRemote: RemoteEvent? = nil
 local localPlayer: Player? = nil
 local isInitialized = false
 local isPlayerDataBound = false
+local powerUpPending = false
+local powerUpToken = 0
+local changePending = false
+local changeToken = 0
+local pendingChangeType: AuraType? = nil
+local previewAuraType: AuraType? = nil
+local changeError = false
+local trackedAuraPower: number? = nil
+local applyPlayerData: (data: PlayerData) -> ()
 
 local function resetPowerListScroll(scrollingFrame: ScrollingFrame)
 	scrollingFrame.CanvasPosition = Vector2.new(0, 0)
@@ -235,13 +268,20 @@ end
 
 local function formatStatValue(value: number): string
 	if value == math.floor(value) then
-		return tostring(value)
+		return tostring(math.floor(value))
 	end
 
-	return tostring(value)
+	local text = string.format("%.2f", value)
+	text = string.gsub(text, "0+$", "")
+	text = string.gsub(text, "%.$", "")
+	return text
 end
 
-local function formatAuraStatPercent(value: number): string
+local function formatAuraStat(auraType: AuraType, value: number): string
+	if auraType == Enums.AuraType.HealthRegen then
+		return formatStatValue(value)
+	end
+
 	return `{formatStatValue(value)}%`
 end
 
@@ -257,7 +297,7 @@ local function resolveListRowTemplate(template: Frame): (TextLabel?, TextLabel?,
 end
 
 local function resolveOptionalChoice(mainPanel: Frame): (TextLabel?, { AuraUIUtil.AuraChoiceOptionRefs }?, TextButton?)
-	local choiceFrame = mainPanel:FindFirstChild(CHOICE_FRAME_NAME)
+	local choiceFrame = mainPanel:FindFirstChild(CHOICE_FRAME_NAME, true)
 	if choiceFrame == nil or not choiceFrame:IsA("Frame") then
 		return nil, nil, nil
 	end
@@ -283,7 +323,7 @@ local function resolveOptionalChoice(mainPanel: Frame): (TextLabel?, { AuraUIUti
 end
 
 local function resolvePowerUpSection(mainPanel: Frame): (PowerUpShardVisualRefs?, PowerUpButtonVisualRefs?)
-	local powerUpFrame = asFrame(mainPanel:FindFirstChild(POWER_UP_FRAME_NAME), POWER_UP_FRAME_NAME)
+	local powerUpFrame = asFrame(mainPanel:FindFirstChild(POWER_UP_FRAME_NAME, true), POWER_UP_FRAME_NAME)
 	if powerUpFrame == nil then
 		return nil, nil
 	end
@@ -296,8 +336,16 @@ local function resolvePowerUpSection(mainPanel: Frame): (PowerUpShardVisualRefs?
 
 	local shardIcon = asImageLabel(shardFrame:FindFirstChild("ImageLabel"), "PowerUP.Frame.ImageLabel")
 	local shardText = asTextLabel(shardFrame:FindFirstChild("TextLabel"), "PowerUP.Frame.TextLabel")
-	local priceLabel = asTextLabel(powerUpButton:FindFirstChild("PriceLabel"), "PowerUP.TextButton.PriceLabel")
-	local goldIcon = asImageLabel(powerUpButton:FindFirstChild("ImageLabel"), "PowerUP.TextButton.ImageLabel")
+	local priceSource = shardFrame:FindFirstChild("PriceLabel")
+	if priceSource == nil then
+		priceSource = powerUpButton:FindFirstChild("PriceLabel")
+	end
+	local goldSource = shardFrame:FindFirstChild("GoldIcon")
+	if goldSource == nil then
+		goldSource = powerUpButton:FindFirstChild("ImageLabel")
+	end
+	local priceLabel = asTextLabel(priceSource, "PowerUP.PriceLabel")
+	local goldIcon = asImageLabel(goldSource, "PowerUP.GoldIcon")
 	if shardIcon == nil or shardText == nil or priceLabel == nil or goldIcon == nil then
 		return nil, nil
 	end
@@ -426,7 +474,22 @@ local function finalizePowerListCanvas(
 
 	lockScalePaddingToPixels(scrollingFrame)
 
-	scrollingFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scrollingFrame.AutomaticCanvasSize = Enum.AutomaticSize.None
+
+	local layout = scrollingFrame:FindFirstChildOfClass("UIListLayout")
+	local contentHeight = if layout ~= nil then layout.AbsoluteContentSize.Y else 0
+	local paddingTop = 0
+	local paddingBottom = 0
+	local uiPadding = scrollingFrame:FindFirstChildOfClass("UIPadding")
+	local windowHeight = scrollingFrame.AbsoluteSize.Y
+	if uiPadding ~= nil and windowHeight > 0 then
+		paddingTop = getPaddingPixels(uiPadding.PaddingTop, windowHeight)
+		paddingBottom = getPaddingPixels(uiPadding.PaddingBottom, windowHeight)
+	end
+	local requiredCanvasHeight = contentHeight + paddingTop + paddingBottom
+	if requiredCanvasHeight > 0 then
+		scrollingFrame.CanvasSize = UDim2.fromOffset(0, requiredCanvasHeight)
+	end
 
 	local lastRow = listRowsById[lastLayoutOrder]
 	if lastRow ~= nil then
@@ -492,8 +555,9 @@ local function configurePowerListScrolling(scrollingFrame: ScrollingFrame)
 	configureScrollingFramePadding(scrollingFrame)
 
 	scrollingFrame.ScrollingDirection = Enum.ScrollingDirection.Y
-	scrollingFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	scrollingFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+	scrollingFrame.AutomaticCanvasSize = Enum.AutomaticSize.None
+	scrollingFrame.ScrollingEnabled = true
+	scrollingFrame.Active = true
 end
 
 local function buildPowerListRows(
@@ -518,7 +582,13 @@ local function buildPowerListRows(
 		row.Name = `PowerRow_{auraPowerId}`
 		row.LayoutOrder = auraPowerId
 		row.Visible = true
+		row.Active = false
 		row.Parent = scrollingFrame
+		for _, descendant in row:GetDescendants() do
+			if descendant:IsA("GuiObject") then
+				descendant.Active = false
+			end
+		end
 
 		local powerLabel = asTextLabel(row:FindFirstChild("Power"), `PowerRow_{auraPowerId}.Power`)
 		local radiusLabel = asTextLabel(row:FindFirstChild("Radius"), `PowerRow_{auraPowerId}.Radius`)
@@ -535,6 +605,9 @@ local function buildPowerListRows(
 			continue
 		end
 
+		local badgeInstance = row:FindFirstChild("Badge")
+		local badge = if badgeInstance ~= nil and badgeInstance:IsA("TextLabel") then badgeInstance else nil
+
 		powerLabel.Text = tostring(auraPowerId)
 		radiusLabel.Text = formatStatValue(stats.Radius)
 
@@ -543,6 +616,7 @@ local function buildPowerListRows(
 			Power = powerLabel,
 			Radius = radiusLabel,
 			Stat = statLabel,
+			Badge = badge,
 			Stroke = stroke,
 			AuraPowerId = auraPowerId,
 		}
@@ -579,7 +653,7 @@ local function resolveAuraGuiUI(root: Instance): AuraGuiUIRefs?
 		return nil
 	end
 
-	local listFrame = asFrame(mainPanel:FindFirstChild(LIST_FRAME_NAME), LIST_FRAME_NAME)
+	local listFrame = asFrame(mainPanel:FindFirstChild(LIST_FRAME_NAME, true), LIST_FRAME_NAME)
 	if listFrame == nil then
 		return nil
 	end
@@ -612,11 +686,55 @@ local function resolveAuraGuiUI(root: Instance): AuraGuiUIRefs?
 	local titleLabel = mainPanel:FindFirstChild("TitleLabel")
 	local resolvedTitleLabel = if titleLabel ~= nil and titleLabel:IsA("TextLabel") then titleLabel else nil
 	local powerTitle, choiceOptions, closeButton = resolveOptionalChoice(mainPanel)
+	local scaleInstance = mainPanel:FindFirstChild("AuraScale")
+	local ghostInstance = mainPanel:FindFirstChild("GhostOrnament")
+	local listHeader = listFrame:FindFirstChild("ListHeader")
+	local listTitleInstance = if listHeader ~= nil then listHeader:FindFirstChild("ListTitle") else nil
+	local listIconInstance = if listHeader ~= nil then listHeader:FindFirstChild("ListIcon") else nil
+	local listNoteInstance = listFrame:FindFirstChild("ListNote")
+	local listTitlePowerInstance = titleFrame:FindFirstChild("Power")
+	local powerUpFrame = mainPanel:FindFirstChild(POWER_UP_FRAME_NAME, true)
+	local costFrame: Frame? = nil
+	if powerUpFrame ~= nil then
+		local costCandidate = powerUpFrame:FindFirstChild("Frame")
+		if costCandidate ~= nil and costCandidate:IsA("Frame") then
+			costFrame = costCandidate
+		end
+	end
+
+	local function asOptionalLabel(instance: Instance?): TextLabel?
+		if instance ~= nil and instance:IsA("TextLabel") then
+			return instance
+		end
+		return nil
+	end
+
+	local changeFrame = mainPanel:FindFirstChild("ChangeAura", true)
+	local changeButtonInstance = if changeFrame ~= nil then changeFrame:FindFirstChild("TextButton") else nil
+	local changeButton = if changeButtonInstance ~= nil and changeButtonInstance:IsA("TextButton") then changeButtonInstance else nil
+	local changeLabel = if changeButton ~= nil then asOptionalLabel(changeButton:FindFirstChild("Label")) else nil
+	local changeHint = if changeFrame ~= nil then asOptionalLabel(changeFrame:FindFirstChild("Hint")) else nil
 
 	return {
 		ScreenGui = root,
+		MainPanel = mainPanel,
+		Scale = if scaleInstance ~= nil and scaleInstance:IsA("UIScale") then scaleInstance else nil,
 		TitleLabel = resolvedTitleLabel,
 		PowerTitle = powerTitle,
+		ListFrame = listFrame,
+		ListTitle = asOptionalLabel(listTitleInstance),
+		ListIcon = if listIconInstance ~= nil and listIconInstance:IsA("ImageLabel") then listIconInstance else nil,
+		ListNote = asOptionalLabel(listNoteInstance),
+		ListTitlePower = asOptionalLabel(listTitlePowerInstance),
+		NextTitle = if powerUpFrame ~= nil then asOptionalLabel(powerUpFrame:FindFirstChild("NextTitle")) else nil,
+		RadiusPreview = if powerUpFrame ~= nil then asOptionalLabel(powerUpFrame:FindFirstChild("RadiusPreview")) else nil,
+		StatPreview = if powerUpFrame ~= nil then asOptionalLabel(powerUpFrame:FindFirstChild("StatPreview")) else nil,
+		Hint = if powerUpFrame ~= nil then asOptionalLabel(powerUpFrame:FindFirstChild("Hint")) else nil,
+		CostFrame = costFrame,
+		Ghost = if ghostInstance ~= nil and ghostInstance:IsA("ImageLabel") then ghostInstance else nil,
+		ChangeButton = changeButton,
+		ChangeLabel = changeLabel,
+		ChangeHint = changeHint,
 		ChoiceOptions = choiceOptions,
 		CloseButton = closeButton,
 		ListTitleRadius = listTitleRadius,
@@ -661,36 +779,74 @@ end
 
 local function requestAuraType(auraType: AuraType)
 	local remote = setAuraTypeRemote
-	if remote == nil then
-		warn(`[{CONTEXT_NAME}] {SET_AURA_TYPE_REMOTE_NAME} RemoteEvent 를 찾지 못했습니다.`)
+	if remote == nil or changePending or powerUpPending then
+		if remote == nil then
+			warn(`[{CONTEXT_NAME}] {SET_AURA_TYPE_REMOTE_NAME} RemoteEvent 를 찾지 못했습니다.`)
+		end
 		return
 	end
 
+	changePending = true
+	changeError = false
+	changeToken += 1
+	local token = changeToken
+	pendingChangeType = auraType
 	remote:FireServer(auraType)
+
+	local data = PlayerDataController.get()
+	if data ~= nil then
+		applyPlayerData(data)
+	end
+
+	task.delay(1.8, function()
+		if not changePending or token ~= changeToken then
+			return
+		end
+
+		changePending = false
+		pendingChangeType = nil
+		changeError = true
+		local latest = PlayerDataController.get()
+		if latest ~= nil then
+			applyPlayerData(latest)
+		end
+	end)
 end
 
 local function requestPowerUpAura()
 	local remote = powerUpAuraRemote
-	if remote == nil then
-		warn(`[{CONTEXT_NAME}] {POWER_UP_AURA_REMOTE_NAME} RemoteEvent 를 찾지 못했습니다.`)
+	if remote == nil or powerUpPending or changePending then
+		if remote == nil then
+			warn(`[{CONTEXT_NAME}] {POWER_UP_AURA_REMOTE_NAME} RemoteEvent 를 찾지 못했습니다.`)
+		end
 		return
 	end
 
+	powerUpPending = true
+	powerUpToken += 1
+	local token = powerUpToken
 	remote:FireServer()
+
+	local data = PlayerDataController.get()
+	if data ~= nil then
+		applyPlayerData(data)
+	end
+
+	task.delay(1.8, function()
+		if not powerUpPending or token ~= powerUpToken then
+			return
+		end
+
+		powerUpPending = false
+		local latest = PlayerDataController.get()
+		if latest ~= nil then
+			applyPlayerData(latest)
+		end
+	end)
 end
 
 local function isPowerUpButtonEnabled(data: PlayerData): boolean
-	local auraPower = data.Account.AuraPower
-	local powerStats = AuraPowerData.getAuraPower(auraPower)
-	if powerStats == nil or powerStats.ReqShard <= 0 then
-		return false
-	end
-
-	if AuraPowerUtil.hasInsufficientPowerUpResources(auraPower, data.Items.AuraShard, data.Items.Gold) then
-		return false
-	end
-
-	return AuraPowerData.getAuraPower(auraPower + 1) ~= nil
+	return AuraPowerUtil.canPowerUp(data.Account.AuraPower, data.Items.AuraShard, data.Items.Gold)
 end
 
 local function canPowerUp(data: PlayerData): boolean
@@ -743,8 +899,8 @@ local function applyPowerUpButtonVisual(
 		label.TextTransparency = 0.15
 	end
 
-	defaults.PriceLabel.TextColor3 = if hasInsufficientGold then INSUFFICIENT_TEXT_COLOR else DISABLED_TEXT_COLOR
-	defaults.PriceLabel.TextTransparency = if hasInsufficientGold then 0 else 0.15
+	defaults.PriceLabel.TextColor3 = if hasInsufficientGold then INSUFFICIENT_TEXT_COLOR else defaults.DefaultPriceColor
+	defaults.PriceLabel.TextTransparency = 0
 	defaults.GoldIcon.ImageColor3 = defaults.DefaultGoldIconColor
 	defaults.GoldIcon.ImageTransparency = 0
 
@@ -769,47 +925,177 @@ local function applyPowerUpShardVisual(
 		return
 	end
 
-	shardRefs.Text.TextColor3 = if hasInsufficientShard then INSUFFICIENT_TEXT_COLOR else DISABLED_TEXT_COLOR
-	shardRefs.Text.TextTransparency = if hasInsufficientShard then 0 else 0.15
+	shardRefs.Text.TextColor3 = if hasInsufficientShard then INSUFFICIENT_TEXT_COLOR else shardRefs.DefaultTextColor
+	shardRefs.Text.TextTransparency = 0
 	shardRefs.Icon.ImageColor3 = shardRefs.DefaultIconColor
 	shardRefs.Icon.ImageTransparency = 0
 end
 
-local function applyListSection(refs: AuraGuiUIRefs, data: PlayerData, player: Player)
-	local auraType = data.Account.AuraType
-	local currentAuraPower = data.Account.AuraPower
+local function statColumnKey(auraType: AuraType): string
+	if auraType == Enums.AuraType.HealthRegen then
+		return LocalizationKeys.UI.Aura.StatHealthRegen
+	elseif auraType == Enums.AuraType.AttackBonus then
+		return LocalizationKeys.UI.Aura.StatAttack
+	elseif auraType == Enums.AuraType.AttackSpeedBonus then
+		return LocalizationKeys.UI.Aura.StatAttackSpeed
+	end
 
-	refs.ListTitleStat.Text = getAuraTypeName(player, auraType :: AuraType)
+	return LocalizationKeys.UI.Aura.StatReduction
+end
+
+local function displayedAuraType(data: PlayerData): AuraType
+	if previewAuraType ~= nil then
+		return previewAuraType
+	end
+	return data.Account.AuraType :: AuraType
+end
+
+local function applyListSection(refs: AuraGuiUIRefs, data: PlayerData, player: Player)
+	local auraType = displayedAuraType(data)
+	local currentAuraPower = data.Account.AuraPower
+	local nextAuraPower = currentAuraPower + 1
+	local hasNext = AuraPowerData.getAuraPower(nextAuraPower) ~= nil
+	local auraName = getAuraTypeName(player, auraType)
+	local columnTitle = Localization.getTextAsync(statColumnKey(auraType), player)
+	local currentBadge = Localization.getTextAsync(LocalizationKeys.UI.Aura.Current, player)
+	local nextBadge = Localization.getTextAsync(LocalizationKeys.UI.Aura.Next, player)
+
+	refs.ListTitleStat.Text = columnTitle
+	if refs.ListTitle ~= nil then
+		refs.ListTitle.Text = Localization.getTextAsync(LocalizationKeys.UI.Aura.EffectsTitle, player, {
+			name = auraName,
+		})
+	end
+	if refs.ListIcon ~= nil then
+		applyItemIcon(refs.ListIcon, AuraUIUtil.getAuraItemId(auraType), "List.ListIcon")
+	end
+
+	local auraStats = AuraData.getAura(auraType)
+	if refs.ListNote ~= nil and auraStats ~= nil then
+		local note = Localization.getTextAsync(auraStats.DescKey, player)
+		if auraType == Enums.AuraType.HealthRegen then
+			local fixedHeal = Localization.getTextAsync(LocalizationKeys.UI.Aura.FixedHeal, player)
+			note = `{note}\n{fixedHeal}`
+		end
+		refs.ListNote.Text = note
+	end
 
 	for _, row in refs.ListRowsById do
-		row.Stat.Text = formatAuraStatPercent(AuraPowerUtil.getAuraTypeValue(row.AuraPowerId, auraType :: AuraType))
-		row.Stroke.Enabled = row.AuraPowerId == currentAuraPower
+		local isCurrent = row.AuraPowerId == currentAuraPower
+		local isNext = hasNext and row.AuraPowerId == nextAuraPower
+		row.Stat.Text = formatAuraStat(auraType, AuraPowerUtil.getAuraTypeValue(row.AuraPowerId, auraType))
+		row.Stroke.Enabled = isCurrent
+		row.Stroke.Color = MINT
+		local badge = row.Badge
+		if badge ~= nil then
+			badge.Visible = isCurrent or isNext
+			if isCurrent then
+				badge.Text = currentBadge
+				badge.BackgroundColor3 = MINT
+				badge.TextColor3 = Color3.fromRGB(20, 31, 36)
+			elseif isNext then
+				badge.Text = nextBadge
+				badge.BackgroundColor3 = Color3.fromRGB(90, 78, 120)
+				badge.TextColor3 = Color3.fromRGB(245, 247, 251)
+			end
+		end
 	end
 end
 
-local function applyPowerUpSection(refs: AuraGuiUIRefs, data: PlayerData)
+local function applyPowerUpSection(refs: AuraGuiUIRefs, data: PlayerData, player: Player)
 	local auraPower = data.Account.AuraPower
+	local auraType = displayedAuraType(data)
 	local powerStats = AuraPowerData.getAuraPower(auraPower)
+	local nextStats = AuraPowerData.getAuraPower(auraPower + 1)
 	local buttonRefs = refs.PowerUpButton
 	local shardRefs = refs.PowerUpShard
+	local isMax = powerStats == nil or powerStats.ReqShard <= 0 or nextStats == nil
+	local canUpgrade = isPowerUpButtonEnabled(data)
+	local enabled = canUpgrade and not powerUpPending and not changePending
 
-	if powerStats == nil then
-		shardRefs.Text.Text = "0/0"
-		buttonRefs.PriceLabel.Text = "0"
-		applyPowerUpShardVisual(shardRefs, true, false)
-		applyPowerUpButtonVisual(buttonRefs, false, true)
+	if refs.CostFrame ~= nil then
+		refs.CostFrame.Visible = not isMax
+	end
+
+	local label = buttonRefs.Label
+	if label ~= nil then
+		local labelKey = if isMax then LocalizationKeys.UI.Aura.MaxPower else LocalizationKeys.UI.Aura.PowerUp
+		label.Text = Localization.getTextAsync(labelKey, player)
+	end
+
+	if refs.NextTitle ~= nil then
+		if isMax or nextStats == nil then
+			refs.NextTitle.Text = Localization.getTextAsync(LocalizationKeys.UI.Aura.MaxPower, player)
+		else
+			refs.NextTitle.Text = Localization.getTextAsync(LocalizationKeys.UI.Aura.NextPower, player, {
+				power = tostring(auraPower + 1),
+			})
+		end
+	end
+
+	local radiusLabel = Localization.getTextAsync(LocalizationKeys.UI.Aura.Radius, player)
+	local statLabel = Localization.getTextAsync(statColumnKey(auraType), player)
+	if powerStats ~= nil and nextStats ~= nil and not isMax then
+		local radiusText = Localization.getTextAsync(LocalizationKeys.UI.Aura.Preview, player, {
+			label = radiusLabel,
+			current = formatStatValue(powerStats.Radius),
+			next = formatStatValue(nextStats.Radius),
+		})
+		local statText = Localization.getTextAsync(LocalizationKeys.UI.Aura.Preview, player, {
+			label = statLabel,
+			current = formatAuraStat(auraType, AuraPowerUtil.getAuraTypeValue(auraPower, auraType)),
+			next = formatAuraStat(auraType, AuraPowerUtil.getAuraTypeValue(auraPower + 1, auraType)),
+		})
+		if refs.RadiusPreview ~= nil then
+			refs.RadiusPreview.Text = radiusText
+			refs.RadiusPreview.Visible = true
+		end
+		if refs.StatPreview ~= nil then
+			refs.StatPreview.Text = statText
+			refs.StatPreview.Visible = true
+		end
+	else
+		if refs.RadiusPreview ~= nil then
+			refs.RadiusPreview.Visible = false
+			refs.RadiusPreview.Text = ""
+		end
+		if refs.StatPreview ~= nil then
+			refs.StatPreview.Visible = false
+			refs.StatPreview.Text = ""
+		end
+	end
+
+	if powerStats == nil or isMax then
+		shardRefs.Text.Text = ""
+		buttonRefs.PriceLabel.Text = ""
+		applyPowerUpShardVisual(shardRefs, false, false)
+		applyPowerUpButtonVisual(buttonRefs, false, false)
+		if refs.Hint ~= nil then
+			refs.Hint.Text = ""
+		end
 		return
 	end
 
 	local hasInsufficientShard = data.Items.AuraShard < powerStats.ReqShard
 	local hasInsufficientGold = data.Items.Gold < powerStats.PowerUpGold
-	local enabled = isPowerUpButtonEnabled(data)
 
 	shardRefs.Text.Text = `{data.Items.AuraShard}/{powerStats.ReqShard}`
-	buttonRefs.PriceLabel.Text = CurrencyUtil.format(powerStats.PowerUpGold)
+	buttonRefs.PriceLabel.Text = `{CurrencyUtil.format(data.Items.Gold)}/{CurrencyUtil.format(powerStats.PowerUpGold)}`
 
 	applyPowerUpShardVisual(shardRefs, hasInsufficientShard, enabled)
 	applyPowerUpButtonVisual(buttonRefs, enabled, hasInsufficientGold)
+
+	if refs.Hint ~= nil then
+		local hintKey: string? = nil
+		if hasInsufficientShard and hasInsufficientGold then
+			hintKey = LocalizationKeys.UI.Aura.NeedShardGold
+		elseif hasInsufficientShard then
+			hintKey = LocalizationKeys.UI.Aura.NeedShard
+		elseif hasInsufficientGold then
+			hintKey = LocalizationKeys.UI.Aura.NeedGold
+		end
+		refs.Hint.Text = if hintKey ~= nil then Localization.getTextAsync(hintKey, player) else ""
+	end
 end
 
 local function applyChoiceSection(refs: AuraGuiUIRefs, data: PlayerData, player: Player)
@@ -818,24 +1104,31 @@ local function applyChoiceSection(refs: AuraGuiUIRefs, data: PlayerData, player:
 		return
 	end
 
-	local auraType = data.Account.AuraType
+	local equippedType = data.Account.AuraType :: AuraType
+	local previewType = displayedAuraType(data)
 	local auraPower = data.Account.AuraPower
-	local activateText = Localization.getTextAsync(LocalizationKeys.UI.Aura.Activate, player)
+	local inUseText = Localization.getTextAsync(LocalizationKeys.UI.Aura.InUse, player)
+	local previewText = Localization.getTextAsync(LocalizationKeys.UI.Aura.PreviewBadge, player)
+	local sharedPower = Localization.getTextAsync(LocalizationKeys.UI.Aura.SharedPower, player)
+	local cardsLocked = changePending or powerUpPending
 
 	if refs.PowerTitle ~= nil then
-		refs.PowerTitle.Text = `{POWER_TITLE_PREFIX}{auraPower}`
+		refs.PowerTitle.Text = `{sharedPower} <font color="#{MINT_HEX}">{auraPower}</font>`
 	end
 
 	for _, option in choiceOptions do
 		local available = AuraPowerUtil.isAuraTypeAvailable(auraPower, option.AuraType)
-		AuraUIUtil.applyChoiceOption(option, auraType :: AuraType, available, CONTEXT_NAME)
-
-		local unlockLabel = option.UnlockLabel
-		if unlockLabel == nil then
-			continue
+		AuraUIUtil.applyChoiceOption(option, equippedType, previewType, available, CONTEXT_NAME)
+		option.Button.Active = not cardsLocked
+		if option.NameLabel ~= nil then
+			option.NameLabel.Text = getAuraTypeName(player, option.AuraType)
+		end
+		if option.InUseLabel ~= nil then
+			option.InUseLabel.Text = if option.AuraType == equippedType then inUseText else previewText
 		end
 
-		if available then
+		local unlockLabel = option.UnlockLabel
+		if unlockLabel == nil or available then
 			continue
 		end
 
@@ -845,7 +1138,54 @@ local function applyChoiceSection(refs: AuraGuiUIRefs, data: PlayerData, player:
 			continue
 		end
 
-		unlockLabel.Text = `{POWER_TITLE_PREFIX}{unlockPower} {activateText}`
+		unlockLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.Aura.UnlockAt, player, {
+			power = tostring(unlockPower),
+		})
+	end
+end
+
+local function applyChangeSection(refs: AuraGuiUIRefs, data: PlayerData, player: Player)
+	local button = refs.ChangeButton
+	if button == nil then
+		return
+	end
+
+	local equippedType = data.Account.AuraType :: AuraType
+	local previewType = displayedAuraType(data)
+	local available = AuraPowerUtil.isAuraTypeAvailable(data.Account.AuraPower, previewType)
+	local busy = changePending or powerUpPending
+	local enabled = previewType ~= equippedType and available and not busy
+
+	button.Active = enabled
+	button.AutoButtonColor = false
+	button.Selectable = enabled
+	button.BackgroundColor3 = if enabled then MINT else DISABLED_BUTTON_COLOR
+
+	if refs.ChangeLabel ~= nil then
+		refs.ChangeLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.Aura.Change, player)
+		refs.ChangeLabel.TextColor3 = if enabled then Color3.fromRGB(20, 31, 36) else DISABLED_TEXT_COLOR
+	end
+
+	if refs.ChangeHint ~= nil then
+		local hint = ""
+		local hintColor = Color3.fromRGB(200, 204, 214)
+		if changePending then
+			hint = Localization.getTextAsync(LocalizationKeys.UI.Aura.Changing, player)
+		elseif changeError then
+			hint = Localization.getTextAsync(LocalizationKeys.UI.Aura.ChangeFailed, player)
+			hintColor = INSUFFICIENT_TEXT_COLOR
+		elseif not available then
+			local unlockPower = AuraPowerUtil.getMinAuraPowerForType(previewType)
+			if unlockPower ~= nil then
+				hint = Localization.getTextAsync(LocalizationKeys.UI.Aura.Locked, player, {
+					power = tostring(unlockPower),
+				})
+			end
+		elseif previewType ~= equippedType then
+			hint = Localization.getTextAsync(LocalizationKeys.UI.Aura.ChangeNote, player)
+		end
+		refs.ChangeHint.Text = hint
+		refs.ChangeHint.TextColor3 = hintColor
 	end
 end
 
@@ -857,32 +1197,85 @@ local function applyStaticSection(refs: AuraGuiUIRefs, player: Player)
 	end
 
 	refs.ListTitleRadius.Text = Localization.getTextAsync(LocalizationKeys.UI.Aura.Radius, player)
+	if refs.ListTitlePower ~= nil then
+		refs.ListTitlePower.Text = Localization.getTextAsync(LocalizationKeys.UI.Aura.Power, player)
+	end
 
 	applyItemIcon(refs.PowerUpShard.Icon, ITEM_ID_AURA_SHARD, "PowerUP.Frame.ImageLabel")
-	applyItemIcon(refs.PowerUpButton.GoldIcon, ITEM_ID_GOLD, "PowerUP.TextButton.ImageLabel")
+	applyItemIcon(refs.PowerUpButton.GoldIcon, ITEM_ID_GOLD, "PowerUP.GoldIcon")
+
+	if refs.CloseButton ~= nil then
+		local closeIcon = refs.CloseButton:FindFirstChild("Icon")
+		if closeIcon ~= nil and closeIcon:IsA("ImageLabel") then
+			applyItemIcon(closeIcon, UIIconIds.Close, "CloseButton.Icon")
+		end
+	end
+	if refs.Ghost ~= nil then
+		UIImageUtil.apply(refs.Ghost, "ornament-ghost")
+	end
+	local choiceOptions = refs.ChoiceOptions
+	if choiceOptions ~= nil then
+		for _, option in choiceOptions do
+			if option.CheckIcon ~= nil then
+				applyItemIcon(option.CheckIcon, UIIconIds.Check, "Choice.Check")
+			end
+			if option.LockIcon ~= nil then
+				applyItemIcon(option.LockIcon, UIIconIds.Lock, "Choice.LockIcon")
+			end
+		end
+	end
 
 	refs.PowerUpShard.DefaultIconColor = refs.PowerUpShard.Icon.ImageColor3
 	refs.PowerUpButton.DefaultGoldIconColor = refs.PowerUpButton.GoldIcon.ImageColor3
 end
 
-local function applyPlayerData(data: PlayerData)
+function applyPlayerData(data: PlayerData)
 	local refs = uiRefs
 	local player = localPlayer
 	if refs == nil or player == nil then
 		return
 	end
 
+	local previousPower = trackedAuraPower
+	local nextPower = data.Account.AuraPower
+	if powerUpPending and previousPower ~= nil and nextPower ~= previousPower then
+		powerUpPending = false
+	end
+	if changePending and pendingChangeType ~= nil and data.Account.AuraType == pendingChangeType then
+		changePending = false
+		pendingChangeType = nil
+		changeError = false
+		previewAuraType = data.Account.AuraType :: AuraType
+	end
+
 	applyChoiceSection(refs, data, player)
+	applyChangeSection(refs, data, player)
 	applyListSection(refs, data, player)
-	applyPowerUpSection(refs, data)
+	applyPowerUpSection(refs, data, player)
+
+	local shouldScroll = GuiController.getCurrent() == "Aura" and previousPower ~= nil and previousPower ~= nextPower
+	trackedAuraPower = nextPower
+	if shouldScroll then
+		task.defer(function()
+			RunService.Heartbeat:Wait()
+			if uiRefs ~= nil and GuiController.getCurrent() == "Aura" then
+				scrollPowerListToAuraPower(uiRefs, nextPower)
+			end
+		end)
+	end
 end
 
-local function onAuraOptionActivated(option: AuraUIUtil.AuraChoiceOptionRefs, auraPower: number)
-	if not AuraPowerUtil.isAuraTypeAvailable(auraPower, option.AuraType) then
+local function onAuraOptionActivated(option: AuraUIUtil.AuraChoiceOptionRefs)
+	if changePending or powerUpPending then
 		return
 	end
 
-	requestAuraType(option.AuraType)
+	previewAuraType = option.AuraType
+	changeError = false
+	local data = PlayerDataController.get()
+	if data ~= nil then
+		applyPlayerData(data)
+	end
 end
 
 local function bindGuiVisibility()
@@ -890,6 +1283,12 @@ local function bindGuiVisibility()
 		if current == "Aura" then
 			local refs = uiRefs
 			local data = PlayerDataController.get()
+			if changePending and pendingChangeType ~= nil then
+				previewAuraType = pendingChangeType
+			elseif data ~= nil then
+				previewAuraType = data.Account.AuraType :: AuraType
+				changeError = false
+			end
 			if data ~= nil then
 				applyPlayerData(data)
 			end
@@ -898,9 +1297,19 @@ local function bindGuiVisibility()
 				local auraPower = if data ~= nil then data.Account.AuraPower else 1
 				task.defer(function()
 					RunService.Heartbeat:Wait()
-					if uiRefs ~= nil and GuiController.getCurrent() == "Aura" then
-						scrollPowerListToAuraPower(uiRefs, auraPower)
+					if uiRefs == nil or GuiController.getCurrent() ~= "Aura" then
+						return
 					end
+					local lastId = 0
+					for auraPowerId in uiRefs.ListRowsById do
+						if auraPowerId > lastId then
+							lastId = auraPowerId
+						end
+					end
+					if lastId > 0 then
+						finalizePowerListCanvas(uiRefs.ScrollingFrame, uiRefs.ListRowsById, lastId)
+					end
+					scrollPowerListToAuraPower(uiRefs, auraPower)
 				end)
 			end
 		end
@@ -925,13 +1334,32 @@ local function bindInteractions(refs: AuraGuiUIRefs)
 					return
 				end
 
-				onAuraOptionActivated(option, data.Account.AuraPower)
+				onAuraOptionActivated(option)
 			end)
 		end
 	end
 
+	if refs.ChangeButton ~= nil then
+		refs.ChangeButton.Activated:Connect(function()
+			local data = PlayerDataController.get()
+			local previewType = if data ~= nil then displayedAuraType(data) else nil
+			if data == nil or previewType == nil or changePending or powerUpPending then
+				return
+			end
+			if previewType == data.Account.AuraType or not AuraPowerUtil.isAuraTypeAvailable(data.Account.AuraPower, previewType) then
+				SoundManager.playSfx("UIError")
+				return
+			end
+
+			requestAuraType(previewType)
+		end)
+	end
+
 	refs.PowerUpButton.Button.Activated:Connect(function()
 		local data = PlayerDataController.get()
+		if changePending or powerUpPending then
+			return
+		end
 		if data == nil or not canPowerUp(data) then
 			if data ~= nil then
 				SoundManager.playSfx("UIError")
@@ -958,6 +1386,113 @@ local function ensurePlayerDataBinding()
 
 	applyPlayerData(data)
 	PlayerDataController.onChanged(applyPlayerData)
+end
+
+local safeProbeHooked = false
+
+local function readSafeRect(viewport: Vector2): (Vector2, Vector2)
+	local player = Players.LocalPlayer
+	local playerGui = if player ~= nil then player:FindFirstChild("PlayerGui") else nil
+	if playerGui ~= nil then
+		local probe = playerGui:FindFirstChild("AuraSafeProbe")
+		if probe == nil or not probe:IsA("ScreenGui") then
+			local created = Instance.new("ScreenGui")
+			created.Name = "AuraSafeProbe"
+			created.ResetOnSpawn = false
+			created.DisplayOrder = 0
+			created.Enabled = true
+			created.Parent = playerGui
+			probe = created
+		end
+		if probe:IsA("ScreenGui") then
+			probe.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+			probe.ClipToDeviceSafeArea = true
+			if probe.AbsoluteSize.X > 0 and probe.AbsoluteSize.Y > 0 then
+				return probe.AbsolutePosition, Vector2.new(
+					math.min(probe.AbsoluteSize.X, viewport.X),
+					math.min(probe.AbsoluteSize.Y, viewport.Y)
+				)
+			end
+		end
+	end
+
+	local inset = GuiService:GetGuiInset()
+	return inset, Vector2.new(
+		math.max(1, viewport.X - inset.X),
+		math.max(1, viewport.Y - inset.Y)
+	)
+end
+
+local function layoutAura(refs: AuraGuiUIRefs)
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(1280, 720)
+	local safeOrigin, safeSize = readSafeRect(viewport)
+	local guiSize = refs.ScreenGui.AbsoluteSize
+	local safeW = safeSize.X
+	local safeH = safeSize.Y
+	if guiSize.X > 20 and guiSize.Y > 20 then
+		safeW = math.min(safeW, guiSize.X)
+		safeH = math.min(safeH, guiSize.Y)
+	end
+
+	local margin = 16
+	local availW = math.max(1, safeW - margin * 2)
+	local availH = math.max(1, safeH - margin * 2)
+	if refs.Scale ~= nil then
+		refs.Scale.Scale = math.min(1, availW / PANEL_WIDTH, availH / PANEL_HEIGHT)
+	end
+
+	local origin = refs.ScreenGui.AbsolutePosition
+	refs.MainPanel.Position = UDim2.fromOffset(
+		safeOrigin.X + safeW * 0.5 - origin.X,
+		safeOrigin.Y + safeH * 0.5 - origin.Y
+	)
+
+	local title = refs.TitleLabel
+	local ghost = refs.Ghost
+	if title ~= nil and ghost ~= nil and title.TextBounds.X > 0 then
+		ghost.AnchorPoint = Vector2.new(1, 0.5)
+		ghost.Position = UDim2.new(0.5, -(title.TextBounds.X * 0.5 + 10), 0, 28)
+	end
+end
+
+local function bindLayout(refs: AuraGuiUIRefs)
+	local pending = false
+	local function requestLayout()
+		if pending then
+			return
+		end
+		pending = true
+		task.defer(function()
+			pending = false
+			if uiRefs ~= nil then
+				layoutAura(uiRefs)
+			end
+		end)
+	end
+
+	refs.ScreenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(requestLayout)
+	local function bindCamera(camera: Camera)
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(requestLayout)
+	end
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil then
+		bindCamera(camera)
+	end
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+		local nextCamera = Workspace.CurrentCamera
+		if nextCamera ~= nil then
+			bindCamera(nextCamera)
+		end
+		requestLayout()
+	end)
+	layoutAura(refs)
+	local playerGui = if localPlayer ~= nil then localPlayer:FindFirstChild("PlayerGui") else nil
+	local probe = if playerGui ~= nil then playerGui:FindFirstChild("AuraSafeProbe") else nil
+	if probe ~= nil and probe:IsA("ScreenGui") and not safeProbeHooked then
+		safeProbeHooked = true
+		probe:GetPropertyChangedSignal("AbsoluteSize"):Connect(requestLayout)
+	end
 end
 
 function AuraGuiUIController.init()
@@ -989,6 +1524,7 @@ function AuraGuiUIController.init()
 
 		uiRefs = refs
 		applyStaticSection(refs, player)
+		bindLayout(refs)
 		bindInteractions(refs)
 		bindGuiVisibility()
 		ensurePlayerDataBinding()

@@ -148,6 +148,69 @@ local function applyStroke(stroke: UIStroke?, defaultStrokeColor: Color3?, rewar
 	end
 end
 
+local function placeUnitIconInsideSlot(icon: ImageLabel, stroke: UIStroke?)
+	local parent = icon.Parent
+	local slot: GuiObject? = nil
+	if parent ~= nil and parent.Name == "UnitIconClip" and parent.Parent ~= nil and parent.Parent:IsA("GuiObject") then
+		slot = parent.Parent
+	elseif parent ~= nil and parent:IsA("GuiObject") then
+		slot = parent
+	end
+	if slot == nil then
+		return
+	end
+
+	slot.ClipsDescendants = false
+	if stroke ~= nil then
+		stroke.ZIndex = math.max(stroke.ZIndex, 5)
+	end
+
+	local thickness = if stroke ~= nil then stroke.Thickness else 2
+	local inset = math.max(2, math.ceil(thickness))
+	local slotCorner = slot:FindFirstChildOfClass("UICorner")
+	local outerRadius = if slotCorner ~= nil and slotCorner.CornerRadius.Offset > 0 then slotCorner.CornerRadius.Offset else 10
+	local clip: Frame
+	local existingClip = slot:FindFirstChild("UnitIconClip")
+	if existingClip ~= nil and existingClip:IsA("Frame") then
+		clip = existingClip
+	else
+		local created = Instance.new("Frame")
+		created.Name = "UnitIconClip"
+		created.BackgroundTransparency = 1
+		created.BorderSizePixel = 0
+		created.Active = false
+		created.ZIndex = 2
+		local corner = Instance.new("UICorner")
+		corner.Parent = created
+		created.Parent = slot
+		clip = created
+	end
+
+	clip.ClipsDescendants = true
+	clip.Position = UDim2.fromOffset(inset, inset)
+	clip.Size = UDim2.new(1, -inset * 2, 1, -inset * 2)
+	local innerCorner = clip:FindFirstChildOfClass("UICorner")
+	if innerCorner ~= nil then
+		innerCorner.CornerRadius = UDim.new(0, math.max(0, outerRadius - inset))
+	end
+	icon.Parent = clip
+	icon.AnchorPoint = Vector2.new(0.5, 0.5)
+	icon.Position = UDim2.fromScale(0.5, 0.5)
+	icon.Size = UDim2.fromScale(1, 1)
+	icon.ZIndex = 1
+end
+
+local function ensureIconCorner(icon: ImageLabel)
+	local corner = icon:FindFirstChild("IconCorner")
+	if corner == nil or not corner:IsA("UICorner") then
+		local created = Instance.new("UICorner")
+		created.Name = "IconCorner"
+		created.Parent = icon
+		corner = created
+	end
+	corner.CornerRadius = UDim.new(0, 10)
+end
+
 function DailyReward.applySlot(
 	icon: ImageLabel,
 	countLabel: TextLabel,
@@ -162,6 +225,7 @@ function DailyReward.applySlot(
 		countLabel.Visible = false
 		countLabel.Text = ""
 		local applied = ItemIconUtil.apply(icon, ITEM_ID_CLAIMED)
+		icon.ScaleType = Enum.ScaleType.Fit
 		icon.ImageTransparency = if applied then 0 else 1
 		return
 	end
@@ -179,6 +243,7 @@ function DailyReward.applySlot(
 		countLabel.Visible = true
 		countLabel.Text = `x{math.floor(reward.RewardValue)}`
 		local applied = ItemIconUtil.apply(icon, reward.RewardId)
+		icon.ScaleType = Enum.ScaleType.Fit
 		icon.ImageTransparency = if applied then 0 else 1
 		return
 	end
@@ -192,6 +257,15 @@ function DailyReward.applySlot(
 		if applied then
 			UnitIconUtil.useContentRect(icon)
 		end
+		placeUnitIconInsideSlot(icon, stroke)
+		ensureIconCorner(icon)
+		if stroke ~= nil then
+			local gradeColor = getUnitGradeColor(unitId)
+			if gradeColor ~= nil then
+				stroke.Color = gradeColor
+			end
+		end
+		icon.ScaleType = Enum.ScaleType.Crop
 		icon.ImageTransparency = if applied then 0 else 1
 		return
 	end

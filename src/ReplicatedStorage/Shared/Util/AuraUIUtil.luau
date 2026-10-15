@@ -123,10 +123,22 @@ function AuraUIUtil.applyListOption(button: ImageButton, auraType: AuraType, ava
 	button.AutoButtonColor = available
 end
 
+local MINT = Color3.fromRGB(98, 234, 212)
+local PURPLE_STROKE = Color3.fromRGB(118, 91, 159)
+local PREVIEW_STROKE = Color3.fromRGB(186, 140, 255)
+local PREVIEW_BADGE = Color3.fromRGB(98, 70, 168)
+local IN_USE_TEXT = Color3.fromRGB(20, 31, 36)
+local PREVIEW_TEXT = Color3.fromRGB(245, 247, 251)
+
 export type AuraChoiceOptionRefs = {
 	Button: ImageButton,
 	Stroke: UIStroke,
 	UnlockLabel: TextLabel?,
+	Icon: ImageLabel?,
+	NameLabel: TextLabel?,
+	InUseLabel: TextLabel?,
+	CheckIcon: ImageLabel?,
+	LockIcon: ImageLabel?,
 	AuraType: AuraType,
 	DefaultStrokeColor: Color3,
 }
@@ -148,13 +160,36 @@ function AuraUIUtil.resolveChoiceOption(
 		return nil
 	end
 
-	local unlockLabel = button:FindFirstChild("TextLabel")
-	local resolvedUnlockLabel: TextLabel? = if unlockLabel ~= nil and unlockLabel:IsA("TextLabel") then unlockLabel else nil
+	local function asLabel(name: string): TextLabel?
+		local child = button:FindFirstChild(name)
+		if child ~= nil and child:IsA("TextLabel") then
+			return child
+		end
+		return nil
+	end
+	local function asImage(name: string): ImageLabel?
+		local child = button:FindFirstChild(name)
+		if child ~= nil and child:IsA("ImageLabel") then
+			return child
+		end
+		return nil
+	end
+
+	local nameLabel = asLabel("NameLabel")
+	local unlockLabel = asLabel("UnlockLabel")
+	if unlockLabel == nil and nameLabel == nil then
+		unlockLabel = asLabel("TextLabel")
+	end
 
 	return {
 		Button = button,
 		Stroke = stroke,
-		UnlockLabel = resolvedUnlockLabel,
+		UnlockLabel = unlockLabel,
+		Icon = asImage("Icon"),
+		NameLabel = nameLabel,
+		InUseLabel = asLabel("InUseLabel"),
+		CheckIcon = asImage("Check"),
+		LockIcon = asImage("LockIcon"),
 		AuraType = auraType,
 		DefaultStrokeColor = stroke.Color,
 	}
@@ -162,25 +197,56 @@ end
 
 function AuraUIUtil.applyChoiceOption(
 	refs: AuraChoiceOptionRefs,
-	selectedAuraType: AuraType,
+	equippedAuraType: AuraType,
+	previewAuraType: AuraType,
 	available: boolean,
 	contextName: string
 )
-	AuraUIUtil.applyListOption(refs.Button, refs.AuraType, available, contextName)
-
-	local auraStats = AuraData.getAura(refs.AuraType)
-	local isSelected = selectedAuraType == refs.AuraType
-	refs.Stroke.Enabled = isSelected
-
-	if auraStats ~= nil then
-		refs.Stroke.Color = auraStats.Color
+	local isEquipped = equippedAuraType == refs.AuraType
+	local isPreview = previewAuraType == refs.AuraType and not isEquipped
+	if refs.Icon ~= nil then
+		local applied = ItemIconUtil.apply(refs.Icon, getAuraItemId(refs.AuraType))
+		refs.Icon.ImageTransparency = if applied then 0 else 1
+		refs.Icon.ImageColor3 = if available then ColorConstants.Common.ImageTint else DISABLED_IMAGE_COLOR
+		refs.Button.Image = ""
+		refs.Button.ImageTransparency = 1
 	else
-		warn(`[{contextName}] AuraData 를 찾지 못했습니다: {refs.AuraType}`)
-		refs.Stroke.Color = refs.DefaultStrokeColor
+		AuraUIUtil.applyListOption(refs.Button, refs.AuraType, available, contextName)
 	end
 
+	refs.Stroke.Enabled = true
+	refs.Stroke.Thickness = if isEquipped or isPreview then 2 else 1.5
+	refs.Stroke.Transparency = if available or isEquipped then 0 else 0.35
+	if isEquipped then
+		refs.Stroke.Color = MINT
+	elseif isPreview then
+		refs.Stroke.Color = PREVIEW_STROKE
+	else
+		refs.Stroke.Color = PURPLE_STROKE
+	end
+	refs.Button.AutoButtonColor = false
+
+	if refs.NameLabel ~= nil then
+		refs.NameLabel.TextTransparency = if available then 0 else 0.35
+	end
+	if refs.InUseLabel ~= nil then
+		refs.InUseLabel.Visible = isEquipped or isPreview
+		if isEquipped then
+			refs.InUseLabel.BackgroundColor3 = MINT
+			refs.InUseLabel.TextColor3 = IN_USE_TEXT
+		elseif isPreview then
+			refs.InUseLabel.BackgroundColor3 = PREVIEW_BADGE
+			refs.InUseLabel.TextColor3 = PREVIEW_TEXT
+		end
+	end
+	if refs.CheckIcon ~= nil then
+		refs.CheckIcon.Visible = isEquipped
+	end
+	if refs.LockIcon ~= nil then
+		refs.LockIcon.Visible = not available
+	end
 	if refs.UnlockLabel ~= nil then
-		refs.UnlockLabel.Visible = not available
+		refs.UnlockLabel.Visible = not available and not isPreview
 	end
 end
 

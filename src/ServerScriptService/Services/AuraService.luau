@@ -283,8 +283,8 @@ local function applyBestAuras(
 
 		local regenPower = bestPowers[Enums.AuraType.HealthRegen]
 		if applyRegen and regenPower ~= nil and unit.Health > 0 and unit.Health < unit.MaxHealth then
-			local percent = AuraPowerUtil.getAuraTypeValue(regenPower, Enums.AuraType.HealthRegen)
-			local exactHeal = AuraPowerUtil.calculateHeal(unit.MaxHealth, percent, elapsedSeconds)
+			local healPerSecond = AuraPowerUtil.getAuraTypeValue(regenPower, Enums.AuraType.HealthRegen)
+			local exactHeal = AuraPowerUtil.calculateHeal(healPerSecond, elapsedSeconds)
 			local savedFraction = regenFractionByUnitId[unit.Id] or 0
 			local wholeHeal, fraction = AuraPowerUtil.applyHealFraction(savedFraction, exactHeal)
 			if fraction > 1e-6 then
@@ -298,7 +298,7 @@ local function applyBestAuras(
 				unitManagerModule.syncModelHealth(unit)
 				local modelName = if unit.Model ~= nil then unit.Model.Name else "?"
 				print(
-					`[AuraService] 오오라 회복 unit={unit.Id}({modelName}) power={regenPower} 시트={percent}% 경과={string.format("%.3f", elapsedSeconds)}초 계산={string.format("%.2f", exactHeal)} 적용={wholeHeal} HP {healthBefore}->{unit.Health}/{unit.MaxHealth}`
+					`[AuraService] 오오라 회복 unit={unit.Id}({modelName}) power={regenPower} 시트={healPerSecond}HP/초 경과={string.format("%.3f", elapsedSeconds)}초 계산={string.format("%.2f", exactHeal)} 적용={wholeHeal} HP {healthBefore}->{unit.Health}/{unit.MaxHealth}`
 				)
 			end
 		elseif applyRegen then

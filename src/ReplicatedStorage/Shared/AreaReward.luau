@@ -10,13 +10,32 @@ local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 
 local AreaData = require(Data:WaitForChild("AreaData"))
+local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local RewardData = require(Data:WaitForChild("RewardData"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
 local AreaReward = {}
+
+-- 별 보상 순서에서 첫 유닛 보상. 반환은 보상 인덱스, UnitDataSheet.Id.
+function AreaReward.getFirstUnitReward(areaId: number): (number?, number?)
+	local area = AreaData.getArea(areaId)
+	if area == nil then
+		return nil, nil
+	end
+
+	for rewardIndex, entry in area.Rewards do
+		local reward = RewardData.getReward(entry.RewardId)
+		if reward ~= nil and reward.RewardType == Enums.RewardType.Unit and reward.RewardValue > 0 then
+			return rewardIndex, math.floor(reward.RewardValue)
+		end
+	end
+
+	return nil, nil
+end
 
 function AreaReward.getEarnedStarCount(playerData: PlayerData?, areaId: number): number
 	local areaKey = PlayerDataSchema.areaKey(areaId)

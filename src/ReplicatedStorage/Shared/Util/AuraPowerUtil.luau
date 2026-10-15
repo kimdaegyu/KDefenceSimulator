@@ -92,8 +92,7 @@ end
 -- 공격력과 피해 감소는 현재값이 아닌 기본값을 기준으로 하며,
 -- 퍼센트로 계산된 변화량을 먼저 올림한 뒤 정수로 적용합니다.
 -- 공격 속도는 AttackSpeed(초)를 비율로 줄입니다. 20%면 전체 시간·Idle·애니 창이 모두 0.8배가 됩니다.
--- 체력 재생은 예외입니다. 매 초 올림하면 시트에 적은 전체 HP 비율보다
--- 많이 회복되므로, 초당 비율을 그대로 적립하고 정수 HP만 반영합니다.
+-- 체력 재생은 최대 HP 비율이 아니라 AuraPowerDataSheet.HealthRegen 만큼의 HP를 초당 회복합니다.
 function AuraPowerUtil.applyAttackBonus(baseDamage: number, percent: number): number
 	local base = toNonNegativeInteger(baseDamage)
 	return base + math.ceil(base * math.max(0, percent) / 100)
@@ -112,18 +111,17 @@ function AuraPowerUtil.applyDamageReduction(incomingDamage: number, percent: num
 	return math.max(0, incoming - reduction)
 end
 
--- HealthRegen 은 전체 HP 대비 초당 회복 비율(%)입니다.
--- elapsedSeconds 동안의 정확한 회복량을 반환하며 올림하지 않습니다.
-function AuraPowerUtil.calculateHeal(maxHealth: number, percent: number, elapsedSeconds: number?): number
+-- HealthRegen 시트 값만큼의 HP를 초당 회복합니다. 경과 시간만큼 곱한 정확한 양을 반환합니다.
+function AuraPowerUtil.calculateHeal(healPerSecond: number, elapsedSeconds: number?): number
 	local elapsed = if elapsedSeconds == nil then 1 else elapsedSeconds
-	if maxHealth <= 0 or percent <= 0 or elapsed <= 0 then
+	if healPerSecond <= 0 or elapsed <= 0 then
 		return 0
 	end
 
-	return maxHealth * percent / 100 * elapsed
+	return healPerSecond * elapsed
 end
 
--- 소수점 회복을 이월해, 장기적으로 시트 비율과 같은 HP만 지급합니다.
+-- 소수점 회복을 이월해, 장기적으로 시트 HP와 같은 양만 지급합니다.
 function AuraPowerUtil.applyHealFraction(savedFraction: number, exactHeal: number): (number, number)
 	local pending = math.max(0, savedFraction) + math.max(0, exactHeal)
 	local whole = math.floor(pending)

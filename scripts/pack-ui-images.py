@@ -27,7 +27,9 @@ def pack_grid(name,entries):
 for n,start in enumerate([10042,10046],1):
     pack_grid('ShopProducts_'+str(n),[(str(i),ROOT/f'assets/item-icons/source/{i}.png') for i in range(start,start+4)])
 
-ui=['ornament-cloud','ornament-ghost','summon-card-back','summon-portal-ring','summon-glow','summon-sparkle']
+# Append only: existing image rectangles must remain stable after repacking.
+ui=['ornament-cloud','ornament-ghost','summon-card-back','summon-portal-ring','summon-glow','summon-sparkle',
+    'summon-glow-neutral','summon-sparkle-neutral','summon-burst-neutral']
 for start in range(0,len(ui),4):
     pack_grid('UIArt_'+str(start//4+1),[(k,SOURCE/(k+'.png')) for k in ui[start:start+4]])
 

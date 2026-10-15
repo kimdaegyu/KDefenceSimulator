@@ -265,6 +265,91 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 		end
 
 		return result(true, `미보유 유닛 {grantedCount}종을 1레벨로 지급했습니다.`)
+	elseif cheatId == "I" then
+		local normalCount, normalError = parseInteger(parameter1, "파라미터 1 (일반 가차권)", 0)
+		if normalCount == nil then
+			return normalError :: CheatResult
+		end
+
+		local specialCount, specialError = parseInteger(parameter2, "파라미터 2 (고급 가차권)", 0)
+		if specialCount == nil then
+			return specialError :: CheatResult
+		end
+
+		local updated = PlayerDataService.update(player, function(data)
+			data.Items.NormalSummonTicket = normalCount
+			data.Items.SpecialSummonTicket = specialCount
+		end)
+		if updated == nil then
+			return result(false, "가차권 수량 변경에 실패했습니다.")
+		end
+
+		return result(true, `일반 가차권(18)을 {normalCount}장, 고급 가차권(19)을 {specialCount}장으로 변경했습니다.`)
+	elseif cheatId == "K" then
+		local defaultUnitIds: { number } = {}
+		for _, unitId in UnitData.getAllUnitIds() do
+			local stats = UnitData.getUnit(unitId)
+			if stats == nil or stats.MoveType == Enums.MoveType.Base then
+				continue
+			end
+			if stats.UnitAcquisitionType ~= Enums.UnitAcquisitionType.Default then
+				continue
+			end
+
+			table.insert(defaultUnitIds, unitId)
+		end
+
+		local removedCount = 0
+		local updated = PlayerDataService.update(player, function(data)
+			for _, unitId in UnitData.getAllUnitIds() do
+				local stats = UnitData.getUnit(unitId)
+				if stats == nil or stats.UnitAcquisitionType == Enums.UnitAcquisitionType.Default then
+					continue
+				end
+
+				local unitKey = PlayerDataSchema.unitKey(unitId)
+				if data.Units[unitKey] == nil then
+					continue
+				end
+
+				data.Units[unitKey] = nil
+				removedCount += 1
+			end
+
+			for slotIndex = 1, DECK_SLOT_COUNT do
+				local unitId = defaultUnitIds[slotIndex] or 0
+				DeckDataUtil.setSlotUnitId(data.Deck, slotIndex, unitId)
+				if unitId <= 0 then
+					continue
+				end
+
+				local unitKey = PlayerDataSchema.unitKey(unitId)
+				if data.Units[unitKey] ~= nil then
+					continue
+				end
+
+				data.Units[unitKey] = {
+					Level = 1,
+					TotalFragments = 0,
+					RemainingFragments = 0,
+				}
+			end
+		end)
+		if updated == nil then
+			return result(false, "미보유 변경에 실패했습니다.")
+		end
+
+		local deckUnitIds: { number } = {}
+		for slotIndex = 1, math.min(#defaultUnitIds, DECK_SLOT_COUNT) do
+			table.insert(deckUnitIds, defaultUnitIds[slotIndex])
+		end
+
+		local deckMessage = `Deck을 {formatUnitIdList(deckUnitIds)}(으)로 적용했습니다.`
+		if #defaultUnitIds > DECK_SLOT_COUNT then
+			deckMessage ..= ` 덱 슬롯은 {DECK_SLOT_COUNT}개라 이후 Default 유닛은 넣지 못했습니다.`
+		end
+
+		return result(true, `Default가 아닌 유닛 {removedCount}종을 미보유로 변경했습니다. {deckMessage}`)
 	elseif cheatId == "F" then
 		local ProjectileTestService = require(Services:WaitForChild("ProjectileTestService"))
 		local results = ProjectileTestService.runAll()

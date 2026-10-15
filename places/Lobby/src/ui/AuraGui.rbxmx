@@ -1,0 +1,358 @@
+<roblox version="4">
+	<Item class="ScreenGui" referent="RBXAU0001">
+		<Properties>
+			<string name="Name">AuraGui</string>
+			<bool name="Enabled">false</bool>
+			<bool name="ResetOnSpawn">false</bool>
+			<bool name="IgnoreGuiInset">true</bool>
+			<bool name="ClipToDeviceSafeArea">false</bool>
+			<bool name="AutoLocalize">false</bool>
+			<int name="DisplayOrder">28</int>
+			<token name="ScreenInsets">0</token>
+			<token name="ZIndexBehavior">1</token>
+		</Properties>
+		<Item class="Frame" referent="RBXAU0002">
+			<Properties>
+				<string name="Name">LetterboxBackdrop</string>
+				<bool name="Active">true</bool>
+				<Color3 name="BackgroundColor3"><R>0</R><G>0</G><B>0</B></Color3>
+				<float name="BackgroundTransparency">0.45</float>
+				<int name="BorderSizePixel">0</int>
+				<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+				<int name="ZIndex">1</int>
+			</Properties>
+		</Item>
+		<Item class="Frame" referent="RBXAU0003">
+			<Properties>
+				<string name="Name">MainPanel</string>
+				<bool name="Active">true</bool>
+				<Color3 name="BackgroundColor3"><R>0.1882353</R><G>0.14901961</G><B>0.24705882</B></Color3>
+				<int name="BorderSizePixel">0</int>
+				<bool name="ClipsDescendants">false</bool>
+				<Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
+				<UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+				<UDim2 name="Size"><XS>0</XS><XO>960</XO><YS>0</YS><YO>540</YO></UDim2>
+				<int name="ZIndex">2</int>
+			</Properties>
+			<Item class="UICorner" referent="RBXAU0004"><Properties><UDim name="CornerRadius"><S>0</S><O>18</O></UDim></Properties></Item>
+			<Item class="UIStroke" referent="RBXAU0005"><Properties><Color3 name="Color"><R>0.4627451</R><G>0.35686275</G><B>0.62352943</B></Color3><float name="Thickness">2</float></Properties></Item>
+			<Item class="UIScale" referent="RBXAU0006"><Properties><string name="Name">AuraScale</string><float name="Scale">1</float></Properties></Item>
+			<Item class="ImageLabel" referent="RBXAU0007">
+				<Properties>
+					<string name="Name">GhostOrnament</string>
+					<bool name="Active">false</bool>
+					<float name="BackgroundTransparency">1</float>
+					<Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
+					<UDim2 name="Position"><XS>0.5</XS><XO>-70</XO><YS>0</YS><YO>8</YO></UDim2>
+					<UDim2 name="Size"><XS>0</XS><XO>64</XO><YS>0</YS><YO>64</YO></UDim2>
+					<int name="ZIndex">5</int>
+				</Properties>
+			</Item>
+			<Item class="TextLabel" referent="RBXAU0008">
+				<Properties>
+					<string name="Name">TitleLabel</string>
+					<bool name="Active">false</bool>
+					<bool name="AutoLocalize">false</bool>
+					<float name="BackgroundTransparency">1</float>
+					<Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>900</Weight><Style>Normal</Style></Font>
+					<UDim2 name="Position"><XS>0</XS><XO>48</XO><YS>0</YS><YO>8</YO></UDim2>
+					<UDim2 name="Size"><XS>1</XS><XO>-96</XO><YS>0</YS><YO>40</YO></UDim2>
+					<string name="Text">Aura</string>
+					<Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3>
+					<float name="TextSize">28</float>
+					<token name="TextXAlignment">2</token>
+					<token name="TextYAlignment">1</token>
+					<int name="ZIndex">4</int>
+				</Properties>
+			</Item>
+			<Item class="TextButton" referent="RBXAU0009">
+				<Properties>
+					<string name="Name">CloseButton</string>
+					<bool name="AutoButtonColor">false</bool>
+					<bool name="AutoLocalize">false</bool>
+					<Color3 name="BackgroundColor3"><R>0.12941177</R><G>0.10980392</G><B>0.1882353</B></Color3>
+					<int name="BorderSizePixel">0</int>
+					<Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2>
+					<UDim2 name="Position"><XS>1</XS><XO>-14</XO><YS>0</YS><YO>12</YO></UDim2>
+					<UDim2 name="Size"><XS>0</XS><XO>40</XO><YS>0</YS><YO>40</YO></UDim2>
+					<string name="Text"></string>
+					<int name="ZIndex">6</int>
+				</Properties>
+				<Item class="UICorner" referent="RBXAU0010"><Properties><UDim name="CornerRadius"><S>0</S><O>12</O></UDim></Properties></Item>
+				<Item class="ImageLabel" referent="RBXAU0011">
+					<Properties>
+						<string name="Name">Icon</string>
+						<bool name="Active">false</bool>
+						<float name="BackgroundTransparency">1</float>
+						<Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
+						<UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+						<UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2>
+					</Properties>
+				</Item>
+			</Item>
+			<Item class="Frame" referent="RBXAU0012">
+				<Properties>
+					<string name="Name">Body</string>
+					<float name="BackgroundTransparency">1</float>
+					<int name="BorderSizePixel">0</int>
+					<UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>58</YO></UDim2>
+					<UDim2 name="Size"><XS>1</XS><XO>-32</XO><YS>1</YS><YO>-74</YO></UDim2>
+					<int name="ZIndex">3</int>
+				</Properties>
+				<Item class="Frame" referent="RBXAU0013">
+					<Properties>
+						<string name="Name">LeftColumn</string>
+						<float name="BackgroundTransparency">1</float>
+						<int name="BorderSizePixel">0</int>
+						<UDim2 name="Size"><XS>0.38</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+					</Properties>
+					<Item class="Frame" referent="RBXAU0014">
+						<Properties>
+							<string name="Name">Choice</string>
+							<Color3 name="BackgroundColor3"><R>0.12941177</R><G>0.10980392</G><B>0.1882353</B></Color3>
+							<int name="BorderSizePixel">0</int>
+							<UDim2 name="Size"><XS>1</XS><XO>-8</XO><YS>0.52</YS><YO>-4</YO></UDim2>
+						</Properties>
+						<Item class="UICorner" referent="RBXAU0015"><Properties><UDim name="CornerRadius"><S>0</S><O>14</O></UDim></Properties></Item>
+						<Item class="UIStroke" referent="RBXAU0016"><Properties><Color3 name="Color"><R>0.4627451</R><G>0.35686275</G><B>0.62352943</B></Color3><float name="Thickness">1.5</float></Properties></Item>
+						<Item class="UIPadding" referent="RBXAU0017"><Properties><UDim name="PaddingTop"><S>0</S><O>10</O></UDim><UDim name="PaddingBottom"><S>0</S><O>10</O></UDim><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingRight"><S>0</S><O>10</O></UDim></Properties></Item>
+						<Item class="TextLabel" referent="RBXAU0018">
+							<Properties>
+								<string name="Name">Title</string>
+								<bool name="Active">false</bool>
+								<bool name="AutoLocalize">false</bool>
+								<bool name="RichText">true</bool>
+								<float name="BackgroundTransparency">1</float>
+								<Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+								<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>28</YO></UDim2>
+								<string name="Text">Shared Power</string>
+								<Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3>
+								<float name="TextSize">18</float>
+								<token name="TextXAlignment">0</token>
+							</Properties>
+						</Item>
+						<Item class="Frame" referent="RBXAU0019">
+							<Properties>
+								<string name="Name">Frame</string>
+								<float name="BackgroundTransparency">1</float>
+								<int name="BorderSizePixel">0</int>
+								<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>32</YO></UDim2>
+								<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>-32</YO></UDim2>
+							</Properties>
+							<Item class="UIGridLayout" referent="RBXAU0020">
+								<Properties>
+									<token name="FillDirection">0</token>
+									<int name="FillDirectionMaxCells">2</int>
+									<UDim2 name="CellPadding"><XS>0</XS><XO>8</XO><YS>0</YS><YO>8</YO></UDim2>
+									<UDim2 name="CellSize"><XS>0.5</XS><XO>-4</XO><YS>0.5</YS><YO>-4</YO></UDim2>
+									<token name="SortOrder">2</token>
+									<token name="HorizontalAlignment">0</token>
+									<token name="VerticalAlignment">0</token>
+								</Properties>
+							</Item>
+							<Item class="ImageButton" referent="RBXAU0021"><Properties><string name="Name">HealthRegen</string><bool name="AutoButtonColor">false</bool><Color3 name="BackgroundColor3"><R>0.09803922</R><G>0.08235294</G><B>0.14509805</B></Color3><int name="BorderSizePixel">0</int><int name="LayoutOrder">1</int><float name="ImageTransparency">1</float><string name="Text"></string></Properties>
+								<Item class="UICorner" referent="RBXAU0022"><Properties><UDim name="CornerRadius"><S>0</S><O>12</O></UDim></Properties></Item>
+								<Item class="UIStroke" referent="RBXAU0023"><Properties><Color3 name="Color"><R>0.38431373</R><G>0.91764706</G><B>0.83137256</B></Color3><float name="Thickness">2</float></Properties></Item>
+								<Item class="ImageLabel" referent="RBXAU0024"><Properties><string name="Name">Icon</string><bool name="Active">false</bool><float name="BackgroundTransparency">1</float><Vector2 name="AnchorPoint"><X>0.5</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0</YS><YO>8</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>42</XO><YS>0</YS><YO>42</YO></UDim2><token name="ScaleType">3</token></Properties></Item>
+								<Item class="TextLabel" referent="RBXAU0025"><Properties><string name="Name">NameLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>6</XO><YS>0</YS><YO>54</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-12</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text">Health Regen</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">13</float><token name="TextTruncate">1</token><token name="TextXAlignment">2</token></Properties></Item>
+								<Item class="TextLabel" referent="RBXAU0026"><Properties><string name="Name">InUseLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><Color3 name="BackgroundColor3"><R>0.38431373</R><G>0.91764706</G><B>0.83137256</B></Color3><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font><Vector2 name="AnchorPoint"><X>0.5</X><Y>1</Y></Vector2><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>1</YS><YO>-4</YO></UDim2><UDim2 name="Size"><XS>0.8</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">In use</string><Color3 name="TextColor3"><R>0.08</R><G>0.12</G><B>0.14</B></Color3><float name="TextSize">11</float><token name="TextXAlignment">2</token></Properties><Item class="UICorner" referent="RBXAU0027"><Properties><UDim name="CornerRadius"><S>0</S><O>6</O></UDim></Properties></Item></Item>
+								<Item class="ImageLabel" referent="RBXAU0028"><Properties><string name="Name">Check</string><bool name="Active">false</bool><float name="BackgroundTransparency">1</float><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>1</XS><XO>-4</XO><YS>0</YS><YO>4</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>18</XO><YS>0</YS><YO>18</YO></UDim2></Properties></Item>
+								<Item class="ImageLabel" referent="RBXAU0029"><Properties><string name="Name">LockIcon</string><bool name="Active">false</bool><bool name="Visible">false</bool><float name="BackgroundTransparency">1</float><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>1</XS><XO>-4</XO><YS>0</YS><YO>4</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>16</XO><YS>0</YS><YO>16</YO></UDim2></Properties></Item>
+								<Item class="TextLabel" referent="RBXAU0030"><Properties><string name="Name">UnlockLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><bool name="Visible">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>1</YS><YO>-18</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-8</XO><YS>0</YS><YO>14</YO></UDim2><string name="Text"></string><Color3 name="TextColor3"><R>0.75</R><G>0.75</G><B>0.8</B></Color3><float name="TextSize">11</float><token name="TextXAlignment">2</token></Properties></Item>
+							</Item>
+							<Item class="ImageButton" referent="RBXAU0031"><Properties><string name="Name">AttackBonus</string><bool name="AutoButtonColor">false</bool><Color3 name="BackgroundColor3"><R>0.09803922</R><G>0.08235294</G><B>0.14509805</B></Color3><int name="BorderSizePixel">0</int><int name="LayoutOrder">2</int><float name="ImageTransparency">1</float><string name="Text"></string></Properties>
+								<Item class="UICorner" referent="RBXAU0032"><Properties><UDim name="CornerRadius"><S>0</S><O>12</O></UDim></Properties></Item>
+								<Item class="UIStroke" referent="RBXAU0033"><Properties><Color3 name="Color"><R>0.4627451</R><G>0.35686275</G><B>0.62352943</B></Color3><float name="Thickness">1.5</float></Properties></Item>
+								<Item class="ImageLabel" referent="RBXAU0034"><Properties><string name="Name">Icon</string><bool name="Active">false</bool><float name="BackgroundTransparency">1</float><Vector2 name="AnchorPoint"><X>0.5</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0</YS><YO>8</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>42</XO><YS>0</YS><YO>42</YO></UDim2><token name="ScaleType">3</token></Properties></Item>
+								<Item class="TextLabel" referent="RBXAU0035"><Properties><string name="Name">NameLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>6</XO><YS>0</YS><YO>54</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-12</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text">Attack</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">13</float><token name="TextTruncate">1</token><token name="TextXAlignment">2</token></Properties></Item>
+								<Item class="TextLabel" referent="RBXAU0036"><Properties><string name="Name">InUseLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><bool name="Visible">false</bool><Color3 name="BackgroundColor3"><R>0.38431373</R><G>0.91764706</G><B>0.83137256</B></Color3><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font><Vector2 name="AnchorPoint"><X>0.5</X><Y>1</Y></Vector2><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>1</YS><YO>-4</YO></UDim2><UDim2 name="Size"><XS>0.8</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">In use</string><Color3 name="TextColor3"><R>0.08</R><G>0.12</G><B>0.14</B></Color3><float name="TextSize">11</float><token name="TextXAlignment">2</token></Properties><Item class="UICorner" referent="RBXAU0037"><Properties><UDim name="CornerRadius"><S>0</S><O>6</O></UDim></Properties></Item></Item>
+								<Item class="ImageLabel" referent="RBXAU0038"><Properties><string name="Name">Check</string><bool name="Active">false</bool><bool name="Visible">false</bool><float name="BackgroundTransparency">1</float><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>1</XS><XO>-4</XO><YS>0</YS><YO>4</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>18</XO><YS>0</YS><YO>18</YO></UDim2></Properties></Item>
+								<Item class="ImageLabel" referent="RBXAU0039"><Properties><string name="Name">LockIcon</string><bool name="Active">false</bool><bool name="Visible">false</bool><float name="BackgroundTransparency">1</float><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>1</XS><XO>-4</XO><YS>0</YS><YO>4</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>16</XO><YS>0</YS><YO>16</YO></UDim2></Properties></Item>
+								<Item class="TextLabel" referent="RBXAU0040"><Properties><string name="Name">UnlockLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><bool name="Visible">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>1</YS><YO>-18</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-8</XO><YS>0</YS><YO>14</YO></UDim2><string name="Text"></string><Color3 name="TextColor3"><R>0.75</R><G>0.75</G><B>0.8</B></Color3><float name="TextSize">11</float><token name="TextXAlignment">2</token></Properties></Item>
+							</Item>
+							<Item class="ImageButton" referent="RBXAU0041"><Properties><string name="Name">DamageReduction</string><bool name="AutoButtonColor">false</bool><Color3 name="BackgroundColor3"><R>0.09803922</R><G>0.08235294</G><B>0.14509805</B></Color3><int name="BorderSizePixel">0</int><int name="LayoutOrder">3</int><float name="ImageTransparency">1</float><string name="Text"></string></Properties>
+								<Item class="UICorner" referent="RBXAU0042"><Properties><UDim name="CornerRadius"><S>0</S><O>12</O></UDim></Properties></Item>
+								<Item class="UIStroke" referent="RBXAU0043"><Properties><Color3 name="Color"><R>0.4627451</R><G>0.35686275</G><B>0.62352943</B></Color3><float name="Thickness">1.5</float></Properties></Item>
+								<Item class="ImageLabel" referent="RBXAU0044"><Properties><string name="Name">Icon</string><bool name="Active">false</bool><float name="BackgroundTransparency">1</float><Vector2 name="AnchorPoint"><X>0.5</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0</YS><YO>8</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>42</XO><YS>0</YS><YO>42</YO></UDim2><token name="ScaleType">3</token></Properties></Item>
+								<Item class="TextLabel" referent="RBXAU0045"><Properties><string name="Name">NameLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>6</XO><YS>0</YS><YO>54</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-12</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text">Reduction</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">13</float><token name="TextTruncate">1</token><token name="TextXAlignment">2</token></Properties></Item>
+								<Item class="TextLabel" referent="RBXAU0046"><Properties><string name="Name">InUseLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><bool name="Visible">false</bool><Color3 name="BackgroundColor3"><R>0.38431373</R><G>0.91764706</G><B>0.83137256</B></Color3><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font><Vector2 name="AnchorPoint"><X>0.5</X><Y>1</Y></Vector2><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>1</YS><YO>-4</YO></UDim2><UDim2 name="Size"><XS>0.8</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">In use</string><Color3 name="TextColor3"><R>0.08</R><G>0.12</G><B>0.14</B></Color3><float name="TextSize">11</float><token name="TextXAlignment">2</token></Properties><Item class="UICorner" referent="RBXAU0047"><Properties><UDim name="CornerRadius"><S>0</S><O>6</O></UDim></Properties></Item></Item>
+								<Item class="ImageLabel" referent="RBXAU0048"><Properties><string name="Name">Check</string><bool name="Active">false</bool><bool name="Visible">false</bool><float name="BackgroundTransparency">1</float><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>1</XS><XO>-4</XO><YS>0</YS><YO>4</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>18</XO><YS>0</YS><YO>18</YO></UDim2></Properties></Item>
+								<Item class="ImageLabel" referent="RBXAU0049"><Properties><string name="Name">LockIcon</string><bool name="Active">false</bool><float name="BackgroundTransparency">1</float><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>1</XS><XO>-4</XO><YS>0</YS><YO>4</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>16</XO><YS>0</YS><YO>16</YO></UDim2></Properties></Item>
+								<Item class="TextLabel" referent="RBXAU0050"><Properties><string name="Name">UnlockLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>1</YS><YO>-18</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-8</XO><YS>0</YS><YO>14</YO></UDim2><string name="Text">Power 5</string><Color3 name="TextColor3"><R>0.75</R><G>0.75</G><B>0.8</B></Color3><float name="TextSize">11</float><token name="TextXAlignment">2</token></Properties></Item>
+							</Item>
+							<Item class="ImageButton" referent="RBXAU0051"><Properties><string name="Name">AttackSpeedBonus</string><bool name="AutoButtonColor">false</bool><Color3 name="BackgroundColor3"><R>0.09803922</R><G>0.08235294</G><B>0.14509805</B></Color3><int name="BorderSizePixel">0</int><int name="LayoutOrder">4</int><float name="ImageTransparency">1</float><string name="Text"></string></Properties>
+								<Item class="UICorner" referent="RBXAU0052"><Properties><UDim name="CornerRadius"><S>0</S><O>12</O></UDim></Properties></Item>
+								<Item class="UIStroke" referent="RBXAU0053"><Properties><Color3 name="Color"><R>0.4627451</R><G>0.35686275</G><B>0.62352943</B></Color3><float name="Thickness">1.5</float></Properties></Item>
+								<Item class="ImageLabel" referent="RBXAU0054"><Properties><string name="Name">Icon</string><bool name="Active">false</bool><float name="BackgroundTransparency">1</float><Vector2 name="AnchorPoint"><X>0.5</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0</YS><YO>8</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>42</XO><YS>0</YS><YO>42</YO></UDim2><token name="ScaleType">3</token></Properties></Item>
+								<Item class="TextLabel" referent="RBXAU0055"><Properties><string name="Name">NameLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>6</XO><YS>0</YS><YO>54</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-12</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text">Attack Speed</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">13</float><token name="TextTruncate">1</token><token name="TextXAlignment">2</token></Properties></Item>
+								<Item class="TextLabel" referent="RBXAU0056"><Properties><string name="Name">InUseLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><bool name="Visible">false</bool><Color3 name="BackgroundColor3"><R>0.38431373</R><G>0.91764706</G><B>0.83137256</B></Color3><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font><Vector2 name="AnchorPoint"><X>0.5</X><Y>1</Y></Vector2><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>1</YS><YO>-4</YO></UDim2><UDim2 name="Size"><XS>0.8</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">In use</string><Color3 name="TextColor3"><R>0.08</R><G>0.12</G><B>0.14</B></Color3><float name="TextSize">11</float><token name="TextXAlignment">2</token></Properties><Item class="UICorner" referent="RBXAU0057"><Properties><UDim name="CornerRadius"><S>0</S><O>6</O></UDim></Properties></Item></Item>
+								<Item class="ImageLabel" referent="RBXAU0058"><Properties><string name="Name">Check</string><bool name="Active">false</bool><bool name="Visible">false</bool><float name="BackgroundTransparency">1</float><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>1</XS><XO>-4</XO><YS>0</YS><YO>4</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>18</XO><YS>0</YS><YO>18</YO></UDim2></Properties></Item>
+								<Item class="ImageLabel" referent="RBXAU0059"><Properties><string name="Name">LockIcon</string><bool name="Active">false</bool><float name="BackgroundTransparency">1</float><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>1</XS><XO>-4</XO><YS>0</YS><YO>4</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>16</XO><YS>0</YS><YO>16</YO></UDim2></Properties></Item>
+								<Item class="TextLabel" referent="RBXAU0060"><Properties><string name="Name">UnlockLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>1</YS><YO>-18</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-8</XO><YS>0</YS><YO>14</YO></UDim2><string name="Text">Power 12</string><Color3 name="TextColor3"><R>0.75</R><G>0.75</G><B>0.8</B></Color3><float name="TextSize">11</float><token name="TextXAlignment">2</token></Properties></Item>
+							</Item>
+						</Item>
+					</Item>
+					<Item class="Frame" referent="RBXAU0100">
+						<Properties>
+							<string name="Name">ChangeAura</string>
+							<float name="BackgroundTransparency">1</float>
+							<int name="BorderSizePixel">0</int>
+							<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0.53</YS><YO>0</YO></UDim2>
+							<UDim2 name="Size"><XS>1</XS><XO>-8</XO><YS>0</YS><YO>54</YO></UDim2>
+						</Properties>
+						<Item class="TextButton" referent="RBXAU0101">
+							<Properties>
+								<string name="Name">TextButton</string>
+								<bool name="AutoButtonColor">false</bool>
+								<bool name="AutoLocalize">false</bool>
+								<Color3 name="BackgroundColor3"><R>0.38431373</R><G>0.91764706</G><B>0.83137256</B></Color3>
+								<int name="BorderSizePixel">0</int>
+								<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>36</YO></UDim2>
+								<string name="Text"></string>
+							</Properties>
+							<Item class="UICorner" referent="RBXAU0102"><Properties><UDim name="CornerRadius"><S>0</S><O>12</O></UDim></Properties></Item>
+							<Item class="TextLabel" referent="RBXAU0103">
+								<Properties>
+									<string name="Name">Label</string>
+									<bool name="Active">false</bool>
+									<bool name="AutoLocalize">false</bool>
+									<float name="BackgroundTransparency">1</float>
+									<Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+									<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+									<string name="Text">Change Aura</string>
+									<Color3 name="TextColor3"><R>0.08</R><G>0.12</G><B>0.14</B></Color3>
+									<float name="TextSize">16</float>
+									<token name="TextXAlignment">2</token>
+									<token name="TextYAlignment">1</token>
+								</Properties>
+							</Item>
+						</Item>
+						<Item class="TextLabel" referent="RBXAU0104">
+							<Properties>
+								<string name="Name">Hint</string>
+								<bool name="Active">false</bool>
+								<bool name="AutoLocalize">false</bool>
+								<float name="BackgroundTransparency">1</float>
+								<Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+								<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>38</YO></UDim2>
+								<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2>
+								<string name="Text"></string>
+								<Color3 name="TextColor3"><R>0.8</R><G>0.82</G><B>0.88</B></Color3>
+								<float name="TextSize">12</float>
+								<token name="TextTruncate">1</token>
+								<token name="TextXAlignment">2</token>
+							</Properties>
+						</Item>
+					</Item>
+					<Item class="Frame" referent="RBXAU0061">
+						<Properties>
+							<string name="Name">PowerUP</string>
+							<Color3 name="BackgroundColor3"><R>0.12941177</R><G>0.10980392</G><B>0.1882353</B></Color3>
+							<int name="BorderSizePixel">0</int>
+							<Vector2 name="AnchorPoint"><X>0</X><Y>1</Y></Vector2>
+							<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+							<UDim2 name="Size"><XS>1</XS><XO>-8</XO><YS>0.34</YS><YO>-4</YO></UDim2>
+						</Properties>
+						<Item class="UICorner" referent="RBXAU0062"><Properties><UDim name="CornerRadius"><S>0</S><O>14</O></UDim></Properties></Item>
+						<Item class="UIStroke" referent="RBXAU0063"><Properties><Color3 name="Color"><R>0.4627451</R><G>0.35686275</G><B>0.62352943</B></Color3><float name="Thickness">1.5</float></Properties></Item>
+						<Item class="UIPadding" referent="RBXAU0064"><Properties><UDim name="PaddingTop"><S>0</S><O>8</O></UDim><UDim name="PaddingBottom"><S>0</S><O>8</O></UDim><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingRight"><S>0</S><O>10</O></UDim></Properties></Item>
+						<Item class="TextLabel" referent="RBXAU0065"><Properties><string name="Name">NextTitle</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>22</YO></UDim2><string name="Text">Next Power</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">16</float><token name="TextXAlignment">0</token></Properties></Item>
+						<Item class="TextLabel" referent="RBXAU0066"><Properties><string name="Name">RadiusPreview</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text">Radius</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">14</float><token name="TextXAlignment">0</token></Properties></Item>
+						<Item class="TextLabel" referent="RBXAU0067"><Properties><string name="Name">StatPreview</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>42</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text">HP per second</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">14</float><token name="TextXAlignment">0</token></Properties></Item>
+						<Item class="Frame" referent="RBXAU0068">
+							<Properties><string name="Name">Frame</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>66</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>28</YO></UDim2></Properties>
+							<Item class="ImageLabel" referent="RBXAU0069"><Properties><string name="Name">ImageLabel</string><bool name="Active">false</bool><float name="BackgroundTransparency">1</float><UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2><token name="ScaleType">3</token></Properties></Item>
+							<Item class="TextLabel" referent="RBXAU0070"><Properties><string name="Name">TextLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>26</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.42</XS><XO>-26</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">0/0</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">14</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item>
+							<Item class="ImageLabel" referent="RBXAU0071"><Properties><string name="Name">GoldIcon</string><bool name="Active">false</bool><float name="BackgroundTransparency">1</float><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2><token name="ScaleType">3</token></Properties></Item>
+							<Item class="TextLabel" referent="RBXAU0072"><Properties><string name="Name">PriceLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.5</XS><XO>26</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.5</XS><XO>-26</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">0/0</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">14</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item>
+						</Item>
+						<Item class="TextLabel" referent="RBXAU0073"><Properties><string name="Name">Hint</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><Vector2 name="AnchorPoint"><X>0</X><Y>1</Y></Vector2><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>1</YS><YO>-40</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text"></string><Color3 name="TextColor3"><R>1</R><G>0.45</G><B>0.42</B></Color3><float name="TextSize">12</float><token name="TextXAlignment">0</token></Properties></Item>
+						<Item class="TextButton" referent="RBXAU0074">
+							<Properties>
+								<string name="Name">TextButton</string>
+								<bool name="AutoButtonColor">false</bool>
+								<bool name="AutoLocalize">false</bool>
+								<Color3 name="BackgroundColor3"><R>0.38431373</R><G>0.91764706</G><B>0.83137256</B></Color3>
+								<int name="BorderSizePixel">0</int>
+								<Vector2 name="AnchorPoint"><X>0</X><Y>1</Y></Vector2>
+								<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+								<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>36</YO></UDim2>
+								<string name="Text"></string>
+							</Properties>
+							<Item class="UICorner" referent="RBXAU0075"><Properties><UDim name="CornerRadius"><S>0</S><O>12</O></UDim></Properties></Item>
+							<Item class="TextLabel" referent="RBXAU0076"><Properties><string name="Name">PowerUPLabel</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Power Up</string><Color3 name="TextColor3"><R>0.08</R><G>0.12</G><B>0.14</B></Color3><float name="TextSize">18</float><token name="TextXAlignment">2</token><token name="TextYAlignment">1</token></Properties></Item>
+						</Item>
+					</Item>
+				</Item>
+				<Item class="Frame" referent="RBXAU0077">
+					<Properties>
+						<string name="Name">List</string>
+						<Color3 name="BackgroundColor3"><R>0.12941177</R><G>0.10980392</G><B>0.1882353</B></Color3>
+						<int name="BorderSizePixel">0</int>
+						<UDim2 name="Position"><XS>0.38</XS><XO>8</XO><YS>0</YS><YO>0</YO></UDim2>
+						<UDim2 name="Size"><XS>0.62</XS><XO>-8</XO><YS>1</YS><YO>0</YO></UDim2>
+					</Properties>
+					<Item class="UICorner" referent="RBXAU0078"><Properties><UDim name="CornerRadius"><S>0</S><O>14</O></UDim></Properties></Item>
+					<Item class="UIStroke" referent="RBXAU0079"><Properties><Color3 name="Color"><R>0.4627451</R><G>0.35686275</G><B>0.62352943</B></Color3><float name="Thickness">1.5</float></Properties></Item>
+					<Item class="UIPadding" referent="RBXAU0080"><Properties><UDim name="PaddingTop"><S>0</S><O>10</O></UDim><UDim name="PaddingBottom"><S>0</S><O>8</O></UDim><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingRight"><S>0</S><O>10</O></UDim></Properties></Item>
+					<Item class="Frame" referent="RBXAU0081">
+						<Properties><string name="Name">ListHeader</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>36</YO></UDim2></Properties>
+						<Item class="ImageLabel" referent="RBXAU0082"><Properties><string name="Name">ListIcon</string><bool name="Active">false</bool><float name="BackgroundTransparency">1</float><UDim2 name="Size"><XS>0</XS><XO>32</XO><YS>0</YS><YO>32</YO></UDim2><token name="ScaleType">3</token></Properties></Item>
+						<Item class="TextLabel" referent="RBXAU0083"><Properties><string name="Name">ListTitle</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>38</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-38</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Effects by Power</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">16</float><token name="TextTruncate">1</token><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item>
+					</Item>
+					<Item class="Frame" referent="RBXAU0084">
+						<Properties><string name="Name">TitleFrame</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>6</XO><YS>0</YS><YO>38</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-12</XO><YS>0</YS><YO>24</YO></UDim2></Properties>
+						<Item class="TextLabel" referent="RBXAU0085"><Properties><string name="Name">Power</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>8</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.16</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Power</string><Color3 name="TextColor3"><R>0.8</R><G>0.82</G><B>0.88</B></Color3><float name="TextSize">13</float><token name="TextXAlignment">2</token></Properties></Item>
+						<Item class="TextLabel" referent="RBXAU0086"><Properties><string name="Name">Radius</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.18</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.26</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Radius</string><Color3 name="TextColor3"><R>0.8</R><G>0.82</G><B>0.88</B></Color3><float name="TextSize">13</float><token name="TextXAlignment">2</token></Properties></Item>
+						<Item class="TextLabel" referent="RBXAU0087"><Properties><string name="Name">Stat</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.46</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.32</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">HP per second</string><Color3 name="TextColor3"><R>0.8</R><G>0.82</G><B>0.88</B></Color3><float name="TextSize">13</float><token name="TextTruncate">1</token><token name="TextXAlignment">2</token></Properties></Item>
+					</Item>
+					<Item class="ScrollingFrame" referent="RBXAU0088">
+						<Properties>
+							<string name="Name">ScrollingFrame</string>
+							<bool name="Active">true</bool>
+							<float name="BackgroundTransparency">1</float>
+							<int name="BorderSizePixel">0</int>
+							<bool name="ClipsDescendants">true</bool>
+							<token name="AutomaticCanvasSize">0</token>
+							<UDim2 name="CanvasSize"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+							<token name="ScrollingDirection">1</token>
+							<int name="ScrollBarThickness">6</int>
+							<bool name="ScrollingEnabled">true</bool>
+							<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>64</YO></UDim2>
+							<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>-108</YO></UDim2>
+						</Properties>
+						<Item class="UIPadding" referent="RBXAU0089"><Properties><UDim name="PaddingTop"><S>0</S><O>6</O></UDim><UDim name="PaddingBottom"><S>0</S><O>16</O></UDim><UDim name="PaddingLeft"><S>0</S><O>6</O></UDim><UDim name="PaddingRight"><S>0</S><O>6</O></UDim></Properties></Item>
+						<Item class="UIListLayout" referent="RBXAU0090"><Properties><token name="FillDirection">1</token><UDim name="Padding"><S>0</S><O>4</O></UDim><token name="SortOrder">2</token></Properties></Item>
+						<Item class="Frame" referent="RBXAU0091">
+							<Properties><string name="Name">Template</string><bool name="Active">false</bool><Color3 name="BackgroundColor3"><R>0.16</R><G>0.14</G><B>0.22</B></Color3><int name="BorderSizePixel">0</int><bool name="Visible">false</bool><UDim2 name="Size"><XS>1</XS><XO>-4</XO><YS>0</YS><YO>32</YO></UDim2></Properties>
+							<Item class="UICorner" referent="RBXAU0092"><Properties><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item>
+							<Item class="UIStroke" referent="RBXAU0093"><Properties><string name="Name">UIStroke</string><bool name="Enabled">false</bool><Color3 name="Color"><R>0.38431373</R><G>0.91764706</G><B>0.83137256</B></Color3><float name="Thickness">1.5</float></Properties></Item>
+							<Item class="TextLabel" referent="RBXAU0094"><Properties><string name="Name">Power</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.16</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">1</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">14</float><token name="TextXAlignment">2</token><token name="TextYAlignment">1</token></Properties></Item>
+							<Item class="TextLabel" referent="RBXAU0095"><Properties><string name="Name">Radius</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.18</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.26</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">5</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">14</float><token name="TextXAlignment">2</token><token name="TextYAlignment">1</token></Properties></Item>
+							<Item class="TextLabel" referent="RBXAU0096"><Properties><string name="Name">Stat</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><float name="BackgroundTransparency">1</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.46</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.32</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">10</string><Color3 name="TextColor3"><R>0.9607843</R><G>0.96862745</G><B>0.9843137</B></Color3><float name="TextSize">14</float><token name="TextXAlignment">2</token><token name="TextYAlignment">1</token></Properties></Item>
+							<Item class="TextLabel" referent="RBXAU0097"><Properties><string name="Name">Badge</string><bool name="Active">false</bool><bool name="AutoLocalize">false</bool><bool name="Visible">false</bool><Color3 name="BackgroundColor3"><R>0.38431373</R><G>0.91764706</G><B>0.83137256</B></Color3><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><UDim2 name="Position"><XS>1</XS><XO>-6</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>46</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text">Current</string><Color3 name="TextColor3"><R>0.08</R><G>0.12</G><B>0.14</B></Color3><float name="TextSize">11</float><token name="TextXAlignment">2</token><token name="TextYAlignment">1</token><int name="ZIndex">2</int></Properties><Item class="UICorner" referent="RBXAU0098"><Properties><UDim name="CornerRadius"><S>0</S><O>6</O></UDim></Properties></Item></Item>
+						</Item>
+					</Item>
+					<Item class="TextLabel" referent="RBXAU0099">
+						<Properties>
+							<string name="Name">ListNote</string>
+							<bool name="Active">false</bool>
+							<bool name="AutoLocalize">false</bool>
+							<float name="BackgroundTransparency">1</float>
+							<Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font>
+							<Vector2 name="AnchorPoint"><X>0</X><Y>1</Y></Vector2>
+							<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+							<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>36</YO></UDim2>
+							<string name="Text"></string>
+							<Color3 name="TextColor3"><R>0.8</R><G>0.82</G><B>0.88</B></Color3>
+							<bool name="TextWrapped">true</bool>
+							<float name="TextSize">12</float>
+							<token name="TextXAlignment">1</token>
+							<token name="TextYAlignment">1</token>
+						</Properties>
+					</Item>
+				</Item>
+			</Item>
+		</Item>
+	</Item>
+</roblox>

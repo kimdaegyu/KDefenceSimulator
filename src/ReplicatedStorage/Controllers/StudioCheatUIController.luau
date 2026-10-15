@@ -83,6 +83,27 @@ local CHEATS: { CheatDefinition } = {
 		Parameter2Placeholder = "사용 안 함",
 		ParameterCount = 0,
 	},
+	{
+		Id = "I",
+		Description = "I. 가차권 수량 변경",
+		Parameter1Placeholder = "일반 가차권(18)",
+		Parameter2Placeholder = "고급 가차권(19)",
+		ParameterCount = 2,
+	},
+	{
+		Id = "J",
+		Description = "J. 가차 신규 연출 미리보기 (지급 없음)",
+		Parameter1Placeholder = "사용 안 함",
+		Parameter2Placeholder = "사용 안 함",
+		ParameterCount = 0,
+	},
+	{
+		Id = "K",
+		Description = "K. Default 외 유닛 미보유",
+		Parameter1Placeholder = "사용 안 함",
+		Parameter2Placeholder = "사용 안 함",
+		ParameterCount = 0,
+	},
 }
 
 local COLORS = {
@@ -154,6 +175,24 @@ local function setStatus(success: boolean, message: string)
 end
 
 local function executeCheat(definition: CheatDefinition, parameter1: TextBox, parameter2: TextBox, button: TextButton)
+	if definition.Id == "J" then
+		if not RunService:IsStudio() then
+			setStatus(false, "Studio 에서만 사용할 수 있습니다.")
+			return
+		end
+
+		local summonUi = require(ReplicatedStorage:WaitForChild("Controllers"):WaitForChild("GachaSummonUIController"))
+		local ok, success, message = pcall(function()
+			return summonUi.previewStudioReveal()
+		end)
+		if not ok then
+			setStatus(false, "미리보기를 시작하지 못했습니다.")
+			return
+		end
+		setStatus(success == true, tostring(message))
+		return
+	end
+
 	local remote = executeRemote
 	if remote == nil then
 		setStatus(false, "치트 서버와 연결되지 않았습니다.")
