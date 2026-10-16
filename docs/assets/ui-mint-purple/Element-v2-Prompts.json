@@ -1,0 +1,13 @@
+{
+  "tool": "built-in image_gen",
+  "prompts": [
+    {
+      "file": "02-Lobby-Element-Effects-v2.png",
+      "prompt": "Edit this exact UI mockup with minimal changes. REMOVE ENTIRE bottom-left '효과 예시' frame including portrait, numbers and all text inside. REMOVE top-right blue '비교 예시: 일반' chip completely. Do not replace these removed components with other examples or buttons. Reflow left column to use space gracefully: larger effect summary and two matchup strips vertically centered, avoiding a giant empty frame. Keep all five grade rows, their exact6/8/10/12/14% values, eight element selector buttons, header, tabs, footer and existing Korean wording elsewhere. Keep existing mint/purple design, big outlined readable typography minimum18 UIpx design intent. No new text. Complete landscape screen."
+    },
+    {
+      "file": "02-Lobby-Element-Guide-v2.png",
+      "prompt": "Edit exact UI mockup. Preserve left matchup diagram and all left values/arrows, header tabs close and bottom banner. REMOVE ENTIRE '기절 · 넉백 공통 면역' frame and its contents. Replace right '부가 효과 면역' content with ONE spacious general-rules panel occupying available right column. Do NOT show specific water versus fire example or elemental pair graphics. Use a neutral shield icon and concise large readable Korean rule cards: title '부가 효과 면역'; card1 '일반 5속성에 적용' with '물 · 불 · 자연 · 대지 · 번개'; card2 '방어자의 속성이 공격자보다 우위이면' linebreak '공격자의 부가 효과를 받지 않습니다.'; highlighted card3 '기본 공격 피해는 받습니다.'; footer card4 '빛 · 어둠 · 무속성에는' linebreak '이 상성 면역 규칙이 적용되지 않습니다.' No stun/knockback immunity content anywhere. Keep typography18px minimum design intent with thin dark text outlines, mint important words and purple panels. Full landscape screen same style. No invented rules."
+    }
+  ]
+}

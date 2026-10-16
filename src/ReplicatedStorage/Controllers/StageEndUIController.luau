@@ -25,7 +25,6 @@ local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("AreaDisplayTextUtil"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
-local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
 
 local SCREEN_GUI_NAME = "StageEndGui"
@@ -908,7 +907,8 @@ local function createResultButton(
 	text: string,
 	backgroundColor: Color3,
 	layoutOrder: number,
-	onActivated: () -> ()
+	onActivated: () -> (),
+	enabled: boolean
 )
 	local button = refs.ButtonTemplate:Clone()
 	button.Name = `Result_{nameSuffix}`
@@ -917,9 +917,11 @@ local function createResultButton(
 	applyButtonText(button, text)
 	button.BackgroundColor3 = backgroundColor
 	button.TextColor3 = if backgroundColor == COLOR_MINT then COLOR_INK else COLOR_TEXT
-	button.AutoButtonColor = true
-	button.Active = true
-	button.TextTransparency = 0
+	button.AutoButtonColor = enabled
+	button.Active = enabled
+	button.Selectable = enabled
+	button.TextTransparency = if enabled then 0 else 0.45
+	button.BackgroundTransparency = if enabled then 0 else 0.45
 	button.Font = Enum.Font.GothamBold
 	button.TextScaled = true
 	local textSize = button:FindFirstChild("ResultTextSize")
@@ -942,11 +944,16 @@ local function createResultButton(
 	for _, descendant in button:GetDescendants() do
 		if descendant:IsA("TextLabel") then
 			descendant.TextColor3 = button.TextColor3
+			if not enabled then
+				descendant.TextTransparency = 0.45
+			end
 		end
 	end
 	button.Parent = refs.ButtonFrame
 
-	table.insert(buttonConnections, button.Activated:Connect(onActivated))
+	if enabled then
+		table.insert(buttonConnections, button.Activated:Connect(onActivated))
+	end
 end
 
 local function teleportToGame(areaId: number, stage: number)
@@ -1018,22 +1025,22 @@ local function populateButtons(isVictory: boolean, player: Player)
 
 	createResultButton(refs, "PlayAgain", playAgainText, COLOR_PURPLE, layoutOrder, function()
 		teleportToGame(areaId, stage)
-	end)
+	end, true)
 	layoutOrder += 1
 
 	if isVictory then
-		local playerData = PlayerDataController.get()
-		local nextAreaId, nextStage = AreaProgress.getNextPlayableAreaStage(playerData, areaId, stage, true)
-		if nextAreaId ~= nil and nextStage ~= nil then
-			local playNextText = Localization.getTextAsync(LocalizationKeys.UI.Result.PlayNext, player)
-			createResultButton(refs, "PlayNext", playNextText, COLOR_PURPLE, layoutOrder, function()
+		local nextAreaId, nextStage = AreaProgress.getNextSameModeAreaStage(areaId, stage)
+		local playNextText = Localization.getTextAsync(LocalizationKeys.UI.Result.PlayNext, player)
+		local hasNext = nextAreaId ~= nil and nextStage ~= nil
+		createResultButton(refs, "PlayNext", playNextText, COLOR_PURPLE, layoutOrder, function()
+			if nextAreaId ~= nil and nextStage ~= nil then
 				teleportToGame(nextAreaId, nextStage)
-			end)
-			layoutOrder += 1
-		end
+			end
+		end, hasNext)
+		layoutOrder += 1
 	end
 
-	createResultButton(refs, "Confirm", confirmText, COLOR_MINT, layoutOrder, teleportToLobby)
+	createResultButton(refs, "Confirm", confirmText, COLOR_MINT, layoutOrder, teleportToLobby, true)
 	layoutResult(refs)
 end
 

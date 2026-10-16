@@ -299,4 +299,30 @@ function AreaProgress.getNextPlayableAreaStage(
 	return nil, nil
 end
 
+-- 같은 AreaType 안에서만 다음 입장을 고릅니다. 일반 모드에서 나이트로 넘어가지 않습니다.
+function AreaProgress.getNextSameModeAreaStage(currentAreaId: number, currentStage: number): (number?, number?)
+	local area = AreaData.getArea(currentAreaId)
+	if area == nil then
+		return nil, nil
+	end
+
+	local maxStage = AreaStageData.getMaxStage(currentAreaId)
+	if currentStage < maxStage and AreaStageData.getStage(currentAreaId, currentStage + 1) ~= nil then
+		return currentAreaId, currentStage + 1
+	end
+
+	local areaIds = AreaData.getAreaIdsByType(area.AreaType)
+	local index = indexOfAreaId(areaIds, currentAreaId)
+	if index == nil or index >= #areaIds then
+		return nil, nil
+	end
+
+	local nextAreaId = areaIds[index + 1]
+	if AreaStageData.getStage(nextAreaId, 1) == nil then
+		return nil, nil
+	end
+
+	return nextAreaId, 1
+end
+
 return AreaProgress

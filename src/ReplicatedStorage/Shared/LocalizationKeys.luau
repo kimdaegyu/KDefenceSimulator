@@ -62,6 +62,32 @@ local LocalizationKeys = {
 				Name = "Aura.HealthRegen.Name",
 			},
 		},
+		Element = {
+			Dark = {
+				Name = "Element.Dark.Name",
+			},
+			Earth = {
+				Name = "Element.Earth.Name",
+			},
+			Fire = {
+				Name = "Element.Fire.Name",
+			},
+			Light = {
+				Name = "Element.Light.Name",
+			},
+			Lightning = {
+				Name = "Element.Lightning.Name",
+			},
+			Nature = {
+				Name = "Element.Nature.Name",
+			},
+			None = {
+				Name = "Element.None.Name",
+			},
+			Water = {
+				Name = "Element.Water.Name",
+			},
+		},
 		Grade = {
 			Champion = {
 				Name = "Grade.Champion.Name",
@@ -186,20 +212,35 @@ local LocalizationKeys = {
 				Buy = "UI.Deck.Buy",
 				Damage = "UI.Deck.Damage",
 				DamagePerSecond = "UI.Deck.DamagePerSecond",
+				ElementInfo = "UI.Deck.ElementInfo",
+				Equip = "UI.Deck.Equip",
+				EquippedDeck = "UI.Deck.EquippedDeck",
+				FilterAll = "UI.Deck.FilterAll",
+				FilterEquipped = "UI.Deck.FilterEquipped",
+				FilterOwned = "UI.Deck.FilterOwned",
+				Fragments = "UI.Deck.Fragments",
+				FragmentsReady = "UI.Deck.FragmentsReady",
 				Grade = "UI.Deck.Grade",
 				Ground = "UI.Deck.Ground",
 				Hp = "UI.Deck.Hp",
 				LevelUp = "UI.Deck.LevelUp",
+				LevelUpReady = "UI.Deck.LevelUpReady",
 				MaxLevel = "UI.Deck.MaxLevel",
+				MaxReached = "UI.Deck.MaxReached",
 				Melee = "UI.Deck.Melee",
+				PortraitFailed = "UI.Deck.PortraitFailed",
 				Range = "UI.Deck.Range",
 				Remove = "UI.Deck.Remove",
 				Second = "UI.Deck.Second",
 				Skill = "UI.Deck.Skill",
+				SortId = "UI.Deck.SortId",
+				Title = "UI.Deck.Title",
 				Tower = "UI.Deck.Tower",
+				Unequip = "UI.Deck.Unequip",
 				Unit = "UI.Deck.Unit",
 				UnitTitle = "UI.Deck.UnitTitle",
 				UnitType = "UI.Deck.UnitType",
+				Unowned = "UI.Deck.Unowned",
 				Use = "UI.Deck.Use",
 			},
 			Gacha = {

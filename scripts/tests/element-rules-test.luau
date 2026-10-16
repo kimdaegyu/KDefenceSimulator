@@ -69,7 +69,7 @@ local lightDirect = 100 * multiplier("Light", "Dark", shipped)
 check(lightDirect == 130, "Light -> Dark direct damage")
 check(lightDirect * 20 / 100 == 26, "Light heal uses advantaged direct damage")
 
-local function hit(state: ElementRules.StatusState, now: number, element: ElementRules.ElementType, power: number, damage: number, rules: ElementRules.ElementConfig, alive: boolean, canTrigger: boolean): ElementRules.HitEffectResult
+local function hit(state: ElementRules.StatusState, now: number, element: ElementRules.ElementType, power: number, damage: number, rules: ElementRules.ElementConfig, alive: boolean, canTrigger: boolean, targetElement: ElementRules.ElementType?): ElementRules.HitEffectResult
 	return ElementRules.applyHitEffects(state, {
 		Now = now,
 		CanTriggerElement = canTrigger,
@@ -78,6 +78,7 @@ local function hit(state: ElementRules.StatusState, now: number, element: Elemen
 		DirectDamage = damage,
 		AttackerId = 7,
 		AttackerElement = element,
+		TargetElement = if targetElement ~= nil then targetElement else "None",
 		ElementPower = power,
 		AttackerX = 0,
 		AttackerZ = 0,
@@ -172,6 +173,7 @@ local function hardCCInput(state: ElementRules.StatusState, now: number, element
 		DirectDamage = 10,
 		AttackerId = 3,
 		AttackerElement = element,
+		TargetElement = "None",
 		ElementPower = power,
 		AttackerX = 0,
 		AttackerZ = 0,
@@ -251,6 +253,89 @@ darkState.DarkStack = 5
 check(ElementRules.getStatMultipliers(darkState, 0, 5) == 1.25, "dark stack 5 is +25%")
 local reset = ElementRules.newStatus()
 check(reset.DarkStack == 0 and ElementRules.getStatMultipliers(reset, 0, 5) == 1, "new status clears dark stacks")
+
+local immuneRules = config(1, 5, 3, 4, 0.5, 5, 0.35, 20, 30)
+check(ElementRules.isSecondaryEffectImmune("Water", "Fire"), "Water is immune to Fire effects")
+check(ElementRules.isSecondaryEffectImmune("Fire", "Nature"), "Fire is immune to Nature effects")
+check(ElementRules.isSecondaryEffectImmune("Nature", "Earth"), "Nature is immune to Earth effects")
+check(ElementRules.isSecondaryEffectImmune("Earth", "Lightning"), "Earth is immune to Lightning effects")
+check(ElementRules.isSecondaryEffectImmune("Lightning", "Water"), "Lightning is immune to Water effects")
+check(not ElementRules.isSecondaryEffectImmune("Fire", "Water"), "reverse Water into Fire is not immune")
+check(not ElementRules.isSecondaryEffectImmune("Fire", "Fire"), "same element is not immune")
+check(not ElementRules.isSecondaryEffectImmune("Lightning", "Nature"), "unrelated pair is not immune")
+check(not ElementRules.isSecondaryEffectImmune("None", "Fire"), "None has no secondary immunity")
+check(not ElementRules.isSecondaryEffectImmune("Light", "Dark"), "Light and Dark keep their own rules")
+check(multiplier("Fire", "Water", shipped) == 1, "Fire into Water keeps base damage")
+check(multiplier("Water", "Fire", shipped) == 1.2, "reverse advantage damage stays")
+check(multiplier("Light", "Dark", shipped) == 1.3, "Light Dark damage rate stays")
+
+local fireImmune = ElementRules.newStatus()
+local blockedFire = hit(fireImmune, 1, "Fire", 20, 100, immuneRules, true, true, "Water")
+check(not blockedFire.FireStacked and #fireImmune.FireStacks == 0, "immune Water gains no fire stack")
+local noDelayed = ElementRules.stepStatus(fireImmune, 3, 0.1, immuneRules.HardCCImmunityDuration)
+check(#noDelayed.DueFire == 0, "immune Water schedules no delayed fire")
+check(fireImmune.Contributors[7] == true, "blocked fire still records the attacker")
+
+local keptFire = ElementRules.newStatus()
+keptFire.FireStacks = {
+	{ SourceUnitId = 3, CapturedDamage = 40, BonusDamage = 8, ExecuteTime = 5 },
+}
+hit(keptFire, 1, "Fire", 20, 100, immuneRules, true, true, "Water")
+check(#keptFire.FireStacks == 1 and keptFire.FireStacks[1].ExecuteTime == 5 and keptFire.FireStacks[1].BonusDamage == 8, "immunity does not change an existing fire stack")
+local keptDue = ElementRules.stepStatus(keptFire, 5, 0.1, immuneRules.HardCCImmunityDuration)
+check(#keptDue.DueFire == 1 and keptDue.DueFire[1].BonusDamage == 8, "existing fire still executes")
+
+local witherImmune = ElementRules.newStatus()
+witherImmune.Wither = { Value = 12, ExpireTime = 9 }
+local blockedWither = hit(witherImmune, 2, "Nature", 20, 10, immuneRules, true, true, "Fire")
+check(not blockedWither.WitherApplied, "immune Fire does not refresh wither")
+check(witherImmune.Wither ~= nil and witherImmune.Wither.Value == 12 and witherImmune.Wither.ExpireTime == 9, "existing wither stays unchanged")
+
+local slowImmune = ElementRules.newStatus()
+slowImmune.Slow = { Value = 15, ExpireTime = 8 }
+local blockedSlow = hit(slowImmune, 2, "Water", 25, 10, immuneRules, true, true, "Lightning")
+check(not blockedSlow.SlowApplied, "immune Lightning does not refresh slow")
+check(slowImmune.Slow ~= nil and slowImmune.Slow.Value == 15 and slowImmune.Slow.ExpireTime == 8, "existing slow stays unchanged")
+
+local earthImmune = ElementRules.newStatus()
+earthImmune.HardCCImmuneUntil = 4
+local blockedKnockback = hit(earthImmune, 1, "Earth", 12, 10, immuneRules, true, true, "Nature")
+check(blockedKnockback.HardCC == nil and earthImmune.ActiveHardCC == nil and earthImmune.Knockback == nil, "immune Nature is not knocked back")
+check(earthImmune.HardCCImmuneUntil == 4, "blocked knockback does not change hard CC immunity")
+
+local lightningImmune = ElementRules.newStatus()
+lightningImmune.HardCCImmuneUntil = 6
+local blockedStunImmune = hit(lightningImmune, 1, "Lightning", 2, 10, immuneRules, true, true, "Earth")
+check(blockedStunImmune.HardCC == nil and lightningImmune.ActiveHardCC == nil and lightningImmune.StunExpireTime == 0, "immune Earth is not stunned")
+check(lightningImmune.HardCCImmuneUntil == 6, "blocked stun does not change hard CC immunity")
+
+local reverseSlow = ElementRules.newStatus()
+local reverseHit = hit(reverseSlow, 0, "Water", 10, 10, immuneRules, true, true, "Fire")
+check(reverseHit.SlowApplied and reverseSlow.Slow ~= nil and reverseSlow.Slow.Value == 10, "Water still slows Fire")
+local sameFire = ElementRules.newStatus()
+check(hit(sameFire, 0, "Fire", 20, 100, immuneRules, true, true, "Fire").FireStacked, "Fire still stacks on Fire")
+local unrelated = ElementRules.newStatus()
+check(hit(unrelated, 0, "Nature", 10, 10, immuneRules, true, true, "Lightning").WitherApplied, "Nature still withers Lightning")
+
+local lightState = ElementRules.newStatus()
+local lightHit = hit(lightState, 0, "Light", 20, 130, immuneRules, true, true, "Dark")
+check(lightHit.HealAmount == 26, "Light heal stays on Dark")
+local darkHit = hit(ElementRules.newStatus(), 0, "Dark", 10, 50, immuneRules, true, true, "Light")
+check(not darkHit.FireStacked and not darkHit.SlowApplied and not darkHit.WitherApplied and darkHit.HardCC == nil and darkHit.HealAmount == 0, "Dark adds no secondary effect")
+local noneHit = hit(ElementRules.newStatus(), 0, "None", 10, 50, immuneRules, true, true, "Fire")
+check(not noneHit.FireStacked and noneHit.HardCC == nil, "None adds no secondary effect")
+
+local splashWater = ElementRules.newStatus()
+local splashNature = ElementRules.newStatus()
+hit(splashWater, 0, "Fire", 20, 100, immuneRules, true, true, "Water")
+hit(splashNature, 0, "Fire", 20, 100, immuneRules, true, true, "Nature")
+check(#splashWater.FireStacks == 0 and #splashNature.FireStacks == 1, "splash immunity follows each target")
+
+local killed = ElementRules.newStatus()
+hit(killed, 0, "Fire", 20, 100, immuneRules, false, true, "Water")
+check(killed.Contributors[7] == true and #killed.FireStacks == 0, "blocked lethal hit still records the attacker")
+local claimed = ElementRules.collectContributorIds(killed)
+check(#claimed == 1 and claimed[1] == 7, "blocked lethal hit can still grant credit")
 
 if failures > 0 then
 	error(tostring(failures) .. " element rule checks failed")

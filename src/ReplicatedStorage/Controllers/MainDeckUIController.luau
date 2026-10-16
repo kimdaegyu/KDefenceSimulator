@@ -10,18 +10,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
-local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 
-local GradeData = require(Data:WaitForChild("GradeData"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
-local UnitData = require(Data:WaitForChild("UnitData"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
-local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
 local UnitTemplateUtil = require(Util:WaitForChild("UnitTemplateUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
@@ -38,10 +34,10 @@ local TOWER_TIER_FALLBACK = "Tower Tier"
 
 type UnitSlotRefs = {
 	Frame: Frame,
-	PortraitImage: ImageLabel,
-	UnitLevelText: TextLabel,
-	Stroke: UIStroke,
-	DefaultStrokeColor: Color3,
+	CardFrame: Frame,
+	Card: UnitTemplateUtil.UnitCardRefs?,
+	UnitId: number,
+	Level: number,
 }
 
 type MainDeckUIRefs = {
@@ -73,33 +69,46 @@ local function resolveExpFill(expGaugeContainer: Frame): Frame?
 	return expFill
 end
 
-local function resolveUnitSlot(slotFrame: Frame): UnitSlotRefs?
-	local portraitImage = slotFrame:FindFirstChild("PortraitImage")
-	local unitLevelText = slotFrame:FindFirstChild("UnitLevelText")
-	local stroke = slotFrame:FindFirstChildOfClass("UIStroke")
-	if portraitImage == nil or not portraitImage:IsA("ImageLabel") then
-		warn(`[MainDeckUIController] {slotFrame.Name} PortraitImage(ImageLabel) 을 찾지 못했습니다.`)
-		return nil
+local function collectUnitSlots(container: Frame): { UnitSlotRefs }?
+	local holders: { Frame } = {}
+	for _, child in container:GetChildren() do
+		if child:IsA("Frame") then
+			table.insert(holders, child)
+		end
 	end
-	if unitLevelText == nil or not unitLevelText:IsA("TextLabel") then
-		warn(`[MainDeckUIController] {slotFrame.Name} UnitLevelText(TextLabel) 을 찾지 못했습니다.`)
-		return nil
-	end
-	if stroke == nil or not stroke:IsA("UIStroke") then
-		warn(`[MainDeckUIController] {slotFrame.Name} UIStroke 를 찾지 못했습니다.`)
-		return nil
+	table.sort(holders, function(a: Frame, b: Frame)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+
+	if #holders ~= UNIT_SLOT_COUNT then
+		warn(`[MainDeckUIController] {UNIT_SLOT_CONTAINER_NAME} Frame 이 {UNIT_SLOT_COUNT}개가 아닙니다. ({#holders})`)
 	end
 
-	UnitTemplateUtil.scaleDeckSlotStroke(stroke)
-	UnitTemplateUtil.fitPortraitToSlot(portraitImage)
+	local slots: { UnitSlotRefs } = {}
+	for index, holder in holders do
+		if index > UNIT_SLOT_COUNT then
+			break
+		end
+		holder.LayoutOrder = index
+		local cardFrame = holder:FindFirstChild(UnitTemplateUtil.TEMPLATE_NAME)
+		if cardFrame == nil or not cardFrame:IsA("Frame") then
+			warn(`[MainDeckUIController] 덱 칸 {index} 에 {UnitTemplateUtil.TEMPLATE_NAME} 이 없습니다.`)
+			continue
+		end
+		cardFrame.Visible = false
+		table.insert(slots, {
+			Frame = holder,
+			CardFrame = cardFrame,
+			Card = nil,
+			UnitId = 0,
+			Level = 0,
+		})
+	end
 
-	return {
-		Frame = slotFrame,
-		PortraitImage = portraitImage,
-		UnitLevelText = unitLevelText,
-		Stroke = stroke,
-		DefaultStrokeColor = stroke.Color,
-	}
+	if #slots == 0 then
+		return nil
+	end
+	return slots
 end
 
 local function resolveMainDeckUI(root: Instance): MainDeckUIRefs?
@@ -130,20 +139,9 @@ local function resolveMainDeckUI(root: Instance): MainDeckUIRefs?
 		expLabel = nil
 	end
 
-	local unitSlots: { UnitSlotRefs } = {}
-	for index = 1, UNIT_SLOT_COUNT do
-		local slotFrame = unitSlotContainer:FindFirstChild(`UnitSlot_{index}`)
-		if slotFrame == nil or not slotFrame:IsA("Frame") then
-			warn(`[MainDeckUIController] UnitSlot_{index} Frame 을 찾지 못했습니다.`)
-			return nil
-		end
-
-		local slotRefs = resolveUnitSlot(slotFrame)
-		if slotRefs == nil then
-			return nil
-		end
-
-		table.insert(unitSlots, slotRefs)
+	local unitSlots = collectUnitSlots(unitSlotContainer)
+	if unitSlots == nil then
+		return nil
 	end
 
 	local expFill = resolveExpFill(expGaugeContainer)
@@ -224,41 +222,34 @@ local function applyAccountSection(refs: MainDeckUIRefs, data: PlayerData)
 	end
 end
 
-local function getUnitGradeColor(unitId: number): Color3?
-	local unitStats = UnitData.getUnit(unitId)
-	if unitStats == nil then
-		return nil
-	end
-
-	local gradeStats = GradeData.getGrade(unitStats.Grade)
-	if gradeStats == nil then
-		return nil
-	end
-
-	return gradeStats.Color
-end
-
 local function applyUnitSlot(slotRefs: UnitSlotRefs, unitId: number, units: PlayerDataSchema.UnitsData)
+	local unitRecord = if unitId > 0 then units[PlayerDataSchema.unitKey(unitId)] else nil
+	local unitLevel = if unitRecord ~= nil then unitRecord.Level else 0
 	if unitId <= 0 then
-		UnitIconUtil.clear(slotRefs.PortraitImage)
-		slotRefs.PortraitImage.ImageTransparency = 1
-		slotRefs.UnitLevelText.Text = ""
-		slotRefs.Stroke.Color = slotRefs.DefaultStrokeColor
+		slotRefs.CardFrame.Visible = false
+		slotRefs.UnitId = 0
+		slotRefs.Level = 0
+		return
+	end
+	if slotRefs.Card ~= nil and slotRefs.UnitId == unitId and slotRefs.Level == unitLevel and slotRefs.CardFrame.Visible then
 		return
 	end
 
-	local applied = UnitIconUtil.apply(slotRefs.PortraitImage, unitId)
-	slotRefs.PortraitImage.ImageTransparency = if applied then 0 else 1
-	UnitTemplateUtil.fitPortraitToSlot(slotRefs.PortraitImage)
-
-	local unitRecord = units[PlayerDataSchema.unitKey(unitId)]
-	local unitLevel = if unitRecord ~= nil then unitRecord.Level else 1
-	slotRefs.UnitLevelText.Text = `Lv.{unitLevel}`
-
-	local gradeColor = getUnitGradeColor(unitId)
-	if gradeColor ~= nil then
-		slotRefs.Stroke.Color = gradeColor
+	local card = UnitTemplateUtil.bindPlacedCard(slotRefs.CardFrame, unitId, math.max(unitLevel, 1), {
+		Active = false,
+		ShowLevel = true,
+	})
+	if card == nil then
+		slotRefs.CardFrame.Visible = false
+		slotRefs.Card = nil
+		slotRefs.UnitId = 0
+		slotRefs.Level = 0
+		return
 	end
+
+	slotRefs.Card = card
+	slotRefs.UnitId = unitId
+	slotRefs.Level = unitLevel
 end
 
 local function applyDeckSection(refs: MainDeckUIRefs, data: PlayerData)

@@ -135,6 +135,18 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 
 	local targetPlaceId = Constants.PlaceId.Game
 	local teleportOptions = buildTeleportOptions(player, areaId, stage)
+	-- 인게임에서 다시 인게임으로 갈 때는 지금 서버에 남기지 않고 빈 서버를 엽니다.
+	-- 그 서버에서 타워와 유닛을 처음부터 다시 만듭니다.
+	if game.PlaceId == targetPlaceId then
+		local reservedOk, accessCode = pcall(function()
+			return TeleportService:ReserveServer(targetPlaceId)
+		end)
+		if not reservedOk or typeof(accessCode) ~= "string" or accessCode == "" then
+			teleportingPlayers[player] = nil
+			return false, "새 Game Place 서버를 만들지 못했습니다."
+		end
+		teleportOptions.ReservedServerAccessCode = accessCode
+	end
 	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, teleportOptions)
 	if not success then
 		teleportingPlayers[player] = nil

@@ -30,8 +30,8 @@ local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
+local UnitPortraitUtil = require(Util:WaitForChild("UnitPortraitUtil"))
 local UnitTemplateUtil = require(Util:WaitForChild("UnitTemplateUtil"))
-local UnitViewportPreviewUtil = require(Util:WaitForChild("UnitViewportPreviewUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -119,8 +119,8 @@ type InfoStatRefs = {
 
 type InfoPanelRefs = {
 	Frame: Frame,
-	UnitFrame: ViewportFrame?,
-	UnitFrameInput: GuiObject?,
+	Portrait: ImageLabel?,
+	PortraitStroke: UIStroke?,
 	NameLabel: TextLabel,
 	LevelLabel: TextLabel,
 	Grade: InfoValueRefs,
@@ -198,9 +198,6 @@ local deckSlotShakeTweens: { Tween } = {}
 local purchaseOrLevelUpRemote: RemoteEvent? = nil
 local assignDeckUnitRemote: RemoteEvent? = nil
 local removeDeckUnitRemote: RemoteEvent? = nil
-
-local loadedPreviewUnitId: number? = nil
-local previewRequestId = 0
 
 local isDeckSlotPickMode = false
 local deckSlotPickUnitId: number? = nil
@@ -576,25 +573,25 @@ local function resolveInfoPanel(mainPanel: Frame): InfoPanelRefs?
 		return nil
 	end
 
-	local unitFrameContainer = infoFrame:FindFirstChild("UnitFrame")
-	local unitViewport: ViewportFrame? = nil
-	if unitFrameContainer == nil then
-		warn(`[{CONTEXT_NAME}] Info.UnitFrame 를 찾지 못했습니다.`)
-	elseif unitFrameContainer:IsA("ViewportFrame") then
-		unitViewport = unitFrameContainer
-	elseif unitFrameContainer:IsA("Frame") then
-		local viewportChild = unitFrameContainer:FindFirstChildWhichIsA("ViewportFrame", true)
-		if viewportChild ~= nil then
-			unitViewport = viewportChild
-		else
-			warn(`[{CONTEXT_NAME}] Info.UnitFrame ViewportFrame 을 찾지 못했습니다.`)
-		end
+	local portraitFrame = infoFrame:FindFirstChild("Frame")
+	local portrait: ImageLabel? = nil
+	local portraitStroke: UIStroke? = nil
+	if portraitFrame == nil or not portraitFrame:IsA("Frame") then
+		warn(`[{CONTEXT_NAME}] Info.Frame 을 찾지 못했습니다.`)
 	else
-		warn(`[{CONTEXT_NAME}] Info.UnitFrame 형식이 올바르지 않습니다.`)
-	end
+		local imageLabel = portraitFrame:FindFirstChild("ImageLabel")
+		if imageLabel ~= nil and imageLabel:IsA("ImageLabel") then
+			portrait = imageLabel
+		else
+			warn(`[{CONTEXT_NAME}] Info.Frame.ImageLabel 을 찾지 못했습니다.`)
+		end
 
-	if unitFrameContainer ~= nil and unitFrameContainer:IsA("GuiObject") then
-		unitFrameContainer.Visible = true
+		local stroke = portraitFrame:FindFirstChildOfClass("UIStroke")
+		if stroke ~= nil then
+			portraitStroke = stroke
+		else
+			warn(`[{CONTEXT_NAME}] Info.Frame.UIStroke 을 찾지 못했습니다.`)
+		end
 	end
 
 	local stats: { InfoStatRefs } = {}
@@ -613,17 +610,10 @@ local function resolveInfoPanel(mainPanel: Frame): InfoPanelRefs?
 		table.insert(stats, statRefs)
 	end
 
-	local unitFrameInput: GuiObject? = nil
-	if unitFrameContainer ~= nil and unitFrameContainer:IsA("GuiObject") then
-		unitFrameInput = unitFrameContainer
-	elseif unitViewport ~= nil then
-		unitFrameInput = unitViewport :: GuiObject
-	end
-
 	return {
 		Frame = infoFrame,
-		UnitFrame = unitViewport,
-		UnitFrameInput = unitFrameInput,
+		Portrait = portrait,
+		PortraitStroke = portraitStroke,
 		NameLabel = nameLabel,
 		LevelLabel = levelLabel,
 		Grade = gradeGroup,
@@ -764,72 +754,37 @@ local function applyInfoPanel(refs: DeckGuiUIRefs, data: PlayerData?)
 	applyInfoFixedStats(info, unitStats, player)
 end
 
-local function ensureUnitFrameVisible(refs: DeckGuiUIRefs)
+local function clearUnitPreview(refs: DeckGuiUIRefs)
+	local info = refs.Info
+	if info == nil or info.Portrait == nil then
+		return
+	end
+
+	UnitPortraitUtil.clear(info.Portrait)
+end
+
+local function applyUnitPreview(refs: DeckGuiUIRefs, unitId: number)
 	local info = refs.Info
 	if info == nil then
 		return
 	end
 
-	local unitFrame = info.Frame:FindFirstChild("UnitFrame")
-	if unitFrame ~= nil and unitFrame:IsA("GuiObject") then
-		unitFrame.Visible = true
-	end
-end
-
-local function clearUnitPreview(refs: DeckGuiUIRefs)
-	previewRequestId += 1
-	loadedPreviewUnitId = nil
-
-	local info = refs.Info
-	if info ~= nil and info.UnitFrame ~= nil then
-		UnitViewportPreviewUtil.clear(info.UnitFrame)
-	end
-end
-
-local function applyUnitPreview(refs: DeckGuiUIRefs, unitId: number)
-	local info = refs.Info
-	if info == nil or info.UnitFrame == nil then
-		return
-	end
-
-	UnitViewportPreviewUtil.showUnit(info.UnitFrame, unitId, info.UnitFrameInput)
-	loadedPreviewUnitId = unitId
-end
-
-local function scheduleDeferredUnitPreview(refs: DeckGuiUIRefs)
-	local unitId = selectedUnitId
-	if unitId == nil then
-		clearUnitPreview(refs)
-		return
-	end
-
-	if loadedPreviewUnitId == unitId then
-		return
-	end
-
-	previewRequestId += 1
-	local requestId = previewRequestId
-
-	task.defer(function()
-		if requestId ~= previewRequestId then
-			return
+	local portrait = info.Portrait
+	if portrait ~= nil then
+		local applied = UnitPortraitUtil.apply(portrait, unitId)
+		if not applied then
+			applied = UnitIconUtil.apply(portrait, unitId)
 		end
-
-		if uiRefs ~= refs then
-			return
+		if not applied then
+			UnitPortraitUtil.clear(portrait)
 		end
+		portrait.ScaleType = Enum.ScaleType.Fit
+	end
 
-		if selectedUnitId ~= unitId then
-			return
-		end
-
-		local info = refs.Info
-		if info == nil or info.UnitFrame == nil or not info.Frame.Visible then
-			return
-		end
-
-		applyUnitPreview(refs, unitId)
-	end)
+	local gradeColor = getUnitGradeColor(unitId)
+	if info.PortraitStroke ~= nil and gradeColor ~= nil then
+		info.PortraitStroke.Color = gradeColor
+	end
 end
 
 local function applyInfoVisibility(refs: DeckGuiUIRefs)
@@ -838,11 +793,11 @@ local function applyInfoVisibility(refs: DeckGuiUIRefs)
 		return
 	end
 
-	local hasSelection = selectedUnitId ~= nil
-	info.Frame.Visible = hasSelection
+	local unitId = selectedUnitId
+	info.Frame.Visible = unitId ~= nil
 
-	if hasSelection then
-		ensureUnitFrameVisible(refs)
+	if unitId ~= nil then
+		applyUnitPreview(refs, unitId)
 	else
 		clearUnitPreview(refs)
 	end
@@ -1364,7 +1319,6 @@ local function setSelectedUnit(refs: DeckGuiUIRefs, unitId: number?)
 	local data = PlayerDataController.get()
 	applyInfoPanel(refs, data)
 	applyInfoButtonFrame(refs, data)
-	scheduleDeferredUnitPreview(refs)
 end
 
 local function bindUnitCardSelection(refs: DeckGuiUIRefs, row: UnitRowRefs, deckSlotIndex: number?)
@@ -1422,6 +1376,9 @@ local function setupUnitCardVisuals(rowRefs: UnitRowRefs, unitId: number)
 
 	local applied = UnitIconUtil.apply(rowRefs.PortraitImage, unitId)
 	rowRefs.PortraitImage.ImageTransparency = if applied then rowRefs.DefaultPortraitTransparency else 1
+
+	local elementType = if stats ~= nil then stats.ElementType else nil
+	UnitTemplateUtil.applyAttributeIcon(rowRefs.Frame, elementType)
 end
 
 local function clearDeckSlot(slotFrame: Frame)
@@ -1746,15 +1703,6 @@ local function applyPlayerData(data: PlayerData)
 	applyInfoVisibility(refs)
 	applyInfoPanel(refs, data)
 	applyInfoButtonFrame(refs, data)
-
-	if selectedUnitId ~= nil and loadedPreviewUnitId ~= selectedUnitId then
-		scheduleDeferredUnitPreview(refs)
-	end
-
-	local deckUnitIds = DeckDataUtil.getDeckUnitIds(data.Deck)
-	if #deckUnitIds > 0 then
-		UnitViewportPreviewUtil.preloadUnits(deckUnitIds)
-	end
 end
 
 local function setDeckGuiContentVisible(visible: boolean)

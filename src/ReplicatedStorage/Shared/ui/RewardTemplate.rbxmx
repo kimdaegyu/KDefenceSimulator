@@ -2,7 +2,7 @@
 	<Meta name="ExplicitAutoJoints">true</Meta>
 	<External>null</External>
 	<External>nil</External>
-	<Item class="Frame" referent="RBXBF256186B223418C8C6020D2B60FC0AD">
+	<Item class="Frame" referent="RBXFAA7D1679AFE46C382F3E88D310CD674">
 		<Properties>
 			<token name="Style">0</token>
 			<bool name="Active">false</bool>
@@ -67,7 +67,7 @@
 			<int64 name="SourceAssetId">-1</int64>
 			<SharedString name="Tags">yuZpQdnvvUBOTYh1jqZ2cA==</SharedString>
 		</Properties>
-		<Item class="UICorner" referent="RBX565A832153A643BEAE7C8ABAABAC3879">
+		<Item class="UICorner" referent="RBXC1288E8C80124B5A80D348411701C4D2">
 			<Properties>
 				<UDim name="BottomLeftRadius">
 					<S>0</S>
@@ -94,7 +94,7 @@
 				<SharedString name="Tags">yuZpQdnvvUBOTYh1jqZ2cA==</SharedString>
 			</Properties>
 		</Item>
-		<Item class="UIStroke" referent="RBXBCCB35C07C2A43A3B208B1BA33A016E7">
+		<Item class="UIStroke" referent="RBX6232F902EFC64A0A9925FA066B2B6C7D">
 			<Properties>
 				<token name="ApplyStrokeMode">0</token>
 				<UDim name="BorderOffset">
@@ -122,7 +122,7 @@
 				<SharedString name="Tags">yuZpQdnvvUBOTYh1jqZ2cA==</SharedString>
 			</Properties>
 		</Item>
-		<Item class="TextLabel" referent="RBXC19C3902D65C4C4BB0DB745750C0A2E6">
+		<Item class="TextLabel" referent="RBXE8B8FFDDE75A4317B061E2F745824CA4">
 			<Properties>
 				<Font name="FontFace">
 					<Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family>
@@ -218,8 +218,36 @@
 				<int64 name="SourceAssetId">-1</int64>
 				<SharedString name="Tags">yuZpQdnvvUBOTYh1jqZ2cA==</SharedString>
 			</Properties>
+			<Item class="UIStroke" referent="RBX3075AE0FD532481A8B7E742649B5B588">
+				<Properties>
+					<token name="ApplyStrokeMode">0</token>
+					<UDim name="BorderOffset">
+						<S>0</S>
+						<O>0</O>
+					</UDim>
+					<token name="BorderStrokePosition">0</token>
+					<Color3 name="Color">
+						<R>0</R>
+						<G>0</G>
+						<B>0</B>
+					</Color3>
+					<bool name="Enabled">true</bool>
+					<token name="LineJoinMode">0</token>
+					<token name="StrokeSizingMode">0</token>
+					<float name="Thickness">1</float>
+					<float name="Transparency">0</float>
+					<int name="ZIndex">1</int>
+					<BinaryString name="AttributesSerialize"></BinaryString>
+					<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+					<bool name="DefinesCapabilities">false</bool>
+					<string name="Name">UIStroke</string>
+					<BinaryString name="SerializedOverrides"></BinaryString>
+					<int64 name="SourceAssetId">-1</int64>
+					<SharedString name="Tags">yuZpQdnvvUBOTYh1jqZ2cA==</SharedString>
+				</Properties>
+			</Item>
 		</Item>
-		<Item class="ImageLabel" referent="RBXA70D0B1C32A54AC28FFFF9AF28E1B3F3">
+		<Item class="ImageLabel" referent="RBXBDC597B4CC7449679F64F194E5459033">
 			<Properties>
 				<Content name="Image"><url>rbxassetid://591644028</url></Content>
 				<Color3 name="ImageColor3">

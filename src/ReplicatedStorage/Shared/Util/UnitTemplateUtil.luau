@@ -22,6 +22,16 @@ local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
 local UI_FOLDER_NAME = "ui"
 local UNIT_TEMPLATE_NAME = "UnitTemplate"
 local ITEM_ID_ENERGY = 10009
+local ELEMENT_ITEM_IDS: { [string]: number } = {
+	None = 10031,
+	Fire = 10032,
+	Water = 10033,
+	Lightning = 10034,
+	Nature = 10035,
+	Earth = 10036,
+	Light = 10037,
+	Dark = 10038,
+}
 local UNAFFORDABLE_OVERLAY_NAME = "UnaffordableOverlay"
 local PORTRAIT_CHARGE_NAME = "PortraitCharge"
 local CHARGE_FILL_NAME = "ChargeFill"
@@ -82,6 +92,7 @@ UnitTemplateUtil.TEMPLATE_NAME = UNIT_TEMPLATE_NAME
 UnitTemplateUtil.ITEM_ID_ENERGY = ITEM_ID_ENERGY
 
 local trackedChargeCards: { UnitCardRefs } = {}
+local placedCards: { [Frame]: UnitCardRefs } = {}
 local chargeHeartbeat: RBXScriptConnection? = nil
 local syncedEnergy = 0
 local syncedMaxEnergy = Constants.Energy.Max
@@ -228,6 +239,41 @@ local function applyItemIcon(icon: ImageLabel, itemId: number, contextName: stri
 		warn(`[UnitTemplateUtil] {contextName} 아이템 아이콘({itemId}) 적용에 실패했습니다.`)
 	end
 	icon.ImageTransparency = if applied then 0 else 1
+end
+
+function UnitTemplateUtil.getElementItemId(elementType: string?): number?
+	if elementType == nil then
+		return nil
+	end
+
+	return ELEMENT_ITEM_IDS[elementType]
+end
+
+function UnitTemplateUtil.applyAttributeIcon(card: Frame, elementType: string?)
+	local attribute = card:FindFirstChild("Attribute")
+	if attribute == nil or not attribute:IsA("GuiObject") then
+		return
+	end
+
+	local icon = attribute:FindFirstChild("ImageLabel")
+	if icon == nil or not icon:IsA("ImageLabel") then
+		return
+	end
+
+	local itemId = if elementType ~= nil then ELEMENT_ITEM_IDS[elementType] else nil
+	if itemId == nil then
+		attribute.Visible = false
+		ItemIconUtil.clear(icon)
+		return
+	end
+
+	attribute.Visible = true
+	local applied = ItemIconUtil.apply(icon, itemId)
+	icon.ScaleType = Enum.ScaleType.Fit
+	icon.ImageTransparency = if applied then 0 else 1
+	if not applied then
+		warn(`[UnitTemplateUtil] UnitTemplate.Attribute.ImageLabel 속성 아이콘({itemId}) 적용에 실패했습니다.`)
+	end
 end
 
 function UnitTemplateUtil.isUnitCardFrame(instance: Instance): boolean
@@ -662,6 +708,9 @@ local function setupUnitCardVisuals(rowRefs: UnitCardRefs, unitId: number)
 	local applied = UnitIconUtil.apply(rowRefs.PortraitImage, unitId)
 	rowRefs.PortraitImage.ImageTransparency = if applied then rowRefs.DefaultPortraitTransparency else 1
 	UnitTemplateUtil.fitPortraitToSlot(rowRefs.PortraitImage)
+
+	local elementType = if stats ~= nil then stats.ElementType else nil
+	UnitTemplateUtil.applyAttributeIcon(rowRefs.Frame, elementType)
 end
 
 function UnitTemplateUtil.scaleDeckSlotStroke(stroke: UIStroke): number
@@ -785,6 +834,53 @@ function UnitTemplateUtil.createCard(
 	return rowRefs
 end
 
+function UnitTemplateUtil.bindPlacedCard(
+	card: Frame,
+	unitId: number,
+	level: number,
+	options: CreateCardOptions?
+): UnitCardRefs?
+	local active = if options ~= nil then options.Active else false
+	local showLevel = if options ~= nil then options.ShowLevel ~= false else true
+	local stats = UnitData.getUnit(unitId)
+	if stats == nil then
+		card.Visible = false
+		return nil
+	end
+
+	local rowRefs = placedCards[card]
+	if rowRefs == nil then
+		rowRefs = resolveUnitRow(card, unitId)
+		if rowRefs == nil then
+			card.Visible = false
+			return nil
+		end
+		setupUnitCardVisuals(rowRefs, unitId)
+		rowRefs.ColorRestores = captureColorRestores(rowRefs.Frame)
+		createPortraitCharge(rowRefs)
+		trackChargeCard(rowRefs)
+		placedCards[card] = rowRefs
+	elseif rowRefs.UnitId ~= unitId then
+		rowRefs.UnitId = unitId
+		rowRefs.ReqEnergy = stats.ReqEnergy
+		local gradeColor = UnitTemplateUtil.getUnitGradeColor(unitId)
+		local stroke = rowRefs.Stroke
+		if stroke ~= nil and gradeColor ~= nil then
+			stroke.Color = gradeColor
+			rowRefs.DefaultStrokeColor = gradeColor
+		end
+		setupUnitCardVisuals(rowRefs, unitId)
+	end
+
+	UnitTemplateUtil.applyOwned(rowRefs, level)
+	rowRefs.LevelText.Visible = showLevel
+	rowRefs.Frame.Visible = true
+	if active ~= nil then
+		rowRefs.Frame.Active = active
+	end
+	return rowRefs
+end
+
 function UnitTemplateUtil.setCardCost(row: UnitCardRefs, cost: number)
 	row.ReqEnergy = cost
 	row.EnergyText.Text = tostring(cost)
@@ -860,6 +956,7 @@ function UnitTemplateUtil.createItemCostCard(
 	rowRefs.DefaultEnergyIconTransparency = rowRefs.EnergyIcon.ImageTransparency
 	applyItemIcon(rowRefs.PortraitImage, itemId, `{rowRefs.Frame.Name}.ImageLabel`)
 	rowRefs.DefaultPortraitTransparency = rowRefs.PortraitImage.ImageTransparency
+	UnitTemplateUtil.applyAttributeIcon(rowRefs.Frame, nil)
 
 	rowRefs.LevelText.Visible = showLevel
 	rowRefs.ColorRestores = captureColorRestores(rowRefs.Frame)

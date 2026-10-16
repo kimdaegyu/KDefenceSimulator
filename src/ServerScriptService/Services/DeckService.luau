@@ -178,7 +178,12 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 	end
 
 	local reqGold = math.max(math.floor(nextLevelRow.ReqGold), 0)
-	if data.Items.Gold < reqGold then
+	local reqFragments = UnitLevelData.getRequiredFragments(nextLevel, unitStats.Grade)
+	if reqFragments == nil then
+		return false
+	end
+	reqFragments = math.max(math.floor(reqFragments), 0)
+	if data.Items.Gold < reqGold or unitRecord.RemainingFragments < reqFragments then
 		return false
 	end
 
@@ -189,8 +194,14 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 			return
 		end
 
-		local levelRow = UnitLevelData.getLevel(record.Level + 1)
-		if levelRow == nil then
+		local pendingLevel = record.Level + 1
+		local levelRow = UnitLevelData.getLevel(pendingLevel)
+		local fragments = UnitLevelData.getRequiredFragments(pendingLevel, unitStats.Grade)
+		if levelRow == nil or fragments == nil then
+			return
+		end
+		fragments = math.max(math.floor(fragments), 0)
+		if record.RemainingFragments < fragments then
 			return
 		end
 
@@ -199,16 +210,8 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 			return
 		end
 
-		record.Level += 1
-		local auraShard = math.max(math.floor(levelRow.GetAuraShard), 0)
-		if auraShard > 0 and not RewardGrantUtil.AddItem(draft, Constants.ItemId.AuraShard, auraShard) then
-			record.Level -= 1
-			if cost > 0 then
-				RewardGrantUtil.AddItem(draft, Constants.ItemId.Gold, cost)
-			end
-			return
-		end
-
+		record.RemainingFragments -= fragments
+		record.Level = pendingLevel
 		leveledUp = true
 	end)
 

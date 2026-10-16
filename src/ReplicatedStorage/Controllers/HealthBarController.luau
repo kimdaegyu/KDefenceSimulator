@@ -20,6 +20,7 @@ local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local ElementStatusVisualData = require(Shared:WaitForChild("Data"):WaitForChild("ElementStatusVisualData"))
+local UnitModelData = require(Shared:WaitForChild("Data"):WaitForChild("UnitModelData"))
 local ElementStatusVisualUtil = require(Shared:WaitForChild("Util"):WaitForChild("ElementStatusVisualUtil"))
 
 local HealthBarController = {}
@@ -385,14 +386,34 @@ local function getCenterPosition(model: Model): Vector3
 	return model:GetPivot().Position
 end
 
+local function readSheetScale(model: Model): number
+	local unitType = model:GetAttribute("UnitType")
+	if typeof(unitType) == "number" then
+		local modelStats = UnitModelData.getModel(unitType)
+		if modelStats ~= nil and modelStats.Scale > 0 then
+			return modelStats.Scale
+		end
+	end
+
+	local ok, scale = pcall(function()
+		return model:GetScale()
+	end)
+	if ok and typeof(scale) == "number" and scale > 0 then
+		return scale
+	end
+
+	return 1
+end
+
 local function measureUprightOffsetY(model: Model): number
+	local scale = readSheetScale(model)
 	local root = model:FindFirstChild("HumanoidRootPart")
 	local head = model:FindFirstChild("Head", true)
 	if root ~= nil and root:IsA("BasePart") and head ~= nil and head:IsA("BasePart") then
-		return (head.Position.Y - root.Position.Y) + HEAD_OFFSET.Y
+		return (head.Position.Y - root.Position.Y) + HEAD_OFFSET.Y * scale
 	end
 
-	return HEAD_OFFSET.Y
+	return HEAD_OFFSET.Y * scale
 end
 
 -- 짧은 화면에서 픽셀 게이지가 유닛을 더 덮는 만큼만 월드 위로 올립니다.
@@ -474,7 +495,8 @@ local function stepUprightAnchors()
 		if widgets.UseBoundsTop == true and (widgets.BoundsOffset == nil or os.clock() - (widgets.BoundsMeasuredAt or 0) >= 1) then
 			local ok, boxCFrame, boxSize = pcall(model.GetBoundingBox, model)
 			if ok and typeof(boxCFrame) == "CFrame" and typeof(boxSize) == "Vector3" then
-				local top = boxCFrame.Position + Vector3.new(0, boxSize.Y * 0.5 + ElementStatusVisualData.TowerAnchorPadding, 0)
+				local padding = ElementStatusVisualData.TowerAnchorPadding * readSheetScale(model)
+				local top = boxCFrame.Position + Vector3.new(0, boxSize.Y * 0.5 + padding, 0)
 				widgets.BoundsOffset = top - center
 				widgets.BoundsHeight = boxSize.Y
 				widgets.BoundsMeasuredAt = os.clock()
@@ -560,7 +582,8 @@ local function useUprightAnchor(model: Model, widgets: BarWidgets)
 		if widgets.UseBoundsTop == true then
 			local ok, boxCFrame, boxSize = pcall(model.GetBoundingBox, model)
 			if ok and typeof(boxCFrame) == "CFrame" and typeof(boxSize) == "Vector3" then
-				local topY = ElementStatusVisualData.towerAnchorY(boxCFrame.Position.Y, boxSize.Y)
+				local padding = ElementStatusVisualData.TowerAnchorPadding * readSheetScale(model)
+				local topY = boxCFrame.Position.Y + boxSize.Y * 0.5 + padding
 				offset = Vector3.new(boxCFrame.Position.X - center.X, topY - center.Y, boxCFrame.Position.Z - center.Z)
 				widgets.BoundsOffset = offset
 				widgets.BoundsHeight = boxSize.Y

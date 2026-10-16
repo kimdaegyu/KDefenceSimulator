@@ -89,6 +89,8 @@ export type HitEffectInput = {
 	FallbackDirZ: number,
 	CanDisplace: boolean,
 	Config: ElementConfig,
+	-- 전투 판정 속성. 시각 효과 속성과 분리합니다.
+	TargetElement: ElementType,
 }
 
 export type HitEffectResult = {
@@ -145,6 +147,12 @@ local EMPTY_HIT: HitEffectResult = {
 	KnockbackDuration = 0,
 	HealAmount = 0,
 }
+
+-- A > B 이면 A 대상은 B 공격의 부가 효과를 받지 않습니다.
+-- ADVANTAGE[대상] == 공격자 일 때 면역입니다.
+function ElementRules.isSecondaryEffectImmune(targetElement: ElementType, attackerElement: ElementType): boolean
+	return ADVANTAGE[targetElement] == attackerElement
+end
 
 function ElementRules.GetElementDamageMultiplier(
 	attackerElement: ElementType,
@@ -409,6 +417,11 @@ function ElementRules.applyHitEffects(state: StatusState, input: HitEffectInput)
 	end
 
 	if not input.TargetAlive or input.ElementPower <= 0 then
+		return result
+	end
+
+	-- 부가 효과만 건너뜁니다. 기여도 기록과 Light 회복은 위에서 이미 반영했습니다.
+	if ElementRules.isSecondaryEffectImmune(input.TargetElement, input.AttackerElement) then
 		return result
 	end
 

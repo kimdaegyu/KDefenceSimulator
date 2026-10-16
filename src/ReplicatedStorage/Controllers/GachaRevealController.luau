@@ -294,7 +294,7 @@ local function nameStroke(label: TextLabel): UIStroke
 	stroke.Name = "NameStroke"
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
 	stroke.LineJoinMode = Enum.LineJoinMode.Round
-	stroke.Thickness = 6
+	stroke.Thickness = 3.6
 	stroke.Parent = label
 	return stroke
 end
@@ -308,7 +308,7 @@ local function portraitStroke(image: ImageLabel): UIStroke
 	stroke.Name = "PortraitStroke"
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.LineJoinMode = Enum.LineJoinMode.Round
-	stroke.Thickness = 12
+	stroke.Thickness = 7.2
 	stroke.Parent = image
 	return stroke
 end
@@ -645,7 +645,7 @@ local function playUnit(current: Stage, entry: RevealUnit, index: number, total:
 	current.PortraitScale.Scale = 0.36
 	local border = portraitStroke(current.Portrait)
 	border.Color = color
-	border.Thickness = 12
+	border.Thickness = 7.2
 	border.Transparency = if named then 0 else 1
 	track(current.PortraitScale, TweenInfo.new(steps.Portrait, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
 		Scale = 1,
@@ -918,7 +918,7 @@ function GachaRevealController.layout(panel: Frame)
 	nameLabel.TextXAlignment = Enum.TextXAlignment.Center
 	nameLabel.TextYAlignment = Enum.TextYAlignment.Center
 	local stroke = nameStroke(nameLabel)
-	stroke.Thickness = math.clamp(textSize * 0.18, 4, 7)
+	stroke.Thickness = math.clamp(textSize * 0.108, 2.4, 4.2)
 	for _, name in { "Portal", "Glow", "Burst" } do
 		local image = panel:FindFirstChild(name)
 		if image ~= nil and image:IsA("GuiObject") then

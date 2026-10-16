@@ -693,7 +693,11 @@ end
 function DataLoader.loadUnitLevelRows(): { [number]: {
 	StatValue: number,
 	ReqGold: number,
-	GetAuraShard: number,
+	ReqCommon: number,
+	ReqRare: number,
+	ReqEpic: number,
+	ReqLegendary: number,
+	ReqChampion: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.UnitLevel)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -706,7 +710,11 @@ function DataLoader.loadUnitLevelRows(): { [number]: {
 		levels[level] = {
 			StatValue = parseNumber(requireField(row, "StatValue", rowId), "StatValue", rowId),
 			ReqGold = parseNonNegative(requireField(row, "ReqGold", rowId), "ReqGold", rowId),
-			GetAuraShard = parseNonNegative(requireField(row, "GetAuraShard", rowId), "GetAuraShard", rowId),
+			ReqCommon = parseNonNegative(requireField(row, "ReqCommon", rowId), "ReqCommon", rowId),
+			ReqRare = parseNonNegative(requireField(row, "ReqRare", rowId), "ReqRare", rowId),
+			ReqEpic = parseNonNegative(requireField(row, "ReqEpic", rowId), "ReqEpic", rowId),
+			ReqLegendary = parseNonNegative(requireField(row, "ReqLegendary", rowId), "ReqLegendary", rowId),
+			ReqChampion = parseNonNegative(requireField(row, "ReqChampion", rowId), "ReqChampion", rowId),
 		}
 	end
 

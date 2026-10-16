@@ -447,6 +447,7 @@ dealDamageToUnit = function(request: DamageRequest)
 		Target = target,
 		AttackerId = request.AttackerId,
 		AttackerElement = attackerElement,
+		TargetElement = target.ElementType,
 		ElementPower = elementPower,
 		DirectDamage = directDamage,
 		DidDealDamage = applied > 0,
