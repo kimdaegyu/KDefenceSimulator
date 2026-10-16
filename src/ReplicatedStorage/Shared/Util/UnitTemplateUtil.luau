@@ -2,7 +2,7 @@
 --[[
 	UnitTemplateUtil
 	역할: Shared.ui.UnitTemplate 을 Clone 해 슬롯에 배치하고,
-	      Lobby DeckGui 와 동일한 초상화·에너지·레벨·등급 스트로크를 적용합니다.
+	      Lobby 유닛·덱 화면과 동일한 초상화·에너지·레벨·등급 스트로크를 적용합니다.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

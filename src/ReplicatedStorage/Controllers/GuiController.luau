@@ -9,7 +9,7 @@
 
 local Players = game:GetService("Players")
 
-export type GuiScreen = "MainDeck" | "AreaEntry" | "Shop" | "Deck" | "Achievement" | "Aura" | "Gacha"
+export type GuiScreen = "MainDeck" | "AreaEntry" | "Shop" | "UnitDeck" | "Achievement" | "Aura" | "Gacha"
 export type MainDeckContentSection = "MainDeckUI" | "LeftMenuUI" | "AuraUI"
 
 type ScreenGuiConfig = {
@@ -26,7 +26,7 @@ local SCREEN_CONFIG: { [GuiScreen]: ScreenGuiConfig } = {
 	MainDeck = { screenGuiName = "MainDeckScreenGui", hidesMainDeck = false },
 	AreaEntry = { screenGuiName = "AreaEntryGui", hidesMainDeck = true },
 	Shop = { screenGuiName = "ShopGui", hidesMainDeck = true },
-	Deck = { screenGuiName = "DeckGui", hidesMainDeck = true },
+	UnitDeck = { screenGuiName = "UnitDeckGui", hidesMainDeck = true },
 	Achievement = { screenGuiName = "AchievementGui", hidesMainDeck = true },
 	Aura = { screenGuiName = "AuraGui", hidesMainDeck = true },
 	Gacha = { screenGuiName = "GachaSummonGui", hidesMainDeck = true },
@@ -35,7 +35,7 @@ local SCREEN_CONFIG: { [GuiScreen]: ScreenGuiConfig } = {
 local OVERLAY_SCREENS: { GuiScreen } = {
 	"AreaEntry" :: GuiScreen,
 	"Shop" :: GuiScreen,
-	"Deck" :: GuiScreen,
+	"UnitDeck" :: GuiScreen,
 	"Achievement" :: GuiScreen,
 	"Aura" :: GuiScreen,
 	"Gacha" :: GuiScreen,
@@ -304,7 +304,11 @@ function GuiController.showShop(focus: ("Gold" | "Orb")?): boolean
 end
 
 function GuiController.showDeck(): boolean
-	return GuiController.show("Deck")
+	return GuiController.show("UnitDeck")
+end
+
+function GuiController.showUnitDeck(): boolean
+	return GuiController.show("UnitDeck")
 end
 
 function GuiController.showAchievement(): boolean

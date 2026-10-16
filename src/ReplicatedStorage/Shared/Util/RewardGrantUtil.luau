@@ -19,12 +19,6 @@ local UnitData = require(Data:WaitForChild("UnitData"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
-local DEFAULT_UNIT_RECORD = {
-	Level = 1,
-	TotalFragments = 0,
-	RemainingFragments = 0,
-}
-
 local RewardGrantUtil = {}
 
 local function clampItemCount(itemId: number, count: number): number
@@ -151,9 +145,9 @@ local function grantUnit(playerData: PlayerData, unitId: number): boolean
 	end
 
 	playerData.Units[key] = {
-		Level = DEFAULT_UNIT_RECORD.Level,
-		TotalFragments = DEFAULT_UNIT_RECORD.TotalFragments,
-		RemainingFragments = DEFAULT_UNIT_RECORD.RemainingFragments,
+		Level = UnitData.getStartLevel(resolvedUnitId),
+		TotalFragments = 0,
+		RemainingFragments = 0,
 	}
 	return true
 end

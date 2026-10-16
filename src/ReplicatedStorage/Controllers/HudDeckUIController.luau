@@ -2,7 +2,7 @@
 --[[
 	HudDeckUIController (Client)
 	역할: Game Place HudGui 하단 유닛 슬롯(slot1~4, next)에
-	      Shared.ui.UnitTemplate 을 Lobby DeckGui 와 같은 로직으로 배치합니다.
+	      Shared.ui.UnitTemplate 을 Lobby 유닛·덱 화면과 같은 로직으로 배치합니다.
 ]]
 
 local Players = game:GetService("Players")

@@ -118,13 +118,20 @@ UI.Deck.LevelUp,LevelUP,Deck level up button label,,LevelUP
 UI.Deck.LevelUpReady,Level up ready,Shown only when existing level-up conditions including gold are met,,레벨업 가능
 UI.Deck.MaxLevel,MaxLevel,Deck level up button max level label,,MaxLevel
 UI.Deck.MaxReached,Max level,Unit deck card and detail when the unit cannot level further,,최대 레벨
+UI.Deck.MaxShort,MAX,Unit deck card footer when the unit is at max level. Keep very short,,MAX
 UI.Deck.Melee,Melee,Deck info melee range type,,근접
+UI.Deck.PickCancel,Cancel,Unit deck equip button while choosing a slot to replace,,취소
+UI.Deck.PickSlot,Choose a slot to replace,Unit deck header while the deck is full and a slot must be chosen,,교체할 슬롯을 선택하세요
 UI.Deck.PortraitFailed,Image unavailable,Deck portrait load failure,,이미지를 표시할 수 없습니다
 UI.Deck.Range,Range,Deck info range stat,,사정 거리
 UI.Deck.Remove,Remove,Deck etc button remove label,,제거
 UI.Deck.Second,sec,Time unit seconds,,초
 UI.Deck.Skill,Skill,Deck info skill unit type,,기술
+UI.Deck.SortGrade,Grade,Unit deck sort option. Ties fall back to unit id,,등급
 UI.Deck.SortId,Unit order,Deck list sort. Existing order is unit id,,번호순
+UI.Deck.SortLabel,Sort: {sort},Unit deck sort button. sort is the current option name,,정렬: {sort}
+UI.Deck.SortLevel,Level,Unit deck sort option. Ties fall back to unit id,,레벨
+UI.Deck.SortNone,None,Unit deck sort option. Unit id order,,없음
 UI.Deck.Title,Units · Deck,Deck window title,,유닛 · 덱
 UI.Deck.Tower,Tower,Deck info attack target tower,,Tower
 UI.Deck.Unequip,Unequip,Deck unequip button,,장착 해제

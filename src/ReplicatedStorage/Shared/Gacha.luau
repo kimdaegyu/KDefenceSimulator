@@ -65,12 +65,6 @@ local GRADE_ORDER: { Enums.Grade } = {
 	Enums.Grade.Champion,
 }
 
-local DEFAULT_UNIT_RECORD = {
-	Level = 1,
-	TotalFragments = 0,
-	RemainingFragments = 0,
-}
-
 type GradeBucket = {
 	Weight: number,
 	UnitIds: { number },
@@ -268,9 +262,9 @@ local function grantPlanned(data: PlayerData, unitId: number, kind: GachaRewardK
 	local key = PlayerDataSchema.unitKey(unitId)
 	if kind == "Unit" then
 		data.Units[key] = {
-			Level = DEFAULT_UNIT_RECORD.Level,
-			TotalFragments = DEFAULT_UNIT_RECORD.TotalFragments,
-			RemainingFragments = DEFAULT_UNIT_RECORD.RemainingFragments,
+			Level = UnitData.getStartLevel(unitId),
+			TotalFragments = 0,
+			RemainingFragments = 0,
 		}
 		return 0
 	end
@@ -278,7 +272,7 @@ local function grantPlanned(data: PlayerData, unitId: number, kind: GachaRewardK
 	local record = data.Units[key]
 	if record == nil then
 		data.Units[key] = {
-			Level = DEFAULT_UNIT_RECORD.Level,
+			Level = UnitData.getStartLevel(unitId),
 			TotalFragments = 1,
 			RemainingFragments = 1,
 		}

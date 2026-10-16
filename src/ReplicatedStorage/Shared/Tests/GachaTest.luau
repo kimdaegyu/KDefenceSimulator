@@ -114,7 +114,7 @@ function GachaTest.run()
 	check(opened.Results[2].RemainingFragments == 1, "fragment count is 1")
 	check(first.Items.NormalSummonTicket == 0, "both tickets are spent")
 	local doppel = first.Units[PlayerDataSchema.unitKey(104)]
-	check(doppel ~= nil and doppel.Level == 1 and doppel.TotalFragments == 1 and doppel.RemainingFragments == 1, "unit record keeps one fragment")
+	check(doppel ~= nil and doppel.Level == UnitData.getStartLevel(104) and doppel.TotalFragments == 1 and doppel.RemainingFragments == 1, "unit record keeps one fragment")
 
 	local epicRoll = PlayerDataSchema.createDefault()
 	epicRoll.Items.NormalSummonTicket = 1
@@ -122,6 +122,13 @@ function GachaTest.run()
 		return 0.99
 	end)
 	check(epicResult.Success and epicResult.Results[1].UnitId == 125 and epicResult.Results[1].Kind == "Unit", "high normal roll grants unowned 125")
+	local epicUnit = UnitData.getUnit(125)
+	local epicGrade = if epicUnit ~= nil then GradeData.getGrade(epicUnit.Grade) else nil
+	local epicRecord = epicRoll.Units[PlayerDataSchema.unitKey(125)]
+	check(
+		epicGrade ~= nil and epicRecord ~= nil and epicRecord.Level == epicGrade.MinLevel,
+		"new unit starts at its grade MinLevel"
+	)
 
 	own(epicRoll, 103)
 	epicRoll.Items.NormalSummonTicket = 1

@@ -8,6 +8,7 @@
 ]]
 
 local Enums = require(script.Parent.Enums)
+local UnitData = require(script.Parent.Data.UnitData)
 
 export type AuraType = Enums.AuraType
 
@@ -145,12 +146,6 @@ PlayerDataSchema.VERSION = 2
 
 local STARTER_UNIT_IDS = { 101, 102, 103, 104, 105, 106, 107, 108 }
 
-local DEFAULT_UNIT_RECORD: UnitRecord = {
-	Level = 1,
-	TotalFragments = 0,
-	RemainingFragments = 0,
-}
-
 local DEFAULT_STARTER_DECK: DeckData = {
 	MainTower = 1,
 	SubTower = 2,
@@ -171,9 +166,9 @@ end
 function PlayerDataSchema.grantStarterContent(data: PlayerData)
 	for _, unitId in STARTER_UNIT_IDS do
 		data.Units[PlayerDataSchema.unitKey(unitId)] = {
-			Level = DEFAULT_UNIT_RECORD.Level,
-			TotalFragments = DEFAULT_UNIT_RECORD.TotalFragments,
-			RemainingFragments = DEFAULT_UNIT_RECORD.RemainingFragments,
+			Level = UnitData.getStartLevel(unitId),
+			TotalFragments = 0,
+			RemainingFragments = 0,
 		}
 	end
 

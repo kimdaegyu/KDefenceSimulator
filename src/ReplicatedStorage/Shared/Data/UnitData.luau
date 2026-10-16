@@ -8,6 +8,7 @@ local Shared = script.Parent.Parent
 local Localization = require(Shared:WaitForChild("Localization"))
 local DataLoader = require(Shared:WaitForChild("DataLoader"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local GradeData = require(script.Parent:WaitForChild("GradeData"))
 local ProjectileData = require(script.Parent:WaitForChild("ProjectileData"))
 
 export type UnitStats = {
@@ -97,6 +98,16 @@ function UnitData.getAllUnitIds(): { number }
 	end
 	table.sort(ids)
 	return ids
+end
+
+-- 유닛을 처음 획득했을 때의 레벨. GradeDataSheet.MinLevel 이며, 등급을 찾지 못하면 1 입니다.
+function UnitData.getStartLevel(unitId: number): number
+	local unit = UnitData.getUnit(unitId)
+	local grade = if unit ~= nil then GradeData.getGrade(unit.Grade) else nil
+	if grade == nil then
+		return 1
+	end
+	return math.max(1, math.floor(grade.MinLevel))
 end
 
 function UnitData.getLocalizedName(unitId: number, player: Player?): string?

@@ -1,0 +1,830 @@
+--!strict
+--[[
+	UnitDeckScreenController (Client)
+	역할: 유닛·덱 화면(UnitDeckGui)을 만들고 안전 영역 크기에 맞춰 배율을 적용합니다.
+	      컬렉션 카드와 장착 슬롯에는 공용 UnitTemplate 을 복제해 넣고, PlayerData 로 표시를 갱신합니다.
+	      필터·정렬·구매·레벨업·장착 요청은 DeckRemotes 와 DeckService 검증 규칙을 그대로 사용합니다.
+	      GuiController.showDeck() 이 이 화면을 엽니다.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Controllers = script.Parent
+local Data = Shared:WaitForChild("Data")
+local Util = Shared:WaitForChild("Util")
+
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
+local Enums = require(Shared:WaitForChild("Enums"))
+local Localization = require(Shared:WaitForChild("Localization"))
+local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
+local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local GradeData = require(Data:WaitForChild("GradeData"))
+local UnitData = require(Data:WaitForChild("UnitData"))
+local GuiController = require(Controllers:WaitForChild("GuiController"))
+local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
+local SoundManager = require(Controllers:WaitForChild("SoundManager"))
+local UnitDeckGuiBuilder = require(Controllers:WaitForChild("UnitDeckGuiBuilder"))
+local UnitDeckGuiLayout = require(Controllers:WaitForChild("UnitDeckGuiLayout"))
+local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
+local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
+local DeckScreenState = require(Util:WaitForChild("DeckScreenState"))
+local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local StatUtil = require(Util:WaitForChild("StatUtil"))
+local UIIconIds = require(Util:WaitForChild("UIIconIds"))
+local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
+local UnitPortraitUtil = require(Util:WaitForChild("UnitPortraitUtil"))
+local UnitTemplateUtil = require(Util:WaitForChild("UnitTemplateUtil"))
+
+type UnitDeckGuiRefs = UnitDeckGuiBuilder.UnitDeckGuiRefs
+type CollectionCardRefs = UnitDeckGuiBuilder.CollectionCardRefs
+type PlayerData = PlayerDataSchema.PlayerData
+type UnitCardRefs = UnitTemplateUtil.UnitCardRefs
+type UpgradeView = DeckScreenState.UpgradeView
+type FilterName = DeckScreenState.FilterName
+type SortMode = "None" | "Level" | "Grade"
+
+type CollectionEntry = {
+	UnitId: number,
+	Card: CollectionCardRefs,
+	UnitCard: UnitCardRefs,
+}
+
+type DeckSlotState = {
+	UnitId: number,
+	UnitCard: UnitCardRefs?,
+}
+
+local CONTEXT_NAME = "UnitDeckScreenController"
+local LOCKED_TRANSPARENCY = 0.55
+local ACTION_TIMEOUT_SECONDS = 1.8
+local FILTER_ORDER: { FilterName } = { "All", "Owned", "Equipped" }
+local SORT_ORDER: { SortMode } = { "None", "Level", "Grade" }
+local REMOTE_FOLDER_NAME = "DeckRemotes"
+
+local COLOR = ColorConstants.Hud
+local MINT_COLOR = COLOR.Cost
+local PURPLE_COLOR = COLOR.TrayStroke
+local GOLD_COLOR = Color3.fromRGB(255, 214, 74)
+local INK_COLOR = Color3.fromRGB(22, 18, 36)
+local DISABLED_BUTTON_COLOR = COLOR.CostLocked
+local DISABLED_TEXT_COLOR = COLOR.TextMuted
+local INSUFFICIENT_TEXT_COLOR = COLOR.ResultLose
+local ADD_VALUE_HEX = "#62EAD4"
+
+local UnitDeckScreenController = {}
+
+local refs: UnitDeckGuiRefs? = nil
+local unitTemplate: Frame? = nil
+local collectionEntries: { CollectionEntry } = {}
+local deckSlotStates: { DeckSlotState } = {}
+local selectedUnitId: number? = nil
+local portraitUnitId: number? = nil
+local listFilter: FilterName = "All"
+local sortMode: SortMode = "None"
+local pickUnitId: number? = nil
+local actionPending = false
+local actionToken = 0
+local actionSnapshot = ""
+local isInitialized = false
+local lastLayoutReport = ""
+
+local function textOrEmpty(key: string, player: Player, args: Localization.TextArgs?): string
+	local value = Localization.getTextAsync(key, player, args)
+	if value == key then
+		return ""
+	end
+	return value
+end
+
+local function applyLayout()
+	local ui = refs
+	if ui == nil then
+		return
+	end
+	local safeSize = ui.SafeRoot.AbsoluteSize
+	if safeSize.X < 1 or safeSize.Y < 1 then
+		return
+	end
+	local result = UnitDeckGuiLayout.compute(safeSize.X, safeSize.Y)
+	UnitDeckGuiLayout.apply({
+		PanelScale = ui.PanelScale,
+		Panel = ui.Panel,
+		Body = ui.Body,
+		LeftColumn = ui.LeftColumn,
+		RightColumn = ui.RightColumn,
+		Collection = ui.Collection,
+		PortraitPanel = ui.PortraitPanel,
+	}, result)
+
+	if RunService:IsStudio() then
+		local report = string.format(
+			"safe %dx%d, scale %.3f, design height %d, collection %d, portrait %d",
+			math.floor(safeSize.X),
+			math.floor(safeSize.Y),
+			result.Scale,
+			result.Height,
+			UnitDeckGuiLayout.collectionHeight(result.Height),
+			UnitDeckGuiLayout.portraitHeight(result.Height)
+		)
+		if report ~= lastLayoutReport then
+			lastLayoutReport = report
+			print(`[{CONTEXT_NAME}] {report}`)
+		end
+	end
+end
+
+local function applyStaticText(ui: UnitDeckGuiRefs, player: Player)
+	local keys = LocalizationKeys.UI.Deck
+	ui.TitleLabel.Text = textOrEmpty(keys.Title, player)
+	ui.FilterButtons[1].Text = textOrEmpty(keys.FilterAll, player)
+	ui.FilterButtons[2].Text = textOrEmpty(keys.FilterOwned, player)
+	ui.FilterButtons[3].Text = textOrEmpty(keys.FilterEquipped, player)
+end
+
+local function sortName(mode: SortMode, player: Player): string
+	local keys = LocalizationKeys.UI.Deck
+	if mode == "Level" then
+		return textOrEmpty(keys.SortLevel, player)
+	end
+	if mode == "Grade" then
+		return textOrEmpty(keys.SortGrade, player)
+	end
+	return textOrEmpty(keys.SortNone, player)
+end
+
+local function renderControls(ui: UnitDeckGuiRefs, player: Player)
+	for index, button in ui.FilterButtons do
+		local selected = FILTER_ORDER[index] == listFilter
+		button.BackgroundColor3 = if selected then MINT_COLOR else Color3.fromRGB(41, 33, 58)
+		button.TextColor3 = if selected then INK_COLOR else COLOR.Text
+	end
+	ui.SortButton.Text = textOrEmpty(LocalizationKeys.UI.Deck.SortLabel, player, {
+		sort = sortName(sortMode, player),
+	})
+	local keys = LocalizationKeys.UI.Deck
+	ui.DeckLabel.Text = if pickUnitId ~= nil then textOrEmpty(keys.PickSlot, player) else textOrEmpty(keys.EquippedDeck, player)
+	ui.DeckLabel.TextColor3 = if pickUnitId ~= nil then MINT_COLOR else COLOR.Text
+end
+
+local function applyIcon(image: ImageLabel, itemId: number?)
+	if itemId == nil then
+		ItemIconUtil.clear(image)
+		image.ImageTransparency = 1
+		return
+	end
+	local applied = ItemIconUtil.apply(image, itemId)
+	image.ImageTransparency = if applied then 0 else 1
+	image.ScaleType = Enum.ScaleType.Fit
+end
+
+local function formatStatNumber(value: number): string
+	if value == math.floor(value) then
+		return CurrencyUtil.format(value)
+	end
+	return string.format("%.1f", value)
+end
+
+local function withAddValue(current: number, nextValue: number?): string
+	local text = formatStatNumber(current)
+	if nextValue == nil or nextValue <= current then
+		return text
+	end
+	return `{text} <font color="{ADD_VALUE_HEX}">+{formatStatNumber(nextValue - current)}</font>`
+end
+
+local function getRecordLevel(data: PlayerData, unitId: number): number?
+	local record = data.Units[PlayerDataSchema.unitKey(unitId)]
+	if record == nil then
+		return nil
+	end
+	return record.Level
+end
+
+local function fragmentText(view: UpgradeView, player: Player, compact: boolean): string
+	local separator = if compact then "/" else " / "
+	if view.Status == "Unowned" then
+		return if compact then "" else textOrEmpty(LocalizationKeys.UI.Deck.Unowned, player)
+	end
+	if view.Status == "MaxLevel" then
+		return if compact
+			then textOrEmpty(LocalizationKeys.UI.Deck.MaxShort, player)
+			else textOrEmpty(LocalizationKeys.UI.Deck.MaxReached, player)
+	end
+	if view.OwnedFragments == nil then
+		return ""
+	end
+	if view.RequiredFragments == nil then
+		return tostring(view.OwnedFragments)
+	end
+	return `{view.OwnedFragments}{separator}{view.RequiredFragments}`
+end
+
+local function applyGauge(fill: Frame, view: UpgradeView)
+	local ratio = view.GaugeRatio
+	if view.Status == "MaxLevel" then
+		ratio = 1
+	end
+	fill.Size = UDim2.fromScale(if ratio ~= nil then ratio else 0, 1)
+	if view.Status == "MaxLevel" then
+		fill.BackgroundColor3 = GOLD_COLOR
+	elseif view.Status == "CanLevelUp" or view.FragmentsReady then
+		fill.BackgroundColor3 = MINT_COLOR
+	else
+		fill.BackgroundColor3 = PURPLE_COLOR
+	end
+end
+
+local function applyStatusIcon(image: ImageLabel, view: UpgradeView)
+	image.Rotation = 0
+	image.ImageColor3 = Color3.new(1, 1, 1)
+	if view.Status == "Unowned" then
+		applyIcon(image, UIIconIds.Lock)
+	elseif view.Status == "MaxLevel" then
+		applyIcon(image, UIIconIds.Crown)
+	elseif view.Status == "CanLevelUp" then
+		applyIcon(image, UIIconIds.ArrowDown)
+		image.Rotation = 180
+		image.ImageColor3 = GOLD_COLOR
+	elseif view.FragmentsReady then
+		applyIcon(image, UIIconIds.Check)
+		image.ImageColor3 = MINT_COLOR
+	else
+		applyIcon(image, nil)
+	end
+end
+
+local function dimAttribute(card: UnitCardRefs, locked: boolean)
+	local attribute = card.Frame:FindFirstChild("Attribute")
+	if attribute == nil then
+		return
+	end
+	local icon = attribute:FindFirstChild("ImageLabel")
+	if icon == nil or not icon:IsA("ImageLabel") then
+		return
+	end
+	if locked then
+		icon.ImageTransparency = math.max(icon.ImageTransparency, LOCKED_TRANSPARENCY)
+	elseif icon.Image ~= "" then
+		icon.ImageTransparency = 0
+	end
+end
+
+local function applyCardOwnership(card: UnitCardRefs, level: number?)
+	if level ~= nil then
+		UnitTemplateUtil.applyOwned(card, level)
+		card.Frame.Active = false
+		card.LevelText.Visible = true
+		dimAttribute(card, false)
+		return
+	end
+	UnitTemplateUtil.applyOwned(card, 1)
+	card.Frame.Active = false
+	card.LevelText.Text = ""
+	card.LevelText.Visible = false
+	card.PortraitImage.ImageTransparency = math.max(card.DefaultPortraitTransparency, LOCKED_TRANSPARENCY)
+	card.EnergyIcon.ImageTransparency = math.max(card.DefaultEnergyIconTransparency, LOCKED_TRANSPARENCY)
+	card.EnergyText.TextTransparency = 0.35
+	dimAttribute(card, true)
+	local stroke = card.Stroke
+	if stroke ~= nil then
+		stroke.Transparency = math.max(card.DefaultStrokeTransparency, LOCKED_TRANSPARENCY)
+	end
+end
+
+local function setHostStroke(stroke: UIStroke, selected: boolean)
+	stroke.Color = if selected then MINT_COLOR else COLOR.CardIdleStroke
+	stroke.Thickness = if selected then 2 else 1
+end
+
+local function createUnitCard(host: Frame, template: Frame, unitId: number, level: number): UnitCardRefs?
+	local unitCard = UnitTemplateUtil.createCard(host, template, unitId, level, {
+		FillParent = true,
+		Active = false,
+		ShowLevel = true,
+	})
+	if unitCard == nil then
+		warn(`[{CONTEXT_NAME}] 유닛 {unitId} 카드를 UnitTemplate 으로 만들지 못했습니다.`)
+		return nil
+	end
+	UnitDeckGuiBuilder.applyTextStroke(unitCard.LevelText)
+	return unitCard
+end
+
+local function sortRank(data: PlayerData, unitId: number): number
+	if sortMode == "Level" then
+		return getRecordLevel(data, unitId) or 0
+	end
+	if sortMode == "Grade" then
+		local stats = UnitData.getUnit(unitId)
+		local grade = if stats ~= nil then GradeData.getGrade(stats.Grade) else nil
+		return if grade ~= nil then grade.MaxLevel else 0
+	end
+	return 0
+end
+
+local function applyFilterAndSort(ui: UnitDeckGuiRefs, data: PlayerData)
+	local visible: { CollectionEntry } = {}
+	for _, entry in collectionEntries do
+		local shown = DeckScreenState.matchesFilter(listFilter, data, entry.UnitId)
+		entry.Card.Button.Visible = shown
+		if shown then
+			table.insert(visible, entry)
+		end
+	end
+	local ranks: { [number]: number } = {}
+	for _, entry in visible do
+		ranks[entry.UnitId] = sortRank(data, entry.UnitId)
+	end
+	table.sort(visible, function(a: CollectionEntry, b: CollectionEntry): boolean
+		local rankA = ranks[a.UnitId]
+		local rankB = ranks[b.UnitId]
+		if rankA ~= rankB then
+			return rankA > rankB
+		end
+		return a.UnitId < b.UnitId
+	end)
+	for order, entry in visible do
+		entry.Card.Button.LayoutOrder = order
+	end
+	ui.Collection.CanvasSize = UDim2.fromOffset(0, UnitDeckGuiLayout.collectionCanvasHeight(#visible))
+end
+
+local function renderCollection(data: PlayerData, player: Player)
+	for _, entry in collectionEntries do
+		local view = DeckScreenState.getUpgradeView(data, entry.UnitId)
+		local level = getRecordLevel(data, entry.UnitId)
+		applyCardOwnership(entry.UnitCard, level)
+		entry.Card.CountLabel.Text = fragmentText(view, player, true)
+		entry.Card.CountLabel.TextColor3 = if view.Status == "Unowned" then DISABLED_TEXT_COLOR else COLOR.Text
+		local gaugeTrack = entry.Card.GaugeFill.Parent
+		if gaugeTrack ~= nil and gaugeTrack:IsA("GuiObject") then
+			gaugeTrack.Visible = view.Status ~= "Unowned"
+		end
+		entry.Card.FragmentIcon.ImageTransparency = if view.Status == "Unowned" then LOCKED_TRANSPARENCY else 0
+		applyGauge(entry.Card.GaugeFill, view)
+		applyStatusIcon(entry.Card.StatusIcon, view)
+		setHostStroke(entry.Card.Stroke, entry.UnitId == selectedUnitId)
+	end
+end
+
+local function renderDeckSlots(ui: UnitDeckGuiRefs, template: Frame, data: PlayerData)
+	local equippedCount = 0
+	for slotIndex, slot in ui.DeckSlots do
+		local unitId = DeckDataUtil.getSlotUnitId(data.Deck, slotIndex)
+		if unitId > 0 then
+			equippedCount += 1
+		end
+		local state = deckSlotStates[slotIndex]
+		if state == nil then
+			state = { UnitId = 0, UnitCard = nil }
+			deckSlotStates[slotIndex] = state
+		end
+		if state.UnitId ~= unitId or state.UnitCard == nil or state.UnitCard.Frame.Parent == nil then
+			UnitTemplateUtil.clearSlot(slot.SlotHost)
+			state.UnitCard = if unitId > 0 then createUnitCard(slot.SlotHost, template, unitId, 1) else nil
+			state.UnitId = unitId
+		end
+		local unitCard = state.UnitCard
+		if unitCard ~= nil then
+			applyCardOwnership(unitCard, getRecordLevel(data, unitId))
+		end
+		local highlighted = if pickUnitId ~= nil then true else unitId > 0 and unitId == selectedUnitId
+		setHostStroke(slot.Stroke, highlighted)
+	end
+	ui.DeckCount.Text = `{equippedCount}/{DeckDataUtil.SLOT_COUNT}`
+end
+
+local function applyPortrait(ui: UnitDeckGuiRefs, unitId: number)
+	if portraitUnitId == unitId then
+		return
+	end
+	portraitUnitId = unitId
+	local portrait = ui.PortraitImage
+	local applied = UnitPortraitUtil.apply(portrait, unitId)
+	if not applied then
+		applied = UnitIconUtil.apply(portrait, unitId)
+	end
+	if not applied then
+		UnitPortraitUtil.clear(portrait)
+	end
+	portrait.ScaleType = Enum.ScaleType.Fit
+	portrait.ImageTransparency = if applied then 0 else 1
+end
+
+local function clearDetail(ui: UnitDeckGuiRefs)
+	portraitUnitId = nil
+	UnitPortraitUtil.clear(ui.PortraitImage)
+	ui.PortraitImage.ImageTransparency = 1
+	ui.PortraitStroke.Color = COLOR.CardIdleStroke
+	ui.NameLabel.Text = ""
+	ui.LevelLabel.Text = ""
+	ui.GradeLabel.Text = ""
+	ui.ElementName.Text = ""
+	applyIcon(ui.ElementIcon, nil)
+	ui.FragmentCount.Text = ""
+	ui.FragmentGaugeFill.Size = UDim2.fromScale(0, 1)
+	for _, cell in ui.StatCells do
+		cell.Value.Text = ""
+	end
+end
+
+local function attackTypeText(attackType: Enums.AttackType, player: Player): string
+	if attackType == Enums.AttackType.All then
+		return textOrEmpty(LocalizationKeys.UI.Deck.All, player)
+	end
+	if attackType == Enums.AttackType.Tower then
+		return textOrEmpty(LocalizationKeys.UI.Deck.Tower, player)
+	end
+	return textOrEmpty(LocalizationKeys.UI.Deck.Ground, player)
+end
+
+local function rangeText(stats: UnitData.UnitStats, player: Player): string
+	if stats.RangeType == Enums.RangeType.Melee then
+		local melee = textOrEmpty(LocalizationKeys.UI.Deck.Melee, player)
+		return `{melee}({stats.Range})`
+	end
+	return tostring(stats.Range)
+end
+
+local function renderStats(ui: UnitDeckGuiRefs, stats: UnitData.UnitStats, unitId: number, level: number?, player: Player)
+	local fireRate = stats.AttackSpeed
+	local damage = stats.Damage
+	local hp = stats.Hp
+	local nextDamage: number? = nil
+	local nextHp: number? = nil
+	if level ~= nil then
+		local current = StatUtil.getUnitStats(unitId, level)
+		if current ~= nil then
+			damage = current.Damage
+			hp = current.Hp
+		end
+		if not DeckScreenState.isMaxLevel(unitId, level) then
+			local nextStats = StatUtil.getUnitStats(unitId, level + 1)
+			if nextStats ~= nil then
+				nextDamage = nextStats.Damage
+				nextHp = nextStats.Hp
+			end
+		end
+	end
+	local dps = if fireRate > 0 then damage / fireRate else damage
+	local nextDps = if nextDamage ~= nil and fireRate > 0 then nextDamage / fireRate else nil
+	local second = textOrEmpty(LocalizationKeys.UI.Deck.Second, player)
+
+	ui.StatCells[1].Value.Text = withAddValue(damage, nextDamage)
+	ui.StatCells[2].Value.Text = withAddValue(dps, nextDps)
+	ui.StatCells[3].Value.Text = withAddValue(hp, nextHp)
+	ui.StatCells[4].Value.Text = `{formatStatNumber(fireRate)} {second}`
+	ui.StatCells[5].Value.Text = attackTypeText(stats.AttackType, player)
+	ui.StatCells[6].Value.Text = rangeText(stats, player)
+end
+
+local function setButtonState(button: TextButton, enabled: boolean, color: Color3, textColor: Color3)
+	button.Active = enabled
+	button.BackgroundColor3 = if enabled then color else DISABLED_BUTTON_COLOR
+	button.TextColor3 = if enabled then textColor else DISABLED_TEXT_COLOR
+end
+
+local function renderButtons(ui: UnitDeckGuiRefs, data: PlayerData, unitId: number?, player: Player)
+	local keys = LocalizationKeys.UI.Deck
+	local stats = if unitId ~= nil then UnitData.getUnit(unitId) else nil
+	if unitId == nil or stats == nil then
+		ui.LevelUpLabel.Text = ""
+		ui.LevelUpPrice.Text = ""
+		setButtonState(ui.LevelUpButton, false, MINT_COLOR, INK_COLOR)
+		ui.LevelUpLabel.TextColor3 = DISABLED_TEXT_COLOR
+		ui.EquipButton.Text = textOrEmpty(keys.Equip, player)
+		setButtonState(ui.EquipButton, false, MINT_COLOR, INK_COLOR)
+		return
+	end
+
+	local view = DeckScreenState.getUpgradeView(data, unitId)
+	local insufficient = view.GoldCost ~= nil and data.Items.Gold < view.GoldCost
+	local owned = view.Status ~= "Unowned"
+	local levelEnabled = false
+	if not owned then
+		local purchasable = stats.UnitAcquisitionType == Enums.UnitAcquisitionType.GoldPurchase and view.GoldCost ~= nil
+		ui.LevelUpLabel.Text = if purchasable then textOrEmpty(keys.Buy, player) else textOrEmpty(keys.Unowned, player)
+		ui.LevelUpPrice.Text = if purchasable and view.GoldCost ~= nil then CurrencyUtil.format(view.GoldCost) else ""
+		levelEnabled = purchasable and view.CanSpendGold
+	elseif view.Status == "MaxLevel" then
+		ui.LevelUpLabel.Text = textOrEmpty(keys.MaxReached, player)
+		ui.LevelUpPrice.Text = ""
+	else
+		ui.LevelUpLabel.Text = textOrEmpty(keys.LevelUp, player)
+		ui.LevelUpPrice.Text = if view.GoldCost ~= nil then CurrencyUtil.format(view.GoldCost) else ""
+		levelEnabled = view.CanSpendGold
+	end
+	levelEnabled = levelEnabled and not actionPending
+	setButtonState(ui.LevelUpButton, levelEnabled, MINT_COLOR, INK_COLOR)
+	ui.LevelUpLabel.TextColor3 = if levelEnabled then INK_COLOR else DISABLED_TEXT_COLOR
+	ui.LevelUpPrice.TextColor3 = if levelEnabled
+		then INK_COLOR
+		elseif insufficient then INSUFFICIENT_TEXT_COLOR
+		else DISABLED_TEXT_COLOR
+
+	if pickUnitId ~= nil then
+		ui.EquipButton.Text = textOrEmpty(keys.PickCancel, player)
+		setButtonState(ui.EquipButton, true, PURPLE_COLOR, COLOR.Text)
+		return
+	end
+	local equipped = DeckDataUtil.isUnitInDeck(data.Deck, unitId)
+	ui.EquipButton.Text = if equipped then textOrEmpty(keys.Unequip, player) else textOrEmpty(keys.Equip, player)
+	setButtonState(
+		ui.EquipButton,
+		owned and not actionPending,
+		if equipped then PURPLE_COLOR else MINT_COLOR,
+		if equipped then COLOR.Text else INK_COLOR
+	)
+end
+
+local function renderDetail(ui: UnitDeckGuiRefs, data: PlayerData, player: Player)
+	local unitId = selectedUnitId
+	local stats = if unitId ~= nil then UnitData.getUnit(unitId) else nil
+	if unitId == nil or stats == nil then
+		clearDetail(ui)
+		renderButtons(ui, data, nil, player)
+		return
+	end
+
+	local level = getRecordLevel(data, unitId)
+	local name = UnitData.getLocalizedName(unitId, player)
+	ui.NameLabel.Text = if name ~= nil then name else ""
+	ui.LevelLabel.Text = if level ~= nil then `Lv.{level}` else textOrEmpty(LocalizationKeys.UI.Deck.Unowned, player)
+	ui.LevelLabel.TextColor3 = if level ~= nil then COLOR.Text else DISABLED_TEXT_COLOR
+	local gradeName = GradeData.getLocalizedName(stats.Grade, player)
+	ui.GradeLabel.Text = if gradeName ~= nil then gradeName else ""
+	local grade = GradeData.getGrade(stats.Grade)
+	ui.GradeLabel.TextColor3 = if grade ~= nil then grade.Color else COLOR.Text
+	ui.PortraitStroke.Color = if grade ~= nil then grade.Color else COLOR.CardIdleStroke
+	applyPortrait(ui, unitId)
+
+	applyIcon(ui.ElementIcon, UnitTemplateUtil.getElementItemId(stats.ElementType))
+	ui.ElementName.Text = textOrEmpty(`Element.{stats.ElementType}.Name`, player)
+
+	local view = DeckScreenState.getUpgradeView(data, unitId)
+	ui.FragmentCount.Text = fragmentText(view, player, false)
+	applyGauge(ui.FragmentGaugeFill, view)
+
+	renderStats(ui, stats, unitId, level, player)
+	renderButtons(ui, data, unitId, player)
+end
+
+local function render(data: PlayerData)
+	local ui = refs
+	local template = unitTemplate
+	local player = Players.LocalPlayer
+	if ui == nil or template == nil or player == nil then
+		return
+	end
+	ui.GoldAmount.Text = CurrencyUtil.format(data.Items.Gold)
+	renderControls(ui, player)
+	applyFilterAndSort(ui, data)
+	renderCollection(data, player)
+	renderDeckSlots(ui, template, data)
+	renderDetail(ui, data, player)
+end
+
+local function renderLatest()
+	local data = PlayerDataController.get()
+	if data ~= nil then
+		render(data)
+	end
+end
+
+local function getRemote(name: string): RemoteEvent?
+	local folder = ReplicatedStorage:FindFirstChild(REMOTE_FOLDER_NAME)
+	local remote = if folder ~= nil then folder:FindFirstChild(name) else nil
+	if remote ~= nil and remote:IsA("RemoteEvent") then
+		return remote
+	end
+	warn(`[{CONTEXT_NAME}] {REMOTE_FOLDER_NAME}.{name} RemoteEvent 를 찾지 못했습니다.`)
+	return nil
+end
+
+local function finishAction()
+	actionPending = false
+	actionToken += 1
+	actionSnapshot = ""
+end
+
+local function sendAction(data: PlayerData, remoteName: string, ...: any)
+	if actionPending then
+		return
+	end
+	local remote = getRemote(remoteName)
+	if remote == nil then
+		return
+	end
+	actionPending = true
+	actionToken += 1
+	local token = actionToken
+	actionSnapshot = DeckScreenState.captureSnapshot(data, selectedUnitId)
+	remote:FireServer(...)
+	render(data)
+	task.delay(ACTION_TIMEOUT_SECONDS, function()
+		if actionToken ~= token then
+			return
+		end
+		finishAction()
+		renderLatest()
+	end)
+end
+
+local function exitPick()
+	pickUnitId = nil
+end
+
+local function selectUnit(unitId: number)
+	if unitId <= 0 or selectedUnitId == unitId then
+		return
+	end
+	selectedUnitId = unitId
+	exitPick()
+	renderLatest()
+end
+
+local function onLevelUp()
+	local unitId = selectedUnitId
+	local data = PlayerDataController.get()
+	if unitId == nil or data == nil or actionPending then
+		return
+	end
+	local view = DeckScreenState.getUpgradeView(data, unitId)
+	if not view.CanSpendGold then
+		SoundManager.playSfx("UIError")
+		return
+	end
+	exitPick()
+	sendAction(data, "PurchaseOrLevelUpUnit", unitId)
+end
+
+local function onEquip()
+	local unitId = selectedUnitId
+	local data = PlayerDataController.get()
+	if unitId == nil or data == nil then
+		return
+	end
+	if pickUnitId ~= nil then
+		exitPick()
+		render(data)
+		return
+	end
+	if actionPending or getRecordLevel(data, unitId) == nil then
+		return
+	end
+	if DeckDataUtil.isUnitInDeck(data.Deck, unitId) then
+		sendAction(data, "RemoveDeckUnit", unitId)
+		return
+	end
+	local emptySlot = DeckDataUtil.findFirstEmptySlot(data.Deck)
+	if emptySlot ~= nil then
+		sendAction(data, "AssignDeckUnit", unitId, emptySlot)
+		return
+	end
+	pickUnitId = unitId
+	render(data)
+end
+
+local function onDeckSlot(slotIndex: number)
+	local data = PlayerDataController.get()
+	if data == nil then
+		return
+	end
+	local unitId = pickUnitId
+	if unitId ~= nil then
+		exitPick()
+		sendAction(data, "AssignDeckUnit", unitId, slotIndex)
+		return
+	end
+	local state = deckSlotStates[slotIndex]
+	if state ~= nil then
+		selectUnit(state.UnitId)
+	end
+end
+
+local function onFilter(index: number)
+	local filterName = FILTER_ORDER[index]
+	if filterName == nil or filterName == listFilter then
+		return
+	end
+	listFilter = filterName
+	renderLatest()
+end
+
+local function onSort()
+	local current = table.find(SORT_ORDER, sortMode) or 1
+	sortMode = SORT_ORDER[current % #SORT_ORDER + 1]
+	renderLatest()
+end
+
+
+local function pickInitialSelection(data: PlayerData?)
+	if selectedUnitId ~= nil then
+		return
+	end
+	if data ~= nil then
+		for slotIndex = 1, DeckDataUtil.SLOT_COUNT do
+			local unitId = DeckDataUtil.getSlotUnitId(data.Deck, slotIndex)
+			if unitId > 0 then
+				selectedUnitId = unitId
+				return
+			end
+		end
+	end
+	local first = collectionEntries[1]
+	if first ~= nil then
+		selectedUnitId = first.UnitId
+	end
+end
+
+local function buildCollection(ui: UnitDeckGuiRefs, template: Frame)
+	for index, unitId in DeckScreenState.getCollectionUnitIds() do
+		local card = UnitDeckGuiBuilder.createCollectionCard(ui.Collection, index)
+		local unitCard = createUnitCard(card.SlotHost, template, unitId, 1)
+		if unitCard == nil then
+			card.Button:Destroy()
+			continue
+		end
+		card.Button.Activated:Connect(function()
+			selectUnit(unitId)
+		end)
+		table.insert(collectionEntries, {
+			UnitId = unitId,
+			Card = card,
+			UnitCard = unitCard,
+		})
+	end
+	ui.Collection.CanvasSize =
+		UDim2.fromOffset(0, UnitDeckGuiLayout.collectionCanvasHeight(#collectionEntries))
+end
+
+local function onPlayerData(data: PlayerData)
+	if actionPending and DeckScreenState.captureSnapshot(data, selectedUnitId) ~= actionSnapshot then
+		finishAction()
+	end
+	pickInitialSelection(data)
+	render(data)
+end
+
+local function bindControls(ui: UnitDeckGuiRefs)
+	for slotIndex, slot in ui.DeckSlots do
+		slot.Button.Activated:Connect(function()
+			onDeckSlot(slotIndex)
+		end)
+	end
+	for index, button in ui.FilterButtons do
+		button.Activated:Connect(function()
+			onFilter(index)
+		end)
+	end
+	ui.SortButton.Activated:Connect(onSort)
+	ui.LevelUpButton.Activated:Connect(onLevelUp)
+	ui.EquipButton.Activated:Connect(onEquip)
+end
+
+function UnitDeckScreenController.init()
+	if isInitialized then
+		return
+	end
+	isInitialized = true
+
+	task.spawn(function()
+		local player = Players.LocalPlayer
+		local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
+		local ui = UnitDeckGuiBuilder.build(playerGui)
+		refs = ui
+
+		ui.ScreenGui:GetPropertyChangedSignal("Enabled"):Connect(function()
+			ui.DimGui.Enabled = ui.ScreenGui.Enabled
+			if ui.ScreenGui.Enabled then
+				task.defer(applyLayout)
+			elseif pickUnitId ~= nil then
+				exitPick()
+				renderLatest()
+			end
+		end)
+		ui.SafeRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
+		ui.CloseButton.Activated:Connect(function()
+			GuiController.showMainDeck()
+		end)
+
+		applyStaticText(ui, player)
+		clearDetail(ui)
+		applyLayout()
+
+		local template = UnitTemplateUtil.waitForTemplate()
+		if template == nil then
+			warn(`[{CONTEXT_NAME}] Shared.ui.UnitTemplate 을 찾지 못해 유닛 카드를 만들 수 없습니다.`)
+			return
+		end
+		unitTemplate = template
+		buildCollection(ui, template)
+		bindControls(ui)
+		PlayerDataController.onChanged(onPlayerData)
+	end)
+end
+
+return UnitDeckScreenController

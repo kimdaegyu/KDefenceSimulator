@@ -78,7 +78,7 @@ local CHEATS: { CheatDefinition } = {
 	},
 	{
 		Id = "H",
-		Description = "H. 미보유 유닛 1레벨 지급",
+		Description = "H. 미보유 유닛 등급 시작 레벨로 지급",
 		Parameter1Placeholder = "사용 안 함",
 		Parameter2Placeholder = "사용 안 함",
 		ParameterCount = 0,

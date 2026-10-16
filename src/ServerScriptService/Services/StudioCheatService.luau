@@ -217,7 +217,7 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 				end
 
 				data.Units[unitKey] = {
-					Level = 1,
+					Level = UnitData.getStartLevel(unitId),
 					TotalFragments = 0,
 					RemainingFragments = 0,
 				}
@@ -230,7 +230,7 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 
 		local deckMessage = `Deck을 {formatUnitIdList(unitIds)}(으)로 적용했습니다.`
 		if grantedCount > 0 then
-			return result(true, `{deckMessage} 미보유 유닛 {grantedCount}종을 1레벨로 지급했습니다.`)
+			return result(true, `{deckMessage} 미보유 유닛 {grantedCount}종을 등급 시작 레벨로 지급했습니다.`)
 		end
 
 		return result(true, deckMessage)
@@ -249,7 +249,7 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 				end
 
 				data.Units[unitKey] = {
-					Level = 1,
+					Level = UnitData.getStartLevel(unitId),
 					TotalFragments = 0,
 					RemainingFragments = 0,
 				}
@@ -264,7 +264,7 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 			return result(true, "지급할 미보유 유닛이 없습니다.")
 		end
 
-		return result(true, `미보유 유닛 {grantedCount}종을 1레벨로 지급했습니다.`)
+		return result(true, `미보유 유닛 {grantedCount}종을 등급 시작 레벨로 지급했습니다.`)
 	elseif cheatId == "I" then
 		local normalCount, normalError = parseInteger(parameter1, "파라미터 1 (일반 가차권)", 0)
 		if normalCount == nil then
@@ -329,7 +329,7 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 				end
 
 				data.Units[unitKey] = {
-					Level = 1,
+					Level = UnitData.getStartLevel(unitId),
 					TotalFragments = 0,
 					RemainingFragments = 0,
 				}

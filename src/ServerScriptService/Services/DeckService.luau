@@ -1,7 +1,7 @@
 --!strict
 --[[
 	DeckService (Server)
-	역할: Lobby DeckGui 의 유닛 구매·레벨업·덱 편집 요청을 검증하고 PlayerData 를 갱신합니다.
+	역할: Lobby 유닛·덱 화면(UnitDeckGui)의 유닛 구매·레벨업·덱 편집 요청을 검증하고 PlayerData 를 갱신합니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -32,7 +32,6 @@ local REMOVE_DECK_UNIT_REMOTE_NAME = "RemoveDeckUnit"
 local REQUEST_COOLDOWN_SECONDS = 0.15
 
 local DEFAULT_UNIT_RECORD = {
-	Level = 1,
 	TotalFragments = 0,
 	RemainingFragments = 0,
 }
@@ -156,7 +155,7 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 				return
 			end
 			draft.Units[unitKey] = {
-				Level = DEFAULT_UNIT_RECORD.Level,
+				Level = UnitData.getStartLevel(unitId),
 				TotalFragments = DEFAULT_UNIT_RECORD.TotalFragments,
 				RemainingFragments = DEFAULT_UNIT_RECORD.RemainingFragments,
 			}

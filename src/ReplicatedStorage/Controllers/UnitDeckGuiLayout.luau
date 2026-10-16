@@ -1,0 +1,143 @@
+--!strict
+--[[
+	UnitDeckGuiLayout (Client)
+	역할: 유닛·덱 화면의 디자인 치수와 배율 계산을 한곳에서 관리합니다.
+	      모든 치수는 UIScale 적용 전 디자인 단위이며, 최소 지원 화면(667×375, 상단 인셋 포함)에
+	      배율 약 1로 들어가도록 잡았습니다. 남는 세로 공간은 컬렉션과 포트레이트에만 더합니다.
+]]
+
+export type LayoutResult = {
+	Scale: number,
+	Height: number,
+}
+
+export type LayoutTargets = {
+	PanelScale: UIScale,
+	Panel: Frame,
+	Body: Frame,
+	LeftColumn: Frame,
+	RightColumn: Frame,
+	Collection: ScrollingFrame,
+	PortraitPanel: Frame,
+}
+
+local UnitDeckGuiLayout = {}
+
+UnitDeckGuiLayout.DESIGN_WIDTH = 640
+UnitDeckGuiLayout.MIN_HEIGHT = 310
+UnitDeckGuiLayout.MAX_HEIGHT = 420
+UnitDeckGuiLayout.SAFE_GUTTER = 12
+UnitDeckGuiLayout.MAX_SCALE = 2
+
+UnitDeckGuiLayout.HEADER_HEIGHT = 34
+UnitDeckGuiLayout.BODY_PAD = 8
+UnitDeckGuiLayout.COLUMN_GAP = 8
+UnitDeckGuiLayout.LEFT_WIDTH = 380
+UnitDeckGuiLayout.RIGHT_WIDTH = 236
+UnitDeckGuiLayout.STACK_GAP = 4
+
+UnitDeckGuiLayout.FILTER_HEIGHT = 28
+UnitDeckGuiLayout.FILTER_WIDTH = 80
+UnitDeckGuiLayout.SORT_WIDTH = 128
+
+UnitDeckGuiLayout.DECK_LABEL_HEIGHT = 16
+UnitDeckGuiLayout.DECK_SLOT_SIZE = 42
+UnitDeckGuiLayout.DECK_SLOT_GAP = 6
+UnitDeckGuiLayout.DECK_SLOT_COUNT = 8
+UnitDeckGuiLayout.DECK_BLOCK_HEIGHT = 62
+
+UnitDeckGuiLayout.COLUMNS = 5
+UnitDeckGuiLayout.CARD_WIDTH = 70
+UnitDeckGuiLayout.CARD_PAD = 3
+UnitDeckGuiLayout.TEMPLATE_SIZE = 64
+UnitDeckGuiLayout.FOOTER_HEIGHT = 16
+UnitDeckGuiLayout.CARD_HEIGHT = 88
+UnitDeckGuiLayout.GRID_GAP = 4
+UnitDeckGuiLayout.GRID_PAD = 2
+UnitDeckGuiLayout.SCROLL_BAR = 6
+
+UnitDeckGuiLayout.ELEMENT_HEIGHT = 24
+UnitDeckGuiLayout.FRAGMENT_HEIGHT = 20
+UnitDeckGuiLayout.STAT_ROWS = 3
+UnitDeckGuiLayout.STAT_ROW_HEIGHT = 22
+UnitDeckGuiLayout.STAT_GAP = 3
+UnitDeckGuiLayout.STATS_HEIGHT = 72
+UnitDeckGuiLayout.BUTTON_HEIGHT = 36
+
+UnitDeckGuiLayout.TEXT_TITLE = 18
+UnitDeckGuiLayout.TEXT_BODY = 14
+UnitDeckGuiLayout.TEXT_SMALL = 12
+UnitDeckGuiLayout.TEXT_TINY = 10
+
+local function isFiniteNumber(value: number): boolean
+	return value == value and value ~= math.huge and value ~= -math.huge
+end
+
+function UnitDeckGuiLayout.compute(safeWidth: number, safeHeight: number): LayoutResult
+	local gutter = UnitDeckGuiLayout.SAFE_GUTTER
+	if not isFiniteNumber(safeWidth) or not isFiniteNumber(safeHeight) then
+		return { Scale = 1, Height = UnitDeckGuiLayout.MIN_HEIGHT }
+	end
+	local usableWidth = math.max(1, safeWidth - gutter)
+	local usableHeight = math.max(1, safeHeight - gutter)
+	local scale = math.min(
+		UnitDeckGuiLayout.MAX_SCALE,
+		usableWidth / UnitDeckGuiLayout.DESIGN_WIDTH,
+		usableHeight / UnitDeckGuiLayout.MIN_HEIGHT
+	)
+	local height = math.clamp(
+		math.floor(usableHeight / scale),
+		UnitDeckGuiLayout.MIN_HEIGHT,
+		UnitDeckGuiLayout.MAX_HEIGHT
+	)
+	return { Scale = scale, Height = height }
+end
+
+function UnitDeckGuiLayout.bodyHeight(panelHeight: number): number
+	return panelHeight - UnitDeckGuiLayout.HEADER_HEIGHT - UnitDeckGuiLayout.BODY_PAD
+end
+
+function UnitDeckGuiLayout.collectionHeight(panelHeight: number): number
+	return UnitDeckGuiLayout.bodyHeight(panelHeight)
+		- UnitDeckGuiLayout.FILTER_HEIGHT
+		- UnitDeckGuiLayout.DECK_BLOCK_HEIGHT
+		- UnitDeckGuiLayout.STACK_GAP * 2
+end
+
+function UnitDeckGuiLayout.portraitHeight(panelHeight: number): number
+	return UnitDeckGuiLayout.bodyHeight(panelHeight)
+		- UnitDeckGuiLayout.ELEMENT_HEIGHT
+		- UnitDeckGuiLayout.FRAGMENT_HEIGHT
+		- UnitDeckGuiLayout.STATS_HEIGHT
+		- UnitDeckGuiLayout.BUTTON_HEIGHT
+		- UnitDeckGuiLayout.STACK_GAP * 4
+end
+
+function UnitDeckGuiLayout.collectionCanvasHeight(cardCount: number): number
+	if cardCount <= 0 then
+		return 0
+	end
+	local rows = math.ceil(cardCount / UnitDeckGuiLayout.COLUMNS)
+	return rows * UnitDeckGuiLayout.CARD_HEIGHT
+		+ (rows - 1) * UnitDeckGuiLayout.GRID_GAP
+		+ UnitDeckGuiLayout.GRID_PAD * 2
+end
+
+function UnitDeckGuiLayout.apply(targets: LayoutTargets, result: LayoutResult)
+	local height = result.Height
+	local bodyHeight = UnitDeckGuiLayout.bodyHeight(height)
+	targets.PanelScale.Scale = result.Scale
+	targets.Panel.Size = UDim2.fromOffset(UnitDeckGuiLayout.DESIGN_WIDTH, height)
+	targets.Body.Size = UDim2.fromOffset(
+		UnitDeckGuiLayout.DESIGN_WIDTH - UnitDeckGuiLayout.BODY_PAD * 2,
+		bodyHeight
+	)
+	targets.LeftColumn.Size = UDim2.fromOffset(UnitDeckGuiLayout.LEFT_WIDTH, bodyHeight)
+	targets.RightColumn.Size = UDim2.fromOffset(UnitDeckGuiLayout.RIGHT_WIDTH, bodyHeight)
+	targets.Collection.Size =
+		UDim2.fromOffset(UnitDeckGuiLayout.LEFT_WIDTH, UnitDeckGuiLayout.collectionHeight(height))
+	targets.PortraitPanel.Size =
+		UDim2.fromOffset(UnitDeckGuiLayout.RIGHT_WIDTH, UnitDeckGuiLayout.portraitHeight(height))
+end
+
+return UnitDeckGuiLayout
