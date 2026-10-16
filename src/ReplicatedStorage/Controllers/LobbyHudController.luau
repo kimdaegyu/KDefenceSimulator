@@ -1,12 +1,13 @@
 --!strict
 --[[
 	LobbyHudController (Client)
-	역할: Lobby MainDeckScreenGui 의 배치, 오브 총량/상세, 재화 + , 설정 버튼을 맞춥니다.
+	역할: Lobby MainDeckScreenGui 의 배치, 구슬 총량/상세, 재화 + , 설정 버튼을 맞춥니다.
 	      요소의 디자인 크기는 rbxmx 가 갖고, 이 컨트롤러는 공통 배율과 그룹 위치만 갱신합니다.
 	      안전 영역은 ScreenGui.ScreenInsets = DeviceSafeInsets 한 번만 적용합니다.
 	      재화는 그 상단에서 12px, 하단 그룹은 그 하단에 두고 인셋을 다시 더하지 않습니다.
 	      스마트폰 좌측 메뉴는 같은 크기로 Roblox 상단 메뉴 바로 아래에 둡니다.
-	      소환·패스·통합 상점 화면은 아직 없어 해당 진입은 연결하지 않습니다.
+	      골드·구슬 + 는 같은 통합 상점(CurrencyShopGui)을 열고 해당 행을 강조합니다.
+	      구슬 상세(ToggleButton)와 구슬 +(PlusButton)는 서로 다른 버튼이라 입력이 겹치지 않습니다.
 ]]
 
 local ContextActionService = game:GetService("ContextActionService")
@@ -493,7 +494,7 @@ local function bindHud(screen: ScreenGui)
 	local gold = screen:FindFirstChild("GoldInfoFrame", true)
 	local settings = screen:FindFirstChild("SettingsButton", true)
 	if toggle == nil or not toggle:IsA("ImageButton") or detail == nil or not detail:IsA("Frame") then
-		warn(`[LobbyHudController] 오브 상세 UI 를 찾지 못했습니다. ToggleButton={toggle ~= nil}, OrbDetail={detail ~= nil}`)
+		warn(`[LobbyHudController] 구슬 상세 UI 를 찾지 못했습니다. ToggleButton={toggle ~= nil}, OrbDetail={detail ~= nil}`)
 		return
 	end
 	if block == nil or not block:IsA("GuiButton") or orbChip == nil or gold == nil or settings == nil or not settings:IsA("ImageButton") then

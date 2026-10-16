@@ -38,7 +38,7 @@ Item.Gold.Desc,Standard currency for shop purchases and unit level up,Item descr
 Item.Gold.Name,Gold,Item display name,,골드
 Item.NormalSummonTicket.Desc,Summons Common Rare or Epic grade units,Item description,,유닛 소환에서 Common Rare Epic 등급 유닛이 나옵니다.
 Item.NormalSummonTicket.Name,Normal Summon Ticket,Item display name,,일반 소환권
-Item.Orb.Desc,A soul-filled orb,Item description,,혼이 담긴 구슬
+Item.Orb.Desc,A soul-filled Orb,Item description,,혼이 담긴 구슬
 Item.Orb.Name,Orb,Item display name,,구슬
 Item.Ruby.Desc,Premium currency for shop purchases and selected unit shards,Item description,,특수 게임 재화. 상점 상품 구입 및 지정된 유닛 조각 구입에 사용합니다.
 Item.Ruby.Name,Ruby,Item display name,,루비
@@ -286,14 +286,49 @@ UI.OrbDetail.ChargeDisabled,Auto-recharge unavailable,Automatic recharge is disa
 UI.OrbDetail.ChargeFull,Fully charged,Free orb balance has reached its cap,,충전 완료
 UI.OrbDetail.ChargeLabel,Next Free Orb,Time until the next free orb recharge,,다음 무료 충전
 UI.OrbDetail.ChargeTime,{minutes}:{seconds},Zero-padded minute and second strings,00:42,{minutes}:{seconds}
-UI.OrbDetail.Footer,Free orbs are used first.,Orb consumption order explanation,,무료 오브부터 사용됩니다.
-UI.OrbDetail.FreeLabel,Free Orbs,Automatically replenished orb balance label,,무료 오브
+UI.OrbDetail.Footer,Free Orbs are used first.,Orb consumption order explanation,,무료 구슬부터 사용됩니다.
+UI.OrbDetail.FreeLabel,Free Orbs,Automatically replenished orb balance label,,무료 구슬
 UI.OrbDetail.FreeValue,{current} / {cap},Formatted free orb balance and cap,300 / 300,{current} / {cap}
 UI.OrbDetail.Loading,Loading...,Player data is not ready,,불러오는 중...
 UI.OrbDetail.OwnedHint,Obtained from purchases and rewards,Owned orb explanatory text,,구매·보상으로 획득
-UI.OrbDetail.OwnedLabel,Owned Orbs,Inventory orbs including purchases and rewards,,보유 오브
+UI.OrbDetail.OwnedLabel,Owned Orbs,Inventory orbs including purchases and rewards,,보유 구슬
 UI.OrbDetail.OwnedValue,{amount},Formatted inventory orb balance,24,{amount}
-UI.OrbDetail.Title,Orb Details,Popup title,,오브 상세
+UI.OrbDetail.Title,Orb Details,Popup title,,구슬 상세
+UI.Pass.BuyPremium,Buy Premium,Premium purchase button,,프리미엄 구매
+UI.Pass.Claim,Claim,Claim one pass reward,,받기
+UI.Pass.ClaimableCount,{count} claimable,Number of claimable step and track rewards,,수령 가능 {count}개
+UI.Pass.ClaimAll,Claim All Rewards,Claim every claimable pass reward,,받을 보상 모두 받기
+UI.Pass.Claimed,Claimed,Pass reward already claimed,,수령 완료
+UI.Pass.ClaimFailed,Could not claim the reward. Please try again.,Pass claim request failed,,보상을 받지 못했습니다. 다시 시도해 주세요.
+UI.Pass.ClaimTimes,Claim ×{count},Claim unclaimed repeat rewards,,받기 ×{count}
+UI.Pass.CurrentLevel,Current Step,Label above the current pass step number,,현재 단계
+UI.Pass.FreeTrack,Free Rewards,Free reward track label,,무료 보상
+UI.Pass.HintClaim,Claim the rewards for the steps you reached.,Footer hint after premium purchase,,달성한 단계의 보상을 받아보세요.
+UI.Pass.HintPremium,Buy Premium to claim extra rewards for reached steps.,Footer hint before premium purchase,,프리미엄 구매 시 달성한 단계의 추가 보상 수령
+UI.Pass.NeedPremium,Premium Only,Premium reward needs the premium pass,,구매 후 수령
+UI.Pass.NextRepeat,Next Repeat,Progress toward the next repeat reward,,다음 반복
+UI.Pass.NoActive,No season pass is running right now.,Shown when no pass period is active,,진행 중인 시즌 패스가 없습니다.
+UI.Pass.NothingToClaim,Nothing to claim,No claimable pass rewards,,받을 보상 없음
+UI.Pass.NotPurchased,Not Owned,Premium track status before purchase,,미구매
+UI.Pass.NotReached,Locked,Pass step not reached yet,,미도달
+UI.Pass.PremiumActive,Premium Active,Premium already owned button,,프리미엄 활성화
+UI.Pass.PremiumNotReady,Premium purchase is not available yet.,Shown when no premium product is configured,,프리미엄 구매는 아직 준비 중입니다.
+UI.Pass.PremiumTrack,Premium Rewards,Premium reward track label,,프리미엄 보상
+UI.Pass.Purchased,Owned,Premium track status after purchase,,구매 완료
+UI.Pass.ReasonAll,Claim All,Pass reward popup subtitle for claim all,,모두 받기
+UI.Pass.ReasonSettlement,Season Ended,Pass reward popup subtitle for automatic end of season grant,,시즌 종료 정산
+UI.Pass.ReasonStep,Step Reward,Pass reward popup subtitle for one step reward,,단계 보상
+UI.Pass.RemainDays,{days}d left,Days left in the current pass period,15,{days}일 남음
+UI.Pass.RemainHours,{hours}h left,Hours left when the pass ends within a day,5,{hours}시간 남음
+UI.Pass.RepeatClaimedOf,Claimed {claimed}/{achieved},Repeat rewards claimed out of repeats reached,3/5,수령 {claimed}/{achieved}회
+UI.Pass.RepeatLocked,After Step {step},Repeat reward opens after reaching the last step,,{step}단계 달성 후
+UI.Pass.RepeatReward,Repeat Reward,Pass repeat reward column after the last step,,반복 보상
+UI.Pass.RewardKinds,{count} reward types,Number of distinct reward cards in the popup,,보상 종류 {count}종
+UI.Pass.RewardTitle,Rewards Obtained,Pass reward result popup title,,보상 획득
+UI.Pass.Step,Step {step},Pass track step header,,단계 {step}
+UI.Pass.Subtitle,Season Pass,Season pass screen subtitle,,시즌 패스
+UI.Pass.Title,Ghost Pass,Season pass screen title,,고스트 패스
+UI.Pass.UnitFragmentName,{unit} Fragment,Fragment card name for a specific unit,,{unit} 조각
 UI.Placement.Cancel,Press Esc to cancel,Placement hint,,Esc 키로 취소
 UI.Result.AreaReward,Area Reward,Stage result area reward caption,,지역 보상
 UI.Result.ClearGold,Clear Gold,Stage result clear gold caption,,클리어 골드
@@ -304,6 +339,7 @@ UI.Result.Defeated,Defeated,Match defeat title,,패배
 UI.Result.ModeEvent,Event Mode,Area type event,,이벤트 모드
 UI.Result.ModeNight,Night Mode,Area type night,,나이트 모드
 UI.Result.ModeNormal,Normal Mode,Area type normal,,일반 모드
+UI.Result.OrbShortage,Not enough Orbs ({count} needed) so Clear Gold and Pass XP were not granted.,Stage clear orb spend failed; count is the required orb amount,5,구슬이 부족해 클리어 골드와 패스 경험치를 받지 못했어요. (필요 {count}개)
 UI.Result.PlayAgain,Retry,Match result retry button,,다시 도전
 UI.Result.PlayNext,Next Stage,Match result next stage button,,다음 스테이지
 UI.Result.Reward,Reward,Stage result other reward caption,,보상
@@ -311,6 +347,28 @@ UI.Result.Rewards,Rewards,Stage result reward section title,,획득 보상
 UI.Result.StageClear,Stage Clear,Match victory title,,스테이지 클리어
 UI.Result.StarReward,Star Reward,Stage result cumulative star reward caption,,별 보상
 UI.Result.Stars,Stars,Stage result earned star label,,획득 별
+UI.Shop.CapReached,Max owned,Owned amount plus this product would exceed the item cap so purchase is disabled,,보유 한도 초과
+UI.Shop.Footer,Purchased Orbs are added to your owned Orbs.,Shop footer: purchased orbs go to owned orbs not free orbs,,구매한 구슬은 보유 수량에 추가됩니다.
+UI.Shop.GoldAmount,{amount} Gold,Gold amount granted by a product card,1000,{amount} 골드
+UI.Shop.GoldSection,Gold Products,Gold product row label,,골드 상품
+UI.Shop.ItemAmount,{amount} {item},Other item amount granted by a product card,100,{item} {amount}
+UI.Shop.NotReady,Coming soon,Product has no Developer Product or reward configured,,준비 중
+UI.Shop.OrbAmount,{amount} Orbs,Orb amount granted by a product card,100,구슬 {amount}개
+UI.Shop.OrbSection,Orb Products,Orb product row label,,구슬 상품
+UI.Shop.OwnedGold,Owned Gold,Current gold balance caption in the shop,,보유 골드
+UI.Shop.PriceLoading,Checking price,Robux price is being fetched,,가격 확인 중
+UI.Shop.PriceUnavailable,Price unavailable,Robux price lookup failed so purchase is disabled,,가격 확인 불가
+UI.Shop.Product.GoldChest,Gold Chest,Shop product name,,골드 상자
+UI.Shop.Product.GoldPouch,Gold Pouch,Shop product name,,골드 주머니
+UI.Shop.Product.GoldTreasury,Gold Treasury,Shop product name,,골드 보물창고
+UI.Shop.Product.GoldVault,Gold Vault,Shop product name,,골드 금고
+UI.Shop.Product.OrbBundle,Orb Bundle,Shop product name,,구슬 묶음
+UI.Shop.Product.OrbChest,Orb Chest,Shop product name,,구슬 상자
+UI.Shop.Product.OrbSmallPack,Small Orb Pack,Shop product name,,구슬 소량 팩
+UI.Shop.Product.OrbTreasureBox,Orb Treasure Box,Shop product name,,구슬 보물함
+UI.Shop.Purchasing,Purchasing,Purchase prompt is open,,구매 진행 중
+UI.Shop.ReasonPurchase,Shop Purchase,Reward popup subtitle for shop purchases,,상점 구매
+UI.Shop.Title,Shop,Unified currency shop title,,상점
 Unit1.Name,Unit.MainTower.Name,,,Unit.MainTower.Name
 Unit101.Name,Fighter,Tower display name,,파이터
 Unit102.Name,Sniper Tower,Tower display name,,저격 타워

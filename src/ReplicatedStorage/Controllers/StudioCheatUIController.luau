@@ -104,6 +104,20 @@ local CHEATS: { CheatDefinition } = {
 		Parameter2Placeholder = "사용 안 함",
 		ParameterCount = 0,
 	},
+	{
+		Id = "L",
+		Description = "L. 현재 패스 경험치 변경",
+		Parameter1Placeholder = "새 Pass XP",
+		Parameter2Placeholder = "사용 안 함",
+		ParameterCount = 1,
+	},
+	{
+		Id = "M",
+		Description = "M. 패스 수령 보상 리셋",
+		Parameter1Placeholder = "사용 안 함",
+		Parameter2Placeholder = "사용 안 함",
+		ParameterCount = 0,
+	},
 }
 
 local COLORS = {

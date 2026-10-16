@@ -299,7 +299,7 @@ function CombatService.init()
 			end
 		end
 
-		-- 타워(Base/Fix) 폭발은 InGameService 가 타워 오브젝트 위치에서 재생합니다.
+		-- 타워(Base/Fix) 폭발은 InGameService 가 타워 구슬젝트 위치에서 재생합니다.
 		if not isTowerMoveType(unit.MoveType) then
 			CombatService.playWorldEffect(
 				IngameConstants.VFX.UnitDestroy,

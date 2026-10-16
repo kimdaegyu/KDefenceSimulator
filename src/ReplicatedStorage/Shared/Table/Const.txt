@@ -24,3 +24,4 @@ DAILY_REWARD_STEP_1,101,Number,일일 보상 1단계 보상. Value는 RewardData
 DAILY_REWARD_STEP_2,1702,Number,일일 보상 2단계 보상. Value는 RewardDataSheet.Id
 DAILY_REWARD_STEP_3,103,Number,일일 보상 3단계 보상. Value는 RewardDataSheet.Id
 DAILY_REWARD_STEP_4,1703,Number,일일 보상 4단계 보상. Value는 RewardDataSheet.Id
+PASS_STAGE_CLEAR_XP,3,Number,스테이지 클리어 1회당 지급 패스 경험치

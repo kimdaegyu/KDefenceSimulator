@@ -25,7 +25,9 @@ local DATA_INSTANCES = {
 	Item = "ItemDataSheet",
 	Achievement = "AchievementDataSheet",
 	Pass = "PassDataSheet",
+	PassMain = "PassMainDataSheet",
 	Reward = "RewardDataSheet",
+	Shop = "ShopDataSheet",
 	Aura = "AuraDataSheet",
 	AuraPower = "AuraPowerDataSheet",
 	Projectile = "ProjectileDataSheet",
@@ -1122,6 +1124,138 @@ function DataLoader.loadPassRows(): { [number]: { PassStep } }
 	end
 
 	return passes
+end
+
+export type PassSchedule = {
+	Id: number,
+	-- YYYYMMDD 정수
+	StartDate: number,
+	EndDate: number,
+	-- 프리미엄 구매 Developer Product ID. 0 이면 미설정이라 구매를 열지 않습니다.
+	PremiumProductId: number,
+}
+
+-- YYYYMMDD 정수만 허용합니다. 날짜형 셀이 숫자 일련번호로 저장된 경우를 잡아냅니다.
+local function parseDateStamp(value: string, fieldName: string, rowId: string): number
+	local stamp = parseId(value, fieldName, rowId)
+	local year = math.floor(stamp / 10000)
+	local month = math.floor(stamp / 100) % 100
+	local day = stamp % 100
+	if year < 2000 or year > 2999 or month < 1 or month > 12 or day < 1 or day > 31 then
+		error(`[DataLoader] Invalid {fieldName} in row '{rowId}': {value} (expected YYYYMMDD)`)
+	end
+	return stamp
+end
+
+function DataLoader.loadPassMainRows(): { [number]: PassSchedule }
+	local csvContent = getCsvContent(DATA_INSTANCES.PassMain)
+	local parsedRows = CsvParser.parse(csvContent)
+	local schedules: { [number]: PassSchedule } = {}
+	local premiumOwners: { [number]: number } = {}
+
+	for _, row in parsedRows do
+		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		if schedules[id] ~= nil then
+			error(`[DataLoader] Duplicate PassMainDataSheet Id '{rowId}'.`)
+		end
+
+		local premiumProductId = parseOptionalAssetId(row.PremiumProductID, "PremiumProductID", rowId)
+		if premiumProductId > 0 then
+			local owner = premiumOwners[premiumProductId]
+			if owner ~= nil then
+				error(`[DataLoader] PassMainDataSheet PremiumProductID {premiumProductId} is used by both '{owner}' and '{rowId}'.`)
+			end
+			premiumOwners[premiumProductId] = id
+		end
+
+		local startDate = parseDateStamp(requireField(row, "StartDate", rowId), "StartDate", rowId)
+		local endDate = parseDateStamp(requireField(row, "EndDate", rowId), "EndDate", rowId)
+		if endDate < startDate then
+			error(`[DataLoader] PassMainDataSheet row '{rowId}' EndDate({endDate}) is before StartDate({startDate}).`)
+		end
+
+		schedules[id] = {
+			Id = id,
+			StartDate = startDate,
+			EndDate = endDate,
+			PremiumProductId = premiumProductId,
+		}
+	end
+
+	return schedules
+end
+
+export type ShopCategory = "Gold" | "Orb"
+
+export type ShopProductRow = {
+	Id: number,
+	Category: ShopCategory,
+	-- 같은 Category 행 안에서 왼쪽부터의 순서
+	SortOrder: number,
+	-- RewardDataSheet.Id. Developer Product ID 가 아닙니다.
+	RewardId: number,
+	-- Roblox Developer Product ID. 0 이면 아직 연결되지 않은 상품입니다.
+	DeveloperProductId: number,
+	NameKey: string,
+	-- UIImageAtlasData 키(상품 일러스트)
+	ImageId: number,
+}
+
+function DataLoader.loadShopRows(): { ShopProductRow }
+	local csvContent = getCsvContent(DATA_INSTANCES.Shop)
+	local parsedRows = CsvParser.parse(csvContent)
+	local products: { ShopProductRow } = {}
+	local seenIds: { [number]: boolean } = {}
+	local seenSlots: { [string]: boolean } = {}
+	local seenProductIds: { [number]: number } = {}
+
+	for _, row in parsedRows do
+		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		if seenIds[id] then
+			error(`[DataLoader] Duplicate ShopDataSheet Id '{rowId}'.`)
+		end
+		seenIds[id] = true
+
+		local category = requireField(row, "Category", rowId)
+		if category ~= "Gold" and category ~= "Orb" then
+			error(`[DataLoader] Invalid Category in ShopDataSheet row '{rowId}': {category} (expected Gold | Orb)`)
+		end
+		local sortOrder = parseId(requireField(row, "SortOrder", rowId), "SortOrder", rowId)
+		local slotKey = `{category}:{sortOrder}`
+		if seenSlots[slotKey] then
+			error(`[DataLoader] Duplicate ShopDataSheet {category} SortOrder {sortOrder} in row '{rowId}'.`)
+		end
+		seenSlots[slotKey] = true
+
+		local developerProductId = parseOptionalAssetId(row.DeveloperProductID, "DeveloperProductID", rowId)
+		if developerProductId > 0 then
+			local other = seenProductIds[developerProductId]
+			if other ~= nil then
+				error(`[DataLoader] ShopDataSheet rows '{other}' and '{rowId}' share DeveloperProductID {developerProductId}.`)
+			end
+			seenProductIds[developerProductId] = id
+		end
+
+		table.insert(products, {
+			Id = id,
+			Category = category :: ShopCategory,
+			SortOrder = sortOrder,
+			RewardId = parseId(requireField(row, "RewardId", rowId), "RewardId", rowId),
+			DeveloperProductId = developerProductId,
+			NameKey = requireField(row, "NameKey", rowId),
+			ImageId = parseId(requireField(row, "ImageId", rowId), "ImageId", rowId),
+		})
+	end
+
+	table.sort(products, function(left, right)
+		if left.Category ~= right.Category then
+			return left.Category == "Gold"
+		end
+		return left.SortOrder < right.SortOrder
+	end)
+	return products
 end
 
 function DataLoader.loadRewardRows(): { [number]: {

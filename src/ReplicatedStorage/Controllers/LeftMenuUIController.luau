@@ -2,7 +2,7 @@
 --[[
 	LeftMenuUIController (Client)
 	역할: StarterGui MainDeckScreenGui 좌측 메뉴와 골드 수량을 PlayerData 와 동기화합니다.
-	      소환 버튼은 소환 화면을 엽니다. 패스 버튼은 대응 화면이 없어 아직 열지 않습니다.
+	      소환 버튼은 소환 화면을, 패스 버튼은 시즌 패스 화면을 엽니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -241,6 +241,9 @@ local function bindInteractions(refs: LeftMenuUIRefs)
 	end)
 	refs.SummonButton.Button.Activated:Connect(function()
 		GuiController.showGacha()
+	end)
+	refs.PassButton.Button.Activated:Connect(function()
+		GuiController.showSeasonPass()
 	end)
 end
 

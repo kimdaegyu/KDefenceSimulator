@@ -21,9 +21,15 @@ local StudioCheatService = require(Services:WaitForChild("StudioCheatService"))
 
 local DeckService = require(Services:WaitForChild("DeckService"))
 local GachaService = require(Services:WaitForChild("GachaService"))
+local PassService = require(Services:WaitForChild("PassService"))
 
 PlayerDataService.setApplyDefaultAuraOnLoad(true)
+-- 로드 직후 종료 패스 정산이 빠지지 않도록 PlayerDataService 보다 먼저 콜백을 등록합니다.
+PassService.init()
 PlayerDataService.init()
+-- 상품 처리기를 먼저 등록한 뒤 ProcessReceipt 를 지정합니다.
+require(Services:WaitForChild("ShopService")).init()
+require(Services:WaitForChild("ReceiptService")).init()
 require(Services:WaitForChild("SettingsService")).init()
 StudioCheatService.init()
 DeckService.init()

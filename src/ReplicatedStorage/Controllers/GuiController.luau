@@ -2,14 +2,14 @@
 --[[
 	GuiController (Client)
 	역할: 로비 ScreenGui 표시 상태를 중앙에서 관리합니다.
-	      평상시 MainDeckScreenGui 를 표시하고, StageEntry·Shop·Deck·Achievement·Aura·소환 등
+	      평상시 MainDeckScreenGui 를 표시하고, StageEntry·Shop·Deck·Achievement·Aura·소환·시즌 패스 등
 	      오버레이 화면 활성화 시 MainDeckScreenGui 를 숨긴 뒤 해당 화면을 표시합니다.
 	      MainDeckScreenGui 는 PlayerData·UI 바인딩이 끝난 뒤에만 표시합니다.
 ]]
 
 local Players = game:GetService("Players")
 
-export type GuiScreen = "MainDeck" | "AreaEntry" | "Shop" | "UnitDeck" | "Achievement" | "Aura" | "Gacha"
+export type GuiScreen = "MainDeck" | "AreaEntry" | "Shop" | "UnitDeck" | "Achievement" | "Aura" | "Gacha" | "SeasonPass"
 export type MainDeckContentSection = "MainDeckUI" | "LeftMenuUI" | "AuraUI"
 
 type ScreenGuiConfig = {
@@ -25,11 +25,12 @@ local SCREEN_GUI_WAIT_SECONDS = 30
 local SCREEN_CONFIG: { [GuiScreen]: ScreenGuiConfig } = {
 	MainDeck = { screenGuiName = "MainDeckScreenGui", hidesMainDeck = false },
 	AreaEntry = { screenGuiName = "AreaEntryGui", hidesMainDeck = true },
-	Shop = { screenGuiName = "ShopGui", hidesMainDeck = true },
+	Shop = { screenGuiName = "CurrencyShopGui", hidesMainDeck = true },
 	UnitDeck = { screenGuiName = "UnitDeckGui", hidesMainDeck = true },
 	Achievement = { screenGuiName = "AchievementGui", hidesMainDeck = true },
 	Aura = { screenGuiName = "AuraGui", hidesMainDeck = true },
 	Gacha = { screenGuiName = "GachaSummonGui", hidesMainDeck = true },
+	SeasonPass = { screenGuiName = "SeasonPassGui", hidesMainDeck = true },
 }
 
 local OVERLAY_SCREENS: { GuiScreen } = {
@@ -39,6 +40,7 @@ local OVERLAY_SCREENS: { GuiScreen } = {
 	"Achievement" :: GuiScreen,
 	"Aura" :: GuiScreen,
 	"Gacha" :: GuiScreen,
+	"SeasonPass" :: GuiScreen,
 }
 
 local MAIN_DECK_CONTENT_SECTIONS: { MainDeckContentSection } = {
@@ -292,13 +294,16 @@ function GuiController.showAreaEntry(): boolean
 	return GuiController.show("AreaEntry")
 end
 
+-- focus 는 상점이 열릴 때 강조할 행입니다. Enabled 가 켜지기 전에 넣어 두어 상점이 열리면서 읽습니다.
 function GuiController.showShop(focus: ("Gold" | "Orb")?): boolean
+	local shopGui = screenGuis.Shop
+	if shopGui ~= nil then
+		shopGui:SetAttribute("ShopFocus", focus)
+	end
 	local shown = GuiController.show("Shop")
-	if shown and focus ~= nil then
-		local shopGui = screenGuis.Shop
-		if shopGui ~= nil then
-			shopGui:SetAttribute("ShopFocus", focus)
-		end
+	local resolved = screenGuis.Shop
+	if shown and resolved ~= nil and resolved ~= shopGui then
+		resolved:SetAttribute("ShopFocus", focus)
 	end
 	return shown
 end
@@ -321,6 +326,10 @@ end
 
 function GuiController.showGacha(): boolean
 	return GuiController.show("Gacha")
+end
+
+function GuiController.showSeasonPass(): boolean
+	return GuiController.show("SeasonPass")
 end
 
 function GuiController.init()

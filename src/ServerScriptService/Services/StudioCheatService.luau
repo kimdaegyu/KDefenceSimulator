@@ -15,7 +15,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
+local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local PassProgress = require(Shared:WaitForChild("PassProgress"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 
@@ -350,6 +352,45 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 		end
 
 		return result(true, `Default가 아닌 유닛 {removedCount}종을 미보유로 변경했습니다. {deckMessage}`)
+	elseif cheatId == "L" then
+		local passXp, parseError = parseInteger(parameter1, "파라미터 1 (Pass XP)", 0)
+		if passXp == nil then
+			return parseError :: CheatResult
+		end
+
+		local passId = PassProgress.getActivePassId(TimeUtil.getCurrentUnixTime())
+		if passId == nil then
+			return result(false, "진행 중인 패스가 없습니다.")
+		end
+
+		local updated = PlayerDataService.update(player, function(data)
+			PassProgress.ensureRecord(data, passId :: number).XP = passXp :: number
+		end)
+		if updated == nil then
+			return result(false, "패스 경험치 변경에 실패했습니다.")
+		end
+
+		return result(true, `패스 {passId}의 경험치를 {passXp}(으)로 변경했습니다.`)
+	elseif cheatId == "M" then
+		local resetCount = 0
+		local updated = PlayerDataService.update(player, function(data)
+			for _, record in data.Pass.Records do
+				record.ClaimedFree = {}
+				record.ClaimedPaid = {}
+				record.ClaimedRepeat = 0
+				record.ClaimedRepeatPaid = 0
+				resetCount += 1
+			end
+		end)
+		if updated == nil then
+			return result(false, "패스 수령 보상 리셋에 실패했습니다.")
+		end
+
+		if resetCount == 0 then
+			return result(true, "리셋할 패스 수령 기록이 없습니다.")
+		end
+
+		return result(true, `패스 {resetCount}개의 수령 보상을 리셋했습니다.`)
 	elseif cheatId == "F" then
 		local ProjectileTestService = require(Services:WaitForChild("ProjectileTestService"))
 		local results = ProjectileTestService.runAll()

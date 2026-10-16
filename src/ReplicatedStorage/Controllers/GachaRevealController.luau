@@ -34,18 +34,10 @@ export type RevealUnit = {
 	Grade: Enums.Grade?,
 }
 
-type SoundCue = {
-	Key: string,
-	Speed: number,
-}
-
 type GradeProfile = {
 	Particles: number,
 	ColorShift: boolean,
 	Burst: boolean,
-	Charge: SoundCue,
-	Shift: SoundCue?,
-	Reveal: SoundCue,
 }
 
 type Stage = {
@@ -73,7 +65,6 @@ local WHITE = Color3.new(1, 1, 1)
 local SCREEN_PURPLE = Color3.fromRGB(48, 38, 63)
 local CONTINUE_ENABLED = Color3.fromRGB(118, 91, 159)
 local CONTINUE_DISABLED = Color3.fromRGB(78, 66, 104)
-local MINT = Color3.fromRGB(98, 234, 212)
 local MAX_PORTRAIT = 420
 
 -- Steps 값이 등급 연출의 각 단계 시간입니다.
@@ -92,9 +83,9 @@ GachaRevealController.Config = {
 	BurstTransparency = 0.28,
 	Steps = {
 		Gather = 1.2,
-		Particles = 3,
+		Particles = 1.5,
 		ColorShift = 0.35,
-		ColorHold = 2.65,
+		ColorHold = 1.15,
 		Burst = 2,
 		Portrait = 1,
 	},
@@ -107,33 +98,21 @@ GachaRevealController.Config = {
 			Particles = 0,
 			ColorShift = false,
 			Burst = false,
-			Charge = { Key = "UIOpen", Speed = 1.05 },
-			Shift = nil,
-			Reveal = { Key = "Reward", Speed = 1.05 },
 		} :: GradeProfile,
 		Rare = {
 			Particles = 10,
 			ColorShift = false,
 			Burst = false,
-			Charge = { Key = "UIOpen", Speed = 1 },
-			Shift = { Key = "Upgrade", Speed = 1.05 },
-			Reveal = { Key = "Reward", Speed = 1.1 },
 		} :: GradeProfile,
 		Epic = {
 			Particles = 12,
 			ColorShift = true,
 			Burst = false,
-			Charge = { Key = "UIOpen", Speed = 0.96 },
-			Shift = { Key = "Upgrade", Speed = 1 },
-			Reveal = { Key = "Reward", Speed = 1.16 },
 		} :: GradeProfile,
 		Legendary = {
 			Particles = 14,
 			ColorShift = true,
 			Burst = true,
-			Charge = { Key = "UIOpen", Speed = 0.9 },
-			Shift = { Key = "Upgrade", Speed = 0.94 },
-			Reveal = { Key = "Reward", Speed = 1.24 },
 		} :: GradeProfile,
 	} :: { [string]: GradeProfile },
 }
@@ -147,6 +126,7 @@ local sparkles: { ImageLabel } = {}
 local tweens: { Tween } = {}
 local burstTweens: { Tween } = {}
 local portalTween: Tween? = nil
+local portraitFullSize: UDim2? = nil
 local boundPanel: Frame? = nil
 local effectsReady = true
 local warned = false
@@ -182,13 +162,24 @@ local function profileFor(gradeId: Enums.Grade, reduced: boolean): GradeProfile
 	return copy
 end
 
-local function playCue(cue: SoundCue?)
-	if cue == nil then
+local missedStageSfx: { [string]: boolean } = {}
+
+local function playStage(key: Enums.SoundKey)
+	local ok, played = pcall(function()
+		return SoundManager.playSfx(key)
+	end)
+	if ok and played == true then
 		return
 	end
-	pcall(function()
-		SoundManager.playSfx(cue.Key, { PlaybackSpeed = cue.Speed })
-	end)
+	if missedStageSfx[key] == true then
+		return
+	end
+	missedStageSfx[key] = true
+	if not ok then
+		warn(`[GachaReveal] {key} 재생 중 오류: {played}`)
+		return
+	end
+	warn(`[GachaReveal] {key} 가 재생되지 않았습니다. Output의 [SoundManager] 경고를 확인하세요.`)
 end
 
 local function stopTweens()
@@ -226,6 +217,37 @@ local function waitSeconds(seconds: number, token: number): boolean
 		end
 		local dt = RunService.Heartbeat:Wait()
 		elapsed += dt
+	end
+	return token == activeToken
+end
+
+local function preloadPortrait(image: ImageLabel)
+	if image.Image == "" or image.IsLoaded then
+		return
+	end
+	local content = image.Image
+	task.spawn(function()
+		pcall(function()
+			ContentProvider:PreloadAsync({ content })
+		end)
+	end)
+end
+
+local function waitForPortrait(image: ImageLabel, token: number): boolean
+	if image.Image == "" or image.IsLoaded then
+		return token == activeToken
+	end
+	local content = image.Image
+	local done = false
+	task.spawn(function()
+		pcall(function()
+			ContentProvider:PreloadAsync({ content })
+		end)
+		done = true
+	end)
+	local elapsed = 0
+	while token == activeToken and not done and not image.IsLoaded and elapsed < 5 do
+		elapsed += RunService.Heartbeat:Wait()
 	end
 	return token == activeToken
 end
@@ -322,6 +344,8 @@ local function setContinueEnabled(button: TextButton, enabled: boolean)
 	button.TextTransparency = if enabled then 0 else 0.35
 end
 
+local hideCardCover: (ImageLabel) -> ()
+
 local function resetStage(current: Stage)
 	stopTweens()
 	stopBurst()
@@ -338,6 +362,10 @@ local function resetStage(current: Stage)
 	current.Wash.BackgroundTransparency = 1
 	current.Portrait.ImageTransparency = 1
 	current.PortraitScale.Scale = 0.34
+	hideCardCover(current.Portrait)
+	if portraitFullSize ~= nil then
+		current.Portrait.Size = portraitFullSize
+	end
 	current.NameLabel.Text = ""
 	current.NameLabel.TextTransparency = 1
 	local stroke = nameStroke(current.NameLabel)
@@ -366,6 +394,45 @@ local function applyPortrait(image: ImageLabel, unitId: number): boolean
 	return true
 end
 
+local function showCardBack(image: ImageLabel): boolean
+	local applied = UIImageUtil.apply(image, "summon-card-back")
+	if not applied then
+		return false
+	end
+	image.ImageColor3 = WHITE
+	image.ScaleType = Enum.ScaleType.Stretch
+	return true
+end
+
+local CARD_BACK_COVER_SCALE = 1.65
+
+local function cardCover(portrait: ImageLabel): ImageLabel
+	portrait.ClipsDescendants = false
+	local existing = portrait:FindFirstChild("CardCover")
+	local cover = if existing ~= nil and existing:IsA("ImageLabel") then existing else Instance.new("ImageLabel")
+	if cover.Parent ~= portrait then
+		cover.Name = "CardCover"
+		cover.Active = false
+		cover.BackgroundTransparency = 1
+		cover.BorderSizePixel = 0
+		cover.Visible = false
+		cover.Parent = portrait
+	end
+	cover.AnchorPoint = Vector2.new(0.5, 0.5)
+	cover.Position = UDim2.fromScale(0.5, 0.5)
+	cover.Size = UDim2.fromScale(CARD_BACK_COVER_SCALE, CARD_BACK_COVER_SCALE)
+	cover.ZIndex = portrait.ZIndex + 1
+	return cover
+end
+
+function hideCardCover(portrait: ImageLabel)
+	local cover = portrait:FindFirstChild("CardCover")
+	if cover ~= nil and cover:IsA("ImageLabel") then
+		cover.Visible = false
+		cover.ImageTransparency = 1
+	end
+end
+
 local function unitGrade(entry: RevealUnit): Enums.Grade
 	if entry.Grade ~= nil then
 		return entry.Grade
@@ -389,6 +456,20 @@ local function unitName(unitId: number): string
 	return resolved
 end
 
+local function growSpark(spark: ImageLabel, size: number, delay: number, duration: number)
+	local span = if duration > 0 then math.clamp(delay / duration, 0, 1) else 1
+	local startScale = 1 + 11 * span
+	spark.Size = UDim2.fromOffset(size * startScale, size * startScale)
+	local remain = duration - delay
+	if remain <= 0.05 then
+		spark.Size = UDim2.fromOffset(size * 12, size * 12)
+		return
+	end
+	track(spark, TweenInfo.new(remain, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, delay), {
+		Size = UDim2.fromOffset(size * 12, size * 12),
+	})
+end
+
 local function emitParticles(count: number, color: Color3, reduced: boolean, origin: UDim2, duration: number, distance: number)
 	local size = (if reduced then 16 else 30) * GachaRevealController.Config.ParticleSizeScale
 	for index, spark in sparkles do
@@ -407,7 +488,7 @@ local function emitParticles(count: number, color: Color3, reduced: boolean, ori
 		local travel = math.max(0.2, duration - delay)
 		spark.ImageTransparency = 1
 		spark.Position = origin
-		spark.Size = UDim2.fromOffset(size, size)
+		growSpark(spark, size, delay, duration)
 		spark.Rotation = math.deg(angle)
 		local move = TweenInfo.new(travel, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, delay)
 		track(spark, TweenInfo.new(math.min(0.12, travel), Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, delay), {
@@ -444,7 +525,7 @@ local function emitRain(layer: Frame, count: number, color: Color3, duration: nu
 		local span = travel / duration
 		spark.AnchorPoint = Vector2.new(0.5, 0.5)
 		spark.Position = UDim2.fromOffset(x, startY)
-		spark.Size = UDim2.fromOffset(size, size)
+		growSpark(spark, size, delay, duration)
 		spark.ImageTransparency = 1
 		spark.Rotation = math.random(0, 359)
 		local direction = if math.random() < 0.5 then -1 else 1
@@ -540,6 +621,12 @@ local function playUnit(current: Stage, entry: RevealUnit, index: number, total:
 	resetStage(current)
 	hideCaptions(current)
 	hideChoices(current)
+	local portraitReady = applyPortrait(current.Portrait, entry.UnitId)
+	current.Portrait.ImageTransparency = 1
+	current.PortraitScale.Scale = 0.08
+	if portraitReady then
+		preloadPortrait(current.Portrait)
+	end
 
 	local function alive(): boolean
 		return token == activeToken
@@ -571,7 +658,7 @@ local function playUnit(current: Stage, entry: RevealUnit, index: number, total:
 			Rotation = 120,
 		})
 	end
-	playCue(spec.Charge)
+	playStage(Enums.SoundKey.GachaGather)
 	if not waitSeconds(steps.Gather, token) then
 		return false
 	end
@@ -581,7 +668,7 @@ local function playUnit(current: Stage, entry: RevealUnit, index: number, total:
 	current.Portal.ImageTransparency = 1
 
 	if spec.Particles > 0 then
-		playCue(spec.Shift)
+		playStage(Enums.SoundKey.GachaParticles)
 		ensureSparkles(current.SparkleLayer)
 		local count = math.min(config.RareParticleCount, #sparkles)
 		local area = current.Panel.AbsoluteSize
@@ -589,7 +676,7 @@ local function playUnit(current: Stage, entry: RevealUnit, index: number, total:
 		if reach < 160 then
 			reach = if reduced then 320 else 720
 		end
-		emitParticles(count, MINT, reduced, UDim2.fromScale(0.5, 0.5), steps.Particles, reach)
+		emitParticles(count, gradeColor(Enums.Grade.Rare), reduced, UDim2.fromScale(0.5, 0.5), steps.Particles, reach)
 		if not waitSeconds(steps.Particles, token) then
 			return false
 		end
@@ -597,6 +684,7 @@ local function playUnit(current: Stage, entry: RevealUnit, index: number, total:
 	end
 
 	if spec.ColorShift then
+		playStage(Enums.SoundKey.GachaRain)
 		local epicColor = gradeColor(Enums.Grade.Epic)
 		current.Glow.Visible = effectsReady
 		current.Glow.ImageColor3 = epicColor
@@ -609,7 +697,7 @@ local function playUnit(current: Stage, entry: RevealUnit, index: number, total:
 		})
 		ensureSparkles(current.SparkleLayer)
 		local rainCount = math.min(config.EpicRainCount, #sparkles)
-		emitRain(current.SparkleLayer, rainCount, MINT, steps.ColorShift + steps.ColorHold)
+		emitRain(current.SparkleLayer, rainCount, epicColor, steps.ColorShift + steps.ColorHold)
 		if not waitSeconds(steps.ColorShift, token) or not waitSeconds(steps.ColorHold, token) then
 			return false
 		end
@@ -617,6 +705,7 @@ local function playUnit(current: Stage, entry: RevealUnit, index: number, total:
 	end
 
 	if spec.Burst then
+		playStage(Enums.SoundKey.GachaBurst)
 		local legendaryColor = gradeColor(Enums.Grade.Legendary)
 		current.Glow.ImageColor3 = legendaryColor
 		if paint(current.Burst, "summon-burst-neutral", legendaryColor) then
@@ -640,19 +729,56 @@ local function playUnit(current: Stage, entry: RevealUnit, index: number, total:
 
 	stopTweens()
 	hideSparkles()
-	local named = applyPortrait(current.Portrait, entry.UnitId)
-	current.Portrait.ImageTransparency = if named then 0 else 1
-	current.PortraitScale.Scale = 0.36
+	if current.Portrait.Size.X.Offset > 1 or current.Portrait.Size.X.Scale > 0.05 then
+		portraitFullSize = current.Portrait.Size
+	end
+	local named = current.Portrait.Image ~= ""
+	if not named then
+		named = applyPortrait(current.Portrait, entry.UnitId)
+	end
+	local cover = cardCover(current.Portrait)
+	local backShown = showCardBack(cover)
+	cover.Visible = backShown
+	cover.ImageTransparency = if backShown then 0 else 1
+	current.Portrait.ImageTransparency = 1
+	current.PortraitScale.Scale = 0.08
 	local border = portraitStroke(current.Portrait)
 	border.Color = color
 	border.Thickness = 7.2
-	border.Transparency = if named then 0 else 1
-	track(current.PortraitScale, TweenInfo.new(steps.Portrait, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Scale = 1,
-	})
-	playCue(spec.Reveal)
-	if not waitSeconds(steps.Portrait, token) then
+	border.Transparency = 1
+	if named and not waitForPortrait(current.Portrait, token) then
 		return false
+	end
+	if backShown and not waitForPortrait(cover, token) then
+		return false
+	end
+	if not alive() then
+		return false
+	end
+	if backShown or named then
+		current.Portrait.ImageTransparency = if named then 0 else 1
+		current.PortraitScale.Scale = 0.08
+		border.Transparency = 1
+		track(current.PortraitScale, TweenInfo.new(steps.Portrait, Enum.EasingStyle.Exponential, Enum.EasingDirection.In), {
+			Scale = 1,
+		})
+		playStage(Enums.SoundKey.GachaPortrait)
+		if not waitSeconds(steps.Portrait, token) then
+			return false
+		end
+		if backShown then
+			if not waitSeconds(0.1, token) then
+				return false
+			end
+			track(cover, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {
+				ImageTransparency = 1,
+			})
+			if not waitSeconds(0.2, token) then
+				return false
+			end
+			hideCardCover(current.Portrait)
+		end
+		border.Transparency = if named then 0 else 1
 	end
 
 	current.NameLabel.Text = unitName(entry.UnitId)
@@ -987,7 +1113,7 @@ function GachaRevealController.bind(panel: Frame)
 	end)
 	task.spawn(function()
 		local ids = {}
-		for _, key in { "summon-glow-neutral", "summon-sparkle-neutral", "summon-burst-neutral", "summon-portal-ring" } do
+		for _, key in { "summon-glow-neutral", "summon-sparkle-neutral", "summon-burst-neutral", "summon-portal-ring", "summon-card-back" } do
 			local info = UIImageUtil.get(key)
 			if info ~= nil and info.HasAtlas and info.Image ~= "" then
 				table.insert(ids, info.Image)

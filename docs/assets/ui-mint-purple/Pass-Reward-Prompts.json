@@ -1,0 +1,13 @@
+{
+  "tool": "built-in image_gen",
+  "prompts": [
+    {
+      "file": "07-Season-Pass-Claim-v1.png",
+      "prompt": "Edit reference Ghost Rush season pass UI to show coherent reward claiming state. Preserve mint #62EAD4 and GhostPurple #765B9F dark rounded fantasy UI and horizontal two-track pass, generous readable outlined Korean text. All rewards shown use EXISTING ghost gold coin icon, free each1000, premium each2000. Header '고스트 패스', current stage4 XP120/200 illustrative. Two rows free and premium, premium PURCHASED with badge '구매 완료'; no purchase CTA. Visible stages1..5 with sixth partly visible to imply horizontal scroll. Stage1 and2 BOTH tracks claimed: original gold icons and amounts visibly beneath BLACK SEMITRANSPARENT overlay around55% opacity plus large mint CHECK centered. Stage3 and4 BOTH tracks claimable: mint '받기' buttons. Stage5 both tracks locked for progress, muted with lock '미도달'. Left row labels '무료 보상' ghost and '프리미엄 보상' crown. Bottom horizontal scrollbar matching original. Bottom left status purple crown '프리미엄 활성화'. Bottom right primary mint CTA '받을 보상 모두 받기' with subline '수령 가능 4개'. Small footer '달성한 단계의 보상을 받아보세요'. Avoid extra fragment or premium ticket rewards since current data gold only. Header all inside safe area, no clipped text except intentionally partial next step. High quality landscape UI concept."
+    },
+    {
+      "file": "07-Season-Pass-Reward-v1.png",
+      "prompt": "Create a new Ghost Rush season pass REWARD RECEIVED centered popup overlay on deeply dimmed reference season pass UI. Purple #765B9F ornate but clean rounded frame, mint #62EAD4 accents, ghost mascot small at top, very readable Korean labels with thin dark outline, safe margins. Header '보상 획득', subtitle '단계 4 · 무료 + 프리미엄'. One large centered REWARD SLOT using cute existing ghost face GOLD COIN illustration from reference, white quantity '×3,000' at bottom inside slot, caption '골드'. Below slot concise split breakdown two aligned rows: ghost icon '무료 보상' '+1,000'; crown icon '프리미엄 보상' '+2,000'. Below that subtle mint check with text '보유 수량에 반영되었습니다'. Bottom large mint button '확인'; top right smaller close X. This shows server-confirmed combined same-item total, NOT extra rewards. Do not include claim again, purchase, summon, card deck, star rating, bonus multiplier or invented currencies. Calm short celebratory glow and sparse sparkles behind reward card, not obscuring text. Background pass blurred and dark, popup has focus. Layout roomy but compact and all contents on one screen without scroll. Same landscape aspect ratio as reference."
+    }
+  ]
+}

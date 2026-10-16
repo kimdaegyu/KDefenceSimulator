@@ -37,6 +37,8 @@ export type AccountData = {
 	FreeOrb: number,
 	-- 무료 구슬 자연 충전 시작 Unix 시각. 0 이면 충전 중이 아닙니다.
 	FreeOrbChargeStartUnix: number,
+	-- 구슬 차감·클리어 골드·패스 경험치를 마지막으로 처리한 경기 ID. 같은 경기를 두 번 처리하지 않습니다.
+	LastStageClearMatchId: string,
 }
 
 export type ItemsData = {
@@ -85,17 +87,58 @@ export type AreaRecord = {
 -- 키는 PlayerDataSchema.areaKey(areaId) 형식입니다. 예) Areas["Area_1"]
 export type AreasData = { [string]: AreaRecord }
 
-export type PassProgress = {
-	-- 시즌 ID. 년+월 형식. 예) 202608
-	CurrentSeasonId: number,
-	-- PassDataSheet.Id
-	PassId: number,
-	PassXP: number,
+-- 패스 하나의 진행 기록. 새 패스가 시작되거나 패스가 끝나도 지우지 않습니다.
+export type PassRecord = {
+	-- 누적 경험치. 보상을 받아도 차감하지 않습니다.
+	XP: number,
 	-- ClaimedFree["1"] = true (1단계 무료 보상 수령 완료)
 	ClaimedFree: FlagMap,
 	ClaimedPaid: FlagMap,
-	-- 최종 단계 이후 반복 보상을 받은 횟수
+	-- 마지막 일반 단계 이후 반복 보상을 받은 횟수
 	ClaimedRepeat: number,
+	ClaimedRepeatPaid: number,
+	-- 이 패스의 프리미엄 구매 권한
+	Premium: boolean,
+	-- 종료 후 미수령 보상 정산을 마쳤는지
+	Settled: boolean,
+}
+
+export type PassNoticeEntry = {
+	-- "Free" | "Paid" | "Repeat" | "RepeatPaid"
+	Source: string,
+	-- "Item" | "Unit" | "Fragment"
+	Kind: string,
+	-- Item: ItemDataSheet.Id, Unit/Fragment: UnitDataSheet.Id
+	Id: number,
+	Amount: number,
+	IsNew: boolean,
+}
+
+-- 서버가 지급을 확정했지만 클라이언트가 아직 확인하지 않은 획득 창. 확인하면 지웁니다.
+export type PassNotice = {
+	Id: string,
+	PassId: number,
+	Reason: string,
+	Entries: { PassNoticeEntry },
+}
+
+export type PassState = {
+	-- 키는 PassDataSheet.Id 문자열. 예) Records["1"]
+	Records: { [string]: PassRecord },
+	Notices: { PassNotice },
+}
+
+-- 상점 구매 지급이 확정됐지만 클라이언트가 아직 확인하지 않은 획득 창. 확인하면 지웁니다.
+export type ShopNotice = {
+	Id: string,
+	-- ShopDataSheet.Id
+	ShopId: number,
+	Reason: string,
+	Entries: { PassNoticeEntry },
+}
+
+export type ShopState = {
+	Notices: { ShopNotice },
 }
 
 export type SettingsData = {
@@ -127,7 +170,8 @@ export type PlayerData = {
 	Units: UnitsData,
 	-- 도전 기록이 없는 지역은 키가 없습니다.
 	Areas: AreasData,
-	Pass: PassProgress,
+	Pass: PassState,
+	Shop: ShopState,
 	Settings: SettingsData,
 	Deck: DeckData,
 }
@@ -446,6 +490,7 @@ function PlayerDataSchema.createDefault(): PlayerData
 			LastLoginDate = 0,
 			FreeOrb = 0,
 			FreeOrbChargeStartUnix = 0,
+			LastStageClearMatchId = "",
 		},
 		Items = {
 			Gold = 0,
@@ -466,12 +511,11 @@ function PlayerDataSchema.createDefault(): PlayerData
 		Units = {},
 		Areas = {},
 		Pass = {
-			CurrentSeasonId = 0,
-			PassId = 0,
-			PassXP = 0,
-			ClaimedFree = {},
-			ClaimedPaid = {},
-			ClaimedRepeat = 0,
+			Records = {},
+			Notices = {},
+		},
+		Shop = {
+			Notices = {},
 		},
 		Settings = PlayerDataSchema.defaultSettings(),
 		Deck = {
@@ -671,6 +715,136 @@ local function normalizeAreasSource(source: any): any
 	return {}
 end
 
+local MAX_PASS_NOTICES = 20
+
+local function toPassRecord(value: any): PassRecord
+	local source = toTable(value)
+	return {
+		XP = math.max(toInteger(source.XP, 0), 0),
+		ClaimedFree = toFlagMap(source.ClaimedFree),
+		ClaimedPaid = toFlagMap(source.ClaimedPaid),
+		ClaimedRepeat = math.max(toInteger(source.ClaimedRepeat, 0), 0),
+		ClaimedRepeatPaid = math.max(toInteger(source.ClaimedRepeatPaid, 0), 0),
+		Premium = toBoolean(source.Premium, false),
+		Settled = toBoolean(source.Settled, false),
+	}
+end
+
+local function toPassNoticeEntry(value: any): PassNoticeEntry?
+	if typeof(value) ~= "table" then
+		return nil
+	end
+	if not isNonEmptyString(value.Source) or not isNonEmptyString(value.Kind) then
+		return nil
+	end
+	if not isFiniteNumber(value.Id) or not isFiniteNumber(value.Amount) or value.Amount <= 0 then
+		return nil
+	end
+	return {
+		Source = value.Source,
+		Kind = value.Kind,
+		Id = math.floor(value.Id),
+		Amount = math.floor(value.Amount),
+		IsNew = value.IsNew == true,
+	}
+end
+
+local function toPassNotices(value: any): { PassNotice }
+	local result: { PassNotice } = {}
+	if typeof(value) ~= "table" then
+		return result
+	end
+	for _, notice in ipairs(value) do
+		if typeof(notice) ~= "table" or not isNonEmptyString(notice.Id) then
+			continue
+		end
+		local entries: { PassNoticeEntry } = {}
+		if typeof(notice.Entries) == "table" then
+			for _, entry in ipairs(notice.Entries) do
+				local parsed = toPassNoticeEntry(entry)
+				if parsed ~= nil then
+					table.insert(entries, parsed)
+				end
+			end
+		end
+		if #entries == 0 then
+			continue
+		end
+		table.insert(result, {
+			Id = notice.Id,
+			PassId = math.max(toInteger(notice.PassId, 0), 0),
+			Reason = if isNonEmptyString(notice.Reason) then notice.Reason else "Settlement",
+			Entries = entries,
+		})
+	end
+	while #result > MAX_PASS_NOTICES do
+		table.remove(result, 1)
+	end
+	return result
+end
+
+-- 이전 형식(Pass.PassId / PassXP / ClaimedFree ...)은 해당 PassId 의 기록으로 옮깁니다.
+local function toPassState(value: any): PassState
+	local source = toTable(value)
+	local records: { [string]: PassRecord } = {}
+	for key, record in toTable(source.Records) do
+		local keyType = typeof(key)
+		if (keyType ~= "string" and keyType ~= "number") or tonumber(key) == nil then
+			continue
+		end
+		records[tostring(math.floor(tonumber(key) :: number))] = toPassRecord(record)
+	end
+
+	local legacyPassId = toInteger(source.PassId, 0)
+	if legacyPassId > 0 and records[tostring(legacyPassId)] == nil then
+		records[tostring(legacyPassId)] = toPassRecord({
+			XP = source.PassXP,
+			ClaimedFree = source.ClaimedFree,
+			ClaimedPaid = source.ClaimedPaid,
+			ClaimedRepeat = source.ClaimedRepeat,
+		})
+	end
+
+	return {
+		Records = records,
+		Notices = toPassNotices(source.Notices),
+	}
+end
+
+PlayerDataSchema.MAX_PASS_NOTICES = MAX_PASS_NOTICES
+
+local function toShopState(value: any): ShopState
+	local source = toTable(value)
+	local notices: { ShopNotice } = {}
+	for _, notice in ipairs(toTable(source.Notices)) do
+		if typeof(notice) ~= "table" or not isNonEmptyString(notice.Id) then
+			continue
+		end
+		local entries: { PassNoticeEntry } = {}
+		for _, entry in ipairs(toTable(notice.Entries)) do
+			local parsed = toPassNoticeEntry(entry)
+			if parsed ~= nil then
+				table.insert(entries, parsed)
+			end
+		end
+		if #entries == 0 then
+			continue
+		end
+		table.insert(notices, {
+			Id = notice.Id,
+			ShopId = math.max(toInteger(notice.ShopId, 0), 0),
+			Reason = if isNonEmptyString(notice.Reason) then notice.Reason else "ShopPurchase",
+			Entries = entries,
+		})
+	end
+	while #notices > MAX_PASS_NOTICES do
+		table.remove(notices, 1)
+	end
+	return {
+		Notices = notices,
+	}
+end
+
 local function toDeckData(value: any, defaults: DeckData): DeckData
 	local source = toTable(value)
 
@@ -724,6 +898,9 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 				toInteger(account.FreeOrbChargeStartUnix, defaults.Account.FreeOrbChargeStartUnix),
 				0
 			),
+			LastStageClearMatchId = if typeof(account.LastStageClearMatchId) == "string"
+				then account.LastStageClearMatchId
+				else defaults.Account.LastStageClearMatchId,
 		},
 		Items = {
 			Gold = math.max(toInteger(items.Gold, defaults.Items.Gold), 0),
@@ -755,14 +932,8 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 		},
 		Units = toUnitsData(source.Units),
 		Areas = toAreasData(normalizeAreasSource(source)),
-		Pass = {
-			CurrentSeasonId = math.max(toInteger(pass.CurrentSeasonId, defaults.Pass.CurrentSeasonId), 0),
-			PassId = math.max(toInteger(pass.PassId, defaults.Pass.PassId), 0),
-			PassXP = math.max(toInteger(pass.PassXP, defaults.Pass.PassXP), 0),
-			ClaimedFree = toFlagMap(pass.ClaimedFree),
-			ClaimedPaid = toFlagMap(pass.ClaimedPaid),
-			ClaimedRepeat = math.max(toInteger(pass.ClaimedRepeat, defaults.Pass.ClaimedRepeat), 0),
-		},
+		Pass = toPassState(pass),
+		Shop = toShopState(source.Shop),
 		Settings = {
 			BGMVolume = math.clamp(toNumber(settings.BGMVolume, defaults.Settings.BGMVolume), 0, 1),
 			SFXVolume = math.clamp(toNumber(settings.SFXVolume, defaults.Settings.SFXVolume), 0, 1),

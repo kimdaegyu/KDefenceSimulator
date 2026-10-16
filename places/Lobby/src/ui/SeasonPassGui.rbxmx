@@ -1,0 +1,2290 @@
+<roblox version="4">
+	<Item class="ScreenGui" referent="R1">
+		<Properties>
+			<string name="Name">SeasonPassGui</string>
+			<bool name="Enabled">false</bool>
+			<bool name="ResetOnSpawn">false</bool>
+			<bool name="ClipToDeviceSafeArea">true</bool>
+			<int name="DisplayOrder">26</int>
+			<token name="ScreenInsets">2</token>
+			<token name="ZIndexBehavior">1</token>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="Frame" referent="R2">
+		<Properties>
+			<string name="Name">SafeRoot</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="Frame" referent="R3">
+		<Properties>
+			<string name="Name">Panel</string>
+			<Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
+			<UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>640</XO><YS>0</YS><YO>334</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.129411764705882</R><G>0.109803921568627</G><B>0.188235294117647</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">1</int>
+			<bool name="Active">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R4">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>16</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R5">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">2</float>
+		</Properties>
+	</Item>
+	<Item class="UIScale" referent="R6">
+		<Properties>
+			<string name="Name">PanelScale</string>
+			<float name="Scale">1</float>
+		</Properties>
+	</Item>
+	<Item class="UIGradient" referent="R7">
+		<Properties>
+			<string name="Name">UIGradient</string>
+			<ColorSequence name="Color">0 0.243 0.196 0.345 0 1 0.129 0.110 0.188 0 </ColorSequence>
+			<float name="Rotation">90</float>
+		</Properties>
+	</Item>
+	<Item class="Frame" referent="R8">
+		<Properties>
+			<string name="Name">Header</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>640</XO><YS>0</YS><YO>56</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">2</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="ImageLabel" referent="R9">
+		<Properties>
+			<string name="Name">GhostIcon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>10</XO><YS>0</YS><YO>4</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>48</XO><YS>0</YS><YO>48</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R10">
+		<Properties>
+			<string name="Name">TitleLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>62</XO><YS>0</YS><YO>6</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>190</XO><YS>0</YS><YO>28</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">Ghost Pass</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">24</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">0</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R11">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R12">
+		<Properties>
+			<string name="Name">SubtitleLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>62</XO><YS>0</YS><YO>33</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>190</XO><YS>0</YS><YO>18</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">Season Pass</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">13</float>
+			<Color3 name="TextColor3"><R>0.768627450980392</R><G>0.729411764705882</G><B>0.862745098039216</B></Color3>
+			<token name="TextXAlignment">0</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R13">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R14">
+		<Properties>
+			<string name="Name">LevelBox</string>
+			<UDim2 name="Position"><XS>0</XS><XO>258</XO><YS>0</YS><YO>4</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>72</XO><YS>0</YS><YO>48</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="TextLabel" referent="R15">
+		<Properties>
+			<string name="Name">LevelCaption</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>72</XO><YS>0</YS><YO>14</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">Level</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.768627450980392</R><G>0.729411764705882</G><B>0.862745098039216</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R16">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R17">
+		<Properties>
+			<string name="Name">LevelBadge</string>
+			<UDim2 name="Position"><XS>0</XS><XO>18</XO><YS>0</YS><YO>16</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>36</XO><YS>0</YS><YO>30</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.517647058823529</R><G>0.337254901960784</G><B>0.83921568627451</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R18">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>8</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R19">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.384313725490196</R><G>0.917647058823529</G><B>0.831372549019608</B></Color3>
+			<float name="Thickness">1.5</float>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R20">
+		<Properties>
+			<string name="Name">LevelValue</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>36</XO><YS>0</YS><YO>30</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">0</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">20</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R21">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R22">
+		<Properties>
+			<string name="Name">XpBox</string>
+			<UDim2 name="Position"><XS>0</XS><XO>338</XO><YS>0</YS><YO>10</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>246</XO><YS>0</YS><YO>36</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="TextLabel" referent="R23">
+		<Properties>
+			<string name="Name">XpLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>170</XO><YS>0</YS><YO>16</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">0 / 0 XP</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">13</float>
+			<Color3 name="TextColor3"><R>0.384313725490196</R><G>0.917647058823529</G><B>0.831372549019608</B></Color3>
+			<token name="TextXAlignment">0</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R24">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R25">
+		<Properties>
+			<string name="Name">PercentLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>170</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>76</XO><YS>0</YS><YO>16</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">0%</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">13</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">1</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R26">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R27">
+		<Properties>
+			<string name="Name">XpBar</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>20</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>246</XO><YS>0</YS><YO>12</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.0705882352941176</R><G>0.0549019607843137</G><B>0.109803921568627</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R28">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>6</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R29">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">1</float>
+		</Properties>
+	</Item>
+	<Item class="Frame" referent="R30">
+		<Properties>
+			<string name="Name">XpFill</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>0</XO><YS>0</YS><YO>12</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.384313725490196</R><G>0.917647058823529</G><B>0.831372549019608</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R31">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>6</O></UDim>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="TextButton" referent="R32">
+		<Properties>
+			<string name="Name">CloseButton</string>
+			<UDim2 name="Position"><XS>0</XS><XO>596</XO><YS>0</YS><YO>10</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>36</XO><YS>0</YS><YO>36</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.188235294117647</R><G>0.149019607843137</G><B>0.247058823529412</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<bool name="AutoButtonColor">true</bool>
+			<bool name="Active">true</bool>
+			<bool name="Selectable">true</bool>
+		</Properties>
+	<Item class="UICorner" referent="R33">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>10</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R34">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">1.5</float>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R35">
+		<Properties>
+			<string name="Name">Icon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>6</XO><YS>0</YS><YO>6</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>24</XO><YS>0</YS><YO>24</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R36">
+		<Properties>
+			<string name="Name">Body</string>
+			<UDim2 name="Position"><XS>0</XS><XO>8</XO><YS>0</YS><YO>58</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>624</XO><YS>0</YS><YO>230</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">2</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="Frame" referent="R37">
+		<Properties>
+			<string name="Name">FreeTrackLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>88</XO><YS>0</YS><YO>86</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.188235294117647</R><G>0.149019607843137</G><B>0.247058823529412</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R38">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>12</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R39">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">1.5</float>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R40">
+		<Properties>
+			<string name="Name">Icon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>24</XO><YS>0</YS><YO>8</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>40</XO><YS>0</YS><YO>40</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R41">
+		<Properties>
+			<string name="Name">Label</string>
+			<UDim2 name="Position"><XS>0</XS><XO>2</XO><YS>0</YS><YO>50</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>84</XO><YS>0</YS><YO>32</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">Free</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">13</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R42">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R43">
+		<Properties>
+			<string name="Name">PaidTrackLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>120</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>88</XO><YS>0</YS><YO>86</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.188235294117647</R><G>0.149019607843137</G><B>0.247058823529412</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R44">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>12</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R45">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>1</R><G>0.768627450980392</G><B>0.329411764705882</B></Color3>
+			<float name="Thickness">1.5</float>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R46">
+		<Properties>
+			<string name="Name">Icon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>26</XO><YS>0</YS><YO>4</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>36</XO><YS>0</YS><YO>32</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R47">
+		<Properties>
+			<string name="Name">Label</string>
+			<UDim2 name="Position"><XS>0</XS><XO>2</XO><YS>0</YS><YO>36</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>84</XO><YS>0</YS><YO>26</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">Premium</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">13</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R48">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R49">
+		<Properties>
+			<string name="Name">StatusPill</string>
+			<UDim2 name="Position"><XS>0</XS><XO>6</XO><YS>0</YS><YO>64</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>76</XO><YS>0</YS><YO>18</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.0705882352941176</R><G>0.0549019607843137</G><B>0.109803921568627</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R50">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>9</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R51">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">1</float>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R52">
+		<Properties>
+			<string name="Name">StatusIcon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>0</YS><YO>2</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>14</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R53">
+		<Properties>
+			<string name="Name">StatusLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>18</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>56</XO><YS>0</YS><YO>18</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">Locked</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.768627450980392</R><G>0.729411764705882</G><B>0.862745098039216</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R54">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="ScrollingFrame" referent="R55">
+		<Properties>
+			<string name="Name">Track</string>
+			<UDim2 name="Position"><XS>0</XS><XO>94</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>530</XO><YS>0</YS><YO>208</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<bool name="Active">true</bool>
+			<bool name="ClipsDescendants">true</bool>
+			<token name="ScrollingDirection">1</token>
+			<token name="AutomaticCanvasSize">1</token>
+			<UDim2 name="CanvasSize"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<int name="ScrollBarThickness">0</int>
+			<float name="ScrollBarImageTransparency">1</float>
+			<token name="HorizontalScrollBarInset">0</token>
+			<token name="VerticalScrollBarInset">0</token>
+			<token name="ElasticBehavior">0</token>
+		</Properties>
+	<Item class="UIListLayout" referent="R56">
+		<Properties>
+			<string name="Name">UIListLayout</string>
+			<token name="FillDirection">0</token>
+			<token name="HorizontalAlignment">1</token>
+			<token name="VerticalAlignment">1</token>
+			<token name="SortOrder">2</token>
+			<UDim name="Padding"><S>0</S><O>6</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIPadding" referent="R57">
+		<Properties>
+			<string name="Name">UIPadding</string>
+			<UDim name="PaddingLeft"><S>0</S><O>2</O></UDim>
+			<UDim name="PaddingRight"><S>0</S><O>2</O></UDim>
+			<UDim name="PaddingTop"><S>0</S><O>0</O></UDim>
+			<UDim name="PaddingBottom"><S>0</S><O>0</O></UDim>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R58">
+		<Properties>
+			<string name="Name">ScrollRow</string>
+			<UDim2 name="Position"><XS>0</XS><XO>94</XO><YS>0</YS><YO>210</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>530</XO><YS>0</YS><YO>20</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="TextButton" referent="R59">
+		<Properties>
+			<string name="Name">LeftArrow</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>28</XO><YS>0</YS><YO>20</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<bool name="AutoButtonColor">true</bool>
+			<bool name="Active">true</bool>
+			<bool name="Selectable">true</bool>
+		</Properties>
+	<Item class="ImageLabel" referent="R60">
+		<Properties>
+			<string name="Name">Icon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>7</XO><YS>0</YS><YO>3</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>14</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R61">
+		<Properties>
+			<string name="Name">ScrollBar</string>
+			<UDim2 name="Position"><XS>0</XS><XO>32</XO><YS>0</YS><YO>7</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>466</XO><YS>0</YS><YO>6</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.0705882352941176</R><G>0.0549019607843137</G><B>0.109803921568627</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R62">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>3</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R63">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">1</float>
+		</Properties>
+	</Item>
+	<Item class="Frame" referent="R64">
+		<Properties>
+			<string name="Name">Thumb</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>466</XO><YS>0</YS><YO>6</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.517647058823529</R><G>0.337254901960784</G><B>0.83921568627451</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R65">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>3</O></UDim>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="TextButton" referent="R66">
+		<Properties>
+			<string name="Name">RightArrow</string>
+			<UDim2 name="Position"><XS>0</XS><XO>502</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>28</XO><YS>0</YS><YO>20</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<bool name="AutoButtonColor">true</bool>
+			<bool name="Active">true</bool>
+			<bool name="Selectable">true</bool>
+		</Properties>
+	<Item class="ImageLabel" referent="R67">
+		<Properties>
+			<string name="Name">Icon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>7</XO><YS>0</YS><YO>3</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>14</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R68">
+		<Properties>
+			<string name="Name">EmptyLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>94</XO><YS>0</YS><YO>80</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>530</XO><YS>0</YS><YO>48</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">No active season pass</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">16</float>
+			<Color3 name="TextColor3"><R>0.768627450980392</R><G>0.729411764705882</G><B>0.862745098039216</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R69">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R70">
+		<Properties>
+			<string name="Name">Footer</string>
+			<UDim2 name="Position"><XS>0</XS><XO>8</XO><YS>0</YS><YO>292</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>624</XO><YS>0</YS><YO>38</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">2</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="TextButton" referent="R71">
+		<Properties>
+			<string name="Name">PremiumButton</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>160</XO><YS>0</YS><YO>38</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.517647058823529</R><G>0.337254901960784</G><B>0.83921568627451</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<bool name="AutoButtonColor">true</bool>
+			<bool name="Active">true</bool>
+			<bool name="Selectable">true</bool>
+		</Properties>
+	<Item class="UICorner" referent="R72">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>12</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R73">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>1</R><G>0.768627450980392</G><B>0.329411764705882</B></Color3>
+			<float name="Thickness">1.5</float>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R74">
+		<Properties>
+			<string name="Name">Icon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>10</XO><YS>0</YS><YO>7</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>24</XO><YS>0</YS><YO>24</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R75">
+		<Properties>
+			<string name="Name">Label</string>
+			<UDim2 name="Position"><XS>0</XS><XO>38</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>118</XO><YS>0</YS><YO>38</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">Premium</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">15</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R76">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R77">
+		<Properties>
+			<string name="Name">HintLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>168</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>280</XO><YS>0</YS><YO>38</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.768627450980392</R><G>0.729411764705882</G><B>0.862745098039216</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R78">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextButton" referent="R79">
+		<Properties>
+			<string name="Name">ClaimAllButton</string>
+			<UDim2 name="Position"><XS>0</XS><XO>456</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>168</XO><YS>0</YS><YO>38</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.384313725490196</R><G>0.917647058823529</G><B>0.831372549019608</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<bool name="AutoButtonColor">true</bool>
+			<bool name="Active">true</bool>
+			<bool name="Selectable">true</bool>
+		</Properties>
+	<Item class="UICorner" referent="R80">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>12</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R81">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.784313725490196</R><G>1</G><B>0.96078431372549</B></Color3>
+			<float name="Thickness">1.5</float>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R82">
+		<Properties>
+			<string name="Name">Label</string>
+			<UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>0</YS><YO>2</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>160</XO><YS>0</YS><YO>20</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">Claim all</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">15</float>
+			<Color3 name="TextColor3"><R>0.0862745098039216</R><G>0.133333333333333</G><B>0.172549019607843</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R83">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.784313725490196</R><G>1</G><B>0.96078431372549</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.4</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R84">
+		<Properties>
+			<string name="Name">SubLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>0</YS><YO>21</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>160</XO><YS>0</YS><YO>15</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.0862745098039216</R><G>0.133333333333333</G><B>0.172549019607843</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R85">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.784313725490196</R><G>1</G><B>0.96078431372549</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.4</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="Folder" referent="R86">
+		<Properties>
+			<string name="Name">Templates</string>
+		</Properties>
+	<Item class="Frame" referent="R87">
+		<Properties>
+			<string name="Name">ColumnTemplate</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>92</XO><YS>0</YS><YO>206</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">2</int>
+			<bool name="Visible">false</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="Frame" referent="R88">
+		<Properties>
+			<string name="Name">Header</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>92</XO><YS>0</YS><YO>28</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">2</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="Frame" referent="R89">
+		<Properties>
+			<string name="Name">LineLeft</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>7</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>46</XO><YS>0</YS><YO>3</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">2</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	</Item>
+	<Item class="Frame" referent="R90">
+		<Properties>
+			<string name="Name">LineRight</string>
+			<UDim2 name="Position"><XS>0</XS><XO>46</XO><YS>0</YS><YO>7</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>46</XO><YS>0</YS><YO>3</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">2</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	</Item>
+	<Item class="Frame" referent="R91">
+		<Properties>
+			<string name="Name">Node</string>
+			<UDim2 name="Position"><XS>0</XS><XO>39</XO><YS>0</YS><YO>1</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>14</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.0705882352941176</R><G>0.0549019607843137</G><B>0.109803921568627</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R92">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>7</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R93">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">1.5</float>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R94">
+		<Properties>
+			<string name="Name">StepLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>14</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>92</XO><YS>0</YS><YO>14</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">Step</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R95">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R96">
+		<Properties>
+			<string name="Name">RepeatInfoLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>92</XO><YS>0</YS><YO>14</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.384313725490196</R><G>0.917647058823529</G><B>0.831372549019608</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R97">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R98">
+		<Properties>
+			<string name="Name">FreeSlot</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>92</XO><YS>0</YS><YO>86</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.188235294117647</R><G>0.149019607843137</G><B>0.247058823529412</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">2</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R99">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>10</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R100">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">1.5</float>
+		</Properties>
+	</Item>
+	<Item class="Frame" referent="R101">
+		<Properties>
+			<string name="Name">RewardHost</string>
+			<UDim2 name="Position"><XS>0</XS><XO>22</XO><YS>0</YS><YO>3</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>48</XO><YS>0</YS><YO>48</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	</Item>
+	<Item class="Frame" referent="R102">
+		<Properties>
+			<string name="Name">ClaimedOverlay</string>
+			<UDim2 name="Position"><XS>0</XS><XO>22</XO><YS>0</YS><YO>3</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>48</XO><YS>0</YS><YO>48</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0</R><G>0</G><B>0</B></Color3>
+			<float name="BackgroundTransparency">0.45</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">6</int>
+			<bool name="Visible">false</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R103">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>10</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R104">
+		<Properties>
+			<string name="Name">Check</string>
+			<UDim2 name="Position"><XS>0</XS><XO>8</XO><YS>0</YS><YO>8</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>32</XO><YS>0</YS><YO>32</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">7</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R105">
+		<Properties>
+			<string name="Name">NameLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>3</XO><YS>0</YS><YO>51</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>86</XO><YS>0</YS><YO>15</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R106">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R107">
+		<Properties>
+			<string name="Name">InfoLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>3</XO><YS>0</YS><YO>4</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>86</XO><YS>0</YS><YO>62</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.768627450980392</R><G>0.729411764705882</G><B>0.862745098039216</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R108">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextButton" referent="R109">
+		<Properties>
+			<string name="Name">ActionButton</string>
+			<UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>0</YS><YO>67</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>84</XO><YS>0</YS><YO>17</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.0705882352941176</R><G>0.0549019607843137</G><B>0.109803921568627</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<bool name="AutoButtonColor">true</bool>
+			<bool name="Active">true</bool>
+			<bool name="Selectable">true</bool>
+		</Properties>
+	<Item class="UICorner" referent="R110">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>6</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R111">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">1</float>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R112">
+		<Properties>
+			<string name="Name">ActionIcon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>3</XO><YS>0</YS><YO>1</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>15</XO><YS>0</YS><YO>15</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R113">
+		<Properties>
+			<string name="Name">ActionLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>66</XO><YS>0</YS><YO>17</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R114">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="TextButton" referent="R115">
+		<Properties>
+			<string name="Name">HitArea</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>92</XO><YS>0</YS><YO>86</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">8</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<bool name="AutoButtonColor">true</bool>
+			<bool name="Active">true</bool>
+			<bool name="Selectable">true</bool>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R116">
+		<Properties>
+			<string name="Name">PaidSlot</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>120</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>92</XO><YS>0</YS><YO>86</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.188235294117647</R><G>0.149019607843137</G><B>0.247058823529412</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">2</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R117">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>10</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R118">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">1.5</float>
+		</Properties>
+	</Item>
+	<Item class="Frame" referent="R119">
+		<Properties>
+			<string name="Name">RewardHost</string>
+			<UDim2 name="Position"><XS>0</XS><XO>22</XO><YS>0</YS><YO>3</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>48</XO><YS>0</YS><YO>48</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	</Item>
+	<Item class="Frame" referent="R120">
+		<Properties>
+			<string name="Name">ClaimedOverlay</string>
+			<UDim2 name="Position"><XS>0</XS><XO>22</XO><YS>0</YS><YO>3</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>48</XO><YS>0</YS><YO>48</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0</R><G>0</G><B>0</B></Color3>
+			<float name="BackgroundTransparency">0.45</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">6</int>
+			<bool name="Visible">false</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R121">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>10</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R122">
+		<Properties>
+			<string name="Name">Check</string>
+			<UDim2 name="Position"><XS>0</XS><XO>8</XO><YS>0</YS><YO>8</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>32</XO><YS>0</YS><YO>32</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">7</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R123">
+		<Properties>
+			<string name="Name">NameLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>3</XO><YS>0</YS><YO>51</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>86</XO><YS>0</YS><YO>15</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R124">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R125">
+		<Properties>
+			<string name="Name">InfoLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>3</XO><YS>0</YS><YO>4</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>86</XO><YS>0</YS><YO>62</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.768627450980392</R><G>0.729411764705882</G><B>0.862745098039216</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R126">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextButton" referent="R127">
+		<Properties>
+			<string name="Name">ActionButton</string>
+			<UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>0</YS><YO>67</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>84</XO><YS>0</YS><YO>17</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.0705882352941176</R><G>0.0549019607843137</G><B>0.109803921568627</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<bool name="AutoButtonColor">true</bool>
+			<bool name="Active">true</bool>
+			<bool name="Selectable">true</bool>
+		</Properties>
+	<Item class="UICorner" referent="R128">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>6</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R129">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">1</float>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R130">
+		<Properties>
+			<string name="Name">ActionIcon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>3</XO><YS>0</YS><YO>1</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>15</XO><YS>0</YS><YO>15</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R131">
+		<Properties>
+			<string name="Name">ActionLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>66</XO><YS>0</YS><YO>17</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R132">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="TextButton" referent="R133">
+		<Properties>
+			<string name="Name">HitArea</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>92</XO><YS>0</YS><YO>86</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">8</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<bool name="AutoButtonColor">true</bool>
+			<bool name="Active">true</bool>
+			<bool name="Selectable">true</bool>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R134">
+		<Properties>
+			<string name="Name">RewardPopup</string>
+			<Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
+			<UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>560</XO><YS>0</YS><YO>300</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.129411764705882</R><G>0.109803921568627</G><B>0.188235294117647</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">1</int>
+			<bool name="Active">true</bool>
+			<bool name="Visible">false</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R135">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>16</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R136">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">2</float>
+		</Properties>
+	</Item>
+	<Item class="UIScale" referent="R137">
+		<Properties>
+			<string name="Name">PopupScale</string>
+			<float name="Scale">1</float>
+		</Properties>
+	</Item>
+	<Item class="UIGradient" referent="R138">
+		<Properties>
+			<string name="Name">UIGradient</string>
+			<ColorSequence name="Color">0 0.318 0.220 0.490 0 1 0.161 0.129 0.243 0 </ColorSequence>
+			<float name="Rotation">90</float>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R139">
+		<Properties>
+			<string name="Name">GhostIcon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>20</XO><YS>0</YS><YO>6</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>40</XO><YS>0</YS><YO>40</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R140">
+		<Properties>
+			<string name="Name">Glow</string>
+			<UDim2 name="Position"><XS>0</XS><XO>180</XO><YS>0</YS><YO>-10</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>200</XO><YS>0</YS><YO>80</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">2</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R141">
+		<Properties>
+			<string name="Name">TitleLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>80</XO><YS>0</YS><YO>4</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>400</XO><YS>0</YS><YO>40</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">Rewards</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">28</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R142">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextButton" referent="R143">
+		<Properties>
+			<string name="Name">CloseButton</string>
+			<UDim2 name="Position"><XS>0</XS><XO>514</XO><YS>0</YS><YO>10</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>36</XO><YS>0</YS><YO>36</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.188235294117647</R><G>0.149019607843137</G><B>0.247058823529412</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<bool name="AutoButtonColor">true</bool>
+			<bool name="Active">true</bool>
+			<bool name="Selectable">true</bool>
+		</Properties>
+	<Item class="UICorner" referent="R144">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>10</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R145">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">1.5</float>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R146">
+		<Properties>
+			<string name="Name">Icon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>6</XO><YS>0</YS><YO>6</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>24</XO><YS>0</YS><YO>24</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R147">
+		<Properties>
+			<string name="Name">SubtitlePill</string>
+			<UDim2 name="Position"><XS>0</XS><XO>180</XO><YS>0</YS><YO>46</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>200</XO><YS>0</YS><YO>22</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.0705882352941176</R><G>0.0549019607843137</G><B>0.109803921568627</B></Color3>
+			<float name="BackgroundTransparency">0.2</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R148">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>11</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R149">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">1</float>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R150">
+		<Properties>
+			<string name="Name">SubtitleLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>200</XO><YS>0</YS><YO>22</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">13</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R151">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R152">
+		<Properties>
+			<string name="Name">Cards</string>
+			<UDim2 name="Position"><XS>0</XS><XO>24</XO><YS>0</YS><YO>76</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>512</XO><YS>0</YS><YO>140</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UIListLayout" referent="R153">
+		<Properties>
+			<string name="Name">UIListLayout</string>
+			<token name="FillDirection">0</token>
+			<token name="HorizontalAlignment">0</token>
+			<token name="VerticalAlignment">1</token>
+			<token name="SortOrder">2</token>
+			<UDim name="Padding"><S>0</S><O>8</O></UDim>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextButton" referent="R154">
+		<Properties>
+			<string name="Name">PrevButton</string>
+			<UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>0</YS><YO>128</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>18</XO><YS>0</YS><YO>36</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.188235294117647</R><G>0.149019607843137</G><B>0.247058823529412</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<bool name="AutoButtonColor">true</bool>
+			<bool name="Active">true</bool>
+			<bool name="Selectable">true</bool>
+		</Properties>
+	<Item class="UICorner" referent="R155">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>6</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R156">
+		<Properties>
+			<string name="Name">Icon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>1</XO><YS>0</YS><YO>10</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>16</XO><YS>0</YS><YO>16</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextButton" referent="R157">
+		<Properties>
+			<string name="Name">NextButton</string>
+			<UDim2 name="Position"><XS>0</XS><XO>538</XO><YS>0</YS><YO>128</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>18</XO><YS>0</YS><YO>36</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.188235294117647</R><G>0.149019607843137</G><B>0.247058823529412</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<bool name="AutoButtonColor">true</bool>
+			<bool name="Active">true</bool>
+			<bool name="Selectable">true</bool>
+		</Properties>
+	<Item class="UICorner" referent="R158">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>6</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R159">
+		<Properties>
+			<string name="Name">Icon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>1</XO><YS>0</YS><YO>10</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>16</XO><YS>0</YS><YO>16</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R160">
+		<Properties>
+			<string name="Name">KindsLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>20</XO><YS>0</YS><YO>219</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>520</XO><YS>0</YS><YO>16</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.768627450980392</R><G>0.729411764705882</G><B>0.862745098039216</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R161">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R162">
+		<Properties>
+			<string name="Name">InfoPill</string>
+			<UDim2 name="Position"><XS>0</XS><XO>140</XO><YS>0</YS><YO>238</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>280</XO><YS>0</YS><YO>22</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.0705882352941176</R><G>0.0549019607843137</G><B>0.109803921568627</B></Color3>
+			<float name="BackgroundTransparency">0.2</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R163">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>11</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="ImageLabel" referent="R164">
+		<Properties>
+			<string name="Name">CheckIcon</string>
+			<UDim2 name="Position"><XS>0</XS><XO>8</XO><YS>0</YS><YO>3</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>16</XO><YS>0</YS><YO>16</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<token name="ScaleType">3</token>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R165">
+		<Properties>
+			<string name="Name">InfoLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>28</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>246</XO><YS>0</YS><YO>22</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R166">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="TextButton" referent="R167">
+		<Properties>
+			<string name="Name">ConfirmButton</string>
+			<UDim2 name="Position"><XS>0</XS><XO>190</XO><YS>0</YS><YO>264</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>180</XO><YS>0</YS><YO>32</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.384313725490196</R><G>0.917647058823529</G><B>0.831372549019608</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<bool name="AutoButtonColor">true</bool>
+			<bool name="Active">true</bool>
+			<bool name="Selectable">true</bool>
+		</Properties>
+	<Item class="UICorner" referent="R168">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>12</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R169">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.784313725490196</R><G>1</G><B>0.96078431372549</B></Color3>
+			<float name="Thickness">1.5</float>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R170">
+		<Properties>
+			<string name="Name">Label</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>180</XO><YS>0</YS><YO>32</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">OK</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">18</float>
+			<Color3 name="TextColor3"><R>0.0862745098039216</R><G>0.133333333333333</G><B>0.172549019607843</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R171">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.784313725490196</R><G>1</G><B>0.96078431372549</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.4</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R172">
+		<Properties>
+			<string name="Name">CardTemplate</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>122</XO><YS>0</YS><YO>140</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.188235294117647</R><G>0.149019607843137</G><B>0.247058823529412</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">3</int>
+			<bool name="Visible">false</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R173">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>12</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R174">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
+			<float name="Thickness">1.5</float>
+		</Properties>
+	</Item>
+	<Item class="Frame" referent="R175">
+		<Properties>
+			<string name="Name">IconHost</string>
+			<UDim2 name="Position"><XS>0</XS><XO>25</XO><YS>0</YS><YO>8</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>72</XO><YS>0</YS><YO>72</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">4</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	</Item>
+	<Item class="Frame" referent="R176">
+		<Properties>
+			<string name="Name">NewBadge</string>
+			<UDim2 name="Position"><XS>0</XS><XO>76</XO><YS>0</YS><YO>4</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>42</XO><YS>0</YS><YO>18</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.909803921568627</R><G>0.282352941176471</G><B>0.588235294117647</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">7</int>
+			<bool name="Visible">false</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R177">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>9</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R178">
+		<Properties>
+			<string name="Name">NewLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>42</XO><YS>0</YS><YO>18</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">8</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text">NEW</string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R179">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R180">
+		<Properties>
+			<string name="Name">NameLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>0</YS><YO>82</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>114</XO><YS>0</YS><YO>18</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">13</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R181">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="TextLabel" referent="R182">
+		<Properties>
+			<string name="Name">AmountLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>0</YS><YO>99</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>114</XO><YS>0</YS><YO>20</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>800</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">17</float>
+			<Color3 name="TextColor3"><R>0.96078431372549</R><G>0.968627450980392</G><B>0.984313725490196</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R183">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	<Item class="Frame" referent="R184">
+		<Properties>
+			<string name="Name">TagPill</string>
+			<UDim2 name="Position"><XS>0</XS><XO>11</XO><YS>0</YS><YO>120</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>100</XO><YS>0</YS><YO>16</YO></UDim2>
+			<Color3 name="BackgroundColor3"><R>0.0941176470588235</R><G>0.313725490196078</G><B>0.290196078431373</B></Color3>
+			<float name="BackgroundTransparency">0</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">5</int>
+			<bool name="Visible">false</bool>
+			<bool name="AutoLocalize">false</bool>
+		</Properties>
+	<Item class="UICorner" referent="R185">
+		<Properties>
+			<string name="Name">UICorner</string>
+			<UDim name="CornerRadius"><S>0</S><O>8</O></UDim>
+		</Properties>
+	</Item>
+	<Item class="UIStroke" referent="R186">
+		<Properties>
+			<string name="Name">UIStroke</string>
+			<token name="ApplyStrokeMode">1</token>
+			<Color3 name="Color"><R>0.384313725490196</R><G>0.917647058823529</G><B>0.831372549019608</B></Color3>
+			<float name="Thickness">1</float>
+		</Properties>
+	</Item>
+	<Item class="TextLabel" referent="R187">
+		<Properties>
+			<string name="Name">TagLabel</string>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+			<UDim2 name="Size"><XS>0</XS><XO>100</XO><YS>0</YS><YO>16</YO></UDim2>
+			<float name="BackgroundTransparency">1</float>
+			<int name="BorderSizePixel">0</int>
+			<int name="ZIndex">6</int>
+			<bool name="Visible">true</bool>
+			<bool name="AutoLocalize">false</bool>
+			<string name="Text"></string>
+			<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+			<float name="TextSize">12</float>
+			<Color3 name="TextColor3"><R>0.384313725490196</R><G>0.917647058823529</G><B>0.831372549019608</B></Color3>
+			<token name="TextXAlignment">2</token>
+			<token name="TextYAlignment">1</token>
+			<bool name="TextScaled">false</bool>
+			<bool name="TextWrapped">true</bool>
+			<bool name="RichText">false</bool>
+		</Properties>
+	<Item class="UIStroke" referent="R188">
+		<Properties>
+			<string name="Name">TextStroke</string>
+			<token name="ApplyStrokeMode">0</token>
+			<Color3 name="Color"><R>0.0627450980392157</R><G>0.0470588235294118</G><B>0.101960784313725</B></Color3>
+			<float name="Thickness">1</float>
+			<float name="Transparency">0.35</float>
+			<token name="LineJoinMode">0</token>
+		</Properties>
+	</Item>
+	</Item>
+	</Item>
+	</Item>
+	</Item>
+	</Item>
+	</Item>
+</roblox>

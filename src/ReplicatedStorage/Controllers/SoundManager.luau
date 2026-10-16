@@ -531,11 +531,12 @@ local function assignVoice(voice: Voice, row: SoundRow, position: Vector3?, volu
 		sound.RollOffMinDistance = minDistance
 		sound.RollOffMaxDistance = maxDistance
 	else
-		-- Global2D 는 SoundService 직속입니다. 거리 감쇠는 BGM 과 같은 기본값으로 둡니다.
+		-- Global2D 는 거리 감쇠를 쓰지 않습니다. 최소 거리가 10이면
+		-- SoundService 음이 원점 기준으로 감쇠할 때 로비에서 무음이 됩니다.
 		sound.Parent = SoundService
 		sound.RollOffMode = Enum.RollOffMode.Inverse
-		sound.RollOffMinDistance = 10
-		sound.RollOffMaxDistance = 10000
+		sound.RollOffMinDistance = 100000
+		sound.RollOffMaxDistance = 100001
 	end
 
 	if row.FadeIn > 0 then
@@ -666,12 +667,25 @@ playResolved = function(row: SoundRow, options: SfxOptions?, allowFallback: bool
 		if committed or not SoundVoiceBudget.isCurrentGeneration(voice.Generation, generation) then
 			return
 		end
-		if not voice.Sound.IsLoaded then
+		local global2D = row.SpatialMode == Enums.SoundSpatialMode.Global2D
+		if not global2D and not voice.Sound.IsLoaded then
 			return
 		end
 		voice.Sound.TimePosition = 0
-		voice.Sound:Play()
-		commitStart()
+		local playOk, playErr = pcall(function()
+			if global2D then
+				SoundService:PlayLocalSound(voice.Sound)
+			else
+				voice.Sound:Play()
+			end
+		end)
+		if not playOk then
+			warnOnce(`play:{row.Id}`, `[SoundManager] Play failed row={row.Id} key={row.SoundKey}: {playErr}`)
+			return
+		end
+		if voice.Sound.IsLoaded or voice.Sound.IsPlaying then
+			commitStart()
+		end
 	end
 
 	voice.EndedConnection = voice.Sound.Ended:Connect(function()
@@ -684,27 +698,25 @@ playResolved = function(row: SoundRow, options: SfxOptions?, allowFallback: bool
 		retireVoice(voice, generation)
 	end)
 
-	if voice.Sound.IsLoaded then
+	-- Loaded 를 먼저 연결합니다. IsLoaded 확인 뒤에 연결하면 그 사이 이벤트를 놓칩니다.
+	voice.LoadedConnection = voice.Sound.Loaded:Connect(function()
+		if voice.LoadedConnection ~= nil then
+			voice.LoadedConnection:Disconnect()
+			voice.LoadedConnection = nil
+		end
 		startPlayback()
-	else
-		voice.LoadedConnection = voice.Sound.Loaded:Connect(function()
-			if voice.LoadedConnection ~= nil then
-				voice.LoadedConnection:Disconnect()
-				voice.LoadedConnection = nil
-			end
+	end)
+	startPlayback()
+	task.delay(LOAD_TIMEOUT_SECONDS, function()
+		if not SoundVoiceBudget.isCurrentGeneration(voice.Generation, generation) then
+			return
+		end
+		if committed or voice.Sound.IsPlaying or voice.Sound.IsLoaded then
 			startPlayback()
-		end)
-		task.delay(LOAD_TIMEOUT_SECONDS, function()
-			if not SoundVoiceBudget.isCurrentGeneration(voice.Generation, generation) then
-				return
-			end
-			if voice.Sound.IsLoaded then
-				startPlayback()
-				return
-			end
-			failLoad()
-		end)
-	end
+			return
+		end
+		failLoad()
+	end)
 
 	return true
 end

@@ -21,7 +21,7 @@ export type PhaseCameraConstants = {
 	FovChangeMinPercent: number,
 	-- 기본 FOV 대비 줌 변화량 최대. 0.3 이면 기본 FOV 의 130%까지 줌아웃.
 	FovChangeMaxPercent: number,
-	-- Ready 문구가 뜬 뒤 기본 FOV 대비 0 -> +0.3 -> -0.3 을 Ease-Out-In 으로 잇는 비율.
+	-- Ready 문구가 뜬 뒤 기본 FOV 대비 0 -> +0.3 -> 0 을 Ease-Out-In 으로 잇는 비율.
 	ReadyFovSweepPercents: { number },
 	-- 위 FOV 변화가 끝나는 시간(초).
 	ReadyFovSweepSeconds: number,
@@ -111,7 +111,7 @@ IngameConstants.PhaseCamera = {
 	FieldOfView = PHASE_CAMERA_FOV_PHONE,
 	FovChangeMinPercent = -0.5,
 	FovChangeMaxPercent = 0.3,
-	ReadyFovSweepPercents = { 0, 0.3, -0.3 },
+	ReadyFovSweepPercents = { 0, 0.3, 0 },
 	ReadyFovSweepSeconds = 2,
 	FollowYOffset = -5,
 	CameraX = -55,

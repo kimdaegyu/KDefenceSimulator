@@ -8,10 +8,10 @@ return table.freeze({
     GoldPackMedium = 10043, -- 골드 상품 상자
     GoldPackLarge = 10044, -- 골드 상품 금고
     GoldPackVault = 10045, -- 골드 상품 보물창고
-    OrbPackSmall = 10046, -- 오브 상품 소량 팩
-    OrbPackBundle = 10047, -- 오브 상품 묶음
-    OrbPackChest = 10048, -- 오브 상품 상자
-    OrbPackVault = 10049, -- 오브 상품 보물함
+    OrbPackSmall = 10046, -- 구슬 상품 소량 팩
+    OrbPackBundle = 10047, -- 구슬 상품 묶음
+    OrbPackChest = 10048, -- 구슬 상품 상자
+    OrbPackVault = 10049, -- 구슬 상품 보물함
     Close = 10050, -- 닫기 X
     Plus = 10051, -- 더하기
     ArrowLeft = 10052, -- 왼쪽 화살표

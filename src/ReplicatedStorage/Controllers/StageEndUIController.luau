@@ -35,6 +35,7 @@ local MATCH_STATE_NAME = "MatchState"
 local STAGE_CLEAR_REWARD_ATTRIBUTE = "StageClearDailyRewardId"
 local STAGE_CLEAR_AREA_REWARD_ATTRIBUTE = "StageClearAreaRewardIds"
 local STAGE_CLEAR_GOLD_ATTRIBUTE = "StageClearRewardGold"
+local STAGE_CLEAR_ORB_SHORTAGE_ATTRIBUTE = "StageClearOrbShortage"
 local MATCH_EARNED_STARS_ATTRIBUTE = "MatchEarnedStars"
 local STAR_COUNT = AreaStageStars.StarCount
 local ITEM_ID_STAR_EARNED = 10011
@@ -58,6 +59,8 @@ local REWARD_CELL_HEIGHT = 105
 local REWARD_CELL_PADDING = 8
 local REWARD_COLUMNS = 4
 local REWARD_SCROLL_HEIGHT = REWARD_CELL_HEIGHT + 4
+local COLOR_WARNING = Color3.fromRGB(255, 200, 96)
+local ORB_SHORTAGE_LABEL_HEIGHT = 40
 
 type StageEndUIRefs = {
 	ScreenGui: ScreenGui,
@@ -65,6 +68,7 @@ type StageEndUIRefs = {
 	TitleLabel: TextLabel,
 	InfoLabel: TextLabel,
 	ClearRewardFrame: Frame,
+	OrbShortageLabel: TextLabel,
 	RewardScroll: ScrollingFrame,
 	RewardFrame: Frame,
 	ButtonFrame: Frame,
@@ -461,6 +465,23 @@ local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 		existingHeading:Destroy()
 	end
 
+	local orbShortageLabel = ensureTextLabel(clearRewardFrame, "OrbShortageLabel", 1)
+	styleText(orbShortageLabel, 15, COLOR_WARNING)
+	orbShortageLabel.TextScaled = true
+	orbShortageLabel.Size = UDim2.new(1, 0, 0, ORB_SHORTAGE_LABEL_HEIGHT)
+	orbShortageLabel.Visible = false
+	local orbShortageTextSize = orbShortageLabel:FindFirstChild("ResultTextSize")
+	if orbShortageTextSize == nil then
+		orbShortageTextSize = Instance.new("UITextSizeConstraint")
+		orbShortageTextSize.Name = "ResultTextSize"
+		orbShortageTextSize.Parent = orbShortageLabel
+	end
+	if orbShortageTextSize:IsA("UITextSizeConstraint") then
+		orbShortageTextSize.MaxTextSize = 15
+		orbShortageTextSize.MinTextSize = 11
+	end
+	applyStroke(orbShortageLabel, COLOR_INK, 1)
+
 	local existingScroll = clearRewardFrame:FindFirstChild("RewardScroll")
 	local rewardScroll: ScrollingFrame
 	if existingScroll ~= nil and existingScroll:IsA("ScrollingFrame") then
@@ -552,6 +573,7 @@ local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 		TitleLabel = titleLabel,
 		InfoLabel = infoLabel,
 		ClearRewardFrame = clearRewardFrame,
+		OrbShortageLabel = orbShortageLabel,
 		RewardScroll = rewardScroll,
 		RewardFrame = rewardFrame,
 		ButtonFrame = buttonFrame,
@@ -634,6 +656,9 @@ local function layoutResult(refs: StageEndUIRefs)
 		safePosition.Y - origin.Y + safeSize.Y * 0.5
 	)
 	local chromeHeight = if shownVictory == false then 180 else 286
+	if shownVictory ~= false and refs.OrbShortageLabel.Visible then
+		chromeHeight += ORB_SHORTAGE_LABEL_HEIGHT + 8
+	end
 	local widthScale = safeSize.X / (PANEL_DESIGN_WIDTH + 24)
 	local heightScale = safeSize.Y / (chromeHeight + REWARD_SCROLL_HEIGHT + 24)
 	local scale = math.clamp(math.min(widthScale, heightScale), 0.62, 1.15)
@@ -840,6 +865,17 @@ local function applyClearRewardFrame(isVictory: boolean, player: Player)
 		populateClearReward(rewardId, layoutOrder, rewardCaption("StarReward"))
 		layoutOrder += 1
 	end
+
+	local requiredOrb = player:GetAttribute(STAGE_CLEAR_ORB_SHORTAGE_ATTRIBUTE)
+	local orbShortage = typeof(requiredOrb) == "number" and requiredOrb > 0
+	refs.OrbShortageLabel.Visible = orbShortage
+	if orbShortage then
+		refs.OrbShortageLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.Result.OrbShortage, player, {
+			count = tostring(math.floor(requiredOrb :: number)),
+		})
+	end
+	refs.RewardScroll.Visible = not orbShortage or #rewardCells > 0
+	layoutResult(refs)
 end
 
 local function applyStarFrame(isVictory: boolean, player: Player)
@@ -1132,6 +1168,7 @@ local function bindRewardRefresh(player: Player)
 	end
 
 	player:GetAttributeChangedSignal(STAGE_CLEAR_GOLD_ATTRIBUTE):Connect(refresh)
+	player:GetAttributeChangedSignal(STAGE_CLEAR_ORB_SHORTAGE_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_REWARD_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_AREA_REWARD_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(MATCH_EARNED_STARS_ATTRIBUTE):Connect(refresh)

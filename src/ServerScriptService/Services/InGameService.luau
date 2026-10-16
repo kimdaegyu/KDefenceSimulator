@@ -5,6 +5,7 @@
 	Blue MainTower 파괴 또는 7분 종료 시 패배합니다.
 ]]
 
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -41,8 +42,6 @@ local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local DailyRewardService = require(Services:WaitForChild("DailyRewardService"))
 local AreaRewardService = require(Services:WaitForChild("AreaRewardService"))
 local StageClearGoldService = require(Services:WaitForChild("StageClearGoldService"))
-local FreeOrbService = require(Services:WaitForChild("FreeOrbService"))
-local LobbyTeleportService = require(Services:WaitForChild("LobbyTeleportService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 local AreaVisualService = require(Services:WaitForChild("AreaVisualService"))
 local SmartSummonConfig = require(Services:WaitForChild("SmartSummonConfig"))
@@ -80,6 +79,8 @@ local callbackRegistered = false
 local listenerRegistered = false
 local isMapPrepared = false
 local matchToken = 0
+-- 서버 간에도 겹치지 않는 매치 식별자. 같은 매치의 클리어 보상 중복 지급을 막는 데 씁니다.
+local matchId = ""
 local smartSummonBlockReason: string? = nil
 
 local function safeCancel(thread: thread?)
@@ -396,7 +397,7 @@ local function endMatch(winner: TeamType?, reason: string)
 			if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
 				player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, AreaStageStars.formatEarnedStarsAttribute(stars))
 				AreaRewardService.grantAfterStageClear(player, InGameService.CurrentAreaId, InGameService.CurrentStage, stars)
-				StageClearGoldService.grantAfterStageClear(player, InGameService.CurrentAreaId, InGameService.CurrentStage)
+				StageClearGoldService.grantAfterStageClear(player, InGameService.CurrentAreaId, InGameService.CurrentStage, matchId)
 			end
 		end
 	end
@@ -693,50 +694,12 @@ local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token
 	print(`[InGameService] Match started. ({Constants.Match.DurationSeconds}s)`)
 end
 
-local function returnPlayersToLobby(reason: string)
-	warn(`[InGameService] {reason}`)
-	for _, player in Players:GetPlayers() do
-		local ok, err = LobbyTeleportService.returnToLobby(player)
-		if not ok then
-			warn(`[InGameService] {player.Name} Lobby 강제 이동 실패: {err}`)
-			player:Kick("구슬이 부족하여 로비로 이동합니다.")
-		end
-	end
-end
-
-local function consumeStageOrbsOrReturnToLobby(): boolean
-	local areaId = InGameService.CurrentAreaId
-	local stage = InGameService.CurrentStage
-	local players = Players:GetPlayers()
-	if #players == 0 then
-		returnPlayersToLobby("스테이지 입장 플레이어가 없어 로비로 이동합니다.")
-		return false
-	end
-
-	for _, player in players do
-		local canEnter, err = FreeOrbService.canEnterStage(player, areaId, stage)
-		if not canEnter then
-			returnPlayersToLobby(err or "구슬이 부족하여 로비로 이동합니다.")
-			return false
-		end
-	end
-
-	for _, player in players do
-		local spent, err = FreeOrbService.trySpendForStage(player, areaId, stage)
-		if not spent then
-			returnPlayersToLobby(err or "구슬 차감에 실패하여 로비로 이동합니다.")
-			return false
-		end
-	end
-
-	return true
-end
-
 function InGameService.init(areaId: number, stage: number?)
 	local previousToken = matchToken
 	SmartSummonService.stop(previousToken)
 	matchToken += 1
 	local token = matchToken
+	matchId = HttpService:GenerateGUID(false)
 	registerListeners()
 	for _, thread in scheduledThreads do safeCancel(thread) end
 	table.clear(scheduledThreads); safeCancel(matchTimerThread); safeCancel(prepCountdownThread)
@@ -879,11 +842,9 @@ function InGameService.init(areaId: number, stage: number?)
 		if token ~= matchToken or smartSummonBlockReason ~= nil then
 			return
 		end
-		if not consumeStageOrbsOrReturnToLobby() then
+		if #Players:GetPlayers() == 0 then
+			warn("[InGameService] 스테이지 입장 플레이어가 없어 매치를 시작하지 않습니다.")
 			SmartSummonService.stop(token)
-			return
-		end
-		if token ~= matchToken then
 			return
 		end
 		ensureMatchState():SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, true)

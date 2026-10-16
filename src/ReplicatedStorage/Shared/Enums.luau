@@ -55,6 +55,11 @@ export type SoundKey =
 	| "ImpactEarth"
 	| "ImpactLight"
 	| "ImpactDark"
+	| "GachaGather"
+	| "GachaParticles"
+	| "GachaRain"
+	| "GachaBurst"
+	| "GachaPortrait"
 
 local Enums = {}
 
@@ -250,6 +255,11 @@ Enums.SoundKey = {
 	ImpactEarth = "ImpactEarth" :: SoundKey,
 	ImpactLight = "ImpactLight" :: SoundKey,
 	ImpactDark = "ImpactDark" :: SoundKey,
+	GachaGather = "GachaGather" :: SoundKey,
+	GachaParticles = "GachaParticles" :: SoundKey,
+	GachaRain = "GachaRain" :: SoundKey,
+	GachaBurst = "GachaBurst" :: SoundKey,
+	GachaPortrait = "GachaPortrait" :: SoundKey,
 }
 
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
@@ -401,6 +411,11 @@ local VALID_SOUND_KEYS: { [string]: SoundKey } = {
 	ImpactEarth = "ImpactEarth",
 	ImpactLight = "ImpactLight",
 	ImpactDark = "ImpactDark",
+	GachaGather = "GachaGather",
+	GachaParticles = "GachaParticles",
+	GachaRain = "GachaRain",
+	GachaBurst = "GachaBurst",
+	GachaPortrait = "GachaPortrait",
 }
 
 function Enums.parseAttackType(value: string): AttackType?

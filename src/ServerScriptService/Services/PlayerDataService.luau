@@ -54,6 +54,8 @@ type Session = {
 	SettingsRevision: number,
 }
 
+local loadedCallbacks: { (Player) -> () } = {}
+
 local REMOTE_FOLDER_NAME = "PlayerDataRemotes"
 local SYNC_REMOTE_NAME = "PlayerDataSync"
 local FETCH_REMOTE_NAME = "FetchPlayerData"
@@ -447,6 +449,15 @@ local function onPlayerAdded(player: Player)
 	-- update() 가 클라이언트 동기화까지 처리하므로 별도 초기 전송은 필요 없습니다.
 	applyStarterContent(player)
 	applyLoginStamp(player)
+
+	for _, callback in loadedCallbacks do
+		task.spawn(callback, player)
+	end
+end
+
+-- 데이터 로드와 접속 기본 처리가 끝난 직후 호출됩니다. 이미 로드된 유저에게는 호출되지 않습니다.
+function PlayerDataService.onLoaded(callback: (Player) -> ())
+	table.insert(loadedCallbacks, callback)
 end
 
 local function onPlayerRemoving(player: Player)

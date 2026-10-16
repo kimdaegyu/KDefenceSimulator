@@ -426,7 +426,7 @@ function AreaVisualService.apply(areaId: number)
 	if clonedTowerFolder ~= nil then
 		clonedTowerFolder:Destroy()
 	end
-	-- Area{N} 는 Folder 이므로 자체적으로 PivotTo 할 수 없습니다. 최상위 오브젝트들의
+	-- Area{N} 는 Folder 이므로 자체적으로 PivotTo 할 수 없습니다. 최상위 구슬젝트들의
 	-- 에셋 원점 기준 변환을 MapOrigin 에 합성해, 폴더 전체를 한 덩어리처럼 배치합니다.
 	placeFolderContentsAtOrigin(areaClone, mapOrigin.CFrame)
 
