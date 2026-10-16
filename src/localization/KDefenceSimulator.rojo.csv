@@ -103,7 +103,7 @@ UI.Deck.Building,Building,Deck info building unit type,,건물
 UI.Deck.Buy,Buy,Deck level up button buy label,,Buy
 UI.Deck.Damage,Damage,Deck info damage stat,,Damage
 UI.Deck.DamagePerSecond,Damage Per Second,Deck info dps stat,,초당 데미지
-UI.Deck.ElementInfo,Element Info,Deck element info button. Popup is not connected yet,,속성 정보
+UI.Deck.ElementInfo,Element Info,Deck element info button. Opens the element info popup,,속성 정보
 UI.Deck.Equip,Equip,Deck equip button,,장착
 UI.Deck.EquippedDeck,Equipped Deck,Deck equipped slot header,,장착 덱
 UI.Deck.FilterAll,All,Deck list filter,,전체
@@ -140,6 +140,71 @@ UI.Deck.UnitTitle,Unit,Deck gui unit list title,,유닛
 UI.Deck.UnitType,Unit Type,Deck info unit type title,,UnitType
 UI.Deck.Unowned,Unowned,Deck locked unit label,,미보유
 UI.Deck.Use,Use,Deck etc button use label,,사용
+UI.ElementInfo.AdvantageRule,{rate} along the arrows,Element info rate chip. rate is the basic element advantage bonus such as +20%,,화살표 방향으로 공격 시 {rate}
+UI.ElementInfo.AdvantageTarget,{rate} matchup damage to {element},Element info effects tab. element is the element name and rate is like +20%,,{element}에게 상성 피해 {rate}
+UI.ElementInfo.AdvantageTitle,Matchup Bonus,Element info matchup section title. Keep short,,상성 추가 피해
+UI.ElementInfo.BasicDamage,Basic attack damage,Highlighted part of UI.ElementInfo.ImmunityDamage,,기본 공격 피해
+UI.ElementInfo.Effect.Dark.Detail1,Each stack raises attack power by the grade rate,Element info Dark effect detail,,중첩마다 공격력이 등급별 비율만큼 증가
+UI.ElementInfo.Effect.Dark.Detail2,Up to {darkStack} stacks,Element info Dark effect detail. darkStack is the max stack count,,최대 {darkStack}중첩
+UI.ElementInfo.Effect.Dark.Headline,+1 stack when a damaged enemy falls,Element info Dark effect headline,,피해를 준 적이 쓰러지면 1중첩
+UI.ElementInfo.Effect.Dark.Name,Absorb,Element info Dark effect name,,흡수
+UI.ElementInfo.Effect.Dark.ValueHeader,Attack per stack,Element info Dark grade table header,,중첩당 공격력
+UI.ElementInfo.Effect.Earth.Detail1,Pushed over {knockbackDuration}s and towers are not moved,Element info Earth effect detail,,{knockbackDuration}초 동안 밀려나며 타워는 밀리지 않음
+UI.ElementInfo.Effect.Earth.Detail2,Afterward the target resists stun and knockback for {immunity}s,Element info Earth effect detail,,끝나면 {immunity}초 동안 기절·넉백 면역
+UI.ElementInfo.Effect.Earth.Headline,Knocks back by the grade distance on hit,Element info Earth effect headline,,명중 시 등급별 거리만큼 넉백
+UI.ElementInfo.Effect.Earth.Name,Knockback,Element info Earth effect name,,넉백
+UI.ElementInfo.Effect.Earth.ValueHeader,Distance,Element info Earth grade table header,,넉백 거리
+UI.ElementInfo.Effect.Fire.Detail1,Direct damage × grade rate,Element info Fire effect detail,,직접 피해량 × 등급별 비율
+UI.ElementInfo.Effect.Fire.Detail2,Up to {fireStack} stacks per target,Element info Fire effect detail. fireStack is the max stack count,,대상당 최대 {fireStack}중첩
+UI.ElementInfo.Effect.Fire.Headline,Bonus damage {delay}s after a hit,Element info Fire effect headline,,명중 후 {delay}초 뒤 추가 피해
+UI.ElementInfo.Effect.Fire.Name,Delayed Burn,Element info Fire effect name,,지연 추가 피해
+UI.ElementInfo.Effect.Fire.ValueHeader,Bonus damage,Element info Fire grade table header,,추가 피해 비율
+UI.ElementInfo.Effect.Light.Detail1,Heal = direct damage × grade rate,Element info Light effect detail,,회복량은 직접 피해량 × 등급별 비율
+UI.ElementInfo.Effect.Light.Detail2,The hurt ally closest to an enemy tower,Element info Light effect detail,,다친 아군 중 적 타워에 가장 가까운 1기
+UI.ElementInfo.Effect.Light.Headline,Heals a hurt allied summon on hit,Element info Light effect headline,,명중 시 다친 아군 소환 유닛 회복
+UI.ElementInfo.Effect.Light.Name,Heal,Element info Light effect name,,아군 회복
+UI.ElementInfo.Effect.Light.ValueHeader,Heal rate,Element info Light grade table header,,회복 비율
+UI.ElementInfo.Effect.Lightning.Detail1,Does not apply while the target is stunned or knocked back,Element info Lightning effect detail,,기절·넉백 중인 대상에게는 걸리지 않음
+UI.ElementInfo.Effect.Lightning.Detail2,Afterward the target resists stun and knockback for {immunity}s,Element info Lightning effect detail,,끝나면 {immunity}초 동안 기절·넉백 면역
+UI.ElementInfo.Effect.Lightning.Headline,Stuns for the grade time on hit,Element info Lightning effect headline,,명중 시 등급별 시간 동안 기절
+UI.ElementInfo.Effect.Lightning.Name,Stun,Element info Lightning effect name,,기절
+UI.ElementInfo.Effect.Lightning.ValueHeader,Stun time,Element info Lightning grade table header,,기절 시간
+UI.ElementInfo.Effect.Nature.Detail1,Target attack power drops by the grade rate,Element info Nature effect detail,,대상의 공격력이 등급별 비율만큼 감소
+UI.ElementInfo.Effect.Nature.Detail2,A stronger wither wins and an equal one refreshes the time,Element info Nature effect detail,,더 강한 쇠약이 우선이며 같은 값이면 시간만 갱신
+UI.ElementInfo.Effect.Nature.Headline,Withers for {natureDuration}s on hit,Element info Nature effect headline,,명중 시 {natureDuration}초 동안 쇠약
+UI.ElementInfo.Effect.Nature.Name,Wither,Element info Nature effect name,,쇠약
+UI.ElementInfo.Effect.Nature.ValueHeader,Attack cut,Element info Nature grade table header,,공격력 감소율
+UI.ElementInfo.Effect.None.Detail1,Deals and takes no matchup bonus,Element info None effect detail,,상성 추가 피해를 주지도 받지도 않습니다
+UI.ElementInfo.Effect.None.Detail2,No effect immunity rule either,Element info None effect detail,,부가 효과 면역 규칙도 없습니다
+UI.ElementInfo.Effect.None.Headline,No secondary effect,Element info None effect headline,,부가 효과가 없습니다
+UI.ElementInfo.Effect.None.Name,No Effect,Element info None effect name,,부가 효과 없음
+UI.ElementInfo.Effect.None.ValueHeader,Effect,Element info None grade table header,,효과
+UI.ElementInfo.Effect.Water.Detail1,Move speed and attack speed drop by the grade rate,Element info Water effect detail,,이동 속도와 공격 속도가 등급별 비율만큼 감소
+UI.ElementInfo.Effect.Water.Detail2,A stronger slow wins and an equal one refreshes the time,Element info Water effect detail,,더 강한 둔화가 우선이며 같은 값이면 시간만 갱신
+UI.ElementInfo.Effect.Water.Headline,Slows for {waterDuration}s on hit,Element info Water effect headline,,명중 시 {waterDuration}초 동안 둔화
+UI.ElementInfo.Effect.Water.Name,Slow,Element info Water effect name,,둔화
+UI.ElementInfo.Effect.Water.ValueHeader,Slow rate,Element info Water grade table header,,감소율
+UI.ElementInfo.EffectTitle,{element} · {effect},Element info effects tab title. element and effect are names,,{element} · {effect}
+UI.ElementInfo.Footnote,Matchup bonus damage and effect immunity are separate rules.,Element info matchup tab footnote,,상성 추가 피해와 부가 효과 면역은 별도 규칙입니다.
+UI.ElementInfo.GradeHeader,Grade,Element info grade table header,,등급
+UI.ElementInfo.GradeNote,Effects depend on grade and not on unit level,Element info grade table note,,유닛 레벨이 아닌 등급에 따라 효과가 달라집니다
+UI.ElementInfo.GradeTableTitle,{element} effect by grade,Element info grade table title,,등급별 {element} 효과
+UI.ElementInfo.ImmuneTarget,Effects do not apply to {element} targets,Element info effects tab immunity line,,{element} 대상에게는 부가 효과 적용 불가
+UI.ElementInfo.ImmunityDamage,{damage} still applies.,Element info immunity note. damage is UI.ElementInfo.BasicDamage,,{damage}는 받습니다.
+UI.ElementInfo.ImmunityExcluded,This immunity rule does not apply to {elements}.,Element info immunity note. elements is a list of element names,,{elements}에는 이 상성 면역 규칙이 적용되지 않습니다.
+UI.ElementInfo.ImmunityRule,A defender whose element beats the attacker's ignores that attacker's secondary effects.,Element info immunity rule,,방어자의 속성이 공격자보다 우위이면 공격자의 부가 효과를 받지 않습니다.
+UI.ElementInfo.ImmunityScope,Applies to the {count} basic elements,Element info immunity scope. count is the number of basic elements,,일반 {count}속성에 적용
+UI.ElementInfo.ImmunityTitle,Effect Immunity,Element info immunity section title,,부가 효과 면역
+UI.ElementInfo.LightDarkRule,{rate} both ways,Element info Light and Dark row. rate is the Light and Dark bonus such as +30%,,서로 공격 시 {rate}
+UI.ElementInfo.NoImmuneTarget,No element blocks this effect,Element info effects tab when no element is immune,,부가 효과를 막는 속성 없음
+UI.ElementInfo.NoneRule,No matchup bonus,Element info None element row,,상성 보너스 없음
+UI.ElementInfo.TabEffects,Effects · Grades,Element info tab,,효과 · 등급
+UI.ElementInfo.TabMatchup,Matchups · Immunity,Element info tab,,상성 · 면역
+UI.ElementInfo.Title,Element Info,Element info popup title,,속성 정보
+UI.ElementInfo.ValueNone,-,Element info grade table value when there is no effect,,-
+UI.ElementInfo.ValuePercent,{value}%,Element info grade table percent value,,{value}%
+UI.ElementInfo.ValueSeconds,{value}s,Element info grade table seconds value,,{value}초
+UI.ElementInfo.ValueStuds,{value} studs,Element info grade table distance value,,{value} 스터드
 UI.Gacha.AgainTicket,{count} Normal Summon Tickets,Gacha result pull cost,,일반 소환권 {count}장
 UI.Gacha.AgainTicketOne,1 Normal Summon Ticket,Gacha result pull cost when pulling once more,,일반 소환권 1장
 UI.Gacha.Busy,Summon in progress,Gacha status while a request is in flight,,처리 중

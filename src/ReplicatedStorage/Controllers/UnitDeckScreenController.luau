@@ -23,6 +23,7 @@ local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local GradeData = require(Data:WaitForChild("GradeData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
+local ElementInfoBridge = require(Controllers:WaitForChild("ElementInfoBridge"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
@@ -705,6 +706,19 @@ local function onDeckSlot(slotIndex: number)
 	end
 end
 
+local function onElementInfo()
+	local unitId = selectedUnitId
+	local stats = if unitId ~= nil then UnitData.getUnit(unitId) else nil
+	if unitId == nil or stats == nil then
+		return
+	end
+	ElementInfoBridge.Open({
+		UnitId = unitId,
+		ElementType = stats.ElementType,
+		Grade = stats.Grade,
+	})
+end
+
 local function onFilter(index: number)
 	local filterName = FILTER_ORDER[index]
 	if filterName == nil or filterName == listFilter then
@@ -783,6 +797,7 @@ local function bindControls(ui: UnitDeckGuiRefs)
 	ui.SortButton.Activated:Connect(onSort)
 	ui.LevelUpButton.Activated:Connect(onLevelUp)
 	ui.EquipButton.Activated:Connect(onEquip)
+	ui.ElementInfoButton.Activated:Connect(onElementInfo)
 end
 
 function UnitDeckScreenController.init()
@@ -801,11 +816,18 @@ function UnitDeckScreenController.init()
 			ui.DimGui.Enabled = ui.ScreenGui.Enabled
 			if ui.ScreenGui.Enabled then
 				task.defer(applyLayout)
-			elseif pickUnitId ~= nil then
+				return
+			end
+			ElementInfoBridge.Close()
+			if pickUnitId ~= nil then
 				exitPick()
 				renderLatest()
 			end
 		end)
+		-- 팝업이 떠 있는 동안 휠 입력으로 뒤쪽 컬렉션이 움직이지 않게 합니다. 스크롤 위치는 그대로 둡니다.
+		ElementInfoBridge.OpenChanged = function(isOpen: boolean)
+			ui.Collection.ScrollingEnabled = not isOpen
+		end
 		ui.SafeRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
 		ui.CloseButton.Activated:Connect(function()
 			GuiController.showMainDeck()

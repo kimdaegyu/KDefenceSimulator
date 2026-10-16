@@ -154,6 +154,26 @@ function ElementRules.isSecondaryEffectImmune(targetElement: ElementType, attack
 	return ADVANTAGE[targetElement] == attackerElement
 end
 
+-- 이 속성이 상성 추가 피해를 주는 일반 속성 대상입니다.
+function ElementRules.getAdvantageTarget(attackerElement: ElementType): ElementType?
+	return ADVANTAGE[attackerElement]
+end
+
+-- 서로 상성 추가 피해를 주는 짝(빛·어둠)입니다.
+function ElementRules.getOpposingElement(element: ElementType): ElementType?
+	return OPPOSING_PAIR[element]
+end
+
+-- 이 속성 공격의 부가 효과를 받지 않는 대상 속성입니다.
+function ElementRules.getImmuneTarget(attackerElement: ElementType): ElementType?
+	for targetElement, beaten in ADVANTAGE do
+		if beaten == attackerElement then
+			return (targetElement :: any) :: ElementType
+		end
+	end
+	return nil
+end
+
 function ElementRules.GetElementDamageMultiplier(
 	attackerElement: ElementType,
 	targetElement: ElementType,
