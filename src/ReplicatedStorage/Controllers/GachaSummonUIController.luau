@@ -21,6 +21,7 @@ local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Constants = require(Shared:WaitForChild("Constants"))
 local Gacha = require(Shared:WaitForChild("Gacha"))
 local GachaRevealController = require(Controllers:WaitForChild("GachaRevealController"))
@@ -33,6 +34,7 @@ local GuiController = require(Controllers:WaitForChild("GuiController"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local CombatVFXUtil = require(Util:WaitForChild("CombatVFXUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local DeckScreenState = require(Util:WaitForChild("DeckScreenState"))
 local FragmentIconMask = require(Util:WaitForChild("FragmentIconMask"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
@@ -138,6 +140,7 @@ local isRevealing = false
 local statusOverride: string? = nil
 local pendingResults: { ResultEntry }? = nil
 local pendingPullCount = 1
+local resultRewardsSynced = false
 local revealGeneration = 0
 local uiRefs: GachaRefs? = nil
 local layoutGeneration = 0
@@ -676,6 +679,12 @@ local function setCardShown(card: Frame, shown: boolean)
 	if ownedCount ~= nil and ownedCount:IsA("Frame") then
 		ownedCount.BackgroundTransparency = if shown then 0 else 1
 	end
+	local levelBadge = card:FindFirstChild("LevelUpBadge")
+	if levelBadge ~= nil and levelBadge:IsA("Frame") then
+		local ready = levelBadge:GetAttribute("LevelUpVisible") == true
+		levelBadge.Visible = ready
+		levelBadge.BackgroundTransparency = if shown and ready then 0 else 1
+	end
 end
 
 local function revealCards(cards: { Frame })
@@ -720,6 +729,107 @@ local function resultCards(list: Frame): { Frame }
 		return a.LayoutOrder < b.LayoutOrder
 	end)
 	return cards
+end
+
+local function summonRewardsApplied(data: PlayerDataSchema.PlayerData, results: { ResultEntry }): boolean
+	for unitId, fragments in finalOwnedCounts(results) do
+		local record = data.Units[PlayerDataSchema.unitKey(unitId)]
+		if record == nil or record.RemainingFragments < fragments then
+			return false
+		end
+	end
+	return true
+end
+
+local function resultUpgradeView(data: PlayerDataSchema.PlayerData, unitId: number, finalFragments: number): DeckScreenState.UpgradeView
+	if resultRewardsSynced then
+		return DeckScreenState.getUpgradeView(data, unitId)
+	end
+	local record = data.Units[PlayerDataSchema.unitKey(unitId)]
+	if record ~= nil and record.RemainingFragments >= finalFragments then
+		return DeckScreenState.getUpgradeView(data, unitId)
+	end
+	return DeckScreenState.previewOwnedFragments(data, unitId, finalFragments)
+end
+
+local function ensureLevelUpBadge(card: Frame): Frame
+	local existing = card:FindFirstChild("LevelUpBadge")
+	if existing ~= nil and existing:IsA("Frame") then
+		return existing
+	end
+
+	local badge = Instance.new("Frame")
+	badge.Name = "LevelUpBadge"
+	badge.Active = false
+	badge.BackgroundColor3 = ColorConstants.Hud.Ready
+	badge.BorderSizePixel = 0
+	badge.Visible = false
+	badge.ZIndex = 5
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = badge
+	local label = Instance.new("TextLabel")
+	label.Name = "Label"
+	label.Active = false
+	label.AutoLocalize = false
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Font = Enum.Font.GothamBold
+	label.Text = `↑ {text(LocalizationKeys.UI.Deck.LevelUp)}`
+	label.TextColor3 = MintTextStyle.Ink
+	label.TextStrokeTransparency = 1
+	label.TextScaled = true
+	label.TextWrapped = false
+	label.TextXAlignment = Enum.TextXAlignment.Center
+	label.TextYAlignment = Enum.TextYAlignment.Center
+	label.ZIndex = 6
+	local limit = Instance.new("UITextSizeConstraint")
+	limit.MaxTextSize = 13
+	limit.MinTextSize = 8
+	limit.Parent = label
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft = UDim.new(0, 3)
+	padding.PaddingRight = UDim.new(0, 3)
+	padding.Parent = label
+	label.Parent = badge
+	badge.Parent = card
+	return badge
+end
+
+local function applyLevelUpBadge(card: Frame, data: PlayerDataSchema.PlayerData?, finals: { [number]: number }, badgeH: number)
+	local badge = ensureLevelUpBadge(card)
+	local unitId = card:GetAttribute("ResultUnitId")
+	local ready = false
+	if data ~= nil and typeof(unitId) == "number" then
+		local finalFragments = finals[unitId]
+		if typeof(finalFragments) == "number" then
+			ready = resultUpgradeView(data, unitId, finalFragments).Status == "CanLevelUp"
+		end
+	end
+	local cardShown = card.BackgroundTransparency < 0.5
+	badge:SetAttribute("LevelUpVisible", ready)
+	badge.Visible = ready
+	badge.BackgroundTransparency = if ready and cardShown then 0 else 1
+	badge.AnchorPoint = Vector2.new(0.5, 1)
+	badge.Position = UDim2.new(0.5, 0, 1, -3)
+	badge.Size = UDim2.new(1, -8, 0, badgeH)
+end
+
+local function syncResultLevelBadges(refs: GachaRefs)
+	local data = PlayerDataController.get()
+	local results = pendingResults
+	if data ~= nil and results ~= nil and summonRewardsApplied(data, results) then
+		resultRewardsSynced = true
+	end
+	local finals = if results ~= nil then finalOwnedCounts(results) else {}
+	for _, card in resultCards(refs.ResultList) do
+		local badge = card:FindFirstChild("LevelUpBadge")
+		local badgeH = 16
+		if badge ~= nil and badge:IsA("GuiObject") and badge.Size.Y.Offset >= 12 then
+			badgeH = badge.Size.Y.Offset
+		end
+		applyLevelUpBadge(card, data, finals, badgeH)
+	end
 end
 
 local function ensureOwnedCount(card: Frame): Frame
@@ -777,6 +887,7 @@ local function showResults(refs: GachaRefs, results: { ResultEntry })
 		card.Visible = true
 		card.Active = false
 		card.LayoutOrder = index
+		card:SetAttribute("ResultUnitId", entry.UnitId)
 		card.BackgroundColor3 = CARD_DARK
 		local isUnit = entry.Kind == "Unit"
 		card:SetAttribute("IsFragment", not isUnit)
@@ -825,6 +936,7 @@ local function showResults(refs: GachaRefs, results: { ResultEntry })
 			fragmentLabel.Visible = false
 			fragmentLabel.Text = ""
 		end
+		ensureLevelUpBadge(card)
 		local ownedCount = ensureOwnedCount(card)
 		local countLabel = ownedCount:FindFirstChild("Count")
 		if countLabel ~= nil and countLabel:IsA("TextLabel") then
@@ -867,6 +979,7 @@ end
 local function hideResults(refs: GachaRefs)
 	revealGeneration += 1
 	pendingResults = nil
+	resultRewardsSynced = false
 	isRevealing = false
 	GachaRevealController.cancel()
 	refs.ResultPanel.Visible = false
@@ -1272,6 +1385,7 @@ local function requestSummon(count: number, fromResult: boolean?)
 
 		pendingPullCount = count
 		pendingResults = results
+		resultRewardsSynced = false
 		statusOverride = nil
 		if current ~= nil and GuiController.getCurrent() == "Gacha" then
 			presentResults(current, results)
@@ -1406,6 +1520,11 @@ local function applyResultLayout(refs: GachaRefs, availW: number, availH: number
 	if UserInputService.TouchEnabled then
 		cardH = math.max(1, math.floor(cardH * 0.8))
 	end
+	-- 이름, 조각 수량, 레벨업 배지가 카드 안에서 겹치지 않게 최소 높이를 확보합니다.
+	local minCardH = (if phoneRow then 4 else 8) + 22 + 2 + 12 + 4 + 16 + 3 + 16 + 3
+	if cardH < minCardH then
+		cardH = minCardH
+	end
 	local gridH = rows * cardH + gap * math.max(0, rows - 1)
 	local gridW = columns * cardW + gap * math.max(0, columns - 1)
 	local scroll = gridH + inset * 2 > viewH + 2
@@ -1459,16 +1578,44 @@ local function applyResultLayout(refs: GachaRefs, availW: number, availH: number
 	local chipSize = math.clamp(math.floor(nameH * 1.35), 20, 34)
 	local chipGap = 4
 	local ownedH = chipSize + chipGap
-	local portrait = math.min(cardW - side * 2, math.max(1, cardH - nameH - ownedH - 16))
+	local badgeH = if phoneRow then 16 else 18
+	local badgeGap = 3
+	local badgeBlock = badgeH + badgeGap
+	local portrait = math.min(cardW - side * 2, math.max(1, cardH - nameH - ownedH - badgeBlock - 12))
 	if phoneRow then
 		local room = math.max(1, cardH - 8)
 		local portraitTarget = math.min(cardW - side * 2, math.floor(room * 0.62))
-		local textRoom = math.max(chipSize + 18, room - portraitTarget)
-		nameH = math.max(16, textRoom - chipSize - chipGap)
-		chipSize = math.clamp(math.floor(nameH * 1.35), 18, 28)
+		local textRoom = math.max(chipSize + badgeBlock + 14, room - portraitTarget)
+		nameH = math.max(14, textRoom - chipSize - chipGap - badgeBlock)
+		chipSize = math.clamp(math.floor(nameH * 1.35), 16, 26)
 		ownedH = chipSize + chipGap
-		portrait = math.max(1, room - nameH - ownedH - 4)
+		portrait = math.max(1, room - nameH - ownedH - badgeBlock - 2)
 	end
+	local bottomPad = 3
+	local function restack()
+		local room = cardH - side - 2 - nameH - chipGap - chipSize - badgeGap - badgeH - bottomPad
+		portrait = math.min(math.max(1, cardW - side * 2), math.max(1, room))
+	end
+	restack()
+	local portraitGoal = math.min(if phoneRow then 24 else 36, math.max(1, cardW - side * 2))
+	while portrait < portraitGoal do
+		if badgeH > 14 then
+			badgeH -= 1
+		elseif nameH > 10 then
+			nameH -= 1
+		elseif chipSize > 12 then
+			chipSize -= 1
+		else
+			break
+		end
+		restack()
+	end
+	local resultData = PlayerDataController.get()
+	local resultList = pendingResults
+	if resultData ~= nil and resultList ~= nil and summonRewardsApplied(resultData, resultList) then
+		resultRewardsSynced = true
+	end
+	local finalFragments = if resultList ~= nil then finalOwnedCounts(resultList) else {}
 	for _, card in resultCards(refs.ResultList) do
 		local portraitFrame = card:FindFirstChild("Portrait")
 		if portraitFrame ~= nil and portraitFrame:IsA("GuiObject") then
@@ -1526,6 +1673,7 @@ local function applyResultLayout(refs: GachaRefs, availW: number, availH: number
 			ownedLabel.Visible = false
 			ownedLabel.Text = ""
 		end
+		applyLevelUpBadge(card, resultData, finalFragments, badgeH)
 	end
 	local footer = refs.ResultNote.Parent
 	if footer ~= nil and footer:IsA("GuiObject") then
@@ -1932,6 +2080,9 @@ local function bind(refs: GachaRefs)
 	unbindData = PlayerDataController.onChanged(function()
 		if uiRefs ~= nil then
 			refresh(uiRefs)
+			if uiRefs.ResultPanel.Visible and pendingResults ~= nil then
+				syncResultLevelBadges(uiRefs)
+			end
 		end
 	end)
 

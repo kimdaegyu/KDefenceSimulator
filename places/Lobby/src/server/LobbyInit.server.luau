@@ -39,6 +39,7 @@ AuraAttributeService.init()
 AuraService.initRequestHandling()
 FreeOrbService.init()
 AreaTeleportService.init()
+require(Services:WaitForChild("RewardFlyService")).init()
 
 local currentTime = TimeUtil.getCurrentTimeKst()
 print(`[Lobby]^_^ Server started at {currentTime.iso} (unix: {currentTime.unix})`)

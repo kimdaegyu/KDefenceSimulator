@@ -141,6 +141,26 @@ export type ShopState = {
 	Notices: { ShopNotice },
 }
 
+-- 서버가 확정한 골드·구슬·패스 XP 중 로비 HUD 연출을 아직 하지 않은 건입니다.
+-- 지급 자체는 Items·Pass 에 이미 반영되어 있고, 이 기록은 연출 대기열일 뿐입니다.
+export type RewardFlyGrant = {
+	Id: string,
+	Gold: number,
+	Orb: number,
+	PassXp: number,
+	-- 이 건의 갱신 직전·직후 잔액. 0 미만이면 숫자 증가에 쓸 수 없습니다.
+	GoldBefore: number,
+	GoldAfter: number,
+	OrbBefore: number,
+	OrbAfter: number,
+}
+
+export type RewardFlyState = {
+	Pending: { RewardFlyGrant },
+	-- 대기열에 넣었거나 이미 합산한 지급 건 ID. 연출을 지운 뒤에도 남아 같은 건을 다시 더하지 않습니다.
+	SeenIds: { string },
+}
+
 export type SettingsData = {
 	BGMVolume: number,
 	SFXVolume: number,
@@ -172,6 +192,7 @@ export type PlayerData = {
 	Areas: AreasData,
 	Pass: PassState,
 	Shop: ShopState,
+	RewardFly: RewardFlyState,
 	Settings: SettingsData,
 	Deck: DeckData,
 }
@@ -517,6 +538,10 @@ function PlayerDataSchema.createDefault(): PlayerData
 		Shop = {
 			Notices = {},
 		},
+		RewardFly = {
+			Pending = {},
+			SeenIds = {},
+		},
 		Settings = PlayerDataSchema.defaultSettings(),
 		Deck = {
 			MainTower = 0,
@@ -845,6 +870,52 @@ local function toShopState(value: any): ShopState
 	}
 end
 
+local MAX_REWARD_FLY_PENDING = 8
+local MAX_REWARD_FLY_SEEN = 32
+
+local function toRewardFlyGrant(value: any): RewardFlyGrant?
+	if typeof(value) ~= "table" or not isNonEmptyString(value.Id) then
+		return nil
+	end
+	return {
+		Id = value.Id,
+		Gold = math.max(toInteger(value.Gold, 0), 0),
+		Orb = math.max(toInteger(value.Orb, 0), 0),
+		PassXp = math.max(toInteger(value.PassXp, 0), 0),
+		GoldBefore = toInteger(value.GoldBefore, -1),
+		GoldAfter = toInteger(value.GoldAfter, -1),
+		OrbBefore = toInteger(value.OrbBefore, -1),
+		OrbAfter = toInteger(value.OrbAfter, -1),
+	}
+end
+
+local function toRewardFlyState(value: any): RewardFlyState
+	local source = toTable(value)
+	local pending: { RewardFlyGrant } = {}
+	for _, entry in ipairs(toTable(source.Pending)) do
+		local grant = toRewardFlyGrant(entry)
+		if grant ~= nil and (grant.Gold > 0 or grant.Orb > 0 or grant.PassXp > 0) then
+			table.insert(pending, grant)
+		end
+	end
+	while #pending > MAX_REWARD_FLY_PENDING do
+		table.remove(pending, 1)
+	end
+	local seenIds: { string } = {}
+	for _, id in ipairs(toTable(source.SeenIds)) do
+		if isNonEmptyString(id) then
+			table.insert(seenIds, id)
+		end
+	end
+	while #seenIds > MAX_REWARD_FLY_SEEN do
+		table.remove(seenIds, 1)
+	end
+	return {
+		Pending = pending,
+		SeenIds = seenIds,
+	}
+end
+
 local function toDeckData(value: any, defaults: DeckData): DeckData
 	local source = toTable(value)
 
@@ -934,6 +1005,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 		Areas = toAreasData(normalizeAreasSource(source)),
 		Pass = toPassState(pass),
 		Shop = toShopState(source.Shop),
+		RewardFly = toRewardFlyState(source.RewardFly),
 		Settings = {
 			BGMVolume = math.clamp(toNumber(settings.BGMVolume, defaults.Settings.BGMVolume), 0, 1),
 			SFXVolume = math.clamp(toNumber(settings.SFXVolume, defaults.Settings.SFXVolume), 0, 1),

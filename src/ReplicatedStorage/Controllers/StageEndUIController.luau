@@ -36,7 +36,10 @@ local MATCH_STATE_NAME = "MatchState"
 local STAGE_CLEAR_REWARD_ATTRIBUTE = "StageClearDailyRewardId"
 local STAGE_CLEAR_AREA_REWARD_ATTRIBUTE = "StageClearAreaRewardIds"
 local STAGE_CLEAR_GOLD_ATTRIBUTE = "StageClearRewardGold"
+local STAGE_CLEAR_PASS_XP_ATTRIBUTE = "StageClearPassXP"
+local STAGE_CLEAR_ORB_GAIN_ATTRIBUTE = "StageClearRewardOrb"
 local STAGE_CLEAR_ORB_SHORTAGE_ATTRIBUTE = "StageClearOrbShortage"
+local ITEM_ID_PASS_XP = 10069
 local MATCH_EARNED_STARS_ATTRIBUTE = "MatchEarnedStars"
 local STAR_COUNT = AreaStageStars.StarCount
 local ITEM_ID_STAR_EARNED = 10011
@@ -806,12 +809,16 @@ local function mountRewardCell(
 	table.insert(rewardCells, cell)
 end
 
-local function populateGoldReward(amount: number, layoutOrder: number, caption: string)
-	mountRewardCell(`StageClearReward_Gold_{layoutOrder}`, layoutOrder, caption, function(icon, count, _stroke: UIStroke?)
+local function populateItemReward(name: string, itemId: number, amount: number, layoutOrder: number, caption: string)
+	mountRewardCell(name, layoutOrder, caption, function(icon, count, _stroke: UIStroke?)
 		count.Visible = true
 		count.Text = `x{amount}`
-		applyItemIcon(icon, Constants.ItemId.Gold, "StageClearGold")
+		applyItemIcon(icon, itemId, name)
 	end)
+end
+
+local function populateGoldReward(amount: number, layoutOrder: number, caption: string)
+	populateItemReward(`StageClearReward_Gold_{layoutOrder}`, Constants.ItemId.Gold, amount, layoutOrder, caption)
 end
 
 local function populateClearReward(rewardId: number, layoutOrder: number, caption: string)
@@ -844,6 +851,8 @@ local function applyClearRewardFrame(isVictory: boolean, player: Player)
 	local function rewardCaption(source: string): string
 		local key = if source == "ClearGold"
 			then LocalizationKeys.UI.Result.ClearGold
+			elseif source == "ClearOrb" then LocalizationKeys.UI.Result.ClearOrb
+			elseif source == "PassXp" then LocalizationKeys.UI.Result.PassXp
 			elseif source == "DailyReward" then LocalizationKeys.UI.Result.DailyReward
 			elseif source == "StarReward" then LocalizationKeys.UI.Result.StarReward
 			else LocalizationKeys.UI.Result.Reward
@@ -852,6 +861,28 @@ local function applyClearRewardFrame(isVictory: boolean, player: Player)
 	local goldAmount = player:GetAttribute(STAGE_CLEAR_GOLD_ATTRIBUTE)
 	if typeof(goldAmount) == "number" and goldAmount > 0 then
 		populateGoldReward(math.floor(goldAmount), layoutOrder, rewardCaption("ClearGold"))
+		layoutOrder += 1
+	end
+	local orbGained = player:GetAttribute(STAGE_CLEAR_ORB_GAIN_ATTRIBUTE)
+	if typeof(orbGained) == "number" and orbGained > 0 then
+		populateItemReward(
+			`StageClearReward_Orb_{layoutOrder}`,
+			Constants.ItemId.Orb,
+			math.floor(orbGained),
+			layoutOrder,
+			rewardCaption("ClearOrb")
+		)
+		layoutOrder += 1
+	end
+	local passXp = player:GetAttribute(STAGE_CLEAR_PASS_XP_ATTRIBUTE)
+	if typeof(passXp) == "number" and passXp > 0 then
+		populateItemReward(
+			`StageClearReward_PassXp_{layoutOrder}`,
+			ITEM_ID_PASS_XP,
+			math.floor(passXp),
+			layoutOrder,
+			rewardCaption("PassXp")
+		)
 		layoutOrder += 1
 	end
 
@@ -1191,6 +1222,8 @@ local function bindRewardRefresh(player: Player)
 	end
 
 	player:GetAttributeChangedSignal(STAGE_CLEAR_GOLD_ATTRIBUTE):Connect(refresh)
+	player:GetAttributeChangedSignal(STAGE_CLEAR_PASS_XP_ATTRIBUTE):Connect(refresh)
+	player:GetAttributeChangedSignal(STAGE_CLEAR_ORB_GAIN_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_ORB_SHORTAGE_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_REWARD_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_AREA_REWARD_ATTRIBUTE):Connect(refresh)

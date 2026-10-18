@@ -10,6 +10,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = script.Parent
@@ -26,6 +27,7 @@ local UnitData = require(Data:WaitForChild("UnitData"))
 local ElementInfoBridge = require(Controllers:WaitForChild("ElementInfoBridge"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
+local SettingsController = require(Controllers:WaitForChild("SettingsController"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local UnitDeckGuiBuilder = require(Controllers:WaitForChild("UnitDeckGuiBuilder"))
 local UnitDeckGuiLayout = require(Controllers:WaitForChild("UnitDeckGuiLayout"))
@@ -76,6 +78,7 @@ local REMOTE_FOLDER_NAME = "DeckRemotes"
 
 local COLOR = ColorConstants.Hud
 local MINT_COLOR = COLOR.Cost
+local READY_COLOR = COLOR.Ready
 local PURPLE_COLOR = COLOR.TrayStroke
 local GOLD_COLOR = Color3.fromRGB(255, 214, 74)
 local INK_COLOR = Color3.fromRGB(22, 18, 36)
@@ -94,12 +97,21 @@ local selectedUnitId: number? = nil
 local portraitUnitId: number? = nil
 local listFilter: FilterName = "All"
 local sortMode: SortMode = "None"
+-- LevelUP 직후의 목록 순서. 정렬·필터를 바꾸기 전까지 이 순서를 유지합니다.
+local pinnedOrder: { [number]: number }? = nil
 local pickUnitId: number? = nil
 local actionPending = false
 local actionToken = 0
 local actionSnapshot = ""
 local isInitialized = false
 local lastLayoutReport = ""
+local damageHelpOpen = false
+local portraitExpanded = false
+local portraitTween: Tween? = nil
+local portraitIconTween: Tween? = nil
+local portraitTweenToken = 0
+local PORTRAIT_TWEEN = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local afterLayout: (UnitDeckGuiRefs) -> () = function(_ui: UnitDeckGuiRefs) end
 
 local function textOrEmpty(key: string, player: Player, args: Localization.TextArgs?): string
 	local value = Localization.getTextAsync(key, player, args)
@@ -128,6 +140,14 @@ local function applyLayout()
 		Collection = ui.Collection,
 		PortraitPanel = ui.PortraitPanel,
 	}, result)
+	afterLayout(ui)
+	if damageHelpOpen then
+		task.defer(function()
+			if damageHelpOpen and refs == ui then
+				placeDamageHelp(ui)
+			end
+		end)
+	end
 
 	if RunService:IsStudio() then
 		local report = string.format(
@@ -259,10 +279,10 @@ local function applyGauge(fill: Frame, view: UpgradeView)
 	fill.Size = UDim2.fromScale(if ratio ~= nil then ratio else 0, 1)
 	if view.Status == "MaxLevel" then
 		fill.BackgroundColor3 = GOLD_COLOR
-	elseif view.Status == "CanLevelUp" or view.FragmentsReady then
-		fill.BackgroundColor3 = MINT_COLOR
+	elseif view.FragmentsReady then
+		fill.BackgroundColor3 = READY_COLOR
 	else
-		fill.BackgroundColor3 = PURPLE_COLOR
+		fill.BackgroundColor3 = MINT_COLOR
 	end
 end
 
@@ -276,10 +296,10 @@ local function applyStatusIcon(image: ImageLabel, view: UpgradeView)
 	elseif view.Status == "CanLevelUp" then
 		applyIcon(image, UIIconIds.ArrowDown)
 		image.Rotation = 180
-		image.ImageColor3 = GOLD_COLOR
+		image.ImageColor3 = READY_COLOR
 	elseif view.FragmentsReady then
 		applyIcon(image, UIIconIds.Check)
-		image.ImageColor3 = MINT_COLOR
+		image.ImageColor3 = READY_COLOR
 	else
 		applyIcon(image, nil)
 	end
@@ -342,6 +362,16 @@ local function createUnitCard(host: Frame, template: Frame, unitId: number, leve
 	return unitCard
 end
 
+local function capturePinnedOrder()
+	local order: { [number]: number } = {}
+	for _, entry in collectionEntries do
+		if entry.Card.Button.Visible then
+			order[entry.UnitId] = entry.Card.Button.LayoutOrder
+		end
+	end
+	pinnedOrder = order
+end
+
 local function applyFilterAndSort(ui: UnitDeckGuiRefs, data: PlayerData)
 	local visible: { CollectionEntry } = {}
 	for _, entry in collectionEntries do
@@ -351,10 +381,37 @@ local function applyFilterAndSort(ui: UnitDeckGuiRefs, data: PlayerData)
 			table.insert(visible, entry)
 		end
 	end
+	local heldOrder = pinnedOrder
+	local canLevelUp: { [number]: boolean } = {}
+	if heldOrder == nil and sortMode == "None" then
+		for _, entry in visible do
+			canLevelUp[entry.UnitId] = DeckScreenState.getUpgradeView(data, entry.UnitId).Status == "CanLevelUp"
+		end
+	end
 	table.sort(visible, function(a: CollectionEntry, b: CollectionEntry): boolean
+		if heldOrder ~= nil then
+			local orderA = heldOrder[a.UnitId]
+			local orderB = heldOrder[b.UnitId]
+			if orderA ~= nil and orderB ~= nil then
+				if orderA ~= orderB then
+					return orderA < orderB
+				end
+				return a.UnitId < b.UnitId
+			end
+			if orderA ~= nil or orderB ~= nil then
+				return orderA ~= nil
+			end
+			return a.UnitId < b.UnitId
+		end
 		local levelA = getRecordLevel(data, a.UnitId) or 0
 		local levelB = getRecordLevel(data, b.UnitId) or 0
-		if sortMode == "Grade" then
+		if sortMode == "None" then
+			local upA = canLevelUp[a.UnitId] == true
+			local upB = canLevelUp[b.UnitId] == true
+			if upA ~= upB then
+				return upA
+			end
+		elseif sortMode == "Grade" then
 			local gradeA = gradeSortRank(a.UnitId)
 			local gradeB = gradeSortRank(b.UnitId)
 			if gradeA ~= gradeB then
@@ -424,12 +481,24 @@ local function renderDeckSlots(ui: UnitDeckGuiRefs, template: Frame, data: Playe
 	ui.DeckCount.Text = `{equippedCount}/{DeckDataUtil.SLOT_COUNT}`
 end
 
+local function applyExpandedArt(ui: UnitDeckGuiRefs, unitId: number)
+	local image = ui.PortraitExpandedImage
+	UnitPortraitUtil.clear(image)
+	image.ImageTransparency = 1
+	local applied = UnitPortraitUtil.apply(image, unitId)
+	image.ScaleType = Enum.ScaleType.Stretch
+	image.ImageTransparency = if applied then 0 else 1
+end
+
 local function applyPortrait(ui: UnitDeckGuiRefs, unitId: number)
 	if portraitUnitId == unitId then
 		return
 	end
 	portraitUnitId = unitId
 	local portrait = ui.PortraitImage
+	UnitPortraitUtil.clear(portrait)
+	portrait.ImageTransparency = 1
+	applyExpandedArt(ui, unitId)
 	local applied = UnitPortraitUtil.apply(portrait, unitId)
 	if not applied then
 		applied = UnitIconUtil.apply(portrait, unitId)
@@ -441,10 +510,284 @@ local function applyPortrait(ui: UnitDeckGuiRefs, unitId: number)
 	portrait.ImageTransparency = if applied then 0 else 1
 end
 
+local function syncExpandedChrome(ui: UnitDeckGuiRefs)
+	ui.PortraitExpandedName.Text = ui.NameLabel.Text
+	ui.PortraitExpandedName.TextColor3 = ui.NameLabel.TextColor3
+	ui.PortraitExpandedLevel.Text = ui.LevelLabel.Text
+	ui.PortraitExpandedLevel.TextColor3 = ui.LevelLabel.TextColor3
+	ui.PortraitExpandedGrade.Text = ui.GradeLabel.Text
+	ui.PortraitExpandedGrade.TextColor3 = ui.GradeLabel.TextColor3
+	ui.PortraitExpandedStroke.Color = ui.PortraitStroke.Color
+end
+
+local function formatSpeed(value: number): string?
+	if value ~= value or value == math.huge or value == -math.huge then
+		return nil
+	end
+	if value == math.floor(value) then
+		return tostring(math.floor(value))
+	end
+	return tostring(value)
+end
+
+local function deckText(key: string, player: Player, fallback: string, args: Localization.TextArgs?): string
+	local value = textOrEmpty(key, player, args)
+	if value == "" then
+		if args == nil then
+			return fallback
+		end
+		local filled = fallback
+		for name, arg in args do
+			filled = string.gsub(filled, `{` .. name .. `}`, tostring(arg))
+		end
+		return filled
+	end
+	return value
+end
+
+local function damageStyleCopy(damageType: Enums.DamageType): { NameKey: string, NameFallback: string, HelpKey: string, HelpFallback: string }?
+	local keys = LocalizationKeys.UI.Deck
+	if damageType == Enums.DamageType.Single then
+		return {
+			NameKey = keys.DamageSingle,
+			NameFallback = "Single",
+			HelpKey = keys.DamageSingleHelp,
+			HelpFallback = "Single attack: Damages one target.",
+		}
+	end
+	if damageType == Enums.DamageType.Multi then
+		return {
+			NameKey = keys.DamageArea,
+			NameFallback = "Area",
+			HelpKey = keys.DamageAreaHelp,
+			HelpFallback = "Area attack: Damages multiple targets in the area.",
+		}
+	end
+	if damageType == Enums.DamageType.TargetMulti then
+		return {
+			NameKey = keys.DamageTargetArea,
+			NameFallback = "Target Area",
+			HelpKey = keys.DamageTargetAreaHelp,
+			HelpFallback = "Target area attack: Also damages enemies around the struck target.",
+		}
+	end
+	return nil
+end
+
+local function closeDamageHelp(ui: UnitDeckGuiRefs)
+	damageHelpOpen = false
+	ui.DamageHelpCatcher.Visible = false
+	ui.DamageHelp.Visible = false
+	ui.DamageHelpLabel.Text = ""
+end
+
+local function cancelPortraitTween()
+	portraitTweenToken += 1
+	if portraitTween ~= nil then
+		portraitTween:Cancel()
+		portraitTween = nil
+	end
+	if portraitIconTween ~= nil then
+		portraitIconTween:Cancel()
+		portraitIconTween = nil
+	end
+end
+
+local function placeExpandButton(ui: UnitDeckGuiRefs, parent: Frame)
+	ui.PortraitExpandButton.Parent = parent
+end
+
+local function portraitHeights(ui: UnitDeckGuiRefs): (number, number)
+	local panelHeight = ui.Panel.Size.Y.Offset
+	return UnitDeckGuiLayout.portraitHeight(panelHeight), UnitDeckGuiLayout.expandedPortraitHeight(panelHeight)
+end
+
+local function reducedPortraitMotion(): boolean
+	return SettingsController.getEffective().ReducedVFX
+end
+
+local function resetPortraitExpand(ui: UnitDeckGuiRefs)
+	cancelPortraitTween()
+	portraitExpanded = false
+	ui.PortraitExpandIcon.Rotation = 0
+	placeExpandButton(ui, ui.PortraitPanel)
+	ui.PortraitExpanded.Visible = false
+end
+
+local function finishPortraitTween(ui: UnitDeckGuiRefs, token: number)
+	if token ~= portraitTweenToken then
+		return
+	end
+	portraitTween = nil
+	portraitIconTween = nil
+	if portraitExpanded then
+		return
+	end
+	ui.PortraitExpanded.Visible = false
+	placeExpandButton(ui, ui.PortraitPanel)
+end
+
+local function tweenPortrait(ui: UnitDeckGuiRefs, expanded: boolean)
+	cancelPortraitTween()
+	portraitExpanded = expanded
+	local collapsedHeight, expandedHeight = portraitHeights(ui)
+	local target = if expanded then expandedHeight else collapsedHeight
+	if expanded then
+		closeDamageHelp(ui)
+		ElementInfoBridge.Close()
+		if not ui.PortraitExpanded.Visible then
+			ui.PortraitExpanded.Size = UDim2.fromOffset(UnitDeckGuiLayout.RIGHT_WIDTH, collapsedHeight)
+		end
+		ui.PortraitExpanded.Visible = true
+		placeExpandButton(ui, ui.PortraitExpanded)
+	end
+	local targetRotation = if expanded then 180 else 0
+	if reducedPortraitMotion() then
+		ui.PortraitExpanded.Size = UDim2.fromOffset(UnitDeckGuiLayout.RIGHT_WIDTH, target)
+		ui.PortraitExpandIcon.Rotation = targetRotation
+		if not expanded then
+			ui.PortraitExpanded.Visible = false
+			placeExpandButton(ui, ui.PortraitPanel)
+		end
+		return
+	end
+	local token = portraitTweenToken
+	local sizeTween = TweenService:Create(ui.PortraitExpanded, PORTRAIT_TWEEN, {
+		Size = UDim2.fromOffset(UnitDeckGuiLayout.RIGHT_WIDTH, target),
+	})
+	local iconTween = TweenService:Create(ui.PortraitExpandIcon, PORTRAIT_TWEEN, {
+		Rotation = targetRotation,
+	})
+	portraitTween = sizeTween
+	portraitIconTween = iconTween
+	sizeTween.Completed:Connect(function(state)
+		if state ~= Enum.PlaybackState.Completed then
+			return
+		end
+		finishPortraitTween(ui, token)
+	end)
+	sizeTween:Play()
+	iconTween:Play()
+end
+
+local function syncExpandedPortrait(ui: UnitDeckGuiRefs)
+	if not portraitExpanded and portraitTween == nil then
+		return
+	end
+	if portraitTween ~= nil then
+		tweenPortrait(ui, portraitExpanded)
+		return
+	end
+	local _, expandedHeight = portraitHeights(ui)
+	ui.PortraitExpanded.Size = UDim2.fromOffset(UnitDeckGuiLayout.RIGHT_WIDTH, expandedHeight)
+	ui.PortraitExpanded.Visible = true
+	placeExpandButton(ui, ui.PortraitExpanded)
+end
+
+afterLayout = syncExpandedPortrait
+
+local function placeDamageHelp(ui: UnitDeckGuiRefs, attempt: number?)
+	local anchor = ui.DamageTypeButton
+	local bubble = ui.DamageHelp
+	local screen = ui.ScreenGui
+	if anchor.Parent == nil then
+		return
+	end
+	local screenSize = screen.AbsoluteSize
+	local bubbleWidth = math.min(220, math.max(120, screenSize.X - 16))
+	bubble.Size = UDim2.fromOffset(bubbleWidth, 0)
+	ui.DamageHelpLabel.Size = UDim2.fromOffset(math.max(80, bubbleWidth - 16), 0)
+	local bubbleHeight = math.max(bubble.AbsoluteSize.Y, ui.DamageHelpLabel.TextBounds.Y + 16)
+	if bubbleHeight < 16 and (attempt or 0) < 2 then
+		task.defer(function()
+			if damageHelpOpen and refs == ui then
+				placeDamageHelp(ui, (attempt or 0) + 1)
+			end
+		end)
+		return
+	end
+	local origin = screen.AbsolutePosition
+	local anchorTop = anchor.AbsolutePosition.Y - origin.Y
+	local anchorBottom = anchorTop + anchor.AbsoluteSize.Y
+	local x = anchor.AbsolutePosition.X - origin.X
+	x = math.clamp(x, 8, math.max(8, screenSize.X - bubbleWidth - 8))
+	local above = anchorTop - bubbleHeight - 6
+	local y = if above >= 8 then above else anchorBottom + 6
+	if y + bubbleHeight > screenSize.Y - 8 then
+		y = math.max(8, screenSize.Y - bubbleHeight - 8)
+	end
+	bubble.Position = UDim2.fromOffset(x, y)
+end
+
+local function openDamageHelp(ui: UnitDeckGuiRefs, player: Player, damageType: Enums.DamageType)
+	local copy = damageStyleCopy(damageType)
+	if copy == nil then
+		closeDamageHelp(ui)
+		return
+	end
+	damageHelpOpen = true
+	ui.DamageHelpLabel.Text = deckText(copy.HelpKey, player, copy.HelpFallback)
+	ui.DamageHelpCatcher.Visible = true
+	ui.DamageHelp.Visible = true
+	task.defer(function()
+		if damageHelpOpen and refs == ui then
+			placeDamageHelp(ui)
+		end
+	end)
+end
+
+local function renderCombatInfo(ui: UnitDeckGuiRefs, stats: UnitData.UnitStats?, player: Player)
+	local speedText = if stats ~= nil then formatSpeed(stats.Speed) else nil
+	if speedText == nil then
+		ui.MoveSpeedLabel.Text = ""
+	else
+		ui.MoveSpeedLabel.Text = deckText(LocalizationKeys.UI.Deck.MoveSpeed, player, `Move Speed {speedText}`, {
+			speed = speedText,
+		})
+	end
+	local summonCount = if stats ~= nil then stats.SummonUnitCount else nil
+	local showSummon = typeof(summonCount) == "number"
+		and summonCount == summonCount
+		and summonCount > 1
+		and summonCount == math.floor(summonCount)
+	if showSummon and summonCount ~= nil then
+		ui.SummonCell.Visible = true
+		ui.SummonLabel.Text = deckText(LocalizationKeys.UI.Deck.SummonCount, player, `Summon ×{math.floor(summonCount)}`, {
+			count = math.floor(summonCount),
+		})
+	else
+		ui.SummonCell.Visible = false
+		ui.SummonLabel.Text = ""
+	end
+end
+
+local function renderDamageType(ui: UnitDeckGuiRefs, stats: UnitData.UnitStats?, player: Player)
+	if stats == nil then
+		ui.DamageTypeButton.Visible = false
+		ui.DamageTypeLabel.Text = ""
+		closeDamageHelp(ui)
+		return
+	end
+	local copy = damageStyleCopy(stats.DamageType)
+	if copy == nil then
+		ui.DamageTypeButton.Visible = false
+		ui.DamageTypeLabel.Text = ""
+		closeDamageHelp(ui)
+		return
+	end
+	ui.DamageTypeButton.Visible = true
+	ui.DamageTypeLabel.Text = deckText(copy.NameKey, player, copy.NameFallback)
+	if damageHelpOpen then
+		openDamageHelp(ui, player, stats.DamageType)
+	end
+end
+
 local function clearDetail(ui: UnitDeckGuiRefs)
 	portraitUnitId = nil
 	UnitPortraitUtil.clear(ui.PortraitImage)
 	ui.PortraitImage.ImageTransparency = 1
+	UnitPortraitUtil.clear(ui.PortraitExpandedImage)
+	ui.PortraitExpandedImage.ImageTransparency = 1
 	ui.PortraitStroke.Color = COLOR.CardIdleStroke
 	ui.NameLabel.Text = ""
 	ui.LevelLabel.Text = ""
@@ -456,6 +799,13 @@ local function clearDetail(ui: UnitDeckGuiRefs)
 	for _, cell in ui.StatCells do
 		cell.Value.Text = ""
 	end
+	ui.MoveSpeedLabel.Text = ""
+	ui.SummonCell.Visible = false
+	ui.SummonLabel.Text = ""
+	ui.DamageTypeButton.Visible = false
+	ui.DamageTypeLabel.Text = ""
+	closeDamageHelp(ui)
+	syncExpandedChrome(ui)
 end
 
 local function attackTypeText(attackType: Enums.AttackType, player: Player): string
@@ -476,7 +826,14 @@ local function rangeText(stats: UnitData.UnitStats, player: Player): string
 	return tostring(stats.Range)
 end
 
-local function renderStats(ui: UnitDeckGuiRefs, stats: UnitData.UnitStats, unitId: number, level: number?, player: Player)
+local function renderStats(
+	ui: UnitDeckGuiRefs,
+	stats: UnitData.UnitStats,
+	unitId: number,
+	level: number?,
+	player: Player,
+	showNext: boolean
+)
 	local fireRate = stats.AttackSpeed
 	local damage = stats.Damage
 	local hp = stats.Hp
@@ -488,7 +845,7 @@ local function renderStats(ui: UnitDeckGuiRefs, stats: UnitData.UnitStats, unitI
 			damage = current.Damage
 			hp = current.Hp
 		end
-		if not DeckScreenState.isMaxLevel(unitId, level) then
+		if showNext and not DeckScreenState.isMaxLevel(unitId, level) then
 			local nextStats = StatUtil.getUnitStats(unitId, level + 1)
 			if nextStats ~= nil then
 				nextDamage = nextStats.Damage
@@ -549,7 +906,8 @@ local function renderButtons(ui: UnitDeckGuiRefs, data: PlayerData, unitId: numb
 		levelEnabled = view.CanSpendGold
 	end
 	levelEnabled = levelEnabled and not actionPending
-	setButtonState(ui.LevelUpButton, levelEnabled, MINT_COLOR, INK_COLOR)
+	local levelColor = if owned and levelEnabled then READY_COLOR else MINT_COLOR
+	setButtonState(ui.LevelUpButton, levelEnabled, levelColor, INK_COLOR)
 	if levelEnabled then
 		MintTextStyle.apply(ui.LevelUpLabel)
 		MintTextStyle.apply(ui.LevelUpPrice)
@@ -593,6 +951,7 @@ local function renderDetail(ui: UnitDeckGuiRefs, data: PlayerData, player: Playe
 	end
 
 	local level = getRecordLevel(data, unitId)
+	local statLevel = if level ~= nil then level else UnitData.getStartLevel(unitId)
 	local name = UnitData.getLocalizedName(unitId, player)
 	ui.NameLabel.Text = if name ~= nil then name else ""
 	ui.LevelLabel.Text = if level ~= nil then `Lv.{level}` else textOrEmpty(LocalizationKeys.UI.Deck.Unowned, player)
@@ -611,8 +970,11 @@ local function renderDetail(ui: UnitDeckGuiRefs, data: PlayerData, player: Playe
 	ui.FragmentCount.Text = fragmentText(view, player, false)
 	applyGauge(ui.FragmentGaugeFill, view)
 
-	renderStats(ui, stats, unitId, level, player)
+	renderStats(ui, stats, unitId, statLevel, player, level ~= nil)
+	renderCombatInfo(ui, stats, player)
+	renderDamageType(ui, stats, player)
 	renderButtons(ui, data, unitId, player)
+	syncExpandedChrome(ui)
 end
 
 local function render(data: PlayerData)
@@ -701,6 +1063,9 @@ local function onLevelUp()
 		return
 	end
 	exitPick()
+	if view.Status ~= "Unowned" then
+		capturePinnedOrder()
+	end
 	sendAction(data, "PurchaseOrLevelUpUnit", unitId)
 end
 
@@ -749,6 +1114,10 @@ local function onDeckSlot(slotIndex: number)
 end
 
 local function onElementInfo()
+	local ui = refs
+	if ui ~= nil then
+		closeDamageHelp(ui)
+	end
 	local unitId = selectedUnitId
 	local stats = if unitId ~= nil then UnitData.getUnit(unitId) else nil
 	if unitId == nil or stats == nil then
@@ -767,12 +1136,14 @@ local function onFilter(index: number)
 		return
 	end
 	listFilter = filterName
+	pinnedOrder = nil
 	renderLatest()
 end
 
 local function onSort()
 	local current = table.find(SORT_ORDER, sortMode) or 1
 	sortMode = SORT_ORDER[current % #SORT_ORDER + 1]
+	pinnedOrder = nil
 	renderLatest()
 end
 
@@ -840,6 +1211,25 @@ local function bindControls(ui: UnitDeckGuiRefs)
 	ui.LevelUpButton.Activated:Connect(onLevelUp)
 	ui.EquipButton.Activated:Connect(onEquip)
 	ui.ElementInfoButton.Activated:Connect(onElementInfo)
+	ui.DamageTypeButton.Activated:Connect(function()
+		local player = Players.LocalPlayer
+		local unitId = selectedUnitId
+		local stats = if unitId ~= nil then UnitData.getUnit(unitId) else nil
+		if player == nil or stats == nil then
+			return
+		end
+		if damageHelpOpen then
+			closeDamageHelp(ui)
+			return
+		end
+		openDamageHelp(ui, player, stats.DamageType)
+	end)
+	ui.DamageHelpCatcher.Activated:Connect(function()
+		closeDamageHelp(ui)
+	end)
+	ui.PortraitExpandButton.Activated:Connect(function()
+		tweenPortrait(ui, not portraitExpanded)
+	end)
 end
 
 function UnitDeckScreenController.init()
@@ -861,6 +1251,8 @@ function UnitDeckScreenController.init()
 				return
 			end
 			ElementInfoBridge.Close()
+			closeDamageHelp(ui)
+			resetPortraitExpand(ui)
 			if pickUnitId ~= nil then
 				exitPick()
 				renderLatest()
@@ -871,6 +1263,9 @@ function UnitDeckScreenController.init()
 			ui.Collection.ScrollingEnabled = not isOpen
 		end
 		ui.SafeRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
+		ui.ScreenGui.Destroying:Connect(function()
+			cancelPortraitTween()
+		end)
 		ui.CloseButton.Activated:Connect(function()
 			GuiController.showMainDeck()
 		end)

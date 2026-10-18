@@ -50,6 +50,9 @@ local detailFrame: Frame? = nil
 local blocker: GuiButton? = nil
 local arrow: ImageLabel? = nil
 local orbAmount: TextLabel? = nil
+local orbIcon: ImageLabel? = nil
+local orbOverride: number? = nil
+local orbBaseline: number? = nil
 local freeValue: TextLabel? = nil
 local paidValue: TextLabel? = nil
 local chargeValue: TextLabel? = nil
@@ -330,7 +333,12 @@ local function refreshOrb()
 	local pending = Orb.getPendingAmount(data, now)
 	local free = Orb.getFree(data) + pending
 	local paid = Orb.getPaid(data)
-	amountLabel.Text = formatHud(free + paid)
+	local liveTotal = free + paid
+	if orbOverride ~= nil and orbBaseline ~= nil and liveTotal ~= orbBaseline then
+		orbOverride = nil
+		orbBaseline = nil
+	end
+	amountLabel.Text = formatHud(if orbOverride ~= nil then orbOverride else liveTotal)
 	if not detailOpen then
 		return
 	end
@@ -539,7 +547,8 @@ local function bindHud(screen: ScreenGui)
 		chargeValue.AutoLocalize = false
 	end
 
-	local orbIcon = toggle:FindFirstChild("Icon")
+	local orbIconSource = toggle:FindFirstChild("Icon")
+	orbIcon = if orbIconSource ~= nil and orbIconSource:IsA("ImageLabel") then orbIconSource else nil
 	if orbIcon ~= nil then
 		applyIcon(orbIcon, ITEM_ID_ORB, "Orb")
 	end
@@ -647,6 +656,26 @@ local function bindHud(screen: ScreenGui)
 			refreshOrb()
 		end
 	end)
+end
+
+function LobbyHudController.getOrbIcon(): GuiObject?
+	return orbIcon
+end
+
+function LobbyHudController.getDisplayedOrb(): number?
+	local data = PlayerDataController.get()
+	if data == nil then
+		return nil
+	end
+	local pending = Orb.getPendingAmount(data, Orb.getNowUnix())
+	return Orb.getFree(data) + pending + Orb.getPaid(data)
+end
+
+-- 연출이 보여주는 임시 구슬 합계입니다. 서버 표시값과 baseline 이 달라지면 서버 값을 씁니다.
+function LobbyHudController.setOrbPresentation(amount: number?, baseline: number?)
+	orbOverride = if amount ~= nil then math.floor(amount) else nil
+	orbBaseline = if baseline ~= nil then math.floor(baseline) else nil
+	refreshOrb()
 end
 
 function LobbyHudController.init()

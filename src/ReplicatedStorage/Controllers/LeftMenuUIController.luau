@@ -35,7 +35,7 @@ local LEFT_MENU_FRAME_NAME = "LeftMenuFrame"
 local ITEM_ID_GOLD = 1
 local ITEM_ID_DECK = 10008
 local ITEM_ID_SUMMON = 10039
-local ITEM_ID_PASS = 10040
+local ITEM_ID_PASS = 10069
 local ITEM_ID_CHEVRON = 10053
 
 -- 버튼 높이 44 의 50%. 우상단에서 4px 만 밖으로 나가 버튼 사이 5px 간격 안에 둡니다.
@@ -81,6 +81,8 @@ local LeftMenuUIController = {}
 local uiRefs: LeftMenuUIRefs? = nil
 local isInitialized = false
 local disconnectChanged: (() -> ())? = nil
+local goldOverride: number? = nil
+local goldBaseline: number? = nil
 
 local function resolveIcon(parent: Instance, contextName: string): ImageLabel?
 	local icon = parent:FindFirstChild("Icon", true)
@@ -349,7 +351,12 @@ local function applyStaticSection(refs: LeftMenuUIRefs)
 end
 
 local function applyCurrencySection(refs: LeftMenuUIRefs, data: PlayerData)
-	refs.GoldInfo.AmountLabel.Text = CurrencyUtil.format(data.Items.Gold)
+	if goldOverride ~= nil and goldBaseline ~= nil and data.Items.Gold ~= goldBaseline then
+		goldOverride = nil
+		goldBaseline = nil
+	end
+	local amount = if goldOverride ~= nil then goldOverride else data.Items.Gold
+	refs.GoldInfo.AmountLabel.Text = CurrencyUtil.format(amount)
 end
 
 local function applyNotices(refs: LeftMenuUIRefs, data: PlayerData)
@@ -397,6 +404,41 @@ local function bindInteractions(refs: LeftMenuUIRefs)
 	refs.PassButton.Button.Activated:Connect(function()
 		GuiController.showSeasonPass()
 	end)
+end
+
+function LeftMenuUIController.getGoldIcon(): GuiObject?
+	local refs = uiRefs
+	if refs == nil then
+		return nil
+	end
+	return refs.GoldInfo.Icon
+end
+
+function LeftMenuUIController.getPassButton(): GuiObject?
+	local refs = uiRefs
+	if refs == nil then
+		return nil
+	end
+	return refs.PassButton.Button
+end
+
+function LeftMenuUIController.getPassIcon(): GuiObject?
+	local refs = uiRefs
+	if refs == nil then
+		return nil
+	end
+	return refs.PassButton.Icon
+end
+
+-- 연출이 보여주는 임시 골드입니다. baseline 과 서버 잔액이 달라지면 즉시 서버 값을 씁니다.
+function LeftMenuUIController.setGoldPresentation(amount: number?, baseline: number?)
+	goldOverride = if amount ~= nil then math.floor(amount) else nil
+	goldBaseline = if baseline ~= nil then math.floor(baseline) else nil
+	local refs = uiRefs
+	local data = PlayerDataController.get()
+	if refs ~= nil and data ~= nil then
+		applyCurrencySection(refs, data)
+	end
 end
 
 function LeftMenuUIController.init()

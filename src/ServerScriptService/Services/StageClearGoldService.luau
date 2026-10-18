@@ -18,6 +18,7 @@ local Util = Shared:WaitForChild("Util")
 local Constants = require(Shared:WaitForChild("Constants"))
 local Orb = require(Shared:WaitForChild("Orb"))
 local PassProgress = require(Shared:WaitForChild("PassProgress"))
+local RewardFlyLedger = require(Shared:WaitForChild("RewardFlyLedger"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
@@ -27,17 +28,20 @@ local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 
 local STAGE_CLEAR_GOLD_ATTRIBUTE = "StageClearRewardGold"
 local STAGE_CLEAR_PASS_XP_ATTRIBUTE = "StageClearPassXP"
+local STAGE_CLEAR_ORB_GAIN_ATTRIBUTE = "StageClearRewardOrb"
 local STAGE_CLEAR_ORB_SHORTAGE_ATTRIBUTE = "StageClearOrbShortage"
 
 local StageClearGoldService = {}
 
 StageClearGoldService.AttributeName = STAGE_CLEAR_GOLD_ATTRIBUTE
 StageClearGoldService.PassXpAttributeName = STAGE_CLEAR_PASS_XP_ATTRIBUTE
+StageClearGoldService.OrbGainAttributeName = STAGE_CLEAR_ORB_GAIN_ATTRIBUTE
 StageClearGoldService.OrbShortageAttributeName = STAGE_CLEAR_ORB_SHORTAGE_ATTRIBUTE
 
 function StageClearGoldService.grantAfterStageClear(player: Player, areaId: number, stage: number, matchId: string): number
 	player:SetAttribute(STAGE_CLEAR_GOLD_ATTRIBUTE, 0)
 	player:SetAttribute(STAGE_CLEAR_PASS_XP_ATTRIBUTE, 0)
+	player:SetAttribute(STAGE_CLEAR_ORB_GAIN_ATTRIBUTE, 0)
 	player:SetAttribute(STAGE_CLEAR_ORB_SHORTAGE_ATTRIBUTE, 0)
 
 	if matchId == "" then
@@ -60,6 +64,7 @@ function StageClearGoldService.grantAfterStageClear(player: Player, areaId: numb
 	local alreadyProcessed = false
 	local orbSpent = false
 	local goldGranted = 0
+	local orbGranted = 0
 	local passXpGranted = 0
 	local passId: number? = nil
 
@@ -76,10 +81,17 @@ function StageClearGoldService.grantAfterStageClear(player: Player, areaId: numb
 			return
 		end
 
-		if rewardGold > 0 and RewardGrantUtil.AddItem(data, Constants.ItemId.Gold, rewardGold) then
-			goldGranted = rewardGold
+		-- 차감 뒤의 잔액을 기준으로 잡아, 충전으로 늘어난 구슬을 클리어 획득으로 세지 않습니다.
+		local goldBefore, orbBefore = RewardFlyLedger.capture(data)
+		if rewardGold > 0 then
+			RewardGrantUtil.AddItem(data, Constants.ItemId.Gold, rewardGold)
 		end
 		passId, passXpGranted = PassProgress.addStageClearXp(data, now)
+		-- 구슬 차감과 획득이 같은 갱신에 있으므로, 획득량은 잔액 차이 중 증가분입니다.
+		local goldAfter, orbAfter = RewardFlyLedger.capture(data)
+		goldGranted = math.max(0, goldAfter - goldBefore)
+		orbGranted = math.max(0, orbAfter - orbBefore)
+		RewardFlyLedger.commit(data, `stage:{matchId}`, passXpGranted, goldBefore, orbBefore)
 	end)
 
 	if updated == nil then
@@ -106,6 +118,7 @@ function StageClearGoldService.grantAfterStageClear(player: Player, areaId: numb
 	)
 	player:SetAttribute(STAGE_CLEAR_GOLD_ATTRIBUTE, goldGranted)
 	player:SetAttribute(STAGE_CLEAR_PASS_XP_ATTRIBUTE, passXpGranted)
+	player:SetAttribute(STAGE_CLEAR_ORB_GAIN_ATTRIBUTE, orbGranted)
 	return goldGranted
 end
 

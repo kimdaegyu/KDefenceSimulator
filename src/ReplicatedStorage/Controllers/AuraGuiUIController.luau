@@ -401,6 +401,24 @@ local function getPaddingPixels(padding: UDim, absoluteSize: number): number
 	return padding.Offset + (absoluteSize * padding.Scale)
 end
 
+-- 오오라 창의 UIScale 이 1보다 작으면 AbsoluteContentSize 는 줄어든 화면 픽셀이다.
+-- ScrollingFrame.CanvasSize 는 배율 적용 전 크기라, 나누지 않으면 스마트폰에서 목록 중간에서 스크롤이 멈춘다.
+local function ancestorUiScale(gui: Instance): number
+	local current: Instance? = gui
+	while current ~= nil do
+		local scale = current:FindFirstChildOfClass("UIScale")
+		if scale ~= nil and scale.Scale > 0 then
+			return scale.Scale
+		end
+		current = current.Parent
+	end
+	return 1
+end
+
+local function toCanvasOffset(gui: Instance, screenPixels: number): number
+	return math.ceil(screenPixels / ancestorUiScale(gui))
+end
+
 local function lockVerticalSizeToPixels(guiObject: GuiObject)
 	local absoluteY = guiObject.AbsoluteSize.Y
 	if absoluteY <= 0 or guiObject.Size.Y.Scale == 0 then
@@ -451,9 +469,9 @@ local function expandCanvasToShowLastRow(scrollingFrame: ScrollingFrame, lastRow
 		paddingBottom = getPaddingPixels(uiPadding.PaddingBottom, windowHeight)
 	end
 
-	local requiredCanvasHeight = lastRowBottom + paddingBottom
-	if requiredCanvasHeight > scrollingFrame.AbsoluteCanvasSize.Y then
-		scrollingFrame.CanvasSize = UDim2.new(0, 0, 0, requiredCanvasHeight)
+	local requiredCanvasHeight = toCanvasOffset(scrollingFrame, lastRowBottom + paddingBottom + 8)
+	if requiredCanvasHeight > scrollingFrame.CanvasSize.Y.Offset then
+		scrollingFrame.CanvasSize = UDim2.fromOffset(0, requiredCanvasHeight)
 	end
 end
 
@@ -487,7 +505,7 @@ local function finalizePowerListCanvas(
 		paddingTop = getPaddingPixels(uiPadding.PaddingTop, windowHeight)
 		paddingBottom = getPaddingPixels(uiPadding.PaddingBottom, windowHeight)
 	end
-	local requiredCanvasHeight = contentHeight + paddingTop + paddingBottom
+	local requiredCanvasHeight = toCanvasOffset(scrollingFrame, contentHeight + paddingTop + paddingBottom + 8)
 	if requiredCanvasHeight > 0 then
 		scrollingFrame.CanvasSize = UDim2.fromOffset(0, requiredCanvasHeight)
 	end
@@ -1458,6 +1476,21 @@ local function layoutAura(refs: AuraGuiUIRefs)
 		safeOrigin.X + safeW * 0.5 - origin.X,
 		safeOrigin.Y + safeH * 0.5 - origin.Y
 	)
+
+	task.defer(function()
+		if uiRefs ~= refs then
+			return
+		end
+		local lastId = 0
+		for auraPowerId in refs.ListRowsById do
+			if auraPowerId > lastId then
+				lastId = auraPowerId
+			end
+		end
+		if lastId > 0 then
+			finalizePowerListCanvas(refs.ScrollingFrame, refs.ListRowsById, lastId)
+		end
+	end)
 
 	local title = refs.TitleLabel
 	local ghost = refs.Ghost

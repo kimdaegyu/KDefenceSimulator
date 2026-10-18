@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AreaReward = require(Shared:WaitForChild("AreaReward"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local RewardFlyLedger = require(Shared:WaitForChild("RewardFlyLedger"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -29,8 +30,16 @@ function AreaRewardService.grantAfterStageClear(
 	local grantedRewardIds: { number } = {}
 
 	local updated = PlayerDataService.update(player, function(data)
+		local goldBefore, orbBefore = RewardFlyLedger.capture(data)
 		AreaStageStars.grantEarnedStars(data, areaKey, stage, earnedStars)
 		grantedRewardIds = AreaReward.grantEligibleRewards(data, areaId)
+		if #grantedRewardIds > 0 then
+			local parts: { string } = {}
+			for _, rewardId in grantedRewardIds do
+				table.insert(parts, tostring(rewardId))
+			end
+			RewardFlyLedger.commit(data, `area:{areaId}:{table.concat(parts, "-")}`, 0, goldBefore, orbBefore)
+		end
 	end)
 
 	if updated == nil then

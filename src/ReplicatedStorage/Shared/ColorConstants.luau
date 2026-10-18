@@ -28,6 +28,8 @@ export type HudColors = {
 	CardSelected: Color3,
 	CardIdleStroke: Color3,
 	Cost: Color3,
+	-- 조각 충족·레벨업 가능. 민트(Cost)와 구분되는 연두색입니다.
+	Ready: Color3,
 	CostLocked: Color3,
 	EnergyFill: Color3,
 	EnergyEmpty: Color3,
@@ -164,6 +166,7 @@ ColorConstants.Hud = {
 	CardSelected = rgb(98, 234, 212),
 	CardIdleStroke = rgb(118, 91, 159),
 	Cost = rgb(98, 234, 212),
+	Ready = rgb(186, 236, 74),
 	CostLocked = rgb(86, 86, 110),
 	EnergyFill = rgb(98, 234, 212),
 	EnergyEmpty = rgb(22, 18, 34),

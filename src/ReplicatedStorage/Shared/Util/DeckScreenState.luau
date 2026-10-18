@@ -178,6 +178,23 @@ function DeckScreenState.getUpgradeView(data: PlayerData, unitId: number): Upgra
 	}
 end
 
+-- 소환 결과가 클라이언트 스냅샷보다 먼저 도착했을 때, 최종 조각 수로 같은 판정을 봅니다.
+-- 원본 데이터는 바꾸지 않습니다. 레벨과 골드는 현재 스냅샷을 그대로 씁니다.
+function DeckScreenState.previewOwnedFragments(data: PlayerData, unitId: number, remainingFragments: number): UpgradeView
+	local key = PlayerDataSchema.unitKey(unitId)
+	local record = data.Units[key]
+	local fragments = math.max(math.floor(remainingFragments), 0)
+	local units = table.clone(data.Units)
+	units[key] = {
+		Level = if record ~= nil then record.Level else UnitData.getStartLevel(unitId),
+		TotalFragments = if record ~= nil then record.TotalFragments else fragments,
+		RemainingFragments = fragments,
+	}
+	local preview = table.clone(data)
+	preview.Units = units
+	return DeckScreenState.getUpgradeView(preview, unitId)
+end
+
 -- 지금 보유 재화로 한 단계 업그레이드할 수 있는 보유 유닛 종류 수입니다.
 -- 미보유·최대 레벨은 빠지고, 같은 유닛은 한 번만 셉니다. 장착 여부는 보지 않습니다.
 function DeckScreenState.countUpgradeableUnits(data: PlayerData): number

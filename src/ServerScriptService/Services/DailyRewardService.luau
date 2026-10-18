@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
+local RewardFlyLedger = require(Shared:WaitForChild("RewardFlyLedger"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
@@ -30,12 +31,14 @@ local function grantToPlayer(player: Player)
 			return
 		end
 
+		local goldBefore, orbBefore = RewardFlyLedger.capture(data)
 		if not RewardGrantUtil.apply(data, rewardId) then
 			return
 		end
 
 		DailyReward.markClaimed(data, rewardId)
 		grantedRewardId = rewardId
+		RewardFlyLedger.commit(data, `daily:{rewardId}:{data.Account.LastDailyReset}`, 0, goldBefore, orbBefore)
 	end)
 
 	if updated == nil then

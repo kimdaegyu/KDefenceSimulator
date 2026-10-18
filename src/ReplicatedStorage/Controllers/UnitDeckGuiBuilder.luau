@@ -60,6 +60,14 @@ export type UnitDeckGuiRefs = {
 	NameLabel: TextLabel,
 	LevelLabel: TextLabel,
 	GradeLabel: TextLabel,
+	PortraitExpandButton: TextButton,
+	PortraitExpandIcon: ImageLabel,
+	PortraitExpanded: Frame,
+	PortraitExpandedImage: ImageLabel,
+	PortraitExpandedStroke: UIStroke,
+	PortraitExpandedName: TextLabel,
+	PortraitExpandedLevel: TextLabel,
+	PortraitExpandedGrade: TextLabel,
 	ElementIcon: ImageLabel,
 	ElementName: TextLabel,
 	ElementInfoButton: TextButton,
@@ -67,6 +75,15 @@ export type UnitDeckGuiRefs = {
 	FragmentGaugeFill: Frame,
 	FragmentCount: TextLabel,
 	StatCells: { StatCellRefs },
+	MoveSpeedIcon: ImageLabel,
+	MoveSpeedLabel: TextLabel,
+	SummonCell: Frame,
+	SummonLabel: TextLabel,
+	DamageTypeButton: TextButton,
+	DamageTypeLabel: TextLabel,
+	DamageHelpCatcher: TextButton,
+	DamageHelp: Frame,
+	DamageHelpLabel: TextLabel,
 	LevelUpButton: TextButton,
 	LevelUpLabel: TextLabel,
 	LevelUpPrice: TextLabel,
@@ -84,6 +101,10 @@ local DISPLAY_ORDER = 21
 local ITEM_ID_GOLD = 1
 local ITEM_ID_CLOSE = 10050
 local ITEM_ID_INFO = 10056
+local ITEM_ID_MOVE_SPEED = 10002
+local ITEM_ID_EXPAND = 10054
+local EXPAND_BUTTON = 28
+local EXPAND_ICON = 16
 local ITEM_ID_FRAGMENT = 10041
 local STAT_ITEM_IDS = { 10023, 10024, 10025, 10026, 10027, 10028 }
 
@@ -238,6 +259,11 @@ local function buildHeader(panel: Frame): (TextLabel, ImageLabel, TextLabel, Tex
 		UDim2.fromOffset(closeSize, closeSize),
 		PANEL_INNER_COLOR
 	)
+	-- 창 모서리(10)보다 더 둥글게 해서 우상단 테두리를 버튼이 덮지 않게 합니다.
+	local closeCorner = close:FindFirstChildOfClass("UICorner")
+	if closeCorner ~= nil then
+		closeCorner.CornerRadius = UDim.new(0, 16)
+	end
 	icon(close, "Icon", UDim2.fromOffset(7, 7), closeSize - 14, ITEM_ID_CLOSE)
 
 	local chipWidth = 120
@@ -385,7 +411,29 @@ local function buildDeckBlock(left: Frame): (TextLabel, TextLabel, { DeckSlotRef
 	return deckLabel, deckCount, slots
 end
 
-local function buildPortraitPanel(right: Frame): (Frame, ImageLabel, UIStroke, TextLabel, TextLabel, TextLabel)
+local function buildExpandButton(parent: Instance): (TextButton, ImageLabel)
+	local expandButton = button(
+		parent,
+		"ExpandButton",
+		UDim2.new(1, -(EXPAND_BUTTON + 6), 1, -(EXPAND_BUTTON + 6)),
+		UDim2.fromOffset(EXPAND_BUTTON, EXPAND_BUTTON),
+		TEXT_STROKE_COLOR
+	)
+	expandButton.BackgroundTransparency = 0.35
+	expandButton.ZIndex = 6
+	local border = outline(expandButton, Color3.fromRGB(245, 247, 251), 1)
+	border.Transparency = 0.4
+	local expandCorner = expandButton:FindFirstChildOfClass("UICorner")
+	if expandCorner ~= nil then
+		expandCorner.CornerRadius = UDim.new(0, 8)
+	end
+	local expandIcon = icon(expandButton, "Icon", UDim2.fromOffset(6, 6), EXPAND_ICON, ITEM_ID_EXPAND)
+	expandIcon.ZIndex = 7
+	expandIcon.Active = false
+	return expandButton, expandIcon
+end
+
+local function buildPortraitPanel(right: Frame): (Frame, ImageLabel, UIStroke, TextLabel, TextLabel, TextLabel, TextButton, ImageLabel)
 	local panel = frame(
 		right,
 		"PortraitPanel",
@@ -464,94 +512,365 @@ local function buildPortraitPanel(right: Frame): (Frame, ImageLabel, UIStroke, T
 		Enum.TextXAlignment.Left
 	)
 	grade.ZIndex = 3
-	return panel, image, stroke, name, level, grade
+	local expandButton, expandIcon = buildExpandButton(panel)
+	return panel, image, stroke, name, level, grade, expandButton, expandIcon
 end
 
-local function buildElementRow(right: Frame): (ImageLabel, TextLabel, TextButton)
-	local row = frame(
-		right,
-		"ElementRow",
-		UDim2.fromOffset(0, 0),
-		UDim2.fromOffset(Layout.RIGHT_WIDTH, Layout.ELEMENT_HEIGHT),
+local function buildExpandedPortrait(body: Frame): (Frame, ImageLabel, UIStroke, TextLabel, TextLabel, TextLabel)
+	local overlay = frame(
+		body,
+		"PortraitExpanded",
+		UDim2.fromOffset(Layout.LEFT_WIDTH + Layout.COLUMN_GAP, 0),
+		UDim2.fromOffset(Layout.RIGHT_WIDTH, Layout.portraitHeight(Layout.MIN_HEIGHT)),
 		PANEL_INNER_COLOR
 	)
+	overlay.Visible = false
+	overlay.Active = true
+	overlay.ClipsDescendants = true
+	overlay.ZIndex = 5
+	corner(overlay, 8)
+	local stroke = outline(overlay, COLOR.CardIdleStroke, 2)
+
+	local clip = Instance.new("CanvasGroup")
+	clip.Name = "PortraitClip"
+	clip.BackgroundTransparency = 1
+	clip.BorderSizePixel = 0
+	clip.Size = UDim2.fromScale(1, 1)
+	clip.ZIndex = 1
+	clip.Parent = overlay
+	corner(clip, 8)
+
+	local image = Instance.new("ImageLabel")
+	image.Name = "Portrait"
+	image.BackgroundTransparency = 1
+	image.BorderSizePixel = 0
+	image.AnchorPoint = Vector2.new(0.5, 0.5)
+	image.Position = UDim2.fromScale(0.5, 0.5)
+	image.Size = UDim2.fromScale(1, 1)
+	image.ScaleType = Enum.ScaleType.Stretch
+	image.ZIndex = 1
+	image.Active = false
+	image.Parent = clip
+	local function updateCover()
+		local boundsW = overlay.Size.X.Offset
+		local boundsH = overlay.Size.Y.Offset
+		if boundsW < 1 or boundsH < 1 then
+			return
+		end
+		local rect = image.ImageRectSize
+		local aspect = if rect.X > 0 and rect.Y > 0 then rect.X / rect.Y else 1
+		local width = boundsW
+		local height = width / aspect
+		if height < boundsH then
+			height = boundsH
+			width = height * aspect
+		end
+		image.Size = UDim2.fromOffset(math.ceil(width), math.ceil(height))
+	end
+	overlay:GetPropertyChangedSignal("Size"):Connect(updateCover)
+	image:GetPropertyChangedSignal("ImageRectSize"):Connect(updateCover)
+	updateCover()
+
+	local shade = Instance.new("Frame")
+	shade.Name = "PortraitShade"
+	shade.BackgroundColor3 = TEXT_STROKE_COLOR
+	shade.BackgroundTransparency = 0
+	shade.BorderSizePixel = 0
+	shade.Size = UDim2.fromScale(1, 1)
+	shade.ZIndex = 2
+	shade.Active = false
+	shade.Parent = clip
+	local shadeGradient = Instance.new("UIGradient")
+	shadeGradient.Rotation = 90
+	shadeGradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.45),
+		NumberSequenceKeypoint.new(0.3, 1),
+		NumberSequenceKeypoint.new(0.6, 1),
+		NumberSequenceKeypoint.new(1, 0.2),
+	})
+	shadeGradient.Parent = shade
+
+	local name = label(
+		clip,
+		"Name",
+		UDim2.fromOffset(8, 4),
+		UDim2.fromOffset(150, 22),
+		Layout.TEXT_BODY,
+		Enum.TextXAlignment.Left
+	)
+	name.ZIndex = 3
+	local level = label(
+		clip,
+		"Level",
+		UDim2.fromOffset(Layout.RIGHT_WIDTH - 78, 4),
+		UDim2.fromOffset(70, 22),
+		Layout.TEXT_BODY,
+		Enum.TextXAlignment.Right
+	)
+	level.ZIndex = 3
+	local grade = label(
+		clip,
+		"Grade",
+		UDim2.new(0, 8, 1, -24),
+		UDim2.fromOffset(160, 20),
+		Layout.TEXT_SMALL,
+		Enum.TextXAlignment.Left
+	)
+	grade.ZIndex = 3
+	return overlay, image, stroke, name, level, grade
+end
+
+local function buildDetailMetaRow(right: Frame): (ImageLabel, TextLabel, TextButton, ImageLabel, Frame, TextLabel)
+	local rowHeight = Layout.ELEMENT_HEIGHT
+	local row = frame(right, "DetailMeta", UDim2.fromOffset(0, 0), UDim2.fromOffset(Layout.RIGHT_WIDTH, rowHeight))
 	row.LayoutOrder = 2
-	corner(row, 6)
-	local elementIcon = icon(row, "ElementIcon", UDim2.fromOffset(4, 2), 20, nil)
+	local iconSize = 16
+	local infoSize = 20
+	local fragmentIcon = icon(row, "FragmentIcon", UDim2.fromOffset(0, 3), iconSize, ITEM_ID_FRAGMENT)
+	local fill = gauge(row, UDim2.fromOffset(18, 8), UDim2.fromOffset(58, 6))
+	local count = label(
+		row,
+		"Count",
+		UDim2.fromOffset(78, 0),
+		UDim2.fromOffset(48, rowHeight),
+		Layout.TEXT_SMALL,
+		Enum.TextXAlignment.Left
+	)
+	local elementIcon = icon(row, "ElementIcon", UDim2.fromOffset(132, 3), iconSize, nil)
 	local elementName = label(
 		row,
 		"ElementName",
-		UDim2.fromOffset(28, 0),
-		UDim2.fromOffset(Layout.RIGHT_WIDTH - 60, Layout.ELEMENT_HEIGHT),
+		UDim2.fromOffset(150, 0),
+		UDim2.fromOffset(64, rowHeight),
 		Layout.TEXT_SMALL,
 		Enum.TextXAlignment.Left
 	)
 	local infoButton = button(
 		row,
 		"InfoButton",
-		UDim2.fromOffset(Layout.RIGHT_WIDTH - Layout.ELEMENT_HEIGHT, 0),
-		UDim2.fromOffset(Layout.ELEMENT_HEIGHT, Layout.ELEMENT_HEIGHT),
+		UDim2.fromOffset(Layout.RIGHT_WIDTH - infoSize, 1),
+		UDim2.fromOffset(infoSize, infoSize),
 		COLOR.TrayStroke
 	)
-	icon(infoButton, "Icon", UDim2.fromOffset(4, 4), Layout.ELEMENT_HEIGHT - 8, ITEM_ID_INFO)
-	return elementIcon, elementName, infoButton
+	local infoCorner = infoButton:FindFirstChildOfClass("UICorner")
+	if infoCorner ~= nil then
+		infoCorner.CornerRadius = UDim.new(1, 0)
+	end
+	icon(infoButton, "Icon", UDim2.fromOffset(3, 3), 14, ITEM_ID_INFO)
+	return elementIcon, elementName, infoButton, fragmentIcon, fill, count
 end
 
-local function buildFragmentRow(right: Frame): (ImageLabel, Frame, TextLabel)
-	local row = frame(
-		right,
-		"FragmentRow",
-		UDim2.fromOffset(0, 0),
-		UDim2.fromOffset(Layout.RIGHT_WIDTH, Layout.FRAGMENT_HEIGHT)
+local STAT_ICON_SIZE = Layout.STAT_ROW_HEIGHT - 6
+local DAMAGE_BADGE_HEIGHT = 11
+local DAMAGE_BADGE_TEXT = 8
+local DAMAGE_BADGE_ICON = 10
+
+local function buildStatCell(
+	parent: Frame,
+	name: string,
+	position: UDim2,
+	width: number,
+	height: number,
+	itemId: number?
+): (Frame, ImageLabel, TextLabel)
+	local cell = frame(parent, name, position, UDim2.fromOffset(width, height), PANEL_INNER_COLOR)
+	corner(cell, 4)
+	local statIcon = icon(
+		cell,
+		"Icon",
+		UDim2.fromOffset(3, math.floor((height - STAT_ICON_SIZE) / 2)),
+		STAT_ICON_SIZE,
+		itemId
 	)
-	row.LayoutOrder = 3
-	local fragmentIcon = icon(row, "FragmentIcon", UDim2.fromOffset(2, 1), 18, ITEM_ID_FRAGMENT)
-	local fill = gauge(row, UDim2.fromOffset(24, 7), UDim2.fromOffset(Layout.RIGHT_WIDTH - 24 - 74, 6))
-	local count = label(
-		row,
-		"Count",
-		UDim2.fromOffset(Layout.RIGHT_WIDTH - 70, 0),
-		UDim2.fromOffset(70, Layout.FRAGMENT_HEIGHT),
+	local textLeft = Layout.STAT_ROW_HEIGHT
+	local textAlign = Enum.TextXAlignment.Left
+	if itemId == nil then
+		statIcon.Visible = false
+		textLeft = 4
+		textAlign = Enum.TextXAlignment.Center
+	end
+	local value = label(
+		cell,
+		"Value",
+		UDim2.fromOffset(textLeft, 0),
+		UDim2.fromOffset(width - textLeft - 4, height),
 		Layout.TEXT_SMALL,
-		Enum.TextXAlignment.Right
+		textAlign
 	)
-	return fragmentIcon, fill, count
+	value.RichText = true
+	return cell, statIcon, value
 end
 
-local function buildStats(right: Frame): { StatCellRefs }
+local function buildDamageBadge(cell: Frame): (TextButton, TextLabel)
+	local hit = button(
+		cell,
+		"DamageType",
+		UDim2.new(0.5, 0, 1, -2),
+		UDim2.fromOffset(0, DAMAGE_BADGE_HEIGHT),
+		PANEL_INNER_COLOR
+	)
+	hit.BackgroundTransparency = 1
+	hit.AnchorPoint = Vector2.new(0.5, 0)
+	hit.Position = UDim2.new(0.5, 0, 0, 16)
+	hit.AutomaticSize = Enum.AutomaticSize.X
+	hit.Text = ""
+	hit.AutoButtonColor = false
+	local list = Instance.new("UIListLayout")
+	list.FillDirection = Enum.FillDirection.Horizontal
+	list.VerticalAlignment = Enum.VerticalAlignment.Center
+	list.Padding = UDim.new(0, 2)
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Parent = hit
+	local pill = frame(hit, "Badge", UDim2.fromOffset(0, 0), UDim2.fromOffset(0, DAMAGE_BADGE_HEIGHT), Color3.fromRGB(24, 18, 36))
+	pill.AutomaticSize = Enum.AutomaticSize.X
+	pill.LayoutOrder = 1
+	pill.Active = false
+	corner(pill, 6)
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft = UDim.new(0, 4)
+	padding.PaddingRight = UDim.new(0, 4)
+	padding.Parent = pill
+	local caption = label(
+		pill,
+		"Value",
+		UDim2.fromOffset(0, 0),
+		UDim2.fromOffset(0, DAMAGE_BADGE_HEIGHT),
+		DAMAGE_BADGE_TEXT,
+		Enum.TextXAlignment.Center
+	)
+	caption.AutomaticSize = Enum.AutomaticSize.X
+	caption.TextTruncate = Enum.TextTruncate.None
+	caption.Active = false
+	local infoIcon = icon(hit, "Info", UDim2.fromOffset(0, 0), DAMAGE_BADGE_ICON, ITEM_ID_INFO)
+	infoIcon.LayoutOrder = 2
+	infoIcon.Active = false
+	return hit, caption
+end
+
+local function buildStats(right: Frame): ( { StatCellRefs }, ImageLabel, TextLabel, Frame, TextLabel, TextButton, TextLabel)
 	local grid = frame(
 		right,
 		"Stats",
 		UDim2.fromOffset(0, 0),
 		UDim2.fromOffset(Layout.RIGHT_WIDTH, Layout.STATS_HEIGHT)
 	)
-	grid.LayoutOrder = 4
-	local cellWidth = (Layout.RIGHT_WIDTH - Layout.STACK_GAP) / 2
-	local layout = Instance.new("UIGridLayout")
-	layout.CellSize = UDim2.fromOffset(cellWidth, Layout.STAT_ROW_HEIGHT)
-	layout.CellPadding = UDim2.fromOffset(Layout.STACK_GAP, Layout.STAT_GAP)
-	layout.FillDirectionMaxCells = 2
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = grid
+	grid.LayoutOrder = 3
+	local rows = Instance.new("UIListLayout")
+	rows.FillDirection = Enum.FillDirection.Vertical
+	rows.Padding = UDim.new(0, Layout.STAT_GAP)
+	rows.SortOrder = Enum.SortOrder.LayoutOrder
+	rows.Parent = grid
 
+	local cellWidth = (Layout.RIGHT_WIDTH - Layout.STACK_GAP) / 2
+	local rowHeights = {
+		Layout.STAT_DAMAGE_ROW_HEIGHT,
+		Layout.STAT_ROW_HEIGHT,
+		Layout.STAT_ROW_HEIGHT,
+		Layout.STAT_ROW_HEIGHT,
+	}
+	local itemIds: { number? } = {
+		STAT_ITEM_IDS[1],
+		STAT_ITEM_IDS[2],
+		STAT_ITEM_IDS[3],
+		STAT_ITEM_IDS[4],
+		STAT_ITEM_IDS[5],
+		STAT_ITEM_IDS[6],
+		ITEM_ID_MOVE_SPEED,
+		nil,
+	}
 	local cells: { StatCellRefs } = {}
-	for index, itemId in STAT_ITEM_IDS do
-		local cell = frame(grid, `Stat_{index}`, UDim2.fromOffset(0, 0), UDim2.fromOffset(0, 0), PANEL_INNER_COLOR)
-		cell.LayoutOrder = index
-		corner(cell, 4)
-		local statIcon = icon(cell, "Icon", UDim2.fromOffset(3, 3), Layout.STAT_ROW_HEIGHT - 6, itemId)
-		local value = label(
-			cell,
-			"Value",
-			UDim2.fromOffset(Layout.STAT_ROW_HEIGHT, 0),
-			UDim2.fromOffset(cellWidth - Layout.STAT_ROW_HEIGHT - 4, Layout.STAT_ROW_HEIGHT),
-			Layout.TEXT_SMALL,
-			Enum.TextXAlignment.Left
-		)
-		value.RichText = true
-		table.insert(cells, { Icon = statIcon, Value = value })
+	local moveIcon: ImageLabel
+	local moveLabel: TextLabel
+	local summonCell: Frame
+	local summonLabel: TextLabel
+	local damageButton: TextButton
+	local damageLabel: TextLabel
+	for rowIndex, height in rowHeights do
+		local row = frame(grid, `Row_{rowIndex}`, UDim2.fromOffset(0, 0), UDim2.fromOffset(Layout.RIGHT_WIDTH, height))
+		row.LayoutOrder = rowIndex
+		for column = 1, 2 do
+			local index = (rowIndex - 1) * 2 + column
+			local x = if column == 1 then 0 else cellWidth + Layout.STACK_GAP
+			local cell, statIcon, value = buildStatCell(
+				row,
+				`Stat_{index}`,
+				UDim2.fromOffset(x, 0),
+				cellWidth,
+				height,
+				itemIds[index]
+			)
+			if index == 1 or index == 2 then
+				statIcon.Position = UDim2.fromOffset(3, 2)
+				value.Position = UDim2.fromOffset(Layout.STAT_ROW_HEIGHT, 2)
+				value.Size = UDim2.fromOffset(cellWidth - Layout.STAT_ROW_HEIGHT - 4, 14)
+			end
+			if index == 1 then
+				cell.ClipsDescendants = true
+				damageButton, damageLabel = buildDamageBadge(cell)
+				damageButton.Visible = false
+				table.insert(cells, { Icon = statIcon, Value = value })
+			elseif index == 2 then
+				table.insert(cells, { Icon = statIcon, Value = value })
+			elseif index == 7 then
+				moveIcon = statIcon
+				moveLabel = value
+			elseif index == 8 then
+				summonCell = cell
+				summonLabel = value
+				cell.Visible = false
+			else
+				table.insert(cells, { Icon = statIcon, Value = value })
+			end
+		end
 	end
-	return cells
+	if moveIcon == nil or moveLabel == nil or summonCell == nil or summonLabel == nil or damageButton == nil or damageLabel == nil then
+		error("Unit deck stat row is incomplete")
+	end
+	return cells, moveIcon, moveLabel, summonCell, summonLabel, damageButton, damageLabel
+end
+
+local function buildDamageHelp(screenGui: ScreenGui): (TextButton, Frame, TextLabel)
+	local catcher = Instance.new("TextButton")
+	catcher.Name = "DamageHelpCatcher"
+	catcher.BackgroundTransparency = 1
+	catcher.BorderSizePixel = 0
+	catcher.Text = ""
+	catcher.AutoButtonColor = false
+	catcher.Size = UDim2.fromScale(1, 1)
+	catcher.ZIndex = 20
+	catcher.Visible = false
+	catcher.Active = true
+	catcher.Selectable = false
+	catcher.Parent = screenGui
+
+	local bubble = frame(screenGui, "DamageHelp", UDim2.fromOffset(8, 8), UDim2.fromOffset(220, 0), PANEL_INNER_COLOR)
+	bubble.AutomaticSize = Enum.AutomaticSize.Y
+	bubble.ZIndex = 21
+	bubble.Visible = false
+	bubble.Active = true
+	corner(bubble, 8)
+	outline(bubble, COLOR.TrayStroke, 1)
+	local padding = Instance.new("UIPadding")
+	padding.PaddingTop = UDim.new(0, 8)
+	padding.PaddingBottom = UDim.new(0, 8)
+	padding.PaddingLeft = UDim.new(0, 8)
+	padding.PaddingRight = UDim.new(0, 8)
+	padding.Parent = bubble
+	local helpLabel = label(
+		bubble,
+		"Text",
+		UDim2.fromOffset(0, 0),
+		UDim2.fromOffset(204, 0),
+		Layout.TEXT_SMALL,
+		Enum.TextXAlignment.Left
+	)
+	helpLabel.AutomaticSize = Enum.AutomaticSize.Y
+	helpLabel.TextTruncate = Enum.TextTruncate.None
+	helpLabel.TextWrapped = true
+	helpLabel.TextYAlignment = Enum.TextYAlignment.Top
+	helpLabel.ZIndex = 22
+	helpLabel.Active = false
+	return catcher, bubble, helpLabel
 end
 
 local function buildButtons(right: Frame): (TextButton, TextLabel, TextLabel, TextButton)
@@ -561,7 +880,7 @@ local function buildButtons(right: Frame): (TextButton, TextLabel, TextLabel, Te
 		UDim2.fromOffset(0, 0),
 		UDim2.fromOffset(Layout.RIGHT_WIDTH, Layout.BUTTON_HEIGHT)
 	)
-	row.LayoutOrder = 5
+	row.LayoutOrder = 4
 	local levelUpWidth = 140
 	local levelUp = button(
 		row,
@@ -719,11 +1038,16 @@ function UnitDeckGuiBuilder.build(playerGui: PlayerGui): UnitDeckGuiRefs
 	local collection = buildCollection(left)
 	local deckLabel, deckCount, deckSlots = buildDeckBlock(left)
 
-	local portraitPanel, portraitImage, portraitStroke, nameLabel, levelLabel, gradeLabel = buildPortraitPanel(right)
-	local elementIcon, elementName, elementInfoButton = buildElementRow(right)
-	local fragmentIcon, fragmentFill, fragmentCount = buildFragmentRow(right)
-	local statCells = buildStats(right)
+	local portraitPanel, portraitImage, portraitStroke, nameLabel, levelLabel, gradeLabel, expandButton, expandIcon =
+		buildPortraitPanel(right)
+	local expandedPanel, expandedImage, expandedStroke, expandedName, expandedLevel, expandedGrade =
+		buildExpandedPortrait(body)
+	local elementIcon, elementName, elementInfoButton, fragmentIcon, fragmentFill, fragmentCount =
+		buildDetailMetaRow(right)
+	local statCells, moveSpeedIcon, moveSpeedLabel, summonCell, summonLabel, damageTypeButton, damageTypeLabel =
+		buildStats(right)
 	local levelUp, levelUpLabel, levelUpPrice, equip = buildButtons(right)
+	local damageHelpCatcher, damageHelp, damageHelpLabel = buildDamageHelp(gui)
 
 	dimGui.Parent = playerGui
 	gui.Parent = playerGui
@@ -753,6 +1077,14 @@ function UnitDeckGuiBuilder.build(playerGui: PlayerGui): UnitDeckGuiRefs
 		NameLabel = nameLabel,
 		LevelLabel = levelLabel,
 		GradeLabel = gradeLabel,
+		PortraitExpandButton = expandButton,
+		PortraitExpandIcon = expandIcon,
+		PortraitExpanded = expandedPanel,
+		PortraitExpandedImage = expandedImage,
+		PortraitExpandedStroke = expandedStroke,
+		PortraitExpandedName = expandedName,
+		PortraitExpandedLevel = expandedLevel,
+		PortraitExpandedGrade = expandedGrade,
 		ElementIcon = elementIcon,
 		ElementName = elementName,
 		ElementInfoButton = elementInfoButton,
@@ -760,6 +1092,15 @@ function UnitDeckGuiBuilder.build(playerGui: PlayerGui): UnitDeckGuiRefs
 		FragmentGaugeFill = fragmentFill,
 		FragmentCount = fragmentCount,
 		StatCells = statCells,
+		MoveSpeedIcon = moveSpeedIcon,
+		MoveSpeedLabel = moveSpeedLabel,
+		SummonCell = summonCell,
+		SummonLabel = summonLabel,
+		DamageTypeButton = damageTypeButton,
+		DamageTypeLabel = damageTypeLabel,
+		DamageHelpCatcher = damageHelpCatcher,
+		DamageHelp = damageHelp,
+		DamageHelpLabel = damageHelpLabel,
 		LevelUpButton = levelUp,
 		LevelUpLabel = levelUpLabel,
 		LevelUpPrice = levelUpPrice,

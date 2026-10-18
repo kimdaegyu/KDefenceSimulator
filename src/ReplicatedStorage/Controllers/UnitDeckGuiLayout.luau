@@ -54,14 +54,19 @@ UnitDeckGuiLayout.FOOTER_HEIGHT = 16
 UnitDeckGuiLayout.CARD_HEIGHT = 88
 UnitDeckGuiLayout.GRID_GAP = 4
 UnitDeckGuiLayout.GRID_PAD = 2
+-- UIScale 이 1보다 크면 스크롤 끝이 마지막 칸 하단을 살짝 자릅니다.
+UnitDeckGuiLayout.CANVAS_TAIL = 8
 UnitDeckGuiLayout.SCROLL_BAR = 6
 
-UnitDeckGuiLayout.ELEMENT_HEIGHT = 24
-UnitDeckGuiLayout.FRAGMENT_HEIGHT = 20
-UnitDeckGuiLayout.STAT_ROWS = 3
+UnitDeckGuiLayout.ELEMENT_HEIGHT = 22
+UnitDeckGuiLayout.STAT_ROWS = 4
 UnitDeckGuiLayout.STAT_ROW_HEIGHT = 22
+-- 1행은 공격력 숫자 바로 아래의 작은 피해 방식 배지만큼만 더 높다.
+UnitDeckGuiLayout.STAT_DAMAGE_ROW_HEIGHT = 29
 UnitDeckGuiLayout.STAT_GAP = 3
-UnitDeckGuiLayout.STATS_HEIGHT = 72
+UnitDeckGuiLayout.STATS_HEIGHT = UnitDeckGuiLayout.STAT_DAMAGE_ROW_HEIGHT
+	+ UnitDeckGuiLayout.STAT_ROW_HEIGHT * (UnitDeckGuiLayout.STAT_ROWS - 1)
+	+ UnitDeckGuiLayout.STAT_GAP * (UnitDeckGuiLayout.STAT_ROWS - 1)
 UnitDeckGuiLayout.BUTTON_HEIGHT = 36
 
 UnitDeckGuiLayout.TEXT_TITLE = 18
@@ -107,10 +112,13 @@ end
 function UnitDeckGuiLayout.portraitHeight(panelHeight: number): number
 	return UnitDeckGuiLayout.bodyHeight(panelHeight)
 		- UnitDeckGuiLayout.ELEMENT_HEIGHT
-		- UnitDeckGuiLayout.FRAGMENT_HEIGHT
 		- UnitDeckGuiLayout.STATS_HEIGHT
 		- UnitDeckGuiLayout.BUTTON_HEIGHT
-		- UnitDeckGuiLayout.STACK_GAP * 4
+		- UnitDeckGuiLayout.STACK_GAP * 3
+end
+
+function UnitDeckGuiLayout.expandedPortraitHeight(panelHeight: number): number
+	return UnitDeckGuiLayout.bodyHeight(panelHeight) - UnitDeckGuiLayout.BUTTON_HEIGHT
 end
 
 function UnitDeckGuiLayout.collectionCanvasHeight(cardCount: number): number
@@ -121,6 +129,7 @@ function UnitDeckGuiLayout.collectionCanvasHeight(cardCount: number): number
 	return rows * UnitDeckGuiLayout.CARD_HEIGHT
 		+ (rows - 1) * UnitDeckGuiLayout.GRID_GAP
 		+ UnitDeckGuiLayout.GRID_PAD * 2
+		+ UnitDeckGuiLayout.CANVAS_TAIL
 end
 
 function UnitDeckGuiLayout.apply(targets: LayoutTargets, result: LayoutResult)

@@ -98,11 +98,18 @@ UI.Aura.Title,Aura,Aura gui title,,오오라
 UI.Aura.UnlockAt,Power {power},Locked aura required shared power,,파워 {power}
 UI.Deck.All,All,Deck info attack target all,,전체
 UI.Deck.AttackSpeed,Attack Speed,Deck info attack speed stat,,Attack Speed
+UI.Deck.AttackStyle,Attack Style,Deck info how damage is applied,,공격 방식
 UI.Deck.AttackTarget,Attack Target,Deck info attack target stat,,공격 대상
 UI.Deck.Building,Building,Deck info building unit type,,건물
 UI.Deck.Buy,Buy,Deck level up button buy label,,Buy
 UI.Deck.Damage,Damage,Deck info damage stat,,Damage
+UI.Deck.DamageArea,Area,Deck damage application area,,범위
+UI.Deck.DamageAreaHelp,Area attack: Damages multiple targets in the area.,Deck damage type Multi help,,범위 공격: 범위 내 여러 대상에게 피해를 줍니다.
 UI.Deck.DamagePerSecond,Damage Per Second,Deck info dps stat,,초당 데미지
+UI.Deck.DamageSingle,Single,Deck damage application single,,단일
+UI.Deck.DamageSingleHelp,Single attack: Damages one target.,Deck damage type Single help,,단일 공격: 한 대상에게 피해를 줍니다.
+UI.Deck.DamageTargetArea,Target Area,Deck damage application around the struck target,,대상 범위
+UI.Deck.DamageTargetAreaHelp,Target area attack: Also damages enemies around the struck target.,Deck damage type TargetMulti help,,대상 중심 범위 공격: 공격한 대상을 중심으로 주변 적에게도 피해를 줍니다.
 UI.Deck.ElementInfo,Element Info,Deck element info button. Opens the element info popup,,속성 정보
 UI.Deck.Equip,Equip,Deck equip button,,장착
 UI.Deck.EquippedDeck,Equipped Deck,Deck equipped slot header,,장착 덱
@@ -120,6 +127,7 @@ UI.Deck.MaxLevel,MaxLevel,Deck level up button max level label,,MaxLevel
 UI.Deck.MaxReached,Max level,Unit deck card and detail when the unit cannot level further,,최대 레벨
 UI.Deck.MaxShort,MAX,Unit deck card footer when the unit is at max level. Keep very short,,MAX
 UI.Deck.Melee,Melee,Deck info melee range type,,근접
+UI.Deck.MoveSpeed,Move Speed {speed},Deck info movement speed. speed is UnitDataSheet.Speed,,이동속도 {speed}
 UI.Deck.PickCancel,Cancel,Unit deck equip button while choosing a slot to replace,,취소
 UI.Deck.PickSlot,Choose a slot to replace,Unit deck header while the deck is full and a slot must be chosen,,교체할 슬롯을 선택하세요
 UI.Deck.PortraitFailed,Image unavailable,Deck portrait load failure,,이미지를 표시할 수 없습니다
@@ -132,6 +140,7 @@ UI.Deck.SortId,Unit order,Deck list sort. Existing order is unit id,,번호순
 UI.Deck.SortLabel,Sort: {sort},Unit deck sort button. sort is the current option name,,정렬: {sort}
 UI.Deck.SortLevel,Level,Unit deck sort option. Ties fall back to unit id,,레벨
 UI.Deck.SortNone,None,Unit deck sort option. Unit id order,,없음
+UI.Deck.SummonCount,Summon ×{count},Units spawned per summon when SummonUnitCount is greater than 1,,소환 수 ×{count}
 UI.Deck.Title,Units · Deck,Deck window title,,유닛 · 덱
 UI.Deck.Tower,Tower,Deck info attack target tower,,Tower
 UI.Deck.Unequip,Unequip,Deck unequip button,,장착 해제
@@ -332,6 +341,7 @@ UI.Pass.UnitFragmentName,{unit} Fragment,Fragment card name for a specific unit,
 UI.Placement.Cancel,Press Esc to cancel,Placement hint,,Esc 키로 취소
 UI.Result.AreaReward,Area Reward,Stage result area reward caption,,지역 보상
 UI.Result.ClearGold,Clear Gold,Stage result clear gold caption,,클리어 골드
+UI.Result.ClearOrb,Clear Orbs,Stage result orbs gained on clear,,클리어 구슬
 UI.Result.ClearReward,Clear Reward,Stage result stage-clear reward caption,,클리어 보상
 UI.Result.Confirm,Lobby,Match result return to lobby button,,로비로
 UI.Result.DailyReward,Daily Reward,Stage result daily reward caption,,일일 보상
@@ -340,6 +350,7 @@ UI.Result.ModeEvent,Event Mode,Area type event,,이벤트 모드
 UI.Result.ModeNight,Night Mode,Area type night,,나이트 모드
 UI.Result.ModeNormal,Normal Mode,Area type normal,,일반 모드
 UI.Result.OrbShortage,Not enough Orbs ({count} needed) so Clear Gold and Pass XP were not granted.,Stage clear orb spend failed; count is the required orb amount,5,구슬이 부족해 클리어 골드와 패스 경험치를 받지 못했어요. (필요 {count}개)
+UI.Result.PassXp,Ghost Pass XP,Stage result pass XP caption,,Ghost Pass XP
 UI.Result.PlayAgain,Retry,Match result retry button,,다시 도전
 UI.Result.PlayNext,Next Stage,Match result next stage button,,다음 스테이지
 UI.Result.Reward,Reward,Stage result other reward caption,,보상
@@ -347,6 +358,9 @@ UI.Result.Rewards,Rewards,Stage result reward section title,,획득 보상
 UI.Result.StageClear,Stage Clear,Match victory title,,스테이지 클리어
 UI.Result.StarReward,Star Reward,Stage result cumulative star reward caption,,별 보상
 UI.Result.Stars,Stars,Stage result earned star label,,획득 별
+UI.RewardFly.Gain,+{amount},Reward fly gained amount label,,+{amount}
+UI.RewardFly.PassGain,Pass XP +{amount},Reward fly pass XP label,,Pass XP +{amount}
+UI.RewardFly.TestBanner,연출 테스트 · 실제 지급 없음,Studio-only reward fly banner,,연출 테스트 · 실제 지급 없음
 UI.Shop.CapReached,Max owned,Owned amount plus this product would exceed the item cap so purchase is disabled,,보유 한도 초과
 UI.Shop.Footer,Purchased Orbs are added to your owned Orbs.,Shop footer: purchased orbs go to owned orbs not free orbs,,구매한 구슬은 보유 수량에 추가됩니다.
 UI.Shop.GoldAmount,{amount} Gold,Gold amount granted by a product card,1000,{amount} 골드

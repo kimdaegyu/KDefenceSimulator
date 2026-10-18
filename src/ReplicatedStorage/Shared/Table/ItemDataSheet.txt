@@ -78,3 +78,4 @@ Id,NameKey,DescKey,IconDesc,MinCount,MaxCount
 10066,,,이펙트 반짝임,0,0
 10067,,,기본값 복원,0,0
 10068,,,Robux 가격 표시용 공식 flat 기호,0,0
+10069,,,Ghost Pass 아이콘,0,0
