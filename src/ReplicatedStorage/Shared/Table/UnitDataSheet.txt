@@ -4,15 +4,15 @@ Id,NameKey,Concept,UnitAsset,Grade,ElementType,ReqEnergy,SummonUnitCount,Range,A
 101,Unit101.Name,01_스켈레톤,Skeleton,Common,None,3,1,5,10,1091,6600,2,0,Ground,Walk,3,Melee,,0,Single,Default,0,1.1,Never
 102,Unit102.Name,05_미라,Mummy,Common,None,5,1,12,20,1971,8000,2.5,1.5,All,Walk,3,Ranged,1102,0,Single,Default,0,1,Never
 103,Unit103.Name,02_드라큘라,Dracula,Epic,Dark,10,1,5,10,3102,22000,1.5,0.5,Ground,Walk,5,Melee,,0,Single,StageReward,0,1,OwnedOnly
-104,Unit104.Name,07_도플갱어,Doppelganger,Common,None,3,1,5,10,990,4800,1.5,0.5,Ground,Walk,7,Melee,,0,Single,Gacha,0,0.8,Always
+104,Unit104.Name,07_도플갱어,Doppelganger,Common,None,2,1,5,10,990,4800,1.5,0.5,Ground,Walk,7,Melee,,0,Single,Gacha,0,0.8,Always
 105,Unit105.Name,09_리치,Lich,Common,None,3,1,12,15,1107,4320,2,1,Ground,Walk,3,Ranged,1105,0,Single,Default,0,0.9,Never
 106,Unit106.Name,04_무덤 골렘_Tower,GraveGolem,Rare,None,6,1,5,10,3706,21420,4,2,Tower,Walk,2,Melee,,0,Single,Default,0,1.7,Never
 107,Unit107.Name,08_사신,Reaper,Common,None,4,1,13,20,883,4896,1.5,0,All,Fly,3,Ranged,1107,0,Single,Gacha,0,0.9,Always
 108,Unit108.Name,10_가고일,Gargoyle,Common,None,5,1,8,10,1171,8160,2,1,All,Fly,3,Ranged,1108,0,Single,Gacha,0,1.2,Always
 109,Unit109.Name,03_늑대인간,Werewolf,Common,None,4,1,5,10,836,7200,1,0,Ground,Walk,5,Melee,,0,Single,Gacha,0,0.9,Always
 110,Unit110.Name,06_프랑켄슈타인 몬스터,Franken,Rare,None,5,1,5,10,1138,12600,2,0.5,Ground,Walk,3,Melee,,0,Multi,Gacha,0,1.2,Always
-111,Unit111.Name,01_스켈레톤_Sand,Skeleton,Common,None,2,1,5,10,776,4000,2,1,Ground,Walk,4,Melee,,0,Single,Default,0,1,Never
-112,Unit112.Name,05_미라_Sand,Mummy,Common,None,3,1,13,20,1298,4320,2.5,1.5,All,Walk,3,Ranged,1112,0,Single,Default,0,0.9,Never
+111,Unit111.Name,01_스켈레톤_Sand,Skeleton,Common,None,1,1,5,10,776,4000,2,1,Ground,Walk,4,Melee,,0,Single,Default,0,1,Never
+112,Unit112.Name,05_미라_Sand,Mummy,Common,None,2,1,13,20,1298,4320,2.5,1.5,All,Walk,3,Ranged,1112,0,Single,Default,0,0.9,Never
 113,Unit126.Name,Gangsi_Earth,Gangsi,Rare,Earth,4,1,5,10,1358,10080,2,1.2,Ground,Walk,4,Melee,,0,Single,Gacha,0,1.2,Always
 114,Unit114.Name,07_도플갱어_3,Doppelganger,Common,None,3,3,5,10,330,1600,1.5,0.5,Ground,Walk,7,Melee,,0,Single,Gacha,0,0.8,Always
 115,Unit115.Name,09_리치_Nature,Lich,Rare,Nature,4,1,12,15,1268,7392,2,1,Ground,Walk,3,Ranged,1115,0,Single,Gacha,0,1.1,Always
@@ -32,7 +32,7 @@ Id,NameKey,Concept,UnitAsset,Grade,ElementType,ReqEnergy,SummonUnitCount,Range,A
 129,Unit129.Name,Doll,Doll,Common,None,4,2,4,10,728,3200,1.5,0.5,Ground,Walk,4,Melee,,0,Single,Gacha,0,0.8,Always
 130,Unit130.Name,Pumpkin,Pumpkin,Common,Fire,3,1,10,15,940,4800,2,1.5,All,Walk,4,Ranged,1130,0,Single,Gacha,0,1,Always
 131,Unit131.Name,Durahan,Durahan,Common,None,5,1,6,10,808,12000,1,0,Ground,Walk,4,Melee,,0,Single,Gacha,0,1.2,Always
-132,Unit132.Name,Anubis,Anubis,Epic,None,5,1,7,10,672,11000,1,0,Ground,Walk,5,Melee,,3,TargetMulti,StageReward,0,1,OwnedOnly
+132,Unit132.Name,Anubis,Anubis,Epic,None,5,1,7,10,672,11000,1,0,Ground,Walk,7,Melee,,3,TargetMulti,StageReward,0,1,OwnedOnly
 133,Unit133.Name,Oni,Oni,Rare,None,4,1,5,10,861,9240,1.2,0.3,Ground,Walk,5,Melee,,0,Single,Gacha,0,1.1,Always
 134,Unit134.Name,Pirate,Pirate,Common,None,3,1,4,10,910,5400,1.5,0.5,Ground,Walk,6,Melee,,0,Single,Gacha,0,0.9,Always
 135,Unit135.Name,Imp,Imp,Common,None,3,3,10,15,261,1440,1.5,0.3,All,Walk,4,Ranged,1135,0,Single,Gacha,0,0.9,Always

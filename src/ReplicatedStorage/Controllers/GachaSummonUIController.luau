@@ -19,6 +19,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
+local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 
 local Constants = require(Shared:WaitForChild("Constants"))
 local Gacha = require(Shared:WaitForChild("Gacha"))
@@ -32,6 +33,7 @@ local GuiController = require(Controllers:WaitForChild("GuiController"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local CombatVFXUtil = require(Util:WaitForChild("CombatVFXUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local FragmentIconMask = require(Util:WaitForChild("FragmentIconMask"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local UIImageUtil = require(Util:WaitForChild("UIImageUtil"))
@@ -124,7 +126,6 @@ type GachaRefs = {
 local Keys = LocalizationKeys.UI.Gacha
 local TICKET_ID = Constants.ItemId.NormalSummonTicket
 local FRAGMENT_BADGE_ID = 10041
-local FRAGMENT_GRANT = 1
 local MINT = Color3.fromRGB(98, 234, 212)
 local CARD_DARK = Color3.fromRGB(33, 28, 48)
 local REMOTE_FOLDER_NAME = "GachaRemotes"
@@ -547,6 +548,28 @@ local function applyUnitPortrait(image: ImageLabel, unitId: number)
 	image.ScaleType = Enum.ScaleType.Crop
 end
 
+local function fragmentCover(icon: ImageLabel): Color3
+	local cover = Color3.fromRGB(48, 38, 63)
+	local portrait = icon.Parent
+	if portrait ~= nil and portrait:IsA("GuiObject") then
+		cover = portrait.BackgroundColor3
+	end
+	return cover
+end
+
+local function fragmentOutlineColor(unitId: number): Color3
+	local unit = UnitData.getUnit(unitId)
+	local grade = if unit ~= nil then GradeData.getGrade(unit.Grade) else nil
+	if grade ~= nil then
+		return grade.Color
+	end
+	return Color3.fromRGB(114, 168, 222)
+end
+
+local function applyFragmentOutline(icon: ImageLabel, unitId: number): boolean
+	return FragmentIconMask.apply(icon, fragmentCover(icon), fragmentOutlineColor(unitId))
+end
+
 local function applyExample(refs: GachaRefs, data: PlayerData?)
 	if data == nil then
 		refs.ExampleRow.Visible = false
@@ -577,10 +600,18 @@ local function setPullEnabled(pull: PullRefs, enabled: boolean)
 	pull.Button.AutoButtonColor = enabled
 	pull.Button.BackgroundColor3 = if enabled then pull.EnabledColor else mutedColor(pull.EnabledColor)
 	local readable = Color3.fromRGB(245, 247, 251)
-	pull.Title.TextColor3 = if enabled then pull.EnabledTitleColor else readable
-	pull.Cost.TextColor3 = if enabled then pull.EnabledCostColor else readable
-	pull.Title.TextTransparency = 0
-	pull.Cost.TextTransparency = 0
+	local onMint = enabled and pull.Button.Name == "PullTen"
+	if onMint then
+		MintTextStyle.apply(pull.Title)
+		MintTextStyle.apply(pull.Cost)
+	else
+		pull.Title.TextColor3 = if enabled then pull.EnabledTitleColor else readable
+		pull.Cost.TextColor3 = if enabled then pull.EnabledCostColor else readable
+		pull.Title.TextTransparency = 0
+		pull.Cost.TextTransparency = 0
+		MintTextStyle.showOnDark(pull.Title)
+		MintTextStyle.showOnDark(pull.Cost)
+	end
 	local iconName = if pull.CostCount == 1 then "OnceIcon" else "TenIcon"
 	local icon = pull.Button:FindFirstChild(iconName, true)
 	if icon ~= nil and icon:IsA("ImageLabel") then
@@ -748,6 +779,8 @@ local function showResults(refs: GachaRefs, results: { ResultEntry })
 		card.LayoutOrder = index
 		card.BackgroundColor3 = CARD_DARK
 		local isUnit = entry.Kind == "Unit"
+		card:SetAttribute("IsFragment", not isUnit)
+		card:SetAttribute("FragmentUnitId", if isUnit then 0 else entry.UnitId)
 		local icon = card:FindFirstChild("UnitIcon", true)
 		local badge = card:FindFirstChild("FragmentBadge", true)
 		local gain = card:FindFirstChild("GainLabel", true)
@@ -759,17 +792,18 @@ local function showResults(refs: GachaRefs, results: { ResultEntry })
 		local stroke = card:FindFirstChild("CardStroke")
 		if icon ~= nil and icon:IsA("ImageLabel") then
 			applyUnitPortrait(icon, entry.UnitId)
-		end
-		if badge ~= nil and badge:IsA("ImageLabel") then
-			badge.Visible = not isUnit
-			if not isUnit then
-				ItemIconUtil.apply(badge, FRAGMENT_BADGE_ID)
-				badge.ScaleType = Enum.ScaleType.Fit
+			if isUnit then
+				FragmentIconMask.clear(icon)
+			elseif not applyFragmentOutline(icon, entry.UnitId) then
+				warnOnce("fragment-mask", "[GachaSummonUIController] 조각 모양으로 유닛 아이콘을 자르지 못했습니다.")
 			end
 		end
+		if badge ~= nil and badge:IsA("ImageLabel") then
+			badge.Visible = false
+		end
 		if gain ~= nil and gain:IsA("TextLabel") then
-			gain.Visible = not isUnit
-			gain.Text = text(Keys.FragmentGain, { count = tostring(FRAGMENT_GRANT) })
+			gain.Visible = false
+			gain.Text = ""
 		end
 		if newBadge ~= nil and newBadge:IsA("TextLabel") then
 			newBadge.Visible = isUnit
@@ -806,6 +840,11 @@ local function showResults(refs: GachaRefs, results: { ResultEntry })
 			end
 		end
 		card.Parent = refs.ResultList
+		if not isUnit and icon ~= nil and icon:IsA("ImageLabel") then
+			if not applyFragmentOutline(icon, entry.UnitId) then
+				warnOnce("fragment-mask", "[GachaSummonUIController] 조각 모양으로 유닛 아이콘을 자르지 못했습니다.")
+			end
+		end
 		table.insert(cards, card)
 	end
 
@@ -1266,6 +1305,8 @@ refresh = function(refs: GachaRefs)
 	else
 		refs.TicketCount.Text = ticketText(count)
 	end
+	MintTextStyle.apply(refs.BannerTitle)
+	MintTextStyle.apply(refs.TicketCount)
 	refs.TicketIcon.Size = UDim2.fromOffset(34, 34)
 	refs.TicketCount.AutomaticSize = Enum.AutomaticSize.X
 	local function placeTicketIcon()
@@ -1436,12 +1477,17 @@ local function applyResultLayout(refs: GachaRefs, availW: number, availH: number
 		end
 		local badge = card:FindFirstChild("FragmentBadge", true)
 		if badge ~= nil and badge:IsA("GuiObject") then
-			local badgeSize = math.max(16, math.floor(portrait * 0.32))
-			badge.Size = UDim2.fromOffset(badgeSize, badgeSize)
+			badge.Visible = false
+		end
+		local fragmentIcon = card:FindFirstChild("UnitIcon", true)
+		local fragmentUnitId = card:GetAttribute("FragmentUnitId")
+		if card:GetAttribute("IsFragment") == true and fragmentIcon ~= nil and fragmentIcon:IsA("ImageLabel") and typeof(fragmentUnitId) == "number" then
+			applyFragmentOutline(fragmentIcon, fragmentUnitId)
 		end
 		local gain = card:FindFirstChild("GainLabel", true)
 		if gain ~= nil and gain:IsA("TextLabel") then
-			gain.TextSize = math.clamp(math.floor(cardW * 0.18), 14, 22)
+			gain.Visible = false
+			gain.Text = ""
 		end
 		local nameLabel = card:FindFirstChild("NameLabel", true)
 		local nameY = side + portrait + 2

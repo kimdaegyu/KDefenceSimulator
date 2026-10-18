@@ -33,6 +33,7 @@ local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local DeckScreenState = require(Util:WaitForChild("DeckScreenState"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
@@ -63,6 +64,14 @@ local LOCKED_TRANSPARENCY = 0.55
 local ACTION_TIMEOUT_SECONDS = 1.8
 local FILTER_ORDER: { FilterName } = { "All", "Owned", "Equipped" }
 local SORT_ORDER: { SortMode } = { "None", "Level", "Grade" }
+-- GradeDataSheet.MaxLevel 은 전 등급이 같아서 정렬 키로 쓸 수 없습니다.
+local GRADE_SORT_RANK: { [string]: number } = {
+	[Enums.Grade.Common] = 1,
+	[Enums.Grade.Rare] = 2,
+	[Enums.Grade.Epic] = 3,
+	[Enums.Grade.Legendary] = 4,
+	[Enums.Grade.Champion] = 5,
+}
 local REMOTE_FOLDER_NAME = "DeckRemotes"
 
 local COLOR = ColorConstants.Hud
@@ -160,7 +169,12 @@ local function renderControls(ui: UnitDeckGuiRefs, player: Player)
 	for index, button in ui.FilterButtons do
 		local selected = FILTER_ORDER[index] == listFilter
 		button.BackgroundColor3 = if selected then MINT_COLOR else Color3.fromRGB(41, 33, 58)
-		button.TextColor3 = if selected then INK_COLOR else COLOR.Text
+		if selected then
+			MintTextStyle.apply(button)
+		else
+			button.TextColor3 = COLOR.Text
+			MintTextStyle.showOnDark(button)
+		end
 	end
 	ui.SortButton.Text = textOrEmpty(LocalizationKeys.UI.Deck.SortLabel, player, {
 		sort = sortName(sortMode, player),
@@ -202,6 +216,20 @@ local function getRecordLevel(data: PlayerData, unitId: number): number?
 		return nil
 	end
 	return record.Level
+end
+
+local function getOwnedFragments(data: PlayerData, unitId: number): number
+	local record = data.Units[PlayerDataSchema.unitKey(unitId)]
+	if record == nil then
+		return 0
+	end
+	return math.max(math.floor(record.RemainingFragments), 0)
+end
+
+local function gradeSortRank(unitId: number): number
+	local stats = UnitData.getUnit(unitId)
+	local rank = if stats ~= nil then GRADE_SORT_RANK[stats.Grade] else nil
+	return rank or 0
 end
 
 local function fragmentText(view: UpgradeView, player: Player, compact: boolean): string
@@ -314,18 +342,6 @@ local function createUnitCard(host: Frame, template: Frame, unitId: number, leve
 	return unitCard
 end
 
-local function sortRank(data: PlayerData, unitId: number): number
-	if sortMode == "Level" then
-		return getRecordLevel(data, unitId) or 0
-	end
-	if sortMode == "Grade" then
-		local stats = UnitData.getUnit(unitId)
-		local grade = if stats ~= nil then GradeData.getGrade(stats.Grade) else nil
-		return if grade ~= nil then grade.MaxLevel else 0
-	end
-	return 0
-end
-
 local function applyFilterAndSort(ui: UnitDeckGuiRefs, data: PlayerData)
 	local visible: { CollectionEntry } = {}
 	for _, entry in collectionEntries do
@@ -335,15 +351,25 @@ local function applyFilterAndSort(ui: UnitDeckGuiRefs, data: PlayerData)
 			table.insert(visible, entry)
 		end
 	end
-	local ranks: { [number]: number } = {}
-	for _, entry in visible do
-		ranks[entry.UnitId] = sortRank(data, entry.UnitId)
-	end
 	table.sort(visible, function(a: CollectionEntry, b: CollectionEntry): boolean
-		local rankA = ranks[a.UnitId]
-		local rankB = ranks[b.UnitId]
-		if rankA ~= rankB then
-			return rankA > rankB
+		local levelA = getRecordLevel(data, a.UnitId) or 0
+		local levelB = getRecordLevel(data, b.UnitId) or 0
+		if sortMode == "Grade" then
+			local gradeA = gradeSortRank(a.UnitId)
+			local gradeB = gradeSortRank(b.UnitId)
+			if gradeA ~= gradeB then
+				return gradeA > gradeB
+			end
+			if levelA ~= levelB then
+				return levelA > levelB
+			end
+			local heldA = getOwnedFragments(data, a.UnitId)
+			local heldB = getOwnedFragments(data, b.UnitId)
+			if heldA ~= heldB then
+				return heldA > heldB
+			end
+		elseif sortMode == "Level" and levelA ~= levelB then
+			return levelA > levelB
 		end
 		return a.UnitId < b.UnitId
 	end)
@@ -496,8 +522,12 @@ local function renderButtons(ui: UnitDeckGuiRefs, data: PlayerData, unitId: numb
 		ui.LevelUpPrice.Text = ""
 		setButtonState(ui.LevelUpButton, false, MINT_COLOR, INK_COLOR)
 		ui.LevelUpLabel.TextColor3 = DISABLED_TEXT_COLOR
+		ui.LevelUpPrice.TextColor3 = DISABLED_TEXT_COLOR
+		MintTextStyle.showOnDark(ui.LevelUpLabel)
+		MintTextStyle.showOnDark(ui.LevelUpPrice)
 		ui.EquipButton.Text = textOrEmpty(keys.Equip, player)
 		setButtonState(ui.EquipButton, false, MINT_COLOR, INK_COLOR)
+		MintTextStyle.showOnDark(ui.EquipButton)
 		return
 	end
 
@@ -520,25 +550,37 @@ local function renderButtons(ui: UnitDeckGuiRefs, data: PlayerData, unitId: numb
 	end
 	levelEnabled = levelEnabled and not actionPending
 	setButtonState(ui.LevelUpButton, levelEnabled, MINT_COLOR, INK_COLOR)
-	ui.LevelUpLabel.TextColor3 = if levelEnabled then INK_COLOR else DISABLED_TEXT_COLOR
-	ui.LevelUpPrice.TextColor3 = if levelEnabled
-		then INK_COLOR
-		elseif insufficient then INSUFFICIENT_TEXT_COLOR
-		else DISABLED_TEXT_COLOR
+	if levelEnabled then
+		MintTextStyle.apply(ui.LevelUpLabel)
+		MintTextStyle.apply(ui.LevelUpPrice)
+	else
+		ui.LevelUpLabel.TextColor3 = DISABLED_TEXT_COLOR
+		ui.LevelUpPrice.TextColor3 = if insufficient then INSUFFICIENT_TEXT_COLOR else DISABLED_TEXT_COLOR
+		MintTextStyle.showOnDark(ui.LevelUpLabel)
+		MintTextStyle.showOnDark(ui.LevelUpPrice)
+	end
 
 	if pickUnitId ~= nil then
 		ui.EquipButton.Text = textOrEmpty(keys.PickCancel, player)
 		setButtonState(ui.EquipButton, true, PURPLE_COLOR, COLOR.Text)
+		MintTextStyle.showOnDark(ui.EquipButton)
 		return
 	end
 	local equipped = DeckDataUtil.isUnitInDeck(data.Deck, unitId)
 	ui.EquipButton.Text = if equipped then textOrEmpty(keys.Unequip, player) else textOrEmpty(keys.Equip, player)
+	local equipEnabled = owned and not actionPending
+	local equipOnMint = equipEnabled and not equipped
 	setButtonState(
 		ui.EquipButton,
-		owned and not actionPending,
+		equipEnabled,
 		if equipped then PURPLE_COLOR else MINT_COLOR,
 		if equipped then COLOR.Text else INK_COLOR
 	)
+	if equipOnMint then
+		MintTextStyle.apply(ui.EquipButton)
+	else
+		MintTextStyle.showOnDark(ui.EquipButton)
+	end
 end
 
 local function renderDetail(ui: UnitDeckGuiRefs, data: PlayerData, player: Player)

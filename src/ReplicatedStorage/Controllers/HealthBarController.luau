@@ -29,6 +29,8 @@ local BILLBOARD_NAME = "UnitHealthBillboard"
 local UNIT_READY_TIMEOUT = 10
 local HEAD_OFFSET = Vector3.new(0, 3, 0)
 local UNIT_HP_GAUGE_SCALE = 0.7
+local LARGE_UNIT_SCALE_THRESHOLD = 1.2
+local LARGE_UNIT_HP_HEIGHT_SCALE = 1.2
 local HP_FILL_COLOR_RED = ColorConstants.HealthBar.FillRed
 local HP_FILL_COLOR_BLUE = ColorConstants.HealthBar.FillBlue
 
@@ -406,14 +408,18 @@ local function readSheetScale(model: Model): number
 end
 
 local function measureUprightOffsetY(model: Model): number
-	local scale = readSheetScale(model)
 	local root = model:FindFirstChild("HumanoidRootPart")
 	local head = model:FindFirstChild("Head", true)
+	local offsetY = HEAD_OFFSET.Y
 	if root ~= nil and root:IsA("BasePart") and head ~= nil and head:IsA("BasePart") then
-		return (head.Position.Y - root.Position.Y) + HEAD_OFFSET.Y * scale
+		offsetY = (head.Position.Y - root.Position.Y) + HEAD_OFFSET.Y
 	end
 
-	return HEAD_OFFSET.Y * scale
+	if readSheetScale(model) >= LARGE_UNIT_SCALE_THRESHOLD then
+		return offsetY * LARGE_UNIT_HP_HEIGHT_SCALE
+	end
+
+	return offsetY
 end
 
 -- 짧은 화면에서 픽셀 게이지가 유닛을 더 덮는 만큼만 월드 위로 올립니다.
@@ -495,8 +501,7 @@ local function stepUprightAnchors()
 		if widgets.UseBoundsTop == true and (widgets.BoundsOffset == nil or os.clock() - (widgets.BoundsMeasuredAt or 0) >= 1) then
 			local ok, boxCFrame, boxSize = pcall(model.GetBoundingBox, model)
 			if ok and typeof(boxCFrame) == "CFrame" and typeof(boxSize) == "Vector3" then
-				local padding = ElementStatusVisualData.TowerAnchorPadding * readSheetScale(model)
-				local top = boxCFrame.Position + Vector3.new(0, boxSize.Y * 0.5 + padding, 0)
+				local top = boxCFrame.Position + Vector3.new(0, boxSize.Y * 0.5 + ElementStatusVisualData.TowerAnchorPadding, 0)
 				widgets.BoundsOffset = top - center
 				widgets.BoundsHeight = boxSize.Y
 				widgets.BoundsMeasuredAt = os.clock()
@@ -582,8 +587,7 @@ local function useUprightAnchor(model: Model, widgets: BarWidgets)
 		if widgets.UseBoundsTop == true then
 			local ok, boxCFrame, boxSize = pcall(model.GetBoundingBox, model)
 			if ok and typeof(boxCFrame) == "CFrame" and typeof(boxSize) == "Vector3" then
-				local padding = ElementStatusVisualData.TowerAnchorPadding * readSheetScale(model)
-				local topY = boxCFrame.Position.Y + boxSize.Y * 0.5 + padding
+				local topY = ElementStatusVisualData.towerAnchorY(boxCFrame.Position.Y, boxSize.Y)
 				offset = Vector3.new(boxCFrame.Position.X - center.X, topY - center.Y, boxCFrame.Position.Z - center.Z)
 				widgets.BoundsOffset = offset
 				widgets.BoundsHeight = boxSize.Y

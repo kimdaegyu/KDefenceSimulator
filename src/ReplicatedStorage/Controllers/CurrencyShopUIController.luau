@@ -30,6 +30,7 @@ local ItemData = require(Data:WaitForChild("ItemData"))
 local ShopData = require(Data:WaitForChild("ShopData"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local UIImageUtil = require(Util:WaitForChild("UIImageUtil"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
@@ -368,8 +369,10 @@ local function applyCardState(card: CardRefs)
 	card.StatusLabel.Visible = not showPrice
 	if showPrice and price ~= nil then
 		card.PriceLabel.Text = CurrencyUtil.format(price)
+		MintTextStyle.apply(card.PriceLabel)
 		return
 	end
+	MintTextStyle.showOnDark(card.PriceLabel)
 
 	local statusKey = if state == "Loading"
 		then Keys.PriceLoading
@@ -378,7 +381,13 @@ local function applyCardState(card: CardRefs)
 		elseif state == "CapReached" then Keys.CapReached
 		else Keys.NotReady
 	local onMint = state == "Purchasing"
-	card.StatusLabel.TextColor3 = if onMint then INK else TEXT_MUTED
+	if onMint then
+		MintTextStyle.apply(card.StatusLabel)
+	else
+		card.StatusLabel.TextColor3 = TEXT_MUTED
+		MintTextStyle.showOnDark(card.StatusLabel)
+	end
+	card.StatusStroke.Enabled = not onMint
 	card.StatusStroke.Color = if onMint then MINT_LIGHT else STROKE_DARK
 	setText(card.StatusLabel, text(statusKey))
 end

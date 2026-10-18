@@ -260,7 +260,8 @@ function UnitTemplateUtil.applyAttributeIcon(card: Frame, elementType: string?)
 		return
 	end
 
-	local itemId = if elementType ~= nil then ELEMENT_ITEM_IDS[elementType] else nil
+	-- 무속성은 우상단 배지를 비웁니다. 속성 정보 화면의 무속성 아이콘은 이 함수를 쓰지 않습니다.
+	local itemId = if elementType ~= nil and elementType ~= "None" then ELEMENT_ITEM_IDS[elementType] else nil
 	if itemId == nil then
 		attribute.Visible = false
 		ItemIconUtil.clear(icon)

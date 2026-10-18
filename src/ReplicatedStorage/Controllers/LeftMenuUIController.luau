@@ -3,9 +3,11 @@
 	LeftMenuUIController (Client)
 	역할: StarterGui MainDeckScreenGui 좌측 메뉴와 골드 수량을 PlayerData 와 동기화합니다.
 	      소환 버튼은 소환 화면을, 패스 버튼은 시즌 패스 화면을 엽니다.
+	      유닛·소환·패스 버튼 우상단 배지는 업그레이드 가능 수, 일반 소환권, 받을 수 있는 패스 보상 수입니다.
 ]]
 
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -16,10 +18,14 @@ local Util = Shared:WaitForChild("Util")
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local PassProgress = require(Shared:WaitForChild("PassProgress"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
+local DeckScreenState = require(Util:WaitForChild("DeckScreenState"))
+local TimeUtil = require(Util:WaitForChild("TimeUtil"))
+local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -32,10 +38,27 @@ local ITEM_ID_SUMMON = 10039
 local ITEM_ID_PASS = 10040
 local ITEM_ID_CHEVRON = 10053
 
+-- 버튼 높이 44 의 50%. 우상단에서 4px 만 밖으로 나가 버튼 사이 5px 간격 안에 둡니다.
+local BADGE_HEIGHT = 22
+local BADGE_HANG = 4
+local MINT = Color3.fromRGB(98, 234, 212)
+local INK = Color3.fromRGB(33, 22, 52)
+local PULSE_UP = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local PULSE_DOWN = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+
+type BadgeRefs = {
+	Frame: Frame,
+	Label: TextLabel,
+	Scale: UIScale,
+	Shown: number?,
+	Pulse: Tween?,
+}
+
 type MenuButtonRefs = {
 	Button: ImageButton,
 	Icon: ImageLabel,
 	Label: TextLabel,
+	Badge: BadgeRefs,
 	Key: string,
 	Fallback: string,
 }
@@ -57,6 +80,7 @@ local LeftMenuUIController = {}
 
 local uiRefs: LeftMenuUIRefs? = nil
 local isInitialized = false
+local disconnectChanged: (() -> ())? = nil
 
 local function resolveIcon(parent: Instance, contextName: string): ImageLabel?
 	local icon = parent:FindFirstChild("Icon", true)
@@ -66,6 +90,107 @@ local function resolveIcon(parent: Instance, contextName: string): ImageLabel?
 	end
 
 	return icon
+end
+
+local function createNoticeBadge(button: ImageButton): BadgeRefs
+	local existing = button:FindFirstChild("NoticeBadge")
+	if existing ~= nil then
+		existing:Destroy()
+	end
+
+	local badge = Instance.new("Frame")
+	badge.Name = "NoticeBadge"
+	badge.AnchorPoint = Vector2.new(1, 0)
+	badge.Position = UDim2.new(1, BADGE_HANG, 0, -BADGE_HANG)
+	badge.Size = UDim2.fromOffset(BADGE_HEIGHT, BADGE_HEIGHT)
+	badge.BackgroundColor3 = MINT
+	badge.BorderSizePixel = 0
+	badge.Active = false
+	badge.Interactable = false
+	badge.Visible = false
+	badge.ZIndex = 4
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = badge
+	local outline = Instance.new("UIStroke")
+	outline.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	outline.Color = INK
+	outline.Thickness = 1.5
+	outline.Parent = badge
+
+	local amount = Instance.new("TextLabel")
+	amount.Name = "Amount"
+	amount.BackgroundTransparency = 1
+	amount.Size = UDim2.fromScale(1, 1)
+	amount.Font = Enum.Font.GothamBold
+	amount.TextSize = 14
+	amount.TextScaled = false
+	amount.TextXAlignment = Enum.TextXAlignment.Center
+	amount.TextYAlignment = Enum.TextYAlignment.Center
+	amount.Text = ""
+	amount.Active = false
+	amount.Interactable = false
+	amount.ZIndex = 5
+	amount.Parent = badge
+	MintTextStyle.apply(amount)
+
+	local scale = Instance.new("UIScale")
+	scale.Parent = badge
+	badge.Parent = button
+	return { Frame = badge, Label = amount, Scale = scale, Shown = nil, Pulse = nil }
+end
+
+local function badgeText(count: number): string?
+	if count <= 0 then
+		return nil
+	end
+	if count >= 100 then
+		return "99+"
+	end
+	return tostring(count)
+end
+
+local function badgeWidth(text: string): number
+	if #text <= 1 then
+		return BADGE_HEIGHT
+	end
+	return BADGE_HEIGHT + 8 * (#text - 1)
+end
+
+local function pulseBadge(badge: BadgeRefs)
+	if badge.Pulse ~= nil then
+		badge.Pulse:Cancel()
+		badge.Pulse = nil
+	end
+	badge.Scale.Scale = 1
+	local up = TweenService:Create(badge.Scale, PULSE_UP, { Scale = 1.16 })
+	badge.Pulse = up
+	up.Completed:Once(function(state)
+		if state ~= Enum.PlaybackState.Completed or badge.Frame.Parent == nil then
+			return
+		end
+		local down = TweenService:Create(badge.Scale, PULSE_DOWN, { Scale = 1 })
+		badge.Pulse = down
+		down:Play()
+	end)
+	up:Play()
+end
+
+local function applyBadge(badge: BadgeRefs, count: number)
+	local text = badgeText(count)
+	local previous = badge.Shown
+	badge.Shown = count
+	if text == nil then
+		badge.Frame.Visible = false
+		badge.Scale.Scale = 1
+		return
+	end
+	badge.Label.Text = text
+	badge.Frame.Size = UDim2.fromOffset(badgeWidth(text), BADGE_HEIGHT)
+	badge.Frame.Visible = true
+	if previous ~= nil and count > previous then
+		pulseBadge(badge)
+	end
 end
 
 local function fixedText(key: string, fallback: string): string
@@ -92,9 +217,9 @@ local function resolveMenuButton(button: Instance, key: string, fallback: string
 		return nil
 	end
 
-	local badge = button:FindFirstChild("Badge")
-	if badge ~= nil and badge:IsA("GuiObject") then
-		badge.Visible = false
+	local legacyBadge = button:FindFirstChild("Badge")
+	if legacyBadge ~= nil and legacyBadge:IsA("GuiObject") then
+		legacyBadge.Visible = false
 	end
 
 	label.AutoLocalize = false
@@ -102,6 +227,7 @@ local function resolveMenuButton(button: Instance, key: string, fallback: string
 		Button = button,
 		Icon = icon,
 		Label = label,
+		Badge = createNoticeBadge(button),
 		Key = key,
 		Fallback = fallback,
 	}
@@ -226,6 +352,13 @@ local function applyCurrencySection(refs: LeftMenuUIRefs, data: PlayerData)
 	refs.GoldInfo.AmountLabel.Text = CurrencyUtil.format(data.Items.Gold)
 end
 
+local function applyNotices(refs: LeftMenuUIRefs, data: PlayerData)
+	local passId = PassProgress.getActivePassId(TimeUtil.getCurrentUnixTime())
+	applyBadge(refs.DeckButton.Badge, DeckScreenState.countUpgradeableUnits(data))
+	applyBadge(refs.SummonButton.Badge, math.max(0, math.floor(data.Items.NormalSummonTicket)))
+	applyBadge(refs.PassButton.Badge, if passId ~= nil then PassProgress.countActionableClaims(data, passId) else 0)
+end
+
 local function applyPlayerData(data: PlayerData)
 	local refs = uiRefs
 	if refs == nil then
@@ -233,6 +366,25 @@ local function applyPlayerData(data: PlayerData)
 	end
 
 	applyCurrencySection(refs, data)
+	applyNotices(refs, data)
+end
+
+local function bindPlayerData(refs: LeftMenuUIRefs)
+	if disconnectChanged ~= nil then
+		disconnectChanged()
+		disconnectChanged = nil
+	end
+	disconnectChanged = PlayerDataController.onChanged(applyPlayerData)
+	local screen = refs.DeckButton.Button:FindFirstAncestorOfClass("ScreenGui")
+	if screen == nil then
+		return
+	end
+	screen.Destroying:Connect(function()
+		if disconnectChanged ~= nil then
+			disconnectChanged()
+			disconnectChanged = nil
+		end
+	end)
 end
 
 local function bindInteractions(refs: LeftMenuUIRefs)
@@ -282,7 +434,7 @@ function LeftMenuUIController.init()
 		end
 
 		applyPlayerData(data)
-		PlayerDataController.onChanged(applyPlayerData)
+		bindPlayerData(refs)
 		GuiController.markMainDeckSectionReady("LeftMenuUI")
 	end)
 end

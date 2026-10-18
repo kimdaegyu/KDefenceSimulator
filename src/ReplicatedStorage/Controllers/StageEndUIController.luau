@@ -26,6 +26,7 @@ local AreaDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("Ar
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
+local MintTextStyle = require(Shared:WaitForChild("Util"):WaitForChild("MintTextStyle"))
 
 local SCREEN_GUI_NAME = "StageEndGui"
 local MAIN_PANEL_NAME = "MainPanel"
@@ -953,6 +954,28 @@ local function createResultButton(
 	applyButtonText(button, text)
 	button.BackgroundColor3 = backgroundColor
 	button.TextColor3 = if backgroundColor == COLOR_MINT then COLOR_INK else COLOR_TEXT
+	local onMint = enabled and backgroundColor == COLOR_MINT
+	local textTargets: { TextLabel | TextButton } = { button }
+	local namedLabel = button:FindFirstChild("Label") or button:FindFirstChild("Text")
+	if namedLabel ~= nil and namedLabel:IsA("TextLabel") then
+		table.insert(textTargets, namedLabel)
+	else
+		for _, descendant in button:GetDescendants() do
+			if descendant:IsA("TextLabel") then
+				table.insert(textTargets, descendant)
+			end
+		end
+	end
+	for _, target in textTargets do
+		if onMint then
+			MintTextStyle.apply(target)
+		else
+			if target ~= button and backgroundColor ~= COLOR_MINT then
+				target.TextColor3 = COLOR_TEXT
+			end
+			MintTextStyle.showOnDark(target)
+		end
+	end
 	button.AutoButtonColor = enabled
 	button.Active = enabled
 	button.Selectable = enabled

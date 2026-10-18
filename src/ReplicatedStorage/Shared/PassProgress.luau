@@ -412,6 +412,18 @@ function PassProgress.countClaimable(data: PlayerData?, passId: number): number
 	return #plan
 end
 
+-- HUD 배지용. 단계·트랙은 1건, 반복은 지금 받을 수 있는 미수령 횟수입니다.
+-- buildPlan("All") 과 같은 조건(빈 보상·미달성·수령 완료·프리미엄 없음 제외)을 씁니다.
+-- 종료된 패스의 정산 대상은 포함하지 않습니다. 호출자가 진행 중인 passId 만 넘깁니다.
+function PassProgress.countActionableClaims(data: PlayerData?, passId: number): number
+	local plan = PassProgress.buildPlan(data, passId, { Kind = "All" })
+	local total = 0
+	for _, entry in plan do
+		total += math.max(0, math.floor(entry.Times))
+	end
+	return total
+end
+
 --[[
 	서버 전용. 계획의 수령 기록을 남기고 보상을 지급한 뒤 실제 반영 내역을 돌려줍니다.
 	PlayerDataService.update 의 mutate 안에서 호출해야 기록과 지급이 같은 저장 단위로 묶입니다.

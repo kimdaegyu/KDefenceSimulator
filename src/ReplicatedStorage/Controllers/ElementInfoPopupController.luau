@@ -28,6 +28,7 @@ local ElementInfoBridge = require(Controllers:WaitForChild("ElementInfoBridge"))
 local ElementInfoPopupBuilder = require(Controllers:WaitForChild("ElementInfoPopupBuilder"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local UnitDeckGuiLayout = require(Controllers:WaitForChild("UnitDeckGuiLayout"))
+local MintTextStyle = require(Shared:WaitForChild("Util"):WaitForChild("MintTextStyle"))
 
 type ElementInfoPopupRefs = ElementInfoPopupBuilder.ElementInfoPopupRefs
 type ElementInfoRequest = ElementInfoBridge.ElementInfoRequest
@@ -63,8 +64,6 @@ local VALUE_UNIT: { [string]: "Percent" | "Seconds" | "Studs" } = {
 local MIN_TEXT_SIZE = 9
 
 local COLOR = ColorConstants.Hud
-local INK_COLOR = Color3.fromRGB(22, 18, 36)
-
 local ElementInfoPopupController = {}
 
 local refs: ElementInfoPopupRefs? = nil
@@ -299,11 +298,21 @@ end
 local function renderTabs(ui: ElementInfoPopupRefs)
 	local matchupActive = activeTab == "Matchup"
 	ui.MatchupTab.BackgroundColor3 = if matchupActive then COLOR.Cost else Color3.fromRGB(41, 33, 58)
-	ui.MatchupTabLabel.TextColor3 = if matchupActive then INK_COLOR else COLOR.Text
+	if matchupActive then
+		MintTextStyle.apply(ui.MatchupTabLabel)
+	else
+		ui.MatchupTabLabel.TextColor3 = COLOR.Text
+		MintTextStyle.showOnDark(ui.MatchupTabLabel)
+	end
 
 	local effectsActive = activeTab == "Effects"
 	ui.EffectsTab.BackgroundColor3 = if effectsActive then COLOR.Cost else Color3.fromRGB(41, 33, 58)
-	ui.EffectsTabLabel.TextColor3 = if effectsActive then INK_COLOR else COLOR.Text
+	if effectsActive then
+		MintTextStyle.apply(ui.EffectsTabLabel)
+	else
+		ui.EffectsTabLabel.TextColor3 = COLOR.Text
+		MintTextStyle.showOnDark(ui.EffectsTabLabel)
+	end
 
 	ui.Matchup.Root.Visible = matchupActive
 	ui.Effects.Root.Visible = effectsActive

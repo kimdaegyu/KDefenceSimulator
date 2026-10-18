@@ -31,6 +31,7 @@ local PlayerDataController = require(Controllers:WaitForChild("PlayerDataControl
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local AreaDisplayTextUtil = require(Util:WaitForChild("AreaDisplayTextUtil"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
@@ -841,6 +842,7 @@ local function styleModeTab(tab: TextButton, selected: boolean, locked: boolean)
 		tab.BackgroundColor3 = COLOR_INK
 		if label ~= nil and label:IsA("TextLabel") then
 			label.TextTransparency = 0.5
+			MintTextStyle.showOnDark(label)
 			label.TextStrokeTransparency = 1
 		end
 		if icon ~= nil and icon:IsA("ImageLabel") then
@@ -858,9 +860,13 @@ local function styleModeTab(tab: TextButton, selected: boolean, locked: boolean)
 
 	tab.BackgroundColor3 = if selected then COLOR_MINT else COLOR_PURPLE
 	if label ~= nil and label:IsA("TextLabel") then
-		label.TextTransparency = 0
-		label.TextStrokeTransparency = 1
-		label.TextColor3 = if selected then COLOR_INK else COLOR_TEXT
+		if selected then
+			MintTextStyle.apply(label)
+		else
+			label.TextTransparency = 0
+			label.TextColor3 = COLOR_TEXT
+			MintTextStyle.showOnDark(label)
+		end
 	end
 	if icon ~= nil and icon:IsA("ImageLabel") then
 		icon.ImageTransparency = 0

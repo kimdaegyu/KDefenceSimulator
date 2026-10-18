@@ -30,6 +30,7 @@ local AuraUIUtil = require(Util:WaitForChild("AuraUIUtil"))
 local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local UIImageUtil = require(Util:WaitForChild("UIImageUtil"))
 
@@ -992,11 +993,16 @@ local function applyListSection(refs: AuraGuiUIRefs, data: PlayerData, player: P
 			if isCurrent then
 				badge.Text = currentBadge
 				badge.BackgroundColor3 = MINT
-				badge.TextColor3 = Color3.fromRGB(20, 31, 36)
+				if badge:IsA("TextLabel") or badge:IsA("TextButton") then
+					MintTextStyle.apply(badge)
+				end
 			elseif isNext then
 				badge.Text = nextBadge
 				badge.BackgroundColor3 = Color3.fromRGB(90, 78, 120)
 				badge.TextColor3 = Color3.fromRGB(245, 247, 251)
+				if badge:IsA("TextLabel") or badge:IsA("TextButton") then
+					MintTextStyle.showOnDark(badge)
+				end
 			end
 		end
 	end
@@ -1163,7 +1169,12 @@ local function applyChangeSection(refs: AuraGuiUIRefs, data: PlayerData, player:
 
 	if refs.ChangeLabel ~= nil then
 		refs.ChangeLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.Aura.Change, player)
-		refs.ChangeLabel.TextColor3 = if enabled then Color3.fromRGB(20, 31, 36) else DISABLED_TEXT_COLOR
+		if enabled then
+			MintTextStyle.apply(refs.ChangeLabel)
+		else
+			refs.ChangeLabel.TextColor3 = DISABLED_TEXT_COLOR
+			MintTextStyle.showOnDark(refs.ChangeLabel)
+		end
 	end
 
 	if refs.ChangeHint ~= nil then

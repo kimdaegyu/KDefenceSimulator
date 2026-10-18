@@ -38,6 +38,7 @@ local UnitData = require(Data:WaitForChild("UnitData"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local UIImageUtil = require(Util:WaitForChild("UIImageUtil"))
+local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
@@ -641,7 +642,12 @@ local function applyAction(slot: SlotRefs, style: ActionStyle)
 	slot.Action.BackgroundColor3 = style.Background
 	slot.Action.Active = style.Clickable and not requestInFlight
 	slot.Action.AutoButtonColor = style.Clickable and not requestInFlight
-	slot.ActionLabel.TextColor3 = style.TextColor
+	if style.Background == MINT then
+		MintTextStyle.apply(slot.ActionLabel)
+	else
+		slot.ActionLabel.TextColor3 = style.TextColor
+		MintTextStyle.showOnDark(slot.ActionLabel)
+	end
 	if style.IconId ~= nil then
 		slot.ActionIcon.Visible = true
 		ItemIconUtil.apply(slot.ActionIcon, style.IconId)
@@ -848,8 +854,15 @@ local function renderFooter(ui: ScreenRefs, data: PlayerData?, passId: number?)
 	ui.ClaimAllButton.Active = enabled
 	ui.ClaimAllButton.AutoButtonColor = enabled
 	ui.ClaimAllButton.BackgroundColor3 = if count > 0 then MINT else CARD
-	ui.ClaimAllLabel.TextColor3 = if count > 0 then INK else TEXT_MUTED
-	ui.ClaimAllSubLabel.TextColor3 = if count > 0 then INK else TEXT_MUTED
+	if count > 0 then
+		MintTextStyle.apply(ui.ClaimAllLabel)
+		MintTextStyle.apply(ui.ClaimAllSubLabel)
+	else
+		ui.ClaimAllLabel.TextColor3 = TEXT_MUTED
+		ui.ClaimAllSubLabel.TextColor3 = TEXT_MUTED
+		MintTextStyle.showOnDark(ui.ClaimAllLabel)
+		MintTextStyle.showOnDark(ui.ClaimAllSubLabel)
+	end
 	setText(
 		ui.ClaimAllSubLabel,
 		if count > 0 then text(Keys.ClaimableCount, { count = tostring(count) }) else text(Keys.NothingToClaim)

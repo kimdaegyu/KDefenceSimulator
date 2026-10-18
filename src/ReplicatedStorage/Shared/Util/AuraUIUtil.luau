@@ -15,6 +15,7 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local AuraData = require(Data:WaitForChild("AuraData"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 
 export type AuraType = Enums.AuraType
 
@@ -127,7 +128,6 @@ local MINT = Color3.fromRGB(98, 234, 212)
 local PURPLE_STROKE = Color3.fromRGB(118, 91, 159)
 local PREVIEW_STROKE = Color3.fromRGB(186, 140, 255)
 local PREVIEW_BADGE = Color3.fromRGB(98, 70, 168)
-local IN_USE_TEXT = Color3.fromRGB(20, 31, 36)
 local PREVIEW_TEXT = Color3.fromRGB(245, 247, 251)
 
 export type AuraChoiceOptionRefs = {
@@ -233,10 +233,11 @@ function AuraUIUtil.applyChoiceOption(
 		refs.InUseLabel.Visible = isEquipped or isPreview
 		if isEquipped then
 			refs.InUseLabel.BackgroundColor3 = MINT
-			refs.InUseLabel.TextColor3 = IN_USE_TEXT
+			MintTextStyle.apply(refs.InUseLabel)
 		elseif isPreview then
 			refs.InUseLabel.BackgroundColor3 = PREVIEW_BADGE
 			refs.InUseLabel.TextColor3 = PREVIEW_TEXT
+			MintTextStyle.showOnDark(refs.InUseLabel)
 		end
 	end
 	if refs.CheckIcon ~= nil then

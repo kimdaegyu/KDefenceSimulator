@@ -87,7 +87,9 @@ GachaRevealController.Config = {
 		ColorShift = 0.35,
 		ColorHold = 1.15,
 		Burst = 2,
-		Portrait = 1,
+		Portrait = (1 / 3) / 0.7,
+		CardHold = 0.5,
+		CardFade = 0.3,
 	},
 	Reduced = {
 		Particles = 2,
@@ -361,6 +363,7 @@ local function resetStage(current: Stage)
 	current.BurstScale.Scale = 0.15
 	current.Wash.BackgroundTransparency = 1
 	current.Portrait.ImageTransparency = 1
+	current.Portrait.Rotation = 0
 	current.PortraitScale.Scale = 0.34
 	hideCardCover(current.Portrait)
 	if portraitFullSize ~= nil then
@@ -758,22 +761,27 @@ local function playUnit(current: Stage, entry: RevealUnit, index: number, total:
 	if backShown or named then
 		current.Portrait.ImageTransparency = if named then 0 else 1
 		current.PortraitScale.Scale = 0.08
+		current.Portrait.Rotation = -360
 		border.Transparency = 1
-		track(current.PortraitScale, TweenInfo.new(steps.Portrait, Enum.EasingStyle.Exponential, Enum.EasingDirection.In), {
+		local grow = TweenInfo.new(steps.Portrait, Enum.EasingStyle.Exponential, Enum.EasingDirection.In)
+		track(current.PortraitScale, grow, {
 			Scale = 1,
+		})
+		track(current.Portrait, grow, {
+			Rotation = 0,
 		})
 		playStage(Enums.SoundKey.GachaPortrait)
 		if not waitSeconds(steps.Portrait, token) then
 			return false
 		end
 		if backShown then
-			if not waitSeconds(0.1, token) then
+			if not waitSeconds(steps.CardHold, token) then
 				return false
 			end
-			track(cover, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {
+			track(cover, TweenInfo.new(steps.CardFade, Enum.EasingStyle.Linear), {
 				ImageTransparency = 1,
 			})
-			if not waitSeconds(0.2, token) then
+			if not waitSeconds(steps.CardFade, token) then
 				return false
 			end
 			hideCardCover(current.Portrait)

@@ -178,6 +178,21 @@ function DeckScreenState.getUpgradeView(data: PlayerData, unitId: number): Upgra
 	}
 end
 
+-- 지금 보유 재화로 한 단계 업그레이드할 수 있는 보유 유닛 종류 수입니다.
+-- 미보유·최대 레벨은 빠지고, 같은 유닛은 한 번만 셉니다. 장착 여부는 보지 않습니다.
+function DeckScreenState.countUpgradeableUnits(data: PlayerData): number
+	local count = 0
+	for _, unitId in DeckScreenState.getCollectionUnitIds() do
+		if data.Units[PlayerDataSchema.unitKey(unitId)] == nil then
+			continue
+		end
+		if DeckScreenState.getUpgradeView(data, unitId).Status == "CanLevelUp" then
+			count += 1
+		end
+	end
+	return count
+end
+
 function DeckScreenState.captureSnapshot(data: PlayerData, selectedUnitId: number?): string
 	local unitId = selectedUnitId or 0
 	local level = 0

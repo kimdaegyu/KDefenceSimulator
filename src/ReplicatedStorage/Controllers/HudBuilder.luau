@@ -17,6 +17,7 @@ local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local DesignViewport = require(Shared:WaitForChild("Util"):WaitForChild("DesignViewport"))
 local UnitIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitIconUtil"))
 local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitTemplateUtil"))
+local MintTextStyle = require(Shared:WaitForChild("Util"):WaitForChild("MintTextStyle"))
 local SummonFeedbackData = require(Shared:WaitForChild("Data"):WaitForChild("SummonFeedbackData"))
 
 local CARD_SLOT_COUNT = 4
@@ -344,6 +345,12 @@ local function applyLegacyCardView(widgets: CardWidgets, card: CardView?, emptyT
 	widgets.Button.BackgroundColor3 = COLOR.Card
 	widgets.CostLabel.Text = tostring(card.Cost)
 	widgets.CostBadge.BackgroundColor3 = if card.Affordable then COLOR.Cost else COLOR.CostLocked
+	if card.Affordable then
+		MintTextStyle.apply(widgets.CostLabel)
+	else
+		widgets.CostLabel.TextColor3 = COLOR.Text
+		MintTextStyle.showOnDark(widgets.CostLabel)
+	end
 end
 
 local function applyCardView(widgets: CardWidgets, card: CardView?, emptyText: string, unitTemplate: Frame?)
@@ -805,6 +812,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local fillScale = Instance.new("UIScale")
 	fillScale.Name = "FillScale"
 	fillScale.Parent = energyFill
+	local energyFillBump = Instance.new("NumberValue")
+	energyFillBump.Name = "EnergyFillBump"
+	energyFillBump.Value = 0
+	energyFillBump.Parent = energyFill
 	local displayedMaxEnergy = ENERGY_SEGMENT_COUNT
 	local displayedOwnedEnergy = 0
 	local kickoffOverlay = Instance.new("Frame")
@@ -1417,10 +1428,11 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local moveTokens: { [number]: number } = {}
 	local moveTweens: { [number]: Tween? } = {}
 	local moveClones: { [number]: Frame? } = {}
-	local energyLabelPulseScale = SummonFeedbackData.getEnergyLabelPulseScale()
 	local availableButtonPulseScale = SummonFeedbackData.getAvailableButtonPulseScale()
 	local PULSE_GROW_SECONDS = 0.08
 	local PULSE_SETTLE_SECONDS = 0.1
+	-- 한 칸이 찼을 때 게이지가 그 값보다 0.1칸만 넘었다가 돌아옵니다.
+	local ENERGY_FILL_BUMP = 0.1
 
 	local function stopUpgradeShrink()
 		local tween = upgradeShrinkTween
@@ -1438,6 +1450,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		end
 		table.clear(energyPulseTweens)
 		fillScale.Scale = 1
+		energyFillBump.Value = 0
 	end
 
 	local function cancelScaleTweens(scaleObject: UIScale)
@@ -1509,7 +1522,8 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local function refreshEnergyFill()
 		local maxEnergy = math.max(1, displayedMaxEnergy)
-		local ownedRatio = math.clamp(math.floor(displayedOwnedEnergy + 0.001) / maxEnergy, 0, 1)
+		local shownEnergy = displayedOwnedEnergy + energyFillBump.Value
+		local ownedRatio = math.clamp(shownEnergy / maxEnergy, 0, 1)
 		local predicted = UnitTemplateUtil.getPredictedEnergy()
 		local chargeRatio = math.clamp(predicted / maxEnergy, 0, 1)
 		energyFill.Size = UDim2.fromScale(ownedRatio, 1)
@@ -1777,7 +1791,36 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			pulseGauge(fillScale)
 		end,
 		pulseEnergyLabel = function()
-			pulseScale(fillScale, energyLabelPulseScale)
+			energyPulseToken += 1
+			local token = energyPulseToken
+			stopEnergyPulse()
+			energyFillBump.Value = 0
+			local grow = TweenService:Create(
+				energyFillBump,
+				TweenInfo.new(PULSE_GROW_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Value = ENERGY_FILL_BUMP }
+			)
+			table.insert(energyPulseTweens, grow)
+			grow.Completed:Connect(function(playbackState: Enum.PlaybackState)
+				if token ~= energyPulseToken or playbackState ~= Enum.PlaybackState.Completed then
+					return
+				end
+
+				local settle = TweenService:Create(
+					energyFillBump,
+					TweenInfo.new(PULSE_SETTLE_SECONDS, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+					{ Value = 0 }
+				)
+				table.insert(energyPulseTweens, settle)
+				settle.Completed:Connect(function()
+					if token ~= energyPulseToken then
+						return
+					end
+					energyFillBump.Value = 0
+				end)
+				settle:Play()
+			end)
+			grow:Play()
 		end,
 		pulseSummonCard = function(index: number)
 			local cardScale: UIScale? = cardScales[index]

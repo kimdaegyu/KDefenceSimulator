@@ -89,6 +89,7 @@ function PassTest.run()
 		check(sumTimes(plan, "Paid") == 0 and sumTimes(plan, "RepeatPaid") == 0, "no paid rewards without premium")
 		check(sumTimes(plan, "Free") == stepCount, "all free steps in plan")
 		check(sumTimes(plan, "Repeat") == 5, "5 repeats in plan")
+		check(PassProgress.countActionableClaims(data, PASS_ID) == stepCount + 5, "badge counts steps plus repeat times")
 		local entries = PassProgress.applyPlan(data, PASS_ID, plan)
 		local expectedGold = 0
 		for _, step in PassData.getNormalSteps(PASS_ID) do
@@ -100,6 +101,7 @@ function PassTest.run()
 		check(PassProgress.getXp(data, PASS_ID) == base + need * 5, "xp is not deducted")
 		local again, againReason = PassProgress.buildPlan(data, PASS_ID, { Kind = "All" })
 		check(#again == 0 and againReason == PassProgress.Reason.NothingToClaim, "claim all twice grants nothing")
+		check(PassProgress.countActionableClaims(data, PASS_ID) == 0, "badge clears after claim all")
 		local repeatAgain = PassProgress.buildPlan(data, PASS_ID, { Kind = "Repeat" })
 		check(#repeatAgain == 0, "repeat claim twice grants nothing")
 		local record = PassProgress.getRecord(data, PASS_ID) :: PlayerDataSchema.PassRecord
@@ -129,6 +131,7 @@ function PassTest.run()
 		check(#again == 0 and reason == "Claimed", "step 1 free second claim rejected")
 		local paid, paidReason = PassProgress.buildPlan(data, PASS_ID, { Kind = "Step", StepId = firstStep.StepId, Track = "Paid" })
 		check(#paid == 0 and paidReason == "NeedPremium", "paid rejected without premium")
+		check(PassProgress.countActionableClaims(data, PASS_ID) == 0, "badge excludes unpurchased premium after free claim")
 		PassProgress.ensureRecord(data, PASS_ID).Premium = true
 		local paidOk = PassProgress.buildPlan(data, PASS_ID, { Kind = "Step", StepId = firstStep.StepId, Track = "Paid" })
 		check(#paidOk == 1, "reached paid step claimable after premium")

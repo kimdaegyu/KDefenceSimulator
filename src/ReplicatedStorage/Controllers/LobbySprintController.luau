@@ -17,6 +17,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
 
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 
 local SCREEN_GUI_NAME = "MainDeckScreenGui"
 local SHIFT_FRAME_NAME = "Shift"
@@ -90,7 +91,6 @@ local shiftButton: ImageButton? = nil
 
 local SPRINT_ON_COLOR = Color3.fromRGB(98, 234, 212)
 local SPRINT_OFF_COLOR = Color3.fromRGB(118, 91, 159)
-local SPRINT_ON_TEXT = Color3.fromRGB(33, 28, 48)
 local SPRINT_OFF_TEXT = Color3.fromRGB(245, 247, 251)
 
 local function syncSprintVisual()
@@ -108,7 +108,12 @@ local function syncSprintVisual()
 	if badge ~= nil and badge:IsA("TextLabel") then
 		badge.Text = if isSprinting then "ON" else "OFF"
 		badge.BackgroundColor3 = if isSprinting then SPRINT_ON_COLOR else SPRINT_OFF_COLOR
-		badge.TextColor3 = if isSprinting then SPRINT_ON_TEXT else SPRINT_OFF_TEXT
+		if isSprinting then
+			MintTextStyle.apply(badge)
+		else
+			badge.TextColor3 = SPRINT_OFF_TEXT
+			MintTextStyle.showOnDark(badge)
+		end
 	end
 end
 
