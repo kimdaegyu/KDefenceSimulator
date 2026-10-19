@@ -118,6 +118,13 @@ local CHEATS: { CheatDefinition } = {
 		Parameter2Placeholder = "사용 안 함",
 		ParameterCount = 0,
 	},
+	{
+		Id = "N",
+		Description = "N. 최초 접속 계정 초기화",
+		Parameter1Placeholder = "사용 안 함",
+		Parameter2Placeholder = "사용 안 함",
+		ParameterCount = 0,
+	},
 }
 
 local COLORS = {

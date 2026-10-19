@@ -117,6 +117,14 @@ function Localization.preloadAsync(player: Player?): ()
 	fetchEnglishTranslator()
 end
 
+-- 언어가 바뀌면 다음 조회가 새 Translator 를 받게 합니다.
+function Localization.invalidate(player: Player?)
+	local targetPlayer = resolvePlayer(player)
+	if targetPlayer ~= nil then
+		translatorCache[targetPlayer] = nil
+	end
+end
+
 function Localization.getTextAsync(key: string, player: Player?, args: TextArgs?): string
 	local normalized = normalizeArgs(args)
 	local targetPlayer = resolvePlayer(player)

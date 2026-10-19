@@ -182,6 +182,27 @@ export type DeckData = {
 	UnitSlot8: number,
 }
 
+-- 시작한 대화 그룹. 값은 DialogueGroupDataSheet.Id 문자열입니다.
+export type DialogueState = {
+	SeenGroupIds: { string },
+}
+
+-- 튜토리얼 한 개의 저장 상태. 열람과 행동 성공은 따로 둡니다.
+export type TutorialRecord = {
+	Seen: boolean,
+	ActionDone: boolean,
+	Dismissed: boolean,
+	-- "ActionSucceeded" | "Dismissed" | "Timeout" | "Interrupted" | ""
+	EndReason: string,
+}
+
+-- 키는 TutorialGroupDataSheet.TutorialKey 입니다.
+export type TutorialState = {
+	-- 기존 유저의 1지역/배치 안내를 한 번만 제외했는지
+	LegacyResolved: boolean,
+	Records: { [string]: TutorialRecord },
+}
+
 export type PlayerData = {
 	Version: number,
 	Account: AccountData,
@@ -195,6 +216,8 @@ export type PlayerData = {
 	RewardFly: RewardFlyState,
 	Settings: SettingsData,
 	Deck: DeckData,
+	Dialogue: DialogueState,
+	Tutorial: TutorialState,
 }
 
 local UNIT_KEY_PREFIX = "Unit_"
@@ -209,27 +232,30 @@ local PlayerDataSchema = {}
 ]]
 PlayerDataSchema.VERSION = 2
 
-local STARTER_UNIT_IDS = { 101, 102, 103, 104, 105, 106, 107, 108 }
+local STARTER_DECK_SLOT_COUNT = 8
 
-local DEFAULT_STARTER_DECK: DeckData = {
-	MainTower = 1,
-	SubTower = 2,
-	UnitSlot1 = 101,
-	UnitSlot2 = 102,
-	UnitSlot3 = 103,
-	UnitSlot4 = 104,
-	UnitSlot5 = 105,
-	UnitSlot6 = 106,
-	UnitSlot7 = 107,
-	UnitSlot8 = 108,
-}
+local function getDefaultStarterUnitIds(): { number }
+	local unitIds: { number } = {}
+	for _, unitId in UnitData.getAllUnitIds() do
+		local stats = UnitData.getUnit(unitId)
+		if stats == nil or stats.MoveType == Enums.MoveType.Base then
+			continue
+		end
+		if stats.UnitAcquisitionType ~= Enums.UnitAcquisitionType.Default then
+			continue
+		end
+		table.insert(unitIds, unitId)
+	end
+	return unitIds
+end
 
 function PlayerDataSchema.hasAnyUnits(data: PlayerData): boolean
 	return next(data.Units) ~= nil
 end
 
 function PlayerDataSchema.grantStarterContent(data: PlayerData)
-	for _, unitId in STARTER_UNIT_IDS do
+	local starterUnitIds = getDefaultStarterUnitIds()
+	for _, unitId in starterUnitIds do
 		data.Units[PlayerDataSchema.unitKey(unitId)] = {
 			Level = UnitData.getStartLevel(unitId),
 			TotalFragments = 0,
@@ -237,18 +263,28 @@ function PlayerDataSchema.grantStarterContent(data: PlayerData)
 		}
 	end
 
+	local function slotUnitId(slotIndex: number): number
+		return starterUnitIds[slotIndex] or 0
+	end
+
 	data.Deck = {
-		MainTower = DEFAULT_STARTER_DECK.MainTower,
-		SubTower = DEFAULT_STARTER_DECK.SubTower,
-		UnitSlot1 = DEFAULT_STARTER_DECK.UnitSlot1,
-		UnitSlot2 = DEFAULT_STARTER_DECK.UnitSlot2,
-		UnitSlot3 = DEFAULT_STARTER_DECK.UnitSlot3,
-		UnitSlot4 = DEFAULT_STARTER_DECK.UnitSlot4,
-		UnitSlot5 = DEFAULT_STARTER_DECK.UnitSlot5,
-		UnitSlot6 = DEFAULT_STARTER_DECK.UnitSlot6,
-		UnitSlot7 = DEFAULT_STARTER_DECK.UnitSlot7,
-		UnitSlot8 = DEFAULT_STARTER_DECK.UnitSlot8,
+		MainTower = 1,
+		SubTower = 2,
+		UnitSlot1 = slotUnitId(1),
+		UnitSlot2 = slotUnitId(2),
+		UnitSlot3 = slotUnitId(3),
+		UnitSlot4 = slotUnitId(4),
+		UnitSlot5 = slotUnitId(5),
+		UnitSlot6 = slotUnitId(6),
+		UnitSlot7 = slotUnitId(7),
+		UnitSlot8 = slotUnitId(8),
 	}
+
+	if #starterUnitIds > STARTER_DECK_SLOT_COUNT then
+		warn(
+			`[PlayerDataSchema] Default 유닛이 {#starterUnitIds}종이라 덱 슬롯 {STARTER_DECK_SLOT_COUNT}개에 다 넣지 못했습니다.`
+		)
+	end
 end
 
 function PlayerDataSchema.unitKey(unitId: number): string
@@ -421,6 +457,56 @@ function PlayerDataSchema.IsStageCleared(playerData: PlayerData?, areaId: string
 	return countTrueFlags(stages[stageKey]) > 0
 end
 
+function PlayerDataSchema.isDialogueGroupSeen(playerData: PlayerData?, groupId: number): boolean
+	if playerData == nil or playerData.Dialogue == nil or groupId ~= math.floor(groupId) or groupId <= 0 then
+		return false
+	end
+
+	local key = tostring(groupId)
+	for _, seenId in playerData.Dialogue.SeenGroupIds do
+		if seenId == key then
+			return true
+		end
+	end
+
+	return false
+end
+
+function PlayerDataSchema.markDialogueGroupSeen(playerData: PlayerData, groupId: number)
+	if groupId ~= math.floor(groupId) or groupId <= 0 then
+		return
+	end
+
+	local key = tostring(groupId)
+	for _, seenId in playerData.Dialogue.SeenGroupIds do
+		if seenId == key then
+			return
+		end
+	end
+
+	table.insert(playerData.Dialogue.SeenGroupIds, key)
+end
+
+function PlayerDataSchema.getTutorialRecord(playerData: PlayerData?, tutorialKey: string): TutorialRecord
+	local records = if playerData ~= nil and playerData.Tutorial ~= nil then playerData.Tutorial.Records else nil
+	local record = if records ~= nil then records[tutorialKey] else nil
+	if record == nil then
+		return {
+			Seen = false,
+			ActionDone = false,
+			Dismissed = false,
+			EndReason = "",
+		}
+	end
+
+	return {
+		Seen = record.Seen == true,
+		ActionDone = record.ActionDone == true,
+		Dismissed = record.Dismissed == true,
+		EndReason = record.EndReason,
+	}
+end
+
 -- 별 획득. 필요 시 상위 테이블들을 자동 생성합니다.
 function PlayerDataSchema.EarnStar(
 	playerData: PlayerData?,
@@ -543,6 +629,13 @@ function PlayerDataSchema.createDefault(): PlayerData
 			SeenIds = {},
 		},
 		Settings = PlayerDataSchema.defaultSettings(),
+		Dialogue = {
+			SeenGroupIds = {},
+		},
+		Tutorial = {
+			LegacyResolved = false,
+			Records = {},
+		},
 		Deck = {
 			MainTower = 0,
 			SubTower = 0,
@@ -870,6 +963,84 @@ local function toShopState(value: any): ShopState
 	}
 end
 
+local MAX_DIALOGUE_SEEN = 64
+
+local function toDialogueState(value: any): DialogueState
+	local source = toTable(value)
+	local seenIds: { string } = {}
+	local used: { [string]: boolean } = {}
+	for _, entry in ipairs(toTable(source.SeenGroupIds)) do
+		local key: string? = nil
+		if typeof(entry) == "string" and string.match(entry, "^%d+$") ~= nil then
+			key = entry
+		elseif isFiniteNumber(entry) and entry == math.floor(entry) and entry > 0 then
+			key = tostring(math.floor(entry))
+		end
+		if key ~= nil and used[key] ~= true then
+			used[key] = true
+			table.insert(seenIds, key)
+		end
+	end
+	while #seenIds > MAX_DIALOGUE_SEEN do
+		table.remove(seenIds, 1)
+	end
+	return {
+		SeenGroupIds = seenIds,
+	}
+end
+
+local MAX_TUTORIAL_RECORDS = 16
+local TUTORIAL_END_REASONS: { [string]: boolean } = {
+	[""] = true,
+	ActionSucceeded = true,
+	Dismissed = true,
+	Timeout = true,
+	Interrupted = true,
+}
+
+local function toTutorialRecord(value: any): TutorialRecord?
+	if typeof(value) ~= "table" then
+		return nil
+	end
+
+	local endReason = if typeof(value.EndReason) == "string" then value.EndReason else ""
+	if TUTORIAL_END_REASONS[endReason] ~= true then
+		endReason = ""
+	end
+
+	return {
+		Seen = value.Seen == true,
+		ActionDone = value.ActionDone == true,
+		Dismissed = value.Dismissed == true,
+		EndReason = endReason,
+	}
+end
+
+local function toTutorialState(value: any): TutorialState
+	local source = toTable(value)
+	local records: { [string]: TutorialRecord } = {}
+	local count = 0
+	for key, entry in toTable(source.Records) do
+		if typeof(key) ~= "string" or string.match(key, "^%a%w*$") == nil or #key > 32 then
+			continue
+		end
+		local record = toTutorialRecord(entry)
+		if record == nil then
+			continue
+		end
+		records[key] = record
+		count += 1
+		if count >= MAX_TUTORIAL_RECORDS then
+			break
+		end
+	end
+
+	return {
+		LegacyResolved = source.LegacyResolved == true,
+		Records = records,
+	}
+end
+
 local MAX_REWARD_FLY_PENDING = 8
 local MAX_REWARD_FLY_SEEN = 32
 
@@ -1006,6 +1177,8 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 		Pass = toPassState(pass),
 		Shop = toShopState(source.Shop),
 		RewardFly = toRewardFlyState(source.RewardFly),
+		Dialogue = toDialogueState(source.Dialogue),
+		Tutorial = toTutorialState(source.Tutorial),
 		Settings = {
 			BGMVolume = math.clamp(toNumber(settings.BGMVolume, defaults.Settings.BGMVolume), 0, 1),
 			SFXVolume = math.clamp(toNumber(settings.SFXVolume, defaults.Settings.SFXVolume), 0, 1),

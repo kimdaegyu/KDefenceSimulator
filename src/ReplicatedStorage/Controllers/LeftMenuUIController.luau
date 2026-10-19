@@ -414,6 +414,14 @@ function LeftMenuUIController.getGoldIcon(): GuiObject?
 	return refs.GoldInfo.Icon
 end
 
+function LeftMenuUIController.getSummonButton(): GuiObject?
+	local refs = uiRefs
+	if refs == nil then
+		return nil
+	end
+	return refs.SummonButton.Button
+end
+
 function LeftMenuUIController.getPassButton(): GuiObject?
 	local refs = uiRefs
 	if refs == nil then

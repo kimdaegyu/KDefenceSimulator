@@ -39,6 +39,7 @@ local UnitManager = require(Managers:WaitForChild("UnitManager"))
 local CombatService = require(Services:WaitForChild("CombatService"))
 local MovementService = require(Services:WaitForChild("MovementService"))
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+local DialogueCueService = require(Services:WaitForChild("DialogueCueService"))
 local DailyRewardService = require(Services:WaitForChild("DailyRewardService"))
 local AreaRewardService = require(Services:WaitForChild("AreaRewardService"))
 local StageClearGoldService = require(Services:WaitForChild("StageClearGoldService"))
@@ -395,9 +396,12 @@ local function endMatch(winner: TeamType?, reason: string)
 		local stars = AreaStageStars.evaluateEarnedStars({ RemainingSeconds = remaining })
 		for _, player in Players:GetPlayers() do
 			if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
+				local areaId = InGameService.CurrentAreaId
+				local stage = InGameService.CurrentStage
 				player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, AreaStageStars.formatEarnedStarsAttribute(stars))
-				AreaRewardService.grantAfterStageClear(player, InGameService.CurrentAreaId, InGameService.CurrentStage, stars)
-				StageClearGoldService.grantAfterStageClear(player, InGameService.CurrentAreaId, InGameService.CurrentStage, matchId)
+				DialogueCueService.noteStageClear(player, areaId, stage)
+				AreaRewardService.grantAfterStageClear(player, areaId, stage, stars)
+				StageClearGoldService.grantAfterStageClear(player, areaId, stage, matchId)
 			end
 		end
 	end

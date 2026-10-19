@@ -1,0 +1,6 @@
+Id,GroupId,Sequence,TextKey,KeyboardHintKey,TextKoPreview,TextEnPreview,KeyboardHintKoPreview,KeyboardHintEnPreview
+1001,1,1,Tutorial.FirstArea.Text,,화살표를 따라 첫 번째 지역으로 가보자!,Follow the arrows to the first area!,,
+2001,2,1,Tutorial.DeployUnit.Text,Tutorial.DeployUnit.KeyboardHint,아래 유닛 카드를 눌러 유닛을 보내보자!,Select a unit card below to send out a unit!,PC에서는 숫자 1~4로 해당 슬롯의 유닛을 보낼 수도 있어.,"On PC, press 1–4 to deploy a unit from the matching slot."
+3001,3,1,Tutorial.MaxEnergy.Text,Tutorial.MaxEnergy.KeyboardHint,에너지를 써서 최대 에너지를 늘릴 수 있어. 필요할 때 눌러봐!,Spend energy to increase your maximum energy. Try it when you need more!,PC에서는 Q로 최대 에너지를 늘릴 수도 있어.,"On PC, you can also press Q to increase maximum energy."
+4001,4,1,Tutorial.DamageReductionAura.Text,,피해 감소 오오라가 열렸어! 오오라 메뉴에서 바꿔볼 수 있어.,Damage Reduction aura is unlocked! You can switch to it in the aura menu.,,
+5001,5,1,Tutorial.LobbySummon.Text,,소환권이 있네! 소환 메뉴에서 새로운 동료를 만나보자.,You have a summon ticket! Meet a new companion in the Summon menu.,,

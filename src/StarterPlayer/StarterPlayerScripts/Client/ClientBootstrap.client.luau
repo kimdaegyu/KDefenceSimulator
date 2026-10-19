@@ -24,6 +24,12 @@ require(Controllers:WaitForChild("AuraSwitchUIController")).init()
 require(Controllers:WaitForChild("PlayerCharacterController")).init()
 require(Controllers:WaitForChild("AuraEffectController")).init()
 require(Controllers:WaitForChild("CameraController")).init()
+require(Controllers:WaitForChild("DialoguePresenterController")).init({
+	Place = "Game",
+})
+require(Controllers:WaitForChild("TutorialPresenterController")).init({
+	Place = "Game",
+})
 require(Controllers:WaitForChild("UIController")).init()
 require(Controllers:WaitForChild("BottomHudScaleController")).init()
 require(Controllers:WaitForChild("HudDeckUIController")).init()

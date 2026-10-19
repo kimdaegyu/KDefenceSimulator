@@ -8,12 +8,15 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local Constants = require(Shared:WaitForChild("Constants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local EnergyUpgradeData = require(Data:WaitForChild("EnergyUpgradeData"))
+
+local Services = ServerScriptService:WaitForChild("Services")
 
 local MATCH_STATE_NAME = "MatchState"
 local ENERGY_REMOTE_FOLDER_NAME = "EnergyRemotes"
@@ -129,7 +132,32 @@ function CostManager.tryUpgradeMaxEnergy(player: Player): boolean
 	playerMaxEnergy[player] = offer.NextMaxEnergy
 	publishUpgradeState(player)
 	upgradeBusy[player] = false
+	local ok, err = pcall(function()
+		local TutorialCueService = require(Services:WaitForChild("TutorialCueService"))
+		TutorialCueService.noteAction(player, "MaxEnergyUpgraded")
+	end)
+	if not ok then
+		warn(`[CostManager] 최대 에너지 증가 안내 기록에 실패했습니다: {err}`)
+	end
 	return true
+end
+
+function CostManager.canUpgradeMaxEnergy(player: Player): boolean
+	if not isMatchActive or player.Parent == nil or upgradeBusy[player] == true then
+		return false
+	end
+
+	local level = playerUpgradeLevel[player]
+	if level == nil then
+		return false
+	end
+
+	local offer = EnergyUpgradeData.getOffer(level)
+	if offer == nil or getPlayerMaxEnergy(player) ~= offer.MaxEnergy then
+		return false
+	end
+
+	return CostManager.canAfford(player, offer.Cost)
 end
 
 function CostManager.initPlayer(player: Player)

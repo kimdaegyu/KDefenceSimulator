@@ -18,6 +18,7 @@ local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+local DialogueCueService = require(Services:WaitForChild("DialogueCueService"))
 local PlaceTeleportUtil = require(Services:WaitForChild("PlaceTeleportUtil"))
 
 local REMOTE_FOLDER_NAME = "AreaTeleportRemotes"
@@ -80,11 +81,16 @@ end
 
 local function buildTeleportOptions(player: Player, areaId: number, stage: number): TeleportOptions
 	local teleportOptions = Instance.new("TeleportOptions")
-	teleportOptions:SetTeleportData({
+	local payload: { [string]: number } = {
 		AreaId = areaId,
 		Stage = stage,
 		ReturnPlaceId = resolveReturnPlaceId(player),
-	})
+	}
+	local pendingAreaId = DialogueCueService.getPendingAreaId(player)
+	if pendingAreaId ~= nil then
+		payload.PendingDialogueAreaId = pendingAreaId
+	end
+	teleportOptions:SetTeleportData(payload)
 	return teleportOptions
 end
 

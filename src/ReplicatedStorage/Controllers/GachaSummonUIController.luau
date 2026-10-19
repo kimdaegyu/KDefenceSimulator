@@ -2267,4 +2267,31 @@ function GachaSummonUIController.init()
 	end)
 end
 
+function GachaSummonUIController.isPresentationBusy(): boolean
+	if isBusy or isRevealing then
+		return true
+	end
+	local refs = uiRefs
+	if refs == nil or not refs.ScreenGui.Enabled then
+		return false
+	end
+	return refs.ResultPanel.Visible or refs.RevealPanel.Visible or refs.OddsPanel.Visible
+end
+
+function GachaSummonUIController.getPullOnceButton(): TextButton?
+	if GachaSummonUIController.isPresentationBusy() then
+		return nil
+	end
+	local refs = uiRefs
+	if refs == nil then
+		return nil
+	end
+	local button = refs.PullOnce.Button
+	local gui = button:FindFirstAncestorOfClass("ScreenGui")
+	if gui == nil or not gui.Enabled or not button.Visible then
+		return nil
+	end
+	return button
+end
+
 return GachaSummonUIController

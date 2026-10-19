@@ -80,7 +80,7 @@ function Get-LocalizationKeysFromSheets {
 	$keys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 	$sheetFiles = @(Get-ChildItem -Path $tableDir -Filter "*Sheet.txt")
 	$localizationColumns = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-	foreach ($columnName in @("NameKey", "DescKey", "TitleKey")) {
+	foreach ($columnName in @("NameKey", "DescKey", "TitleKey", "SpeakerNameKey", "TextKey", "KeyboardHintKey")) {
 		[void]$localizationColumns.Add($columnName)
 	}
 
@@ -137,20 +137,17 @@ function Get-ExistingLocalizationRows {
 	}
 
 	$rowsByKey = [ordered]@{}
-	foreach ($line in $dataLines) {
-		$values = $line -split ',', 0
-		while ($values.Count -lt $header.Count) {
-			$values += ""
-		}
-
-		$key = $values[$keyIndex].Trim()
+	# CSV 대사에는 쉼표와 따옴표가 포함될 수 있으므로 단순 split을 사용하지 않습니다.
+	$records = @(ConvertFrom-Csv -InputObject (($dataLines -join "`r`n")) -Header $header)
+	foreach ($record in $records) {
+		$key = ([string]$record.Key).Trim()
 		if ([string]::IsNullOrWhiteSpace($key)) {
 			continue
 		}
 
 		$row = [ordered]@{}
 		for ($c = 0; $c -lt $header.Count; $c++) {
-			$row[$header[$c]] = $values[$c]
+			$row[$header[$c]] = [string]$record.($header[$c])
 		}
 		$rowsByKey[$key] = $row
 	}
@@ -227,7 +224,11 @@ function Get-LocalizationCsvText($header, $rowsByKey) {
 	foreach ($key in $sortedKeys) {
 		$row = $rowsByKey[$key]
 		$values = foreach ($column in $header) {
-			if ($row.Contains($column)) { $row[$column] } else { "" }
+			$value = if ($row.Contains($column)) { [string]$row[$column] } else { "" }
+			if ($value -match '[,"\r\n]') {
+				'"' + $value.Replace('"', '""') + '"'
+			}
+			else { $value }
 		}
 		$lines.Add(($values -join ","))
 	}

@@ -49,6 +49,20 @@
         256,
         256
       ]
+    },
+    "JinPortraits": {
+      "file": "JinPortraits.png",
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "DialoguePanel": {
+      "file": "DialoguePanel.png",
+      "size": [
+        256,
+        256
+      ]
     }
   },
   "images": {
@@ -285,6 +299,72 @@
         208
       ],
       "source": "assets/ui-images/source/panel-9slice.png"
+    },
+    "jin-neutral": {
+      "atlas": "JinPortraits",
+      "offset": [
+        4,
+        4
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/ui-images/source/jin-neutral.png"
+    },
+    "jin-concerned": {
+      "atlas": "JinPortraits",
+      "offset": [
+        516,
+        4
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/ui-images/source/jin-concerned.png"
+    },
+    "jin-curious": {
+      "atlas": "JinPortraits",
+      "offset": [
+        4,
+        516
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/ui-images/source/jin-curious.png"
+    },
+    "jin-joyful": {
+      "atlas": "JinPortraits",
+      "offset": [
+        516,
+        516
+      ],
+      "size": [
+        504,
+        504
+      ],
+      "source": "assets/ui-images/source/jin-joyful.png"
+    },
+    "dialogue-panel-9slice": {
+      "atlas": "DialoguePanel",
+      "offset": [
+        0,
+        0
+      ],
+      "size": [
+        256,
+        256
+      ],
+      "sliceCenter": [
+        48,
+        48,
+        208,
+        208
+      ],
+      "source": "assets/ui-images/source/dialogue-panel-9slice.png"
     }
   }
 }

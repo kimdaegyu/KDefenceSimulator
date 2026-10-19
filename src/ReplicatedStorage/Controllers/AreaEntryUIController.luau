@@ -8,6 +8,7 @@
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
@@ -22,6 +23,8 @@ local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
+local AreaLiberation = require(Shared:WaitForChild("AreaLiberation"))
+local AreaSignStyle = require(Shared:WaitForChild("AreaSignStyle"))
 local AreaReward = require(Shared:WaitForChild("AreaReward"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
@@ -58,6 +61,22 @@ local STAR_YELLOW_HEX = "#FFD64A"
 local LOCKED_BACKGROUND = Color3.fromRGB(22, 18, 32)
 local PANEL_DESIGN_WIDTH = 980
 local RESULT_DISPLAY_ORDER = 30
+local ENTRY_NUMBER_COLOR = Color3.fromRGB(176, 168, 198)
+local ENTRY_MIN_TITLE_SIZE = 14
+
+type AreaTitleRow = {
+	Row: Frame,
+	NumberLabel: TextLabel,
+	SeparatorLabel: TextLabel,
+	NameLabel: TextLabel,
+	Icon: ImageLabel,
+	Index: string,
+	Name: string,
+	Cleared: boolean,
+}
+
+local areaTitleRow: AreaTitleRow? = nil
+local titleRequestId = 0
 
 type StageCellRefs = {
 	Frame: Frame,
@@ -811,8 +830,215 @@ local function applyPlayButtonState(refs: AreaEntryUIRefs, areaId: number, playe
 	refs.PlayButton.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.Enter, player)
 end
 
+local function measureEntryWidth(text: string, textSize: number): number
+	local ok, bounds = pcall(TextService.GetTextSize, TextService, text, textSize, Enum.Font.GothamBlack, Vector2.new(10000, 200))
+	if not ok or typeof(bounds) ~= "Vector2" then
+		return textSize * math.max(utf8.len(text) or #text, 1) * 0.55
+	end
+
+	return bounds.X
+end
+
+local function titleContentWidth(title: TextLabel): number
+	local width = 0
+	local header = title.Parent
+	local panel = if header ~= nil then header.Parent else nil
+	if panel ~= nil and panel:IsA("GuiObject") and panel.Size.X.Offset > 0 then
+		width = panel.Size.X.Offset
+	else
+		width = title.AbsoluteSize.X
+	end
+
+	local padding = title:FindFirstChildOfClass("UIPadding")
+	if padding ~= nil then
+		width -= padding.PaddingLeft.Offset + padding.PaddingRight.Offset
+	end
+
+	return math.max(0, width)
+end
+
+local function entryTextWidth(text: string, textSize: number): number
+	return math.max(1, math.floor(measureEntryWidth(text, textSize) + textSize * 0.08 + 1))
+end
+
+local function titleGroupWidth(index: string, name: string, nameSize: number, cleared: boolean): number
+	local numberSize = AreaSignStyle.numberSize(nameSize)
+	local gap = AreaSignStyle.pieceGap(nameSize)
+	local iconSize = if cleared then math.max(12, math.floor(nameSize * AreaSignStyle.IconScale)) else 0
+	local gapCount = if cleared then 3 else 2
+	return entryTextWidth(index, numberSize)
+		+ entryTextWidth(AreaDisplayTextUtil.Separator, numberSize)
+		+ entryTextWidth(name, nameSize)
+		+ iconSize
+		+ gap * gapCount
+end
+
+local function makeTitleLabel(name: string, layoutOrder: number, parent: Instance, fontFace: Font): TextLabel
+	local label = Instance.new("TextLabel")
+	label.Name = name
+	label.BackgroundTransparency = 1
+	label.BorderSizePixel = 0
+	label.FontFace = fontFace
+	label.Text = ""
+	label.TextScaled = false
+	label.TextWrapped = false
+	label.TextXAlignment = Enum.TextXAlignment.Center
+	label.TextYAlignment = Enum.TextYAlignment.Center
+	label.TextStrokeTransparency = 1
+	label.AutomaticSize = Enum.AutomaticSize.None
+	label.Size = UDim2.fromOffset(0, 0)
+	label.Active = false
+	label.LayoutOrder = layoutOrder
+	label.Parent = parent
+	return label
+end
+
+local function ensureAreaTitleRow(title: TextLabel): AreaTitleRow
+	local existing = areaTitleRow
+	if existing ~= nil and existing.Row.Parent == title then
+		return existing
+	end
+
+	local row = Instance.new("Frame")
+	row.Name = "AreaTitleRow"
+	row.BackgroundTransparency = 1
+	row.BorderSizePixel = 0
+	row.AnchorPoint = Vector2.new(0.5, 0.5)
+	row.Position = UDim2.fromScale(0.5, 0.5)
+	row.AutomaticSize = Enum.AutomaticSize.XY
+	row.Size = UDim2.fromOffset(0, 0)
+	row.Active = false
+	row.ZIndex = 2
+	row.Visible = false
+	row.Parent = title
+
+	local list = Instance.new("UIListLayout")
+	list.FillDirection = Enum.FillDirection.Horizontal
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	list.VerticalAlignment = Enum.VerticalAlignment.Center
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Padding = UDim.new(0, 0)
+	list.Parent = row
+
+	local fontFace = title.FontFace
+	local numberLabel = makeTitleLabel("AreaIndex", 1, row, fontFace)
+	numberLabel.TextColor3 = ENTRY_NUMBER_COLOR
+	local separatorLabel = makeTitleLabel("Separator", 2, row, fontFace)
+	separatorLabel.Text = AreaDisplayTextUtil.Separator
+	separatorLabel.TextColor3 = ENTRY_NUMBER_COLOR
+	local nameLabel = makeTitleLabel("PlaceName", 3, row, fontFace)
+	nameLabel.TextColor3 = title.TextColor3
+
+	local icon = Instance.new("ImageLabel")
+	icon.Name = "LiberationMark"
+	icon.BackgroundTransparency = 1
+	icon.BorderSizePixel = 0
+	icon.Size = UDim2.fromOffset(16, 16)
+	icon.ScaleType = Enum.ScaleType.Fit
+	icon.Visible = false
+	icon.Active = false
+	icon.LayoutOrder = 4
+	icon.Parent = row
+	ItemIconUtil.apply(icon, AreaSignStyle.IconItemId)
+
+	local created: AreaTitleRow = {
+		Row = row,
+		NumberLabel = numberLabel,
+		SeparatorLabel = separatorLabel,
+		NameLabel = nameLabel,
+		Icon = icon,
+		Index = "",
+		Name = "",
+		Cleared = false,
+	}
+	areaTitleRow = created
+	return created
+end
+
+local function layoutAreaTitle(refs: AreaEntryUIRefs)
+	local row = areaTitleRow
+	if row == nil or row.Name == "" or row.Row.Parent ~= refs.TitleLabel then
+		return
+	end
+
+	local nameSize = refs.TitleLabel.TextSize
+	local available = titleContentWidth(refs.TitleLabel)
+	if available >= 40 then
+		while nameSize > ENTRY_MIN_TITLE_SIZE and titleGroupWidth(row.Index, row.Name, nameSize, row.Cleared) > available do
+			nameSize -= 1
+		end
+	end
+
+	local numberSize = AreaSignStyle.numberSize(nameSize)
+	local gap = AreaSignStyle.pieceGap(nameSize)
+	local list = row.Row:FindFirstChildOfClass("UIListLayout")
+	if list ~= nil then
+		list.Padding = UDim.new(0, gap)
+	end
+
+	local indexWidth = entryTextWidth(row.Index, numberSize)
+	local separatorWidth = entryTextWidth(AreaDisplayTextUtil.Separator, numberSize)
+	local nameWidth = entryTextWidth(row.Name, nameSize)
+	row.NumberLabel.Text = row.Index
+	row.NumberLabel.TextSize = numberSize
+	row.NumberLabel.Size = UDim2.fromOffset(indexWidth, numberSize)
+	row.SeparatorLabel.TextSize = numberSize
+	row.SeparatorLabel.Size = UDim2.fromOffset(separatorWidth, numberSize)
+	row.NameLabel.Text = row.Name
+	row.NameLabel.TextSize = nameSize
+	row.NameLabel.TextColor3 = refs.TitleLabel.TextColor3
+	row.NameLabel.Size = UDim2.fromOffset(nameWidth, nameSize)
+
+	local iconSize = if row.Cleared then math.max(12, math.floor(nameSize * AreaSignStyle.IconScale)) else 0
+	row.Icon.Size = UDim2.fromOffset(iconSize, iconSize)
+	row.Icon.Visible = row.Cleared
+	row.Icon.ImageTransparency = 0
+end
+
 local function applyTitle(refs: AreaEntryUIRefs, areaId: number, player: Player)
-	refs.TitleLabel.Text = AreaDisplayTextUtil.getLocalizedAreaName(areaId, player)
+	titleRequestId += 1
+	local requestId = titleRequestId
+	local lobbyId = AreaDisplayTextUtil.getLobbyAreaId(areaId)
+	if lobbyId == nil then
+		local fallback = AreaDisplayTextUtil.getLocalizedAreaName(areaId, player)
+		if requestId ~= titleRequestId then
+			return
+		end
+		if areaTitleRow ~= nil then
+			areaTitleRow.Row.Visible = false
+		end
+		refs.TitleLabel.Text = fallback
+		return
+	end
+
+	local playerData = PlayerDataController.get()
+	local row = ensureAreaTitleRow(refs.TitleLabel)
+	refs.TitleLabel.Text = ""
+	if playerData == nil then
+		row.Row.Visible = false
+		return
+	end
+
+	local cleared = AreaDisplayTextUtil.isNightArea(areaId) or AreaLiberation.isSignCleared(playerData, lobbyId)
+	local key = AreaDisplayTextUtil.getSelectableNameKey(areaId, cleared)
+	local name = if key ~= nil then Localization.getTextAsync(key, player) else nil
+	if requestId ~= titleRequestId then
+		return
+	end
+
+	local index = AreaDisplayTextUtil.formatAreaIndex(areaId)
+	if key == nil or index == nil or name == nil or name == "" or name == key then
+		row.Row.Visible = false
+		return
+	end
+
+	local area = AreaData.getArea(lobbyId)
+	row.Index = index
+	row.Name = name
+	row.Cleared = cleared
+	row.Icon.ImageColor3 = if area ~= nil then area.LiberationColor else Color3.new(1, 1, 1)
+	row.Row.Visible = true
+	layoutAreaTitle(refs)
 end
 
 local function applyConditionState(refs: AreaEntryUIRefs, areaId: number, playerData: PlayerData?)
@@ -1043,6 +1269,7 @@ local function refreshOpenArea()
 
 	local playerData = PlayerDataController.get()
 	for _, cell in refs.Cells do
+		cell.StageName.Text = AreaDisplayTextUtil.getStageDisplayName(cell.Stage, player)
 		applyCellStars(cell, areaId, playerData)
 		applyCellAccess(cell, AreaProgress.canEnter(playerData, areaId, cell.Stage))
 	end
@@ -1139,6 +1366,8 @@ local function teleportToGame()
 			warn("[AreaEntryUIController] 설정 동기화에 실패해 이동하지 않습니다.")
 			return
 		end
+		local LobbyArrowController = require(Controllers:WaitForChild("LobbyArrowController"))
+		LobbyArrowController.setTraveling(true)
 		requestRemote:FireServer(areaId, selectedStage)
 	end)
 end
@@ -1231,7 +1460,8 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 
 	refs.TitleLabel.TextScaled = false
 	refs.TitleLabel.TextSize = if compact then 22 else 28
-	refs.TitleLabel.TextWrapped = true
+	refs.TitleLabel.TextWrapped = false
+	layoutAreaTitle(refs)
 	local header = mainPanel:FindFirstChild("Header")
 	if header ~= nil and header:IsA("GuiObject") then
 		header.Size = UDim2.new(1, 0, 0, headerHeight)
@@ -1507,6 +1737,8 @@ function AreaEntryUIController.init()
 		teleportRequestRemote = requestRemote
 		requestRemote.OnClientEvent:Connect(function(err: unknown)
 			isTeleporting = false
+			local LobbyArrowController = require(Controllers:WaitForChild("LobbyArrowController"))
+			LobbyArrowController.setTraveling(false)
 			local refs = uiRefs
 			if refs ~= nil and currentAreaId ~= nil then
 				applyPlayButtonState(refs, currentAreaId, PlayerDataController.get())
@@ -1606,6 +1838,13 @@ function AreaEntryUIController.init()
 		PlayerDataController.onChanged(function()
 			refreshDailyRewards()
 			refreshAreaRewards()
+			if GuiController.getCurrent() == "AreaEntry" then
+				refreshOpenArea()
+			end
+		end)
+
+		Players.LocalPlayer:GetPropertyChangedSignal("LocaleId"):Connect(function()
+			Localization.invalidate(Players.LocalPlayer)
 			if GuiController.getCurrent() == "AreaEntry" then
 				refreshOpenArea()
 			end

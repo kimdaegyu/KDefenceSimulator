@@ -120,7 +120,18 @@ local function requestSummon(player: Player, itemIdValue: unknown, countValue: u
 		return fail(Gacha.Reason.DataNotLoaded)
 	end
 
-	return response :: Gacha.GachaResponse
+	local result = response :: Gacha.GachaResponse
+	if itemId == Constants.ItemId.NormalSummonTicket and result.Success then
+		local ok, err = pcall(function()
+			local TutorialCueService = require(Services:WaitForChild("TutorialCueService"))
+			TutorialCueService.noteAction(player, "GachaSummonSucceeded")
+		end)
+		if not ok then
+			warn(`[GachaService] 소환 안내 기록에 실패했습니다: {err}`)
+		end
+	end
+
+	return result
 end
 
 function GachaService.init()

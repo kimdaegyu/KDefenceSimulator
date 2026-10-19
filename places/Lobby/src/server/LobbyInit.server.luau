@@ -27,6 +27,8 @@ PlayerDataService.setApplyDefaultAuraOnLoad(true)
 -- 로드 직후 종료 패스 정산이 빠지지 않도록 PlayerDataService 보다 먼저 콜백을 등록합니다.
 PassService.init()
 PlayerDataService.init()
+	require(Services:WaitForChild("DialogueCueService")).init("Lobby")
+	require(Services:WaitForChild("TutorialCueService")).init("Lobby")
 -- 상품 처리기를 먼저 등록한 뒤 ProcessReceipt 를 지정합니다.
 require(Services:WaitForChild("ShopService")).init()
 require(Services:WaitForChild("ReceiptService")).init()

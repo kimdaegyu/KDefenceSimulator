@@ -8,6 +8,9 @@ local CsvParser = require(script.Parent:WaitForChild("CsvParser"))
 local Constants = require(script.Parent:WaitForChild("Constants"))
 local Enums = require(script.Parent:WaitForChild("Enums"))
 local ProjectileEnums = require(script.Parent:WaitForChild("ProjectileEnums"))
+local AreaSignStyle = require(script.Parent:WaitForChild("AreaSignStyle"))
+local AreaEntranceStyle = require(script.Parent:WaitForChild("AreaEntranceStyle"))
+local RgbColor = require(script.Parent:WaitForChild("Util"):WaitForChild("RgbColor"))
 
 local DataLoader = {}
 
@@ -33,6 +36,10 @@ local DATA_INSTANCES = {
 	Projectile = "ProjectileDataSheet",
 	Sound = "SoundDataSheet",
 	Const = "Const",
+	DialogueGroup = "DialogueGroupDataSheet",
+	DialogueLine = "DialogueLineDataSheet",
+	TutorialGroup = "TutorialGroupDataSheet",
+	TutorialLine = "TutorialLineDataSheet",
 }
 
 local LOAD_TIMEOUT = 10
@@ -822,6 +829,20 @@ local function parseAreaBackground(value: string, rowId: string): string
 	return `rbxassetid://{normalized}`
 end
 
+-- NameColor / ClearedNameColor / LiberationColor. 비었거나 r;g;b 가 아니면 공통 기본색.
+local function parseSignColor(value: string?, fieldName: string, rowId: string, fallback: Color3): Color3
+	local parsed = RgbColor.parse(value)
+	if parsed ~= nil then
+		return parsed
+	end
+
+	local shown = if value == nil then "" else value
+	warn(
+		`[DataLoader] Invalid {fieldName} in row '{rowId}': '{shown}' (expected r;g;b 0~255). Using the shared default.`
+	)
+	return fallback
+end
+
 function DataLoader.loadAreaRows(): { [number]: {
 	NameKey: string,
 	AreaType: Enums.AreaType,
@@ -829,6 +850,12 @@ function DataLoader.loadAreaRows(): { [number]: {
 	GroundColor: string,
 	GroundMaterial: string,
 	Background: string,
+	NameColor: Color3,
+	ClearedNameColor: Color3,
+	LiberationColor: Color3,
+	EntranceLockedColor: Color3,
+	EntranceAvailableColor: Color3,
+	EntranceClearedColor: Color3,
 	Rewards: { AreaRewardEntry },
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Area)
@@ -859,6 +886,37 @@ function DataLoader.loadAreaRows(): { [number]: {
 			GroundColor = parseAreaText(row.GroundColor),
 			GroundMaterial = parseAreaText(row.GroundMaterial),
 			Background = parseAreaBackground(requireField(row, "Background", rowId), rowId),
+			NameColor = parseSignColor(row.NameColor, "NameColor", rowId, AreaSignStyle.DefaultNameColor),
+			ClearedNameColor = parseSignColor(
+				row.ClearedNameColor,
+				"ClearedNameColor",
+				rowId,
+				AreaSignStyle.DefaultClearedNameColor
+			),
+			LiberationColor = parseSignColor(
+				row.LiberationColor,
+				"LiberationColor",
+				rowId,
+				AreaSignStyle.DefaultLiberationColor
+			),
+			EntranceLockedColor = parseSignColor(
+				row.EntranceLockedColor,
+				"EntranceLockedColor",
+				rowId,
+				AreaEntranceStyle.DefaultLockedColor
+			),
+			EntranceAvailableColor = parseSignColor(
+				row.EntranceAvailableColor,
+				"EntranceAvailableColor",
+				rowId,
+				AreaEntranceStyle.DefaultAvailableColor
+			),
+			EntranceClearedColor = parseSignColor(
+				row.EntranceClearedColor,
+				"EntranceClearedColor",
+				rowId,
+				AreaEntranceStyle.DefaultClearedColor
+			),
 			Rewards = rewards,
 		}
 	end
@@ -1635,6 +1693,375 @@ function DataLoader.loadSoundRows(): { [number]: {
 	end
 
 	return sounds
+end
+
+export type DialogueGroupRow = {
+	Id: number,
+	LastClearedAreaId: number,
+	LastClearedStageId: number,
+	Place: string,
+	TriggerTiming: string,
+	TriggerAreaId: number,
+	TriggerStageId: number,
+	PresentationGate: string,
+	DisplayMode: string,
+	MilestoneType: string,
+	OncePerPlayer: boolean,
+	AllowSkip: boolean,
+	BlockInput: boolean,
+	ReplayOnReconnect: boolean,
+	Priority: number,
+	StartDelaySec: number,
+}
+
+export type DialogueLineRow = {
+	Id: number,
+	GroupId: number,
+	Sequence: number,
+	Speaker: string,
+	SpeakerNameKey: string,
+	Expression: string,
+	TextKey: string,
+	AutoAdvanceSec: number,
+}
+
+local function parseDialogueToken(value: string, fieldName: string, rowId: string, allowed: { string }): string
+	for _, option in allowed do
+		if value == option then
+			return value
+		end
+	end
+
+	error(
+		`[DataLoader] Invalid {fieldName} in row '{rowId}': {value} (expected {table.concat(allowed, " | ")})`
+	)
+end
+
+function DataLoader.loadDialogueGroupRows(): { DialogueGroupRow }
+	local csvContent = getCsvContent(DATA_INSTANCES.DialogueGroup)
+	local parsedRows = CsvParser.parse(csvContent)
+	local groups: { DialogueGroupRow } = {}
+	local seenIds: { [number]: boolean } = {}
+
+	for _, row in parsedRows do
+		local id = parsePositiveInteger(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		if seenIds[id] == true then
+			error(`[DataLoader] Duplicate Id in row '{rowId}' field 'Id'.`)
+		end
+		seenIds[id] = true
+
+		local startDelay = parseFiniteNumber(requireField(row, "StartDelaySec", rowId), "StartDelaySec", rowId)
+		if startDelay < 0 then
+			error(`[DataLoader] Invalid StartDelaySec in row '{rowId}': {startDelay} (expected >= 0)`)
+		end
+
+		table.insert(groups, {
+			Id = id,
+			LastClearedAreaId = parseNonNegativeInteger(
+				requireField(row, "LastClearedAreaId", rowId),
+				"LastClearedAreaId",
+				rowId
+			),
+			LastClearedStageId = parseNonNegativeInteger(
+				requireField(row, "LastClearedStageId", rowId),
+				"LastClearedStageId",
+				rowId
+			),
+			Place = parseDialogueToken(requireField(row, "Place", rowId), "Place", rowId, { "Lobby", "Game" }),
+			TriggerTiming = parseDialogueToken(
+				requireField(row, "TriggerTiming", rowId),
+				"TriggerTiming",
+				rowId,
+				{ "PlaceEntered", "StageCleared" }
+			),
+			TriggerAreaId = parseNonNegativeInteger(requireField(row, "TriggerAreaId", rowId), "TriggerAreaId", rowId),
+			TriggerStageId = parseNonNegativeInteger(
+				requireField(row, "TriggerStageId", rowId),
+				"TriggerStageId",
+				rowId
+			),
+			PresentationGate = parseDialogueToken(
+				requireField(row, "PresentationGate", rowId),
+				"PresentationGate",
+				rowId,
+				{ "LobbyReady", "StageReady", "RewardPresented" }
+			),
+			DisplayMode = parseDialogueToken(
+				requireField(row, "DisplayMode", rowId),
+				"DisplayMode",
+				rowId,
+				{ "Toast", "Dialogue" }
+			),
+			MilestoneType = parseDialogueToken(
+				requireField(row, "MilestoneType", rowId),
+				"MilestoneType",
+				rowId,
+				{ "None", "Liberation", "Arrival" }
+			),
+			OncePerPlayer = parseZeroOneFlag(requireField(row, "OncePerPlayer", rowId), "OncePerPlayer", rowId),
+			AllowSkip = parseZeroOneFlag(requireField(row, "AllowSkip", rowId), "AllowSkip", rowId),
+			BlockInput = parseZeroOneFlag(requireField(row, "BlockInput", rowId), "BlockInput", rowId),
+			ReplayOnReconnect = parseZeroOneFlag(
+				requireField(row, "ReplayOnReconnect", rowId),
+				"ReplayOnReconnect",
+				rowId
+			),
+			Priority = parseNonNegativeInteger(requireField(row, "Priority", rowId), "Priority", rowId),
+			StartDelaySec = startDelay,
+		})
+	end
+
+	table.sort(groups, function(left, right)
+		return left.Id < right.Id
+	end)
+	return groups
+end
+
+function DataLoader.loadDialogueLineRows(): { DialogueLineRow }
+	local csvContent = getCsvContent(DATA_INSTANCES.DialogueLine)
+	local parsedRows = CsvParser.parse(csvContent)
+	local lines: { DialogueLineRow } = {}
+	local seenIds: { [number]: boolean } = {}
+
+	for _, row in parsedRows do
+		local id = parsePositiveInteger(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		if seenIds[id] == true then
+			error(`[DataLoader] Duplicate Id in row '{rowId}' field 'Id'.`)
+		end
+		seenIds[id] = true
+
+		local groupId = parsePositiveInteger(requireField(row, "GroupId", rowId), "GroupId", rowId)
+		local sequence = parsePositiveInteger(requireField(row, "Sequence", rowId), "Sequence", rowId)
+		if id ~= groupId * 1000 + sequence then
+			error(`[DataLoader] Dialogue line '{rowId}' must equal GroupId * 1000 + Sequence.`)
+		end
+
+		local autoAdvance = parseFiniteNumber(requireField(row, "AutoAdvanceSec", rowId), "AutoAdvanceSec", rowId)
+		if autoAdvance < 0 then
+			error(`[DataLoader] Invalid AutoAdvanceSec in row '{rowId}': {autoAdvance} (expected >= 0)`)
+		end
+
+		local expression = trimField(row.Expression or "")
+		table.insert(lines, {
+			Id = id,
+			GroupId = groupId,
+			Sequence = sequence,
+			Speaker = requireField(row, "Speaker", rowId),
+			SpeakerNameKey = requireField(row, "SpeakerNameKey", rowId),
+			Expression = expression,
+			TextKey = requireField(row, "TextKey", rowId),
+			AutoAdvanceSec = math.min(autoAdvance, 10),
+		})
+	end
+
+	table.sort(lines, function(left, right)
+		if left.GroupId == right.GroupId then
+			return left.Sequence < right.Sequence
+		end
+		return left.GroupId < right.GroupId
+	end)
+	return lines
+end
+
+export type TutorialGroupRow = {
+	Id: number,
+	TutorialKey: string,
+	Place: string,
+	EligibilityRule: string,
+	PresentationGate: string,
+	Priority: number,
+	StartDelaySec: number,
+	MaxVisibleSec: number,
+	MinVisibleSec: number,
+	OncePerPlayer: boolean,
+	AllowDismiss: boolean,
+	BlockInput: boolean,
+	ShowSpeakerName: boolean,
+	IconKey: string,
+	HighlightTarget: string,
+	ActionEvent: string,
+	SuppressIfActionDone: boolean,
+	ResolvedDependencyId: number,
+	ArrowTarget: string,
+	ArrowPolicy: string,
+	MinTowerTier: number,
+	RequiredAuraType: string,
+	RequiredItemId: number,
+	RequiredItemCount: number,
+}
+
+export type TutorialLineRow = {
+	Id: number,
+	GroupId: number,
+	Sequence: number,
+	TextKey: string,
+	KeyboardHintKey: string,
+}
+
+function DataLoader.loadTutorialGroupRows(): { TutorialGroupRow }
+	local csvContent = getCsvContent(DATA_INSTANCES.TutorialGroup)
+	local parsedRows = CsvParser.parse(csvContent)
+	local groups: { TutorialGroupRow } = {}
+	local seenIds: { [number]: boolean } = {}
+	local seenKeys: { [string]: boolean } = {}
+
+	for _, row in parsedRows do
+		local id = parsePositiveInteger(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		if seenIds[id] == true then
+			error(`[DataLoader] Duplicate Id in row '{rowId}' field 'Id'.`)
+		end
+		seenIds[id] = true
+
+		local tutorialKey = requireField(row, "TutorialKey", rowId)
+		if string.match(tutorialKey, "^%a%w*$") == nil then
+			error(`[DataLoader] Invalid TutorialKey in row '{rowId}': {tutorialKey}`)
+		end
+		if seenKeys[tutorialKey] == true then
+			error(`[DataLoader] Duplicate TutorialKey in row '{rowId}': {tutorialKey}`)
+		end
+		seenKeys[tutorialKey] = true
+
+		local startDelay = parseFiniteNumber(requireField(row, "StartDelaySec", rowId), "StartDelaySec", rowId)
+		local maxVisible = parseFiniteNumber(requireField(row, "MaxVisibleSec", rowId), "MaxVisibleSec", rowId)
+		local minVisible = parseFiniteNumber(requireField(row, "MinVisibleSec", rowId), "MinVisibleSec", rowId)
+		if startDelay < 0 or maxVisible < 0 or minVisible < 0 or minVisible > maxVisible then
+			error(`[DataLoader] Invalid tutorial timing in row '{rowId}'.`)
+		end
+
+		local auraType = trimField(row.RequiredAuraType or "")
+		if auraType ~= "" and Enums.parseAuraType(auraType) == nil then
+			error(`[DataLoader] Invalid RequiredAuraType in row '{rowId}': {auraType}`)
+		end
+
+		local arrowPolicy = parseDialogueToken(
+			requireField(row, "ArrowPolicy", rowId),
+			"ArrowPolicy",
+			rowId,
+			{ "None", "UntilFirstAreaEntered" }
+		)
+		local arrowTarget = trimField(row.ArrowTarget or "")
+		if arrowPolicy ~= "None" and arrowTarget == "" then
+			error(`[DataLoader] ArrowTarget is required in row '{rowId}'.`)
+		end
+
+		table.insert(groups, {
+			Id = id,
+			TutorialKey = tutorialKey,
+			Place = parseDialogueToken(requireField(row, "Place", rowId), "Place", rowId, { "Lobby", "Game", "Any" }),
+			EligibilityRule = parseDialogueToken(
+				requireField(row, "EligibilityRule", rowId),
+				"EligibilityRule",
+				rowId,
+				{
+					"FirstAreaNotEntered",
+					"FirstBattleDeployAvailable",
+					"EnergyUpgradeAffordable",
+					"DamageReductionUnlocked",
+					"NormalSummonTicketAvailable",
+				}
+			),
+			PresentationGate = parseDialogueToken(
+				requireField(row, "PresentationGate", rowId),
+				"PresentationGate",
+				rowId,
+				{ "LobbyReady", "StageReady", "RelevantUIReady" }
+			),
+			Priority = parseNonNegativeInteger(requireField(row, "Priority", rowId), "Priority", rowId),
+			StartDelaySec = startDelay,
+			MaxVisibleSec = maxVisible,
+			MinVisibleSec = minVisible,
+			OncePerPlayer = parseZeroOneFlag(requireField(row, "OncePerPlayer", rowId), "OncePerPlayer", rowId),
+			AllowDismiss = parseZeroOneFlag(requireField(row, "AllowDismiss", rowId), "AllowDismiss", rowId),
+			BlockInput = parseZeroOneFlag(requireField(row, "BlockInput", rowId), "BlockInput", rowId),
+			ShowSpeakerName = parseZeroOneFlag(requireField(row, "ShowSpeakerName", rowId), "ShowSpeakerName", rowId),
+			IconKey = trimField(row.IconKey or ""),
+			HighlightTarget = parseDialogueToken(
+				requireField(row, "HighlightTarget", rowId),
+				"HighlightTarget",
+				rowId,
+				{ "None", "AffordableUnitCard", "EnergyUpgradeButton", "AuraSelector", "LobbySummonButton" }
+			),
+			ActionEvent = parseDialogueToken(
+				requireField(row, "ActionEvent", rowId),
+				"ActionEvent",
+				rowId,
+				{
+					"None",
+					"FirstAreaEntered",
+					"UnitDeployed",
+					"MaxEnergyUpgraded",
+					"DamageReductionSelected",
+					"GachaSummonSucceeded",
+				}
+			),
+			SuppressIfActionDone = parseZeroOneFlag(
+				requireField(row, "SuppressIfActionDone", rowId),
+				"SuppressIfActionDone",
+				rowId
+			),
+			ResolvedDependencyId = parseNonNegativeInteger(
+				requireField(row, "ResolvedDependencyId", rowId),
+				"ResolvedDependencyId",
+				rowId
+			),
+			ArrowTarget = arrowTarget,
+			ArrowPolicy = arrowPolicy,
+			MinTowerTier = parseNonNegativeInteger(requireField(row, "MinTowerTier", rowId), "MinTowerTier", rowId),
+			RequiredAuraType = auraType,
+			RequiredItemId = parseNonNegativeInteger(requireField(row, "RequiredItemId", rowId), "RequiredItemId", rowId),
+			RequiredItemCount = parseNonNegativeInteger(
+				requireField(row, "RequiredItemCount", rowId),
+				"RequiredItemCount",
+				rowId
+			),
+		})
+	end
+
+	table.sort(groups, function(left, right)
+		return left.Id < right.Id
+	end)
+	return groups
+end
+
+function DataLoader.loadTutorialLineRows(): { TutorialLineRow }
+	local csvContent = getCsvContent(DATA_INSTANCES.TutorialLine)
+	local parsedRows = CsvParser.parse(csvContent)
+	local lines: { TutorialLineRow } = {}
+	local seenIds: { [number]: boolean } = {}
+
+	for _, row in parsedRows do
+		local id = parsePositiveInteger(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		if seenIds[id] == true then
+			error(`[DataLoader] Duplicate Id in row '{rowId}' field 'Id'.`)
+		end
+		seenIds[id] = true
+
+		local groupId = parsePositiveInteger(requireField(row, "GroupId", rowId), "GroupId", rowId)
+		local sequence = parsePositiveInteger(requireField(row, "Sequence", rowId), "Sequence", rowId)
+		if id ~= groupId * 1000 + sequence then
+			error(`[DataLoader] Tutorial line '{rowId}' must equal GroupId * 1000 + Sequence.`)
+		end
+
+		table.insert(lines, {
+			Id = id,
+			GroupId = groupId,
+			Sequence = sequence,
+			TextKey = requireField(row, "TextKey", rowId),
+			KeyboardHintKey = trimField(row.KeyboardHintKey or ""),
+		})
+	end
+
+	table.sort(lines, function(left, right)
+		if left.GroupId == right.GroupId then
+			return left.Sequence < right.Sequence
+		end
+		return left.GroupId < right.GroupId
+	end)
+	return lines
 end
 
 return DataLoader

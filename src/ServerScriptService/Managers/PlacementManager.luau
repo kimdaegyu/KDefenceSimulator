@@ -223,11 +223,19 @@ function PlacementManager.requestPlacement(
 
 	DeckManager.consumeHandSlot(player, deckIndex)
 
-	return {
+	local placed = {
 		SpawnedUnit = spawnedUnits[1],
 		SpawnedUnits = spawnedUnits,
 		RemainingEnergy = CostManager.getCurrentEnergy(player),
 	}
+	local ok, err = pcall(function()
+		local TutorialCueService = require(Services:WaitForChild("TutorialCueService"))
+		TutorialCueService.noteAction(player, "UnitDeployed")
+	end)
+	if not ok then
+		warn(`[PlacementManager] 유닛 배치 안내 기록에 실패했습니다: {err}`)
+	end
+	return placed
 end
 
 return PlacementManager

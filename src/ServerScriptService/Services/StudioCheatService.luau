@@ -14,7 +14,9 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
+local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
+local Orb = require(Shared:WaitForChild("Orb"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local PassProgress = require(Shared:WaitForChild("PassProgress"))
@@ -108,6 +110,32 @@ local function parseDeckUnitIds(value: unknown): ({ number }?, CheatResult?)
 	end
 
 	return unitIds, nil
+end
+
+local function resetToFirstJoin(data: PlayerDataSchema.PlayerData)
+	local fresh = PlayerDataSchema.createDefault()
+	data.Version = fresh.Version
+	data.Account = fresh.Account
+	data.Items = fresh.Items
+	data.Achievements = fresh.Achievements
+	data.Units = fresh.Units
+	data.Areas = fresh.Areas
+	data.Pass = fresh.Pass
+	data.Shop = fresh.Shop
+	data.RewardFly = fresh.RewardFly
+	data.Settings = fresh.Settings
+	data.Dialogue = fresh.Dialogue
+	data.Deck = fresh.Deck
+
+	PlayerDataSchema.grantStarterContent(data)
+	Orb.grantDefaultFreeOrb(data)
+	PlayerDataSchema.applyDefaultAuraIfUnset(data)
+
+	local now = math.floor(TimeUtil.getCurrentUnixTime())
+	data.Account.FirstJoinDate = now
+	data.Account.LastLoginDate = now
+	DailyReward.resetIfNeeded(data)
+	Orb.reconcileChargeOnLoad(data, now)
 end
 
 local function formatUnitIdList(unitIds: { number }): string
@@ -391,6 +419,15 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 		end
 
 		return result(true, `패스 {resetCount}개의 수령 보상을 리셋했습니다.`)
+	elseif cheatId == "N" then
+		local updated = PlayerDataService.update(player, resetToFirstJoin)
+		if updated == nil then
+			return result(false, "최초 접속 계정 초기화에 실패했습니다.")
+		end
+
+		player:SetAttribute("AuraPower", updated.Account.AuraPower)
+		player:SetAttribute("AuraType", updated.Account.AuraType)
+		return result(true, "최초 접속 계정 상태로 초기화했습니다.")
 	elseif cheatId == "F" then
 		local ProjectileTestService = require(Services:WaitForChild("ProjectileTestService"))
 		local results = ProjectileTestService.runAll()

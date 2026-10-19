@@ -8,39 +8,51 @@
 local LocalizationKeys = {
 		Area = {
 			Area1 = {
+				ClearedName = "Area.Area1.ClearedName",
 				Name = "Area.Area1.Name",
 			},
 			Area10 = {
+				ClearedName = "Area.Area10.ClearedName",
 				Name = "Area.Area10.Name",
 			},
 			Area11 = {
+				ClearedName = "Area.Area11.ClearedName",
 				Name = "Area.Area11.Name",
 			},
 			Area12 = {
+				ClearedName = "Area.Area12.ClearedName",
 				Name = "Area.Area12.Name",
 			},
 			Area2 = {
+				ClearedName = "Area.Area2.ClearedName",
 				Name = "Area.Area2.Name",
 			},
 			Area3 = {
+				ClearedName = "Area.Area3.ClearedName",
 				Name = "Area.Area3.Name",
 			},
 			Area4 = {
+				ClearedName = "Area.Area4.ClearedName",
 				Name = "Area.Area4.Name",
 			},
 			Area5 = {
+				ClearedName = "Area.Area5.ClearedName",
 				Name = "Area.Area5.Name",
 			},
 			Area6 = {
+				ClearedName = "Area.Area6.ClearedName",
 				Name = "Area.Area6.Name",
 			},
 			Area7 = {
+				ClearedName = "Area.Area7.ClearedName",
 				Name = "Area.Area7.Name",
 			},
 			Area8 = {
+				ClearedName = "Area.Area8.ClearedName",
 				Name = "Area.Area8.Name",
 			},
 			Area9 = {
+				ClearedName = "Area.Area9.ClearedName",
 				Name = "Area.Area9.Name",
 			},
 		},
@@ -60,6 +72,87 @@ local LocalizationKeys = {
 			HealthRegen = {
 				Desc = "Aura.HealthRegen.Desc",
 				Name = "Aura.HealthRegen.Name",
+			},
+		},
+		Dialogue = {
+			Line10001 = {
+				Text = "Dialogue.Line10001.Text",
+			},
+			Line1001 = {
+				Text = "Dialogue.Line1001.Text",
+			},
+			Line1002 = {
+				Text = "Dialogue.Line1002.Text",
+			},
+			Line11001 = {
+				Text = "Dialogue.Line11001.Text",
+			},
+			Line12001 = {
+				Text = "Dialogue.Line12001.Text",
+			},
+			Line12002 = {
+				Text = "Dialogue.Line12002.Text",
+			},
+			Line13001 = {
+				Text = "Dialogue.Line13001.Text",
+			},
+			Line14001 = {
+				Text = "Dialogue.Line14001.Text",
+			},
+			Line14002 = {
+				Text = "Dialogue.Line14002.Text",
+			},
+			Line15001 = {
+				Text = "Dialogue.Line15001.Text",
+			},
+			Line16001 = {
+				Text = "Dialogue.Line16001.Text",
+			},
+			Line17001 = {
+				Text = "Dialogue.Line17001.Text",
+			},
+			Line18001 = {
+				Text = "Dialogue.Line18001.Text",
+			},
+			Line18002 = {
+				Text = "Dialogue.Line18002.Text",
+			},
+			Line18003 = {
+				Text = "Dialogue.Line18003.Text",
+			},
+			Line18004 = {
+				Text = "Dialogue.Line18004.Text",
+			},
+			Line2001 = {
+				Text = "Dialogue.Line2001.Text",
+			},
+			Line3001 = {
+				Text = "Dialogue.Line3001.Text",
+			},
+			Line4001 = {
+				Text = "Dialogue.Line4001.Text",
+			},
+			Line4002 = {
+				Text = "Dialogue.Line4002.Text",
+			},
+			Line5001 = {
+				Text = "Dialogue.Line5001.Text",
+			},
+			Line6001 = {
+				Text = "Dialogue.Line6001.Text",
+			},
+			Line7001 = {
+				Text = "Dialogue.Line7001.Text",
+			},
+			Line8001 = {
+				Text = "Dialogue.Line8001.Text",
+			},
+			Line9001 = {
+				Text = "Dialogue.Line9001.Text",
+			},
+			Speaker = {
+				Jin = "Dialogue.Speaker.Jin",
+				Jinri = "Dialogue.Speaker.Jinri",
 			},
 		},
 		Element = {
@@ -156,6 +249,25 @@ local LocalizationKeys = {
 		Tower = {
 			Basic = {
 				Name = "Tower.Basic.Name",
+			},
+		},
+		Tutorial = {
+			DamageReductionAura = {
+				Text = "Tutorial.DamageReductionAura.Text",
+			},
+			DeployUnit = {
+				KeyboardHint = "Tutorial.DeployUnit.KeyboardHint",
+				Text = "Tutorial.DeployUnit.Text",
+			},
+			FirstArea = {
+				Text = "Tutorial.FirstArea.Text",
+			},
+			LobbySummon = {
+				Text = "Tutorial.LobbySummon.Text",
+			},
+			MaxEnergy = {
+				KeyboardHint = "Tutorial.MaxEnergy.KeyboardHint",
+				Text = "Tutorial.MaxEnergy.Text",
 			},
 		},
 		UI = {

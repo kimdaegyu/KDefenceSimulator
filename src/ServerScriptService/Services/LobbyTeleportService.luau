@@ -15,6 +15,7 @@ local PlaceTeleportUtil = require(ServerScriptService:WaitForChild("Services"):W
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+local DialogueCueService = require(Services:WaitForChild("DialogueCueService"))
 
 local REMOTE_FOLDER_NAME = "LobbyTeleportRemotes"
 local REQUEST_REMOTE_NAME = "RequestReturnToLobby"
@@ -70,6 +71,18 @@ local function resolveLobbyPlaceId(player: Player): number?
 	return Constants.PlaceId.Lobby
 end
 
+-- 재시도가 같은 이동 옵션을 쓰도록 빈 TeleportOptions 를 만듭니다.
+local function buildLobbyTeleportOptions(player: Player): TeleportOptions
+	local teleportOptions = Instance.new("TeleportOptions")
+	local pendingAreaId = DialogueCueService.getPendingAreaId(player)
+	if pendingAreaId ~= nil then
+		teleportOptions:SetTeleportData({
+			PendingDialogueAreaId = pendingAreaId,
+		})
+	end
+	return teleportOptions
+end
+
 local function notifyTeleportFailure(player: Player, err: string?)
 	teleportingPlayers[player] = nil
 
@@ -104,7 +117,7 @@ local function teleportPlayerToLobby(player: Player, ignoreCooldown: boolean?): 
 		return false, "데이터 저장에 실패했습니다."
 	end
 
-	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, nil)
+	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, buildLobbyTeleportOptions(player))
 	if not success then
 		teleportingPlayers[player] = nil
 		warn(

@@ -22,6 +22,14 @@ export type AreaStats = {
 	GroundMaterial: string,
 	-- Workspace.Map.AreaN.Background.SurfaceGui.ImageLabel.Image. 빈 문자열이면 바꾸지 않습니다.
 	Background: string,
+	-- 로비 간판. 시트 값이 잘못되면 공통 기본색이 들어 있습니다.
+	NameColor: Color3,
+	ClearedNameColor: Color3,
+	LiberationColor: Color3,
+	-- 로비 발판. 시트 값이 잘못되면 공통 기본색이 들어 있습니다.
+	EntranceLockedColor: Color3,
+	EntranceAvailableColor: Color3,
+	EntranceClearedColor: Color3,
 	Rewards: { AreaRewardEntry },
 }
 

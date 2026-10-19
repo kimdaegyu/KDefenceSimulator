@@ -18,6 +18,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local RgbColor = require(Shared:WaitForChild("Util"):WaitForChild("RgbColor"))
 
 local AREA_ASSETS_ROOT_NAME = "AreaAssets"
 local AREA_FOLDER_PREFIX = "Area"
@@ -122,23 +123,12 @@ local function applyBackgroundImage(areaRoot: Instance?, image: string): boolean
 end
 
 local function parseGroundColor(text: string, areaId: number): Color3?
-	local channels = {}
-	for token in string.gmatch(text, "[^;]+") do
-		local trimmed = string.gsub(token, "^%s+", ""):gsub("%s+$", "")
-		local value = tonumber(trimmed)
-		if value == nil or value < 0 or value > 255 then
-			warn(`[AreaVisualService] Area {areaId} GroundColor '{text}' 는 0~255 r;g;b 형식이 아닙니다.`)
-			return nil
-		end
-		table.insert(channels, value)
-	end
-
-	if #channels ~= 3 then
+	local color = RgbColor.parse(text)
+	if color == nil and text ~= "" then
 		warn(`[AreaVisualService] Area {areaId} GroundColor '{text}' 는 0~255 r;g;b 형식이 아닙니다.`)
-		return nil
 	end
 
-	return Color3.fromRGB(channels[1], channels[2], channels[3])
+	return color
 end
 
 local function parseGroundMaterial(text: string): Enum.Material?

@@ -325,4 +325,23 @@ function AreaProgress.getNextSameModeAreaStage(currentAreaId: number, currentSta
 	return nextAreaId, 1
 end
 
+-- 로비 진입 시 바라볼 일반 지역. 기록이 없으면 1지역입니다.
+-- 12지역 10스테이지를 클리어했으면 nil 이며, 이때는 방향을 바꾸지 않습니다.
+function AreaProgress.getLobbyFacingAreaId(playerData: PlayerData?): number?
+	if playerData == nil or AreaProgress.isStageCleared(playerData, 12, 10) then
+		return nil
+	end
+
+	for _, areaId in AreaProgress.getNormalAreaIds() do
+		if areaId >= 1 and areaId <= 12 then
+			local maxStage = AreaStageData.getMaxStage(areaId)
+			if maxStage < 1 or not AreaProgress.isStageCleared(playerData, areaId, maxStage) then
+				return areaId
+			end
+		end
+	end
+
+	return nil
+end
+
 return AreaProgress

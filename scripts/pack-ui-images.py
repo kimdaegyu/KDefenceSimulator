@@ -46,6 +46,10 @@ panel.save(OUT/'UIPanel.png')
 manifest['atlases']['UIPanel']={'file':'UIPanel.png','size':[256,256]}
 manifest['images']['panel-9slice']={'atlas':'UIPanel','offset':[0,0],'size':[256,256],'sliceCenter':[48,48,208,208],'source':'assets/ui-images/source/panel-9slice.png'}
 
+# Include dialogue assets in future full rebuilds as well.
+import runpy
+runpy.run_path(str(ROOT/'scripts/pack-dialogue-ui-images.py'))['add_dialogue'](manifest)
+
 for info in manifest['images'].values():
     aw,ah=manifest['atlases'][info['atlas']]['size']
     x,y=info['offset']; w,h=info['size']

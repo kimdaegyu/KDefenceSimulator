@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local CameraController = require(Controllers:WaitForChild("CameraController"))
 local StageEndUIController = require(Controllers:WaitForChild("StageEndUIController"))
+local DialoguePresenterController = require(Controllers:WaitForChild("DialoguePresenterController"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
@@ -517,6 +518,11 @@ local function showStageEndUi(player: Player)
 
 	local isVictory = getWinner() == Enums.TeamType.Blue
 	StageEndUIController.show(isVictory, player)
+	if isVictory then
+		DialoguePresenterController.notifyRewardPresented()
+	else
+		DialoguePresenterController.dismissPlayback()
+	end
 end
 
 local function isResultSequenceCurrent(): boolean
@@ -793,6 +799,7 @@ refreshMatchChrome = function(player: Player)
 
 	if isMatchActive() then
 		hasShownMatchHud = true
+		DialoguePresenterController.notifyStageReady()
 		currentHud.setTimerVisible(true)
 
 		local areaId = getAreaId()

@@ -412,6 +412,19 @@ local function runBuffLoop()
 	end
 end
 
+local function noteDamageReductionSelected(player: Player, auraType: Enums.AuraType)
+	if auraType ~= Enums.AuraType.DamageReduction then
+		return
+	end
+	local ok, err = pcall(function()
+		local TutorialCueService = require(Services:WaitForChild("TutorialCueService"))
+		TutorialCueService.noteAction(player, "DamageReductionSelected")
+	end)
+	if not ok then
+		warn(`[AuraService] 피해 감소 오오라 안내 기록에 실패했습니다: {err}`)
+	end
+end
+
 local function trySetAuraType(player: Player, auraTypeValue: unknown): boolean
 	if typeof(auraTypeValue) ~= "string" then
 		return false
@@ -434,6 +447,7 @@ local function trySetAuraType(player: Player, auraTypeValue: unknown): boolean
 
 	if data.Account.AuraType == auraType then
 		AuraAttributeService.sync(player, data)
+		noteDamageReductionSelected(player, auraType)
 		return true
 	end
 
@@ -446,6 +460,7 @@ local function trySetAuraType(player: Player, auraTypeValue: unknown): boolean
 	end
 
 	AuraAttributeService.sync(player, updated)
+	noteDamageReductionSelected(player, auraType)
 	return true
 end
 

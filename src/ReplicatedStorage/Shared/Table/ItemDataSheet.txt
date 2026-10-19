@@ -79,3 +79,4 @@ Id,NameKey,DescKey,IconDesc,MinCount,MaxCount
 10067,,,기본값 복원,0,0
 10068,,,Robux 가격 표시용 공식 flat 기호,0,0
 10069,,,Ghost Pass 아이콘,0,0
+10070,,,지역 클리어 해방 문양,0,0
