@@ -1,7 +1,7 @@
 --!strict
 --[[
 	PlayerCharacterController (Client)
-	역할: 인게임에서 로컬 플레이어 캐릭터를 반투명하게 표시하고,
+	역할: 인게임에서 로컬 플레이어 캐릭터 몸을 투명하게 표시하고,
 	      강화된 느낌의 플라즈마 오라를 은은하게 흐르게 합니다.
 	      Phase 시작 시 가운데 위치까지 자동 이동합니다.
 ]]
@@ -22,7 +22,6 @@ local PlayerCharacterController = {}
 
 local MATCH_STATE_NAME = "MatchState"
 local PLASMA_ATTRIBUTE = "PlayerPlasma"
-local PLAYER_LOCAL_TRANSPARENCY = 0.65
 
 local TEXTURE_PLASMA = "rbxasset://textures/particles/sparkles_main.dds"
 local TEXTURE_WISP = "rbxasset://textures/particles/fire_main.dds"
@@ -79,7 +78,7 @@ local function markPlasmaInstance(instance: Instance)
 end
 
 local function applyPartTransparency(part: BasePart)
-	part.LocalTransparencyModifier = if isMatchActive then PLAYER_LOCAL_TRANSPARENCY else 0
+	part.LocalTransparencyModifier = if isMatchActive then IngameConstants.PlayerCharacter.BodyTransparency else 0
 end
 
 local function applyCharacterTransparency(character: Model)
@@ -202,7 +201,7 @@ local function createPlasmaHighlight(character: Model): Highlight
 	highlight.FillColor = PLASMA_COLORS.HighlightFill
 	highlight.FillTransparency = 0.88
 	highlight.OutlineColor = PLASMA_COLORS.HighlightOutline
-	highlight.OutlineTransparency = 0.65
+	highlight.OutlineTransparency = IngameConstants.PlayerCharacter.OutlineTransparency
 	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
 	highlight.Parent = character
 	return highlight

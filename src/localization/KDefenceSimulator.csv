@@ -294,7 +294,7 @@ UI.Options.Title,Settings,Options window title,,설정
 UI.OrbDetail.ChargeDisabled,Auto-recharge unavailable,Automatic recharge is disabled,,자동 충전 없음
 UI.OrbDetail.ChargeFull,Fully charged,Free orb balance has reached its cap,,충전 완료
 UI.OrbDetail.ChargeLabel,Next Free Orb,Time until the next free orb recharge,,다음 무료 충전
-UI.OrbDetail.ChargeTime,{minutes}:{seconds},Zero-padded minute and second strings,00:42,{minutes}:{seconds}
+UI.OrbDetail.ChargeTime,{minutes}:{seconds},Zero-padded minute and second strings,0:42,{minutes}:{seconds}
 UI.OrbDetail.Footer,Free Orbs are used first.,Orb consumption order explanation,,무료 구슬부터 사용됩니다.
 UI.OrbDetail.FreeLabel,Free Orbs,Automatically replenished orb balance label,,무료 구슬
 UI.OrbDetail.FreeValue,{current} / {cap},Formatted free orb balance and cap,300 / 300,{current} / {cap}
@@ -329,7 +329,7 @@ UI.Pass.ReasonSettlement,Season Ended,Pass reward popup subtitle for automatic e
 UI.Pass.ReasonStep,Step Reward,Pass reward popup subtitle for one step reward,,단계 보상
 UI.Pass.RemainDays,{days}d left,Days left in the current pass period,15,{days}일 남음
 UI.Pass.RemainHours,{hours}h left,Hours left when the pass ends within a day,5,{hours}시간 남음
-UI.Pass.RepeatClaimedOf,Claimed {claimed}/{achieved},Repeat rewards claimed out of repeats reached,3/5,수령 {claimed}/{achieved}회
+UI.Pass.RepeatClaimedOf,Claimed {claimed}/{achieved},Repeat rewards claimed out of repeats reached,03월 05일,수령 {claimed}/{achieved}회
 UI.Pass.RepeatLocked,After Step {step},Repeat reward opens after reaching the last step,,{step}단계 달성 후
 UI.Pass.RepeatReward,Repeat Reward,Pass repeat reward column after the last step,,반복 보상
 UI.Pass.RewardKinds,{count} reward types,Number of distinct reward cards in the popup,,보상 종류 {count}종
@@ -384,44 +384,44 @@ UI.Shop.Purchasing,Purchasing,Purchase prompt is open,,구매 진행 중
 UI.Shop.ReasonPurchase,Shop Purchase,Reward popup subtitle for shop purchases,,상점 구매
 UI.Shop.Title,Shop,Unified currency shop title,,상점
 Unit1.Name,Unit.MainTower.Name,,,Unit.MainTower.Name
-Unit101.Name,Fighter,Tower display name,,파이터
-Unit102.Name,Sniper Tower,Tower display name,,저격 타워
-Unit103.Name,Knight,Tower display name,,기사
-Unit104.Name,Scout,Tower display name,,정찰병
-Unit105.Name,Archer,Tower display name,,궁수
-Unit106.Name,Giant,Tower display name,,거인
-Unit107.Name,Wizard,Tower display name,,마법사
-Unit108.Name,Balloon,Tower display name,,열기구
-Unit109.Name,Cannon,Tower display name,,대포
-Unit110.Name,Rocket,Tower display name,,로켓
-Unit111.Name,Fighter,Tower display name,,파이터
-Unit112.Name,Sniper Tower,Tower display name,,저격 타워
-Unit113.Name,Knight,Tower display name,,기사
-Unit114.Name,Scout,Tower display name,,정찰병
-Unit115.Name,Archer,Tower display name,,궁수
-Unit116.Name,Giant,Tower display name,,거인
-Unit117.Name,Wizard,Tower display name,,마법사
-Unit118.Name,Balloon,Tower display name,,열기구
-Unit119.Name,Cannon,Tower display name,,대포
-Unit120.Name,Rocket,Tower display name,,로켓
-Unit121.Name,Unit121.Name,,,Unit121.Name
-Unit122.Name,Unit122.Name,,,Unit122.Name
-Unit123.Name,Unit123.Name,,,Unit123.Name
-Unit124.Name,Unit124.Name,,,Unit124.Name
-Unit125.Name,Unit125.Name,,,Unit125.Name
-Unit126.Name,Unit126.Name,,,Unit126.Name
-Unit127.Name,Unit127.Name,,,Unit127.Name
-Unit128.Name,Unit128.Name,,,Unit128.Name
-Unit129.Name,Unit129.Name,,,Unit129.Name
-Unit130.Name,Unit130.Name,,,Unit130.Name
-Unit131.Name,Unit131.Name,,,Unit131.Name
-Unit132.Name,Unit132.Name,,,Unit132.Name
-Unit133.Name,Unit133.Name,,,Unit133.Name
-Unit134.Name,Unit134.Name,,,Unit134.Name
-Unit135.Name,Unit135.Name,,,Unit135.Name
-Unit136.Name,Unit136.Name,,,Unit136.Name
-Unit137.Name,Unit137.Name,,,Unit137.Name
-Unit138.Name,Unit138.Name,,,Unit138.Name
-Unit139.Name,Unit139.Name,,,Unit139.Name
-Unit140.Name,Unit140.Name,,,Unit140.Name
+Unit101.Name,Bony,Tower display name,,보니
+Unit102.Name,Rami,Tower display name,,라미
+Unit103.Name,Vlad,Tower display name,,블라드
+Unit104.Name,Dopp,Tower display name,,도프
+Unit105.Name,Lich,Tower display name,,리치
+Unit106.Name,Cairn,Tower display name,,케언
+Unit107.Name,Grim,Tower display name,,그림
+Unit108.Name,Goyle,Tower display name,,고일
+Unit109.Name,Wolf,Tower display name,,울프
+Unit110.Name,Franken,Tower display name,,프랑켄
+Unit111.Name,Tiny Bony,Tower display name,,꼬마 보니
+Unit112.Name,Tiny Rami,Tower display name,,꼬마 라미
+Unit113.Name,Tie,Tower display name,,타이
+Unit114.Name,Dopp x3,Tower display name,,도프 x3
+Unit115.Name,Hex,Tower display name,,헥스
+Unit116.Name,Golem,Tower display name,,골렘
+Unit117.Name,Reaper,Tower display name,,리퍼
+Unit118.Name,Roc,Tower display name,,로크
+Unit119.Name,Fang,Tower display name,,팽
+Unit120.Name,Bolt,Tower display name,,볼트
+Unit121.Name,Zombi,,,좀비
+Unit122.Name,Vexa,,,벡사
+Unit123.Name,Ferris,,,페리스
+Unit124.Name,Keena,,,키나
+Unit125.Name,Nabi,,,나비
+Unit126.Name,Gangsi,,,강시
+Unit127.Name,Ghul,,,구울
+Unit128.Name,Nar,,,나르
+Unit129.Name,Poppet x2,,,포펫 x2
+Unit130.Name,Jack,,,잭
+Unit131.Name,Kieran,,,키어런
+Unit132.Name,Anpu,,,안푸
+Unit133.Name,Goro,,,고로
+Unit134.Name,Flint,,,플린트
+Unit135.Name,Jinx x3,,,징크스 x3
+Unit136.Name,Polt,,,폴트
+Unit137.Name,Yuki,,,유키
+Unit138.Name,Urami,,,우라미
+Unit139.Name,Dan,,,단
+Unit140.Name,Ma,,,마
 Unit2.Name,Unit.SubTower.Name,,,Unit.SubTower.Name

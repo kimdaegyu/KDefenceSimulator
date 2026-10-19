@@ -80,6 +80,13 @@ export type StudioTestConstants = {
 	Stage: number,
 }
 
+export type PlayerCharacterConstants = {
+	-- 인게임 투명화 시 캐릭터 몸 LocalTransparencyModifier. 1이면 완전 투명.
+	BodyTransparency: number,
+	-- 인게임 투명화 시 Highlight 외곽선 투명도.
+	OutlineTransparency: number,
+}
+
 export type ProjectileConstants = {
 	FallbackSpeed: number,
 	UseUnreliableRemote: boolean,
@@ -212,6 +219,11 @@ IngameConstants.StudioTest = {
 	AreaId = 1,
 	Stage = 1,
 } :: StudioTestConstants
+
+IngameConstants.PlayerCharacter = {
+	BodyTransparency = 0.99,
+	OutlineTransparency = 0.85,
+} :: PlayerCharacterConstants
 
 IngameConstants.Projectile = {
 	FallbackSpeed = 20,
