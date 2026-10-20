@@ -74,6 +74,30 @@ export type PlaceIdConstants = {
 	Game: number,
 }
 
+export type TowerTierNoticeConstants = {
+	-- 알림이 완전히 보인 뒤 유지하는 시간(초).
+	HoldSeconds: number,
+	-- 유지가 끝난 뒤 사라지는 시간(초).
+	FadeSeconds: number,
+}
+
+export type LoadingConstants = {
+	FadeOutSeconds: number,
+	LobbyDataTimeoutSeconds: number,
+	LobbyHudTimeoutSeconds: number,
+	ServerDataTimeoutSeconds: number,
+	ServerAreaTimeoutSeconds: number,
+	ReplicationTimeoutSeconds: number,
+	ContentTimeoutSeconds: number,
+	StreamingTimeoutSeconds: number,
+	ClientSystemsTimeoutSeconds: number,
+	-- 서버 지역·유닛 준비가 끝난 뒤 매치 오너의 준비 신호를 기다리는 시간(초).
+	OwnerReadyTimeoutSeconds: number,
+	-- 최초 시도를 포함한 콘텐츠 로딩 횟수. 시간 초과는 성공으로 세지 않습니다.
+	MaxContentAttempts: number,
+	StatusDotIntervalSeconds: number,
+}
+
 local Constants = {}
 
 Constants.Energy = {
@@ -121,6 +145,30 @@ Constants.PlayerData = {
 	DataStoreName = "PlayerData",
 	LoadTimeoutSeconds = 30,
 } :: PlayerDataConstants
+
+-- 공통 로딩. 고정 대기나 game:IsLoaded() 로 준비 완료를 판단하지 않습니다.
+-- 매치는 한 명만 이동하는 솔로 세션입니다. 준비 신호는 매치 오너만 필요하며,
+-- 다른 플레이어가 응답하지 않아도 오너 제한 시간 안에 시작합니다. 오너가 없으면 시작하지 않습니다.
+Constants.Loading = {
+	FadeOutSeconds = 0.3,
+	LobbyDataTimeoutSeconds = 30,
+	LobbyHudTimeoutSeconds = 20,
+	ServerDataTimeoutSeconds = 30,
+	ServerAreaTimeoutSeconds = 40,
+	ReplicationTimeoutSeconds = 30,
+	ContentTimeoutSeconds = 20,
+	StreamingTimeoutSeconds = 15,
+	ClientSystemsTimeoutSeconds = 20,
+	OwnerReadyTimeoutSeconds = 50,
+	MaxContentAttempts = 2,
+	StatusDotIntervalSeconds = 0.4,
+} :: LoadingConstants
+
+-- 로비 타워 티어 상승 알림. 컨트롤러에 시간을 다시 적지 않습니다.
+Constants.TowerTierNotice = {
+	HoldSeconds = 5,
+	FadeSeconds = 0.5,
+} :: TowerTierNoticeConstants
 
 -- ItemDataSheet.Id
 Constants.ItemId = {

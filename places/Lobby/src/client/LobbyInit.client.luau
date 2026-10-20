@@ -35,11 +35,9 @@ require(Controllers:WaitForChild("LobbyHudController")).init()
 require(Controllers:WaitForChild("DialoguePresenterController")).init({
 	Place = "Lobby",
 })
-require(Controllers:WaitForChild("TutorialPresenterController")).init({
-	Place = "Lobby",
-})
 require(Controllers:WaitForChild("LobbyArrowController")).init()
 require(Controllers:WaitForChild("RewardFlyController")).init()
+require(Controllers:WaitForChild("TowerTierHudController")).init()
 require(Controllers:WaitForChild("UnitDeckScreenController")).init()
 require(Controllers:WaitForChild("ElementInfoPopupController")).init()
 require(Controllers:WaitForChild("AuraUIController")).init()
@@ -55,6 +53,8 @@ do
 		warn(`[Lobby] SoundManager init failed: {soundErr}`)
 	end
 end
+
+require(Controllers:WaitForChild("LoadingSessionController")).beginLobby()
 
 local currentTime = TimeUtil.getCurrentTimeKst()
 print(`[Lobby]^_^ Client loaded at {currentTime.iso} (unix: {currentTime.unix})`)

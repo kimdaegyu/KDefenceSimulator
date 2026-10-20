@@ -5,6 +5,7 @@
 	      TeleportService:TeleportAsync 는 서버에서만 호출할 수 있습니다.
 ]]
 
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -13,6 +14,8 @@ local TeleportService = game:GetService("TeleportService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local Constants = require(Shared:WaitForChild("Constants"))
+local LoadingDiagnostics = require(Shared:WaitForChild("LoadingDiagnostics"))
+local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 
@@ -30,7 +33,25 @@ local AreaTeleportService = {}
 local isInitialized = false
 local lastRequestAt: { [Player]: number } = {}
 local teleportingPlayers: { [Player]: boolean } = {}
+local initFailedAttempts: { [Player]: number } = {}
 local requestRemote: RemoteEvent? = nil
+
+local function logTeleport(player: Player, phase: string, extra: { [string]: any }?)
+	local fields: { [string]: any } = {
+		Phase = phase,
+		PlaceId = game.PlaceId,
+		JobId = game.JobId,
+		Build = game.PlaceVersion,
+		PlayerUserId = player.UserId,
+		TeleportAttempts = initFailedAttempts[player] or 0,
+	}
+	if extra ~= nil then
+		for key, value in extra do
+			fields[key] = value
+		end
+	end
+	LoadingDiagnostics.record("server", fields)
+end
 
 local function ensureRequestRemote(): RemoteEvent
 	local folder = ReplicatedStorage:FindFirstChild(REMOTE_FOLDER_NAME)
@@ -81,10 +102,11 @@ end
 
 local function buildTeleportOptions(player: Player, areaId: number, stage: number): TeleportOptions
 	local teleportOptions = Instance.new("TeleportOptions")
-	local payload: { [string]: number } = {
+	local payload: { [string]: any } = {
 		AreaId = areaId,
 		Stage = stage,
 		ReturnPlaceId = resolveReturnPlaceId(player),
+		LoadingEntryId = HttpService:GenerateGUID(false),
 	}
 	local pendingAreaId = DialogueCueService.getPendingAreaId(player)
 	if pendingAreaId ~= nil then
@@ -99,38 +121,55 @@ local function notifyTeleportFailure(player: Player, err: string?)
 
 	local remote = requestRemote
 	if remote ~= nil and player.Parent ~= nil then
-		remote:FireClient(player, PlaceTeleportUtil.formatError(err))
+		local message = PlaceTeleportUtil.formatError(err)
+		if string.sub(message, 1, 3) ~= "LD-" then
+			message = LoadingPolicy.formatError("LD-TELEPORT", message)
+		end
+		remote:FireClient(player, message)
 	end
 end
 
 local function teleportPlayer(player: Player, areaId: number, stage: number): (boolean, string?)
-	if teleportingPlayers[player] then
-		return false, "이미 이동 중입니다."
+	if not LoadingPolicy.allowNewTravelRequest(teleportingPlayers[player] == true) then
+		logTeleport(player, "TeleportRejected", { Result = "in-progress" })
+		return true, nil
 	end
 
 	local now = os.clock()
 	local lastAt = lastRequestAt[player]
 	if lastAt ~= nil and now - lastAt < REQUEST_COOLDOWN_SECONDS then
-		return false, "잠시 후 다시 시도해 주세요."
+		return false, LoadingPolicy.formatError("LD-TELEPORT", "잠시 후 다시 시도해 주세요.")
 	end
 	lastRequestAt[player] = now
+	teleportingPlayers[player] = true
+	initFailedAttempts[player] = 0
+	logTeleport(player, "TeleportRequested", { AreaId = areaId, Stage = stage })
 
 	if AreaData.getArea(areaId) == nil then
-		return false, `AreaDataSheet.Id({areaId}) 를 찾지 못했습니다.`
+		teleportingPlayers[player] = nil
+		return false, LoadingPolicy.formatError("LD-AREA", `AreaDataSheet.Id({areaId}) 를 찾지 못했습니다.`)
 	end
 
 	local playerData = PlayerDataService.waitFor(player)
-	if not AreaProgress.canEnter(playerData, areaId, stage) then
-		return false, `Area {areaId} Stage {stage} 은 아직 입장할 수 없습니다.`
+	if player.Parent == nil then
+		teleportingPlayers[player] = nil
+		return true, nil
 	end
-
-	teleportingPlayers[player] = true
+	if playerData == nil then
+		teleportingPlayers[player] = nil
+		return false, LoadingPolicy.formatError("LD-DATA", "유저 데이터를 불러오지 못했습니다.")
+	end
+	if not AreaProgress.canEnter(playerData, areaId, stage) then
+		teleportingPlayers[player] = nil
+		return false, LoadingPolicy.formatError("LD-AREA", `Area {areaId} Stage {stage} 은 아직 입장할 수 없습니다.`)
+	end
 
 	-- 이동 직전 확정 저장으로 로비 세션 잠금 충돌과 데이터 유실을 줄입니다.
 	-- 이미 저장 중이면 끝난 뒤 최신 캐시를 다시 쓰고, 실패하면 이동하지 않습니다.
+	logTeleport(player, "SavingProgress")
 	if not PlayerDataService.saveNowAwait(player) then
 		teleportingPlayers[player] = nil
-		return false, "데이터 저장에 실패했습니다."
+		return false, LoadingPolicy.formatError("LD-SAVE", "데이터 저장에 실패했습니다.")
 	end
 
 	local targetPlaceId = Constants.PlaceId.Game
@@ -143,17 +182,19 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 		end)
 		if not reservedOk or typeof(accessCode) ~= "string" or accessCode == "" then
 			teleportingPlayers[player] = nil
-			return false, "새 Game Place 서버를 만들지 못했습니다."
+			return false, LoadingPolicy.formatError("LD-TELEPORT", "새 Game Place 서버를 만들지 못했습니다.")
 		end
 		teleportOptions.ReservedServerAccessCode = accessCode
 	end
+	logTeleport(player, "Teleporting", { TargetPlaceId = targetPlaceId, AreaId = areaId, Stage = stage })
 	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, teleportOptions)
 	if not success then
 		teleportingPlayers[player] = nil
 		warn(
 			`[AreaTeleportService] Teleport 실패 (from={game.PlaceId}, to={targetPlaceId}, area={areaId}, stage={stage}): {err}`
 		)
-		return false, PlaceTeleportUtil.formatError(err)
+		logTeleport(player, "TeleportFailed", { Result = "LD-TELEPORT", Detail = tostring(err) })
+		return false, LoadingPolicy.formatError("LD-TELEPORT", PlaceTeleportUtil.formatError(err))
 	end
 
 	return true, nil
@@ -170,6 +211,7 @@ function AreaTeleportService.init()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastRequestAt[player] = nil
 		teleportingPlayers[player] = nil
+		initFailedAttempts[player] = nil
 	end)
 
 	TeleportService.TeleportInitFailed:Connect(function(
@@ -182,6 +224,13 @@ function AreaTeleportService.init()
 		if placeId ~= Constants.PlaceId.Game then
 			return
 		end
+
+		initFailedAttempts[player] = (initFailedAttempts[player] or 0) + 1
+		logTeleport(player, "TeleportInitFailed", {
+			Result = teleportResult.Name,
+			Detail = errorMessage,
+			TeleportAttempts = initFailedAttempts[player],
+		})
 
 		if teleportResult == Enum.TeleportResult.Flooded then
 			task.wait(PlaceTeleportUtil.getFloodDelaySeconds())
@@ -220,12 +269,12 @@ function AreaTeleportService.init()
 		local areaId = readPositiveInt(areaIdValue)
 		local stage = readPositiveInt(stageValue)
 		if areaId == nil or stage == nil then
-			remote:FireClient(player, "유효하지 않은 AreaId 또는 Stage 입니다.")
+			remote:FireClient(player, LoadingPolicy.formatError("LD-TELEPORT", "유효하지 않은 AreaId 또는 Stage 입니다."))
 			return
 		end
 
 		local success, err = teleportPlayer(player, areaId, stage)
-		if success then
+		if success or err == nil then
 			return
 		end
 

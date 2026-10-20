@@ -27,6 +27,7 @@ local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
 local MintTextStyle = require(Shared:WaitForChild("Util"):WaitForChild("MintTextStyle"))
+local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 
 local SCREEN_GUI_NAME = "StageEndGui"
 local MAIN_PANEL_NAME = "MainPanel"
@@ -224,7 +225,7 @@ local function ensureTextLabel(parent: Instance, name: string, layoutOrder: numb
 		existing:Destroy()
 	end
 
-	local label = Instance.new("TextLabel")
+	local label = TextLabelUtil.create()
 	label.Name = name
 	label.LayoutOrder = layoutOrder
 	label.Size = UDim2.new(1, 0, 0, 28)
@@ -768,7 +769,7 @@ local function mountRewardCell(
 	cell.Parent = refs.RewardFrame
 	applyCorner(cell, 12)
 
-	local captionLabel = Instance.new("TextLabel")
+	local captionLabel = TextLabelUtil.create()
 	captionLabel.Name = "Caption"
 	captionLabel.BackgroundTransparency = 1
 	captionLabel.AnchorPoint = Vector2.new(0.5, 0)
@@ -1046,48 +1047,94 @@ local function createResultButton(
 	end
 end
 
+local function setResultButtonsLocked(locked: boolean)
+	local refs = uiRefs
+	if refs == nil then
+		return
+	end
+	for _, child in refs.ButtonFrame:GetChildren() do
+		if child:IsA("TextButton") and string.sub(child.Name, 1, 7) == "Result_" then
+			child.Active = not locked
+			child.Selectable = not locked
+			child.AutoButtonColor = not locked
+		end
+	end
+end
+
+local function restoreResultTravel()
+	isTeleportingToGame = false
+	isReturningToLobby = false
+	setResultButtonsLocked(false)
+end
+
+local function beginResultTravel(): boolean
+	if isTeleportingToGame or isReturningToLobby then
+		return false
+	end
+	local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
+	if not LoadingSessionController.beginTravel(restoreResultTravel) then
+		return false
+	end
+	setResultButtonsLocked(true)
+	return true
+end
+
 local function teleportToGame(areaId: number, stage: number)
-	if isTeleportingToGame then
+	if not beginResultTravel() then
 		return
 	end
 
 	local requestRemote = gameTeleportRemote
 	if requestRemote == nil then
 		warn("[StageEndUIController] 인게임 Place 이동 RemoteEvent 를 찾지 못했습니다.")
+		local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
+		require(Controllers:WaitForChild("LoadingSessionController")).failTravel(
+			LoadingPolicy.formatError("LD-TELEPORT", "인게임 Place 이동 연결을 찾지 못했습니다.")
+		)
 		return
 	end
 
 	isTeleportingToGame = true
 	task.spawn(function()
-		local SettingsController = require(ReplicatedStorage:WaitForChild("Controllers"):WaitForChild("SettingsController"))
+		local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
+		local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
+		local SettingsController = require(Controllers:WaitForChild("SettingsController"))
 		if not SettingsController.flushForTeleport() then
-			isTeleportingToGame = false
 			warn("[StageEndUIController] 설정 동기화에 실패해 이동하지 않습니다.")
+			LoadingSessionController.failTravel(LoadingPolicy.formatError("LD-SETTINGS", "설정 동기화에 실패했습니다."))
 			return
 		end
+		LoadingSessionController.markTraveling()
 		requestRemote:FireServer(areaId, stage)
 	end)
 end
 
 local function teleportToLobby()
-	if isReturningToLobby then
+	if not beginResultTravel() then
 		return
 	end
 
 	local requestRemote = lobbyTeleportRemote
 	if requestRemote == nil then
 		warn("[StageEndUIController] Lobby Place 이동 RemoteEvent 를 찾지 못했습니다.")
+		local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
+		require(Controllers:WaitForChild("LoadingSessionController")).failTravel(
+			LoadingPolicy.formatError("LD-TELEPORT", "로비 이동 연결을 찾지 못했습니다.")
+		)
 		return
 	end
 
 	isReturningToLobby = true
 	task.spawn(function()
-		local SettingsController = require(ReplicatedStorage:WaitForChild("Controllers"):WaitForChild("SettingsController"))
+		local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
+		local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
+		local SettingsController = require(Controllers:WaitForChild("SettingsController"))
 		if not SettingsController.flushForTeleport() then
-			isReturningToLobby = false
 			warn("[StageEndUIController] 설정 동기화에 실패해 로비로 이동하지 않습니다.")
+			LoadingSessionController.failTravel(LoadingPolicy.formatError("LD-SETTINGS", "설정 동기화에 실패했습니다."))
 			return
 		end
+		LoadingSessionController.markTraveling()
 		requestRemote:FireServer()
 	end)
 end
@@ -1132,6 +1179,11 @@ local function populateButtons(isVictory: boolean, player: Player)
 
 	createResultButton(refs, "Confirm", confirmText, COLOR_MINT, layoutOrder, teleportToLobby, true)
 	layoutResult(refs)
+end
+
+function StageEndUIController.isShowing(): boolean
+	local refs = uiRefs
+	return refs ~= nil and refs.ScreenGui.Enabled
 end
 
 function StageEndUIController.hide()
@@ -1243,8 +1295,9 @@ function StageEndUIController.init()
 			if requestRemote ~= nil and requestRemote:IsA("RemoteEvent") then
 				gameTeleportRemote = requestRemote
 				requestRemote.OnClientEvent:Connect(function(err: unknown)
-					isTeleportingToGame = false
-					warn(`[StageEndUIController] 인게임 Place 이동에 실패했습니다: {err}`)
+					local message = if typeof(err) == "string" then err else "LD-TELEPORT|인게임 Place 이동에 실패했습니다."
+					warn(`[StageEndUIController] 인게임 Place 이동에 실패했습니다: {message}`)
+					require(Controllers:WaitForChild("LoadingSessionController")).failTravel(message)
 				end)
 			else
 				warn(`[StageEndUIController] {TELEPORT_REQUEST_REMOTE_NAME} RemoteEvent 를 찾지 못했습니다.`)
@@ -1261,8 +1314,9 @@ function StageEndUIController.init()
 			if requestRemote ~= nil and requestRemote:IsA("RemoteEvent") then
 				lobbyTeleportRemote = requestRemote
 				requestRemote.OnClientEvent:Connect(function(err: unknown)
-					isReturningToLobby = false
-					warn(`[StageEndUIController] Lobby Place 이동에 실패했습니다: {err}`)
+					local message = if typeof(err) == "string" then err else "LD-TELEPORT|로비 이동에 실패했습니다."
+					warn(`[StageEndUIController] Lobby Place 이동에 실패했습니다: {message}`)
+					require(Controllers:WaitForChild("LoadingSessionController")).failTravel(message)
 				end)
 			else
 				warn(`[StageEndUIController] {LOBBY_TELEPORT_REQUEST_REMOTE_NAME} RemoteEvent 를 찾지 못했습니다.`)

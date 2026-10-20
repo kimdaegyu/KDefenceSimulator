@@ -18,6 +18,7 @@ local Data = Shared:WaitForChild("Data")
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaEntranceStyle = require(Shared:WaitForChild("AreaEntranceStyle"))
 local AreaLiberation = require(Shared:WaitForChild("AreaLiberation"))
+local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local SettingsController = require(Controllers:WaitForChild("SettingsController"))
 
@@ -25,6 +26,7 @@ local AREAS_FOLDER_NAME = "Areas"
 local BASE_NAMES = { "AreaBase", "Base" }
 local FORCE_NAME = "Force"
 local WAIT_SECONDS = 15
+local CURRENT_AREA_COLOR = Color3.fromRGB(98, 234, 212)
 
 local TRANSITION = TweenInfo.new(AreaEntranceStyle.TransitionSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
@@ -96,7 +98,10 @@ local function resolveSurface(force: Instance): BasePart?
 	return best
 end
 
-local function colorFor(area: AreaData.AreaStats, state: EntranceState): Color3
+local function colorFor(area: AreaData.AreaStats, state: EntranceState, areaId: number): Color3
+	if AreaProgress.getLobbyFacingAreaId(PlayerDataController.get()) == areaId then
+		return CURRENT_AREA_COLOR
+	end
 	if state == "Locked" then
 		return area.EntranceLockedColor
 	end
@@ -198,7 +203,7 @@ local function syncRuntime(runtime: Runtime)
 		return
 	end
 
-	local color = colorFor(runtime.area, state)
+	local color = colorFor(runtime.area, state, runtime.areaId)
 	local first = runtime.state == nil
 	if runtime.state == state then
 		applyGlow(runtime, state, color, false)

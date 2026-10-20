@@ -11,6 +11,7 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 
 local UIController = require(Controllers:WaitForChild("UIController"))
 local SettingsController = require(Controllers:WaitForChild("SettingsController"))
+local LoadingInputLock = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LoadingInputLock"))
 
 local MATCH_STATE_NAME = "MatchState"
 local REMOTE_FOLDER_NAME = "PlacementRemotes"
@@ -94,7 +95,7 @@ local function bindInput()
 	UIController.onCardPressed(beginCardInteraction)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		if gameProcessed then
+		if LoadingInputLock.isLocked() or gameProcessed then
 			return
 		end
 

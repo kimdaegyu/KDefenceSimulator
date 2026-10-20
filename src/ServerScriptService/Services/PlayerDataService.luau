@@ -24,6 +24,7 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local Orb = require(Shared:WaitForChild("Orb"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local TowerTierUtil = require(Shared:WaitForChild("Util"):WaitForChild("TowerTierUtil"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
 
 -- ServerStorage 내용은 서버가 뜨는 시점에 이미 존재합니다. 여기서 못 찾는다면 Rojo 가
@@ -366,6 +367,28 @@ local function shouldApplyDefaultAura(): boolean
 end
 
 --[[
+	알림 기록이 없는 저장은 지금 티어를 기준으로 잡습니다.
+	스타터 유닛을 넣은 뒤에 잡아서, 첫 지급을 상승으로 알리지 않습니다.
+	세션을 열기 전에 반영하므로 Game 의 경기 보상보다 먼저입니다.
+]]
+local function applyTowerTierNoticeBaseline(document: Document)
+	local draft = PlayerDataSchema.reconcile(document:GetCache())
+	local changed = false
+	if not PlayerDataSchema.hasAnyUnits(draft) then
+		PlayerDataSchema.grantStarterContent(draft)
+		Orb.grantDefaultFreeOrb(draft)
+		changed = true
+	end
+	if draft.Account.AcknowledgedTowerTier <= 0 then
+		draft.Account.AcknowledgedTowerTier = math.max(TowerTierUtil.getTowerTier(draft), 1)
+		changed = true
+	end
+	if changed then
+		document:SetCache(PlayerDataSchema.reconcile(draft))
+	end
+end
+
+--[[
 	Lobby 진입 후 데이터 로드가 끝났을 때, 오오라가 한 번도 설정되지 않은 유저에게
 	기본 Power / Type 을 문서 캐시에 반영합니다. 세션 등록 전에 호출해
 	FetchPlayerData 가 보정 전 값을 돌려주지 않도록 합니다.
@@ -436,6 +459,7 @@ local function onPlayerAdded(player: Player)
 	end
 
 	applyDefaultAuraToDocument(document)
+	applyTowerTierNoticeBaseline(document)
 
 	sessions[player] = {
 		Player = player,

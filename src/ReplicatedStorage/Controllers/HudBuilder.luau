@@ -18,6 +18,7 @@ local DesignViewport = require(Shared:WaitForChild("Util"):WaitForChild("DesignV
 local UnitIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitIconUtil"))
 local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitTemplateUtil"))
 local MintTextStyle = require(Shared:WaitForChild("Util"):WaitForChild("MintTextStyle"))
+local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 local SummonFeedbackData = require(Shared:WaitForChild("Data"):WaitForChild("SummonFeedbackData"))
 
 local CARD_SLOT_COUNT = 4
@@ -161,6 +162,8 @@ export type BattleHud = {
 	pulseSummonCard: (index: number) -> (),
 	pulseUpgradeButton: () -> (),
 	setSlotSummonable: (index: number, summonable: boolean) -> (),
+	getCardButton: (index: number) -> GuiButton?,
+	isKickoffVisible: () -> boolean,
 	playSummonMove: (unitId: number, level: number, slotIndex: number, duration: number, onComplete: () -> ()) -> (),
 	cancelSummonMoves: () -> (),
 	onEnergyUpgradeActivated: (callback: () -> ()) -> (),
@@ -214,7 +217,7 @@ local function applyHeightLockedTextSize(label: TextLabel, minSize: number, maxS
 end
 
 local function createShadowText(name: string, parent: Instance): TextLabel
-	local label = Instance.new("TextLabel")
+	local label = TextLabelUtil.create()
 	label.Name = name
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.GothamBold
@@ -829,7 +832,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	kickoffOverlay.Active = true
 	kickoffOverlay.Parent = screenGui
 
-	local kickoffLabel = Instance.new("TextLabel")
+	local kickoffLabel = TextLabelUtil.create()
 	kickoffLabel.Name = "Cue"
 	kickoffLabel.BackgroundTransparency = 1
 	kickoffLabel.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1840,6 +1843,27 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		setSlotSummonable = function(index: number, summonable: boolean)
 			slotSummonable[index] = summonable
 			refreshInputEnabled()
+		end,
+		getCardButton = function(index: number): GuiButton?
+			local widgets = cards[index]
+			if widgets == nil or not bottomUiVisible or not cardsColumn.Visible or not tray.Visible then
+				return nil
+			end
+
+			local button = widgets.Button
+			if not button.Visible or button.AbsoluteSize.X < 2 or button.AbsoluteSize.Y < 2 then
+				return nil
+			end
+
+			local gui = button:FindFirstAncestorWhichIsA("ScreenGui")
+			if gui == nil or not gui.Enabled then
+				return nil
+			end
+
+			return button
+		end,
+		isKickoffVisible = function(): boolean
+			return kickoffOverlay.Visible
 		end,
 		playSummonMove = function(unitId: number, level: number, slotIndex: number, duration: number, onComplete: () -> ())
 			local target = cards[slotIndex]

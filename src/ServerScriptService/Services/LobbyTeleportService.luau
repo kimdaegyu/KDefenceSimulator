@@ -11,6 +11,8 @@ local TeleportService = game:GetService("TeleportService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
+local LoadingDiagnostics = require(Shared:WaitForChild("LoadingDiagnostics"))
+local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
 local PlaceTeleportUtil = require(ServerScriptService:WaitForChild("Services"):WaitForChild("PlaceTeleportUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
@@ -26,7 +28,25 @@ local LobbyTeleportService = {}
 local isInitialized = false
 local lastRequestAt: { [Player]: number } = {}
 local teleportingPlayers: { [Player]: boolean } = {}
+local initFailedAttempts: { [Player]: number } = {}
 local requestRemote: RemoteEvent? = nil
+
+local function logTeleport(player: Player, phase: string, extra: { [string]: any }?)
+	local fields: { [string]: any } = {
+		Phase = phase,
+		PlaceId = game.PlaceId,
+		JobId = game.JobId,
+		Build = game.PlaceVersion,
+		PlayerUserId = player.UserId,
+		TeleportAttempts = initFailedAttempts[player] or 0,
+	}
+	if extra ~= nil then
+		for key, value in extra do
+			fields[key] = value
+		end
+	end
+	LoadingDiagnostics.record("server", fields)
+end
 
 local function ensureRequestRemote(): RemoteEvent
 	local folder = ReplicatedStorage:FindFirstChild(REMOTE_FOLDER_NAME)
@@ -88,42 +108,51 @@ local function notifyTeleportFailure(player: Player, err: string?)
 
 	local remote = requestRemote
 	if remote ~= nil and player.Parent ~= nil then
-		remote:FireClient(player, PlaceTeleportUtil.formatError(err))
+		local message = PlaceTeleportUtil.formatError(err)
+		if string.sub(message, 1, 3) ~= "LD-" then
+			message = LoadingPolicy.formatError("LD-TELEPORT", message)
+		end
+		remote:FireClient(player, message)
 	end
 end
 
 local function teleportPlayerToLobby(player: Player, ignoreCooldown: boolean?): (boolean, string?)
-	if teleportingPlayers[player] then
-		return false, "이미 이동 중입니다."
+	if not LoadingPolicy.allowNewTravelRequest(teleportingPlayers[player] == true) then
+		logTeleport(player, "TeleportRejected", { Result = "in-progress" })
+		return true, nil
 	end
 
 	if ignoreCooldown ~= true then
 		local now = os.clock()
 		local lastAt = lastRequestAt[player]
 		if lastAt ~= nil and now - lastAt < REQUEST_COOLDOWN_SECONDS then
-			return false, "잠시 후 다시 시도해 주세요."
+			return false, LoadingPolicy.formatError("LD-TELEPORT", "잠시 후 다시 시도해 주세요.")
 		end
 		lastRequestAt[player] = now
 	end
 
 	local targetPlaceId = resolveLobbyPlaceId(player)
 	if targetPlaceId == nil then
-		return false, "Lobby Place ID 를 알 수 없습니다. Lobby Place에서 입장해 주세요."
+		return false, LoadingPolicy.formatError("LD-TELEPORT", "Lobby Place ID 를 알 수 없습니다. Lobby Place에서 입장해 주세요.")
 	end
 
 	teleportingPlayers[player] = true
+	initFailedAttempts[player] = 0
+	logTeleport(player, "SavingProgress")
 	if not PlayerDataService.saveNowAwait(player) then
 		teleportingPlayers[player] = nil
-		return false, "데이터 저장에 실패했습니다."
+		return false, LoadingPolicy.formatError("LD-SAVE", "데이터 저장에 실패했습니다.")
 	end
 
+	logTeleport(player, "Teleporting", { TargetPlaceId = targetPlaceId })
 	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, buildLobbyTeleportOptions(player))
 	if not success then
 		teleportingPlayers[player] = nil
 		warn(
 			`[LobbyTeleportService] Teleport 실패 (from={game.PlaceId}, to={targetPlaceId}): {err}`
 		)
-		return false, PlaceTeleportUtil.formatError(err)
+		logTeleport(player, "TeleportFailed", { Result = "LD-TELEPORT", Detail = tostring(err) })
+		return false, LoadingPolicy.formatError("LD-TELEPORT", PlaceTeleportUtil.formatError(err))
 	end
 
 	return true, nil
@@ -144,6 +173,7 @@ function LobbyTeleportService.init()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastRequestAt[player] = nil
 		teleportingPlayers[player] = nil
+		initFailedAttempts[player] = nil
 	end)
 
 	TeleportService.TeleportInitFailed:Connect(function(
@@ -157,6 +187,13 @@ function LobbyTeleportService.init()
 		if lobbyPlaceId == nil or placeId ~= lobbyPlaceId then
 			return
 		end
+
+		initFailedAttempts[player] = (initFailedAttempts[player] or 0) + 1
+		logTeleport(player, "TeleportInitFailed", {
+			Result = teleportResult.Name,
+			Detail = errorMessage,
+			TeleportAttempts = initFailedAttempts[player],
+		})
 
 		if teleportResult == Enum.TeleportResult.Flooded then
 			task.wait(PlaceTeleportUtil.getFloodDelaySeconds())
@@ -193,7 +230,7 @@ function LobbyTeleportService.init()
 
 	remote.OnServerEvent:Connect(function(player: Player)
 		local success, err = teleportPlayerToLobby(player)
-		if success then
+		if success or err == nil then
 			return
 		end
 

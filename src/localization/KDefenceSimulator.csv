@@ -94,13 +94,8 @@ Item.ShardTicket.Rare.Name,Rare Shard Ticket,Item display name,,Rare 등급 유�
 Item.SpecialSummonTicket.Desc,Summons Rare Epic or Legendary grade units,Item description,,유닛 소환에서 Rare Epic Legendary 등급 유닛이 나옵니다.
 Item.SpecialSummonTicket.Name,Special Summon Ticket,Item display name,,특수 소환권
 Tower.Basic.Name,Basic Tower,Tower display name,,기본 타워
-Tutorial.DamageReductionAura.Text,Damage Reduction aura is unlocked! You can switch to it in the aura menu.,Tutorial guide,,피해 감소 오오라가 열렸어! 오오라 메뉴에서 바꿔볼 수 있어.
-Tutorial.DeployUnit.KeyboardHint,"On PC, press 1–4 to deploy a unit from the matching slot.",Tutorial keyboard hint,,PC에서는 숫자 1~4로 해당 슬롯의 유닛을 보낼 수도 있어.
-Tutorial.DeployUnit.Text,Select a unit card below to send out a unit!,Tutorial guide,,아래 유닛 카드를 눌러 유닛을 보내보자!
-Tutorial.FirstArea.Text,Follow the arrows to the first area!,Tutorial guide,,화살표를 따라 첫 번째 지역으로 가보자!
-Tutorial.LobbySummon.Text,You have a summon ticket! Meet a new companion in the Summon menu.,Tutorial guide,,소환권이 있네! 소환 메뉴에서 새로운 동료를 만나보자.
-Tutorial.MaxEnergy.KeyboardHint,"On PC, you can also press Q to increase maximum energy.",Tutorial keyboard hint,,PC에서는 Q로 최대 에너지를 늘릴 수도 있어.
-Tutorial.MaxEnergy.Text,Spend energy to increase your maximum energy. Try it when you need more!,Tutorial guide,,에너지를 써서 최대 에너지를 늘릴 수 있어. 필요할 때 눌러봐!
+Tutorial.DeployUnit.PointerKeyboardHint,PC: {key},First summon pointer keyboard hint,,PC: {key}
+Tutorial.DeployUnit.PointerText,Select this unit!,First summon pointer,,이 유닛을 눌러봐!
 UI.AreaEntry.AutoGrant,Granted automatically on clear after the condition is met,Area entry reward notice,,조건 달성 후 클리어 시 자동 지급
 UI.AreaEntry.Condition1,Clear the stage,Area entry star condition 1,,스테이지를 클리어하세요
 UI.AreaEntry.Condition2,Clear with 2 minutes remaining,Area entry star condition 2,,2분 이상 남기고 클리어
@@ -319,6 +314,16 @@ UI.LeftMenu.Deck,Deck,Left menu deck button,,덱
 UI.LeftMenu.Pass,Pass,Left menu pass button,,패스
 UI.LeftMenu.Summon,Summon,Left menu summon button,,소환
 UI.LeftMenu.UnitDeck,Units · Deck,Left menu unit and deck button,,유닛 · 덱
+UI.Loading.ErrorCode,Error code {code},Loading failure,,오류 코드 {code}
+UI.Loading.Failed,Could not finish loading,Loading failure,,불러오기를 마치지 못했습니다
+UI.Loading.LobbyPreparing,Preparing the lobby,Loading status,,로비를 준비하고 있습니다
+UI.Loading.PreparingArea,Preparing the area,Loading status,,지역을 준비하고 있습니다
+UI.Loading.PreparingBattle,Preparing battle,Loading status,,전투를 준비하고 있습니다
+UI.Loading.PreparingUnits,Preparing units,Loading status,,유닛을 준비하고 있습니다
+UI.Loading.Retry,Retry,Loading failure button,,다시 시도
+UI.Loading.ReturnLobby,Return to lobby,Loading failure button,,로비로 돌아가기
+UI.Loading.SavingProgress,Saving progress,Loading status,,진행 정보를 저장하고 있습니다
+UI.Loading.Traveling,Traveling to the battle,Loading status,,전장으로 이동하고 있습니다
 UI.Options.Applied,Applied,Options status after the server session accepts the change,,적용됨
 UI.Options.Applying,Applying,Options status while a change is in flight,,적용 중
 UI.Options.Bgm,Music,Options background music label,,배경 음악
@@ -429,6 +434,14 @@ UI.Shop.Product.OrbTreasureBox,Orb Treasure Box,Shop product name,,구슬 보물
 UI.Shop.Purchasing,Purchasing,Purchase prompt is open,,구매 진행 중
 UI.Shop.ReasonPurchase,Shop Purchase,Reward popup subtitle for shop purchases,,상점 구매
 UI.Shop.Title,Shop,Unified currency shop title,,상점
+UI.TowerTier.Attack,Tower Attack,Tower tier detail and notice row,,타워 공격력
+UI.TowerTier.AttackSpeed,Tower Attack Speed,Tower tier detail row,,타워 공격 속도
+UI.TowerTier.AttackSpeedValue,{seconds}s / hit,Seconds for one full attack,,{seconds}초 / 회
+UI.TowerTier.Energy,Energy Gain Time,Tower tier detail and notice row,,에너지 획득 시간
+UI.TowerTier.EnergyValue,1 gain / {seconds}s,One energy gain and the seconds required,,1 획득 / {seconds}초
+UI.TowerTier.Health,Tower Health,Tower tier detail and notice row,,타워 체력
+UI.TowerTier.NoticeTitle,Tower Tier Up!,Lobby notice when the tower tier increases,,타워 티어 상승!
+UI.TowerTier.Seconds,{seconds}s,Seconds shown on the tier notice,,{seconds}초
 Unit1.Name,Unit.MainTower.Name,,,Unit.MainTower.Name
 Unit101.Name,Bony,Tower display name,,보니
 Unit102.Name,Rami,Tower display name,,라미

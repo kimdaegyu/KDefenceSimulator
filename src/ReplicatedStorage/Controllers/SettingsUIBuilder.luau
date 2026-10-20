@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
 local UIIconIds = require(Shared:WaitForChild("Util"):WaitForChild("UIIconIds"))
+local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 
 export type SliderRefs = {
 	Key: string,
@@ -75,7 +76,7 @@ local function label(
 	color: Color3,
 	xAlign: Enum.TextXAlignment
 ): TextLabel
-	local textLabel = Instance.new("TextLabel")
+	local textLabel = TextLabelUtil.create()
 	textLabel.Name = name
 	textLabel.BackgroundTransparency = 1
 	textLabel.Position = position

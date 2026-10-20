@@ -140,6 +140,17 @@ local function getBlueSummonPosition(): Vector3?
 	return Vector3.new(summonPart.Position.X, SUMMON_HEIGHT, summonPart.Position.Z)
 end
 
+local function markFirstUnitSummoned(player: Player)
+	local data = PlayerDataService.get(player)
+	if data == nil or data.Account.FirstUnitSummoned == true then
+		return
+	end
+
+	PlayerDataService.update(player, function(draft)
+		draft.Account.FirstUnitSummoned = true
+	end)
+end
+
 function PlacementManager.requestPlacement(
 	player: Player,
 	unitId: number,
@@ -222,20 +233,13 @@ function PlacementManager.requestPlacement(
 	end
 
 	DeckManager.consumeHandSlot(player, deckIndex)
+	markFirstUnitSummoned(player)
 
-	local placed = {
+	return {
 		SpawnedUnit = spawnedUnits[1],
 		SpawnedUnits = spawnedUnits,
 		RemainingEnergy = CostManager.getCurrentEnergy(player),
 	}
-	local ok, err = pcall(function()
-		local TutorialCueService = require(Services:WaitForChild("TutorialCueService"))
-		TutorialCueService.noteAction(player, "UnitDeployed")
-	end)
-	if not ok then
-		warn(`[PlacementManager] 유닛 배치 안내 기록에 실패했습니다: {err}`)
-	end
-	return placed
 end
 
 return PlacementManager

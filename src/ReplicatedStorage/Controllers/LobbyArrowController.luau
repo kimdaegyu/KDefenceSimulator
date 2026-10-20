@@ -1,8 +1,7 @@
 --!strict
 --[[
 	LobbyArrowController (Client)
-	역할: 1지역 발판으로 향하는 바닥 화살표를 안내창과 따로 유지합니다.
-	      안내를 닫아도 첫 입장 전에는 남고, 입장 성공 뒤에는 다시 나오지 않습니다.
+	역할: 1지역 1스테이지에 들어가기 전까지, 캐릭터에서 1지역 발판으로 바닥 화살표를 유지합니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -15,12 +14,10 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local DialogueRules = require(Shared:WaitForChild("DialogueRules"))
-local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
-local TutorialData = require(Shared:WaitForChild("TutorialData"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 
 local WAIT_SECONDS = 20
-local FIRST_AREA_KEY = "FirstArea"
+local ARROW_TARGET = "Workspace.Areas.Area1.AreaBase"
 local MAX_CHEVRONS = 160
 local SPACING = 3.4
 local START_DISTANCE = 3.8
@@ -91,15 +88,7 @@ local function shouldShow(): boolean
 	if data == nil then
 		return false
 	end
-	return not PlayerDataSchema.getTutorialRecord(data, FIRST_AREA_KEY).ActionDone
-end
-
-local function arrowTargetPath(): string?
-	local group = TutorialData.getGroupByKey(FIRST_AREA_KEY)
-	if group == nil or group.ArrowPolicy ~= "UntilFirstAreaEntered" or group.ArrowTarget == "" then
-		return nil
-	end
-	return group.ArrowTarget
+	return data.Account.EnteredArea1Stage1 ~= true
 end
 
 local function resolvePath(path: string): Instance?
@@ -230,10 +219,7 @@ local function build()
 	if arrowFolder ~= nil or not shouldShow() then
 		return
 	end
-	local path = arrowTargetPath()
-	if path == nil then
-		return
-	end
+	local path = ARROW_TARGET
 
 	buildToken += 1
 	local token = buildToken
@@ -265,7 +251,7 @@ local function build()
 		pathRetries = 0
 
 		local folder = Instance.new("Folder")
-		folder.Name = "TutorialAreaArrow"
+		folder.Name = "Area1Arrow"
 		folder.Parent = Workspace
 		if token ~= buildToken then
 			folder:Destroy()

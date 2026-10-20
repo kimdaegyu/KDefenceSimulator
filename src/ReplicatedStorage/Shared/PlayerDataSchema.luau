@@ -39,6 +39,13 @@ export type AccountData = {
 	FreeOrbChargeStartUnix: number,
 	-- 구슬 차감·클리어 골드·패스 경험치를 마지막으로 처리한 경기 ID. 같은 경기를 두 번 처리하지 않습니다.
 	LastStageClearMatchId: string,
+	-- 1지역 1스테이지에 한 번이라도 입장했는지. 로비 화살표는 이 전에만 나옵니다.
+	EnteredArea1Stage1: boolean,
+	-- 일반 매치에서 유닛 소환에 한 번이라도 성공했는지. 첫 소환 안내는 이 전에만 나옵니다.
+	FirstUnitSummoned: boolean,
+	-- 로비에서 상승 알림을 끝까지 보여 준 타워 티어. 0 이면 아직 기준이 없습니다.
+	-- 재화·유닛·티어를 바꾸지 않는 표시 기록입니다.
+	AcknowledgedTowerTier: number,
 }
 
 export type ItemsData = {
@@ -187,22 +194,6 @@ export type DialogueState = {
 	SeenGroupIds: { string },
 }
 
--- 튜토리얼 한 개의 저장 상태. 열람과 행동 성공은 따로 둡니다.
-export type TutorialRecord = {
-	Seen: boolean,
-	ActionDone: boolean,
-	Dismissed: boolean,
-	-- "ActionSucceeded" | "Dismissed" | "Timeout" | "Interrupted" | ""
-	EndReason: string,
-}
-
--- 키는 TutorialGroupDataSheet.TutorialKey 입니다.
-export type TutorialState = {
-	-- 기존 유저의 1지역/배치 안내를 한 번만 제외했는지
-	LegacyResolved: boolean,
-	Records: { [string]: TutorialRecord },
-}
-
 export type PlayerData = {
 	Version: number,
 	Account: AccountData,
@@ -217,7 +208,6 @@ export type PlayerData = {
 	Settings: SettingsData,
 	Deck: DeckData,
 	Dialogue: DialogueState,
-	Tutorial: TutorialState,
 }
 
 local UNIT_KEY_PREFIX = "Unit_"
@@ -487,26 +477,6 @@ function PlayerDataSchema.markDialogueGroupSeen(playerData: PlayerData, groupId:
 	table.insert(playerData.Dialogue.SeenGroupIds, key)
 end
 
-function PlayerDataSchema.getTutorialRecord(playerData: PlayerData?, tutorialKey: string): TutorialRecord
-	local records = if playerData ~= nil and playerData.Tutorial ~= nil then playerData.Tutorial.Records else nil
-	local record = if records ~= nil then records[tutorialKey] else nil
-	if record == nil then
-		return {
-			Seen = false,
-			ActionDone = false,
-			Dismissed = false,
-			EndReason = "",
-		}
-	end
-
-	return {
-		Seen = record.Seen == true,
-		ActionDone = record.ActionDone == true,
-		Dismissed = record.Dismissed == true,
-		EndReason = record.EndReason,
-	}
-end
-
 -- 별 획득. 필요 시 상위 테이블들을 자동 생성합니다.
 function PlayerDataSchema.EarnStar(
 	playerData: PlayerData?,
@@ -598,6 +568,9 @@ function PlayerDataSchema.createDefault(): PlayerData
 			FreeOrb = 0,
 			FreeOrbChargeStartUnix = 0,
 			LastStageClearMatchId = "",
+			EnteredArea1Stage1 = false,
+			FirstUnitSummoned = false,
+			AcknowledgedTowerTier = 0,
 		},
 		Items = {
 			Gold = 0,
@@ -631,10 +604,6 @@ function PlayerDataSchema.createDefault(): PlayerData
 		Settings = PlayerDataSchema.defaultSettings(),
 		Dialogue = {
 			SeenGroupIds = {},
-		},
-		Tutorial = {
-			LegacyResolved = false,
-			Records = {},
 		},
 		Deck = {
 			MainTower = 0,
@@ -989,56 +958,23 @@ local function toDialogueState(value: any): DialogueState
 	}
 end
 
-local MAX_TUTORIAL_RECORDS = 16
-local TUTORIAL_END_REASONS: { [string]: boolean } = {
-	[""] = true,
-	ActionSucceeded = true,
-	Dismissed = true,
-	Timeout = true,
-	Interrupted = true,
-}
-
-local function toTutorialRecord(value: any): TutorialRecord?
-	if typeof(value) ~= "table" then
-		return nil
+local function legacyEnteredArea1Stage1(value: any): boolean
+	local records = toTable(toTable(value).Records)
+	local firstArea = records.FirstArea
+	if typeof(firstArea) ~= "table" then
+		return false
 	end
-
-	local endReason = if typeof(value.EndReason) == "string" then value.EndReason else ""
-	if TUTORIAL_END_REASONS[endReason] ~= true then
-		endReason = ""
-	end
-
-	return {
-		Seen = value.Seen == true,
-		ActionDone = value.ActionDone == true,
-		Dismissed = value.Dismissed == true,
-		EndReason = endReason,
-	}
+	return (firstArea :: any).ActionDone == true
 end
 
-local function toTutorialState(value: any): TutorialState
-	local source = toTable(value)
-	local records: { [string]: TutorialRecord } = {}
-	local count = 0
-	for key, entry in toTable(source.Records) do
-		if typeof(key) ~= "string" or string.match(key, "^%a%w*$") == nil or #key > 32 then
-			continue
-		end
-		local record = toTutorialRecord(entry)
-		if record == nil then
-			continue
-		end
-		records[key] = record
-		count += 1
-		if count >= MAX_TUTORIAL_RECORDS then
-			break
-		end
+-- 예전 DeployUnit 안내의 완료 기록. Seen 이나 닫기만으로는 완료로 보지 않습니다.
+local function legacyFirstUnitSummoned(value: any): boolean
+	local records = toTable(toTable(value).Records)
+	local deployUnit = records.DeployUnit
+	if typeof(deployUnit) ~= "table" then
+		return false
 	end
-
-	return {
-		LegacyResolved = source.LegacyResolved == true,
-		Records = records,
-	}
+	return (deployUnit :: any).ActionDone == true
 end
 
 local MAX_REWARD_FLY_PENDING = 8
@@ -1143,6 +1079,12 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 			LastStageClearMatchId = if typeof(account.LastStageClearMatchId) == "string"
 				then account.LastStageClearMatchId
 				else defaults.Account.LastStageClearMatchId,
+			EnteredArea1Stage1 = account.EnteredArea1Stage1 == true or legacyEnteredArea1Stage1(source.Tutorial),
+			FirstUnitSummoned = account.FirstUnitSummoned == true or legacyFirstUnitSummoned(source.Tutorial),
+			AcknowledgedTowerTier = math.max(
+				toInteger(account.AcknowledgedTowerTier, defaults.Account.AcknowledgedTowerTier),
+				0
+			),
 		},
 		Items = {
 			Gold = math.max(toInteger(items.Gold, defaults.Items.Gold), 0),
@@ -1178,7 +1120,6 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 		Shop = toShopState(source.Shop),
 		RewardFly = toRewardFlyState(source.RewardFly),
 		Dialogue = toDialogueState(source.Dialogue),
-		Tutorial = toTutorialState(source.Tutorial),
 		Settings = {
 			BGMVolume = math.clamp(toNumber(settings.BGMVolume, defaults.Settings.BGMVolume), 0, 1),
 			SFXVolume = math.clamp(toNumber(settings.SFXVolume, defaults.Settings.SFXVolume), 0, 1),

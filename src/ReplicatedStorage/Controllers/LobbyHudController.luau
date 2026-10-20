@@ -45,6 +45,7 @@ local LobbyHudController = {}
 
 local isInitialized = false
 local detailOpen = false
+local orbDetailListeners: { (boolean) -> () } = {}
 local screenGui: ScreenGui? = nil
 local detailFrame: Frame? = nil
 local blocker: GuiButton? = nil
@@ -295,6 +296,10 @@ local function setDetailOpen(open: boolean)
 	end
 	if arrow ~= nil then
 		arrow.Rotation = if open then 180 else 0
+	end
+
+	for _, listener in table.clone(orbDetailListeners) do
+		listener(detailOpen)
 	end
 
 	if open then
@@ -658,6 +663,24 @@ local function bindHud(screen: ScreenGui)
 	end)
 end
 
+function LobbyHudController.closeOrbDetail()
+	setDetailOpen(false)
+end
+
+function LobbyHudController.isOrbDetailOpen(): boolean
+	return detailOpen
+end
+
+function LobbyHudController.onOrbDetailChanged(listener: (boolean) -> ()): () -> ()
+	table.insert(orbDetailListeners, listener)
+	return function()
+		local index = table.find(orbDetailListeners, listener)
+		if index ~= nil then
+			table.remove(orbDetailListeners, index)
+		end
+	end
+end
+
 function LobbyHudController.getOrbIcon(): GuiObject?
 	return orbIcon
 end
@@ -698,6 +721,14 @@ function LobbyHudController.init()
 		end
 
 		bindHud(screen)
+		local playerGui = screen.Parent
+		if playerGui ~= nil then
+			playerGui:SetAttribute("LobbyHudReady", true)
+		end
+		local session = Controllers:FindFirstChild("LoadingSessionController")
+		if session ~= nil and session:IsA("ModuleScript") then
+			require(session).markLobbyHudReady()
+		end
 	end)
 end
 

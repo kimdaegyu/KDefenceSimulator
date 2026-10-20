@@ -1780,17 +1780,31 @@ local function secondsSinceGo(): number?
 	return elapsed + Constants.Match.PrepGoSeconds
 end
 
+local function matchBgmIsPlaying(): boolean
+	local slot = bgmSlots[activeBgmSlot]
+	if slot == nil or not slot.Sound.IsPlaying then
+		return false
+	end
+
+	return activeBgmRowId ~= nil
+end
+
 local function scheduleFever(matchKey: string)
 	if bgmPlace ~= "Game" then
 		return
 	end
-	cancelFever()
 	local sinceGo = secondsSinceGo()
 	if sinceGo == nil then
 		return
 	end
 
 	local waitForMatchBgm = Constants.Match.BgmMatchDelayAfterGoSeconds - sinceGo
+	-- 일시정지가 경기 시작 시각을 다시 기록해도, 이미 재생 중인 BGM 은 유지합니다.
+	if matchBgmIsPlaying() and waitForMatchBgm > 0 then
+		return
+	end
+
+	cancelFever()
 	if waitForMatchBgm <= 0 then
 		startMatchBgm(matchKey)
 		return

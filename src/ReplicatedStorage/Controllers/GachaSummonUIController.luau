@@ -39,6 +39,7 @@ local FragmentIconMask = require(Util:WaitForChild("FragmentIconMask"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local UIImageUtil = require(Util:WaitForChild("UIImageUtil"))
+local TextLabelUtil = require(Util:WaitForChild("TextLabelUtil"))
 local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
 
 type PlayerData = PlayerDataSchema.PlayerData
@@ -768,7 +769,7 @@ local function ensureLevelUpBadge(card: Frame): Frame
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 6)
 	corner.Parent = badge
-	local label = Instance.new("TextLabel")
+	local label = TextLabelUtil.create()
 	label.Name = "Label"
 	label.Active = false
 	label.AutoLocalize = false
@@ -859,7 +860,7 @@ local function ensureOwnedCount(card: Frame): Frame
 	icon.Parent = frame
 	ItemIconUtil.apply(icon, FRAGMENT_BADGE_ID)
 	icon.ScaleType = Enum.ScaleType.Fit
-	local count = Instance.new("TextLabel")
+	local count = TextLabelUtil.create()
 	count.Name = "Count"
 	count.Active = false
 	count.AutoLocalize = false

@@ -9,10 +9,23 @@
 local Shared = script.Parent.Parent
 local Data = Shared:WaitForChild("Data")
 local AccountLevelData = require(Data:WaitForChild("AccountLevelData"))
+local Constants = require(Shared:WaitForChild("Constants"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local UnitData = require(Data:WaitForChild("UnitData"))
+local StatUtil = require(script.Parent:WaitForChild("StatUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 export type ExpProgress = AccountLevelData.ExpProgress
+
+export type PlayerMainTowerStats = {
+	Tier: number,
+	-- 에너지 1을 얻는 데 필요한 초.
+	EnergyGetSec: number,
+	Hp: number,
+	Damage: number,
+	-- 공격 1회의 전체 주기(초). AttackIdleTime 을 더하지 않습니다.
+	AttackSpeed: number,
+}
 
 local DEFAULT_TOWER_TIER = 1
 local DEFAULT_UNIT_LEVEL = 1
@@ -48,6 +61,26 @@ function TowerTierUtil.getExpProgress(data: PlayerData): ExpProgress
 	local towerTier = TowerTierUtil.getTowerTier(data)
 	local towerExperience = TowerTierUtil.getTowerExperience(data)
 	return AccountLevelData.getExpProgress(towerTier, towerExperience)
+end
+
+-- 플레이어 메인 타워(BluePlayerTowerUnitId)에 그 티어로 실제로 들어가는 기본 스탯.
+-- 일시 버프와 오오라는 포함하지 않습니다.
+function TowerTierUtil.getPlayerMainTowerStats(tierId: number): PlayerMainTowerStats?
+	local row = AccountLevelData.getLevel(tierId)
+	local unitId = Constants.Unit.BluePlayerTowerUnitId
+	local unit = UnitData.getUnit(unitId)
+	local combat = StatUtil.resolveCombatStats(unitId, tierId)
+	if row == nil or unit == nil or combat == nil then
+		return nil
+	end
+
+	return {
+		Tier = tierId,
+		EnergyGetSec = row.EnergyGetSec,
+		Hp = combat.Hp,
+		Damage = combat.Damage,
+		AttackSpeed = unit.AttackSpeed,
+	}
 end
 
 function TowerTierUtil.getUnitLevel(data: PlayerData, unitId: number): number

@@ -259,6 +259,13 @@ local function getRemainingSeconds(): number?
 		return nil
 	end
 
+	if matchState:GetAttribute("PresentationPaused") == true then
+		local pausedRemaining = matchState:GetAttribute("PausedRemainingSeconds")
+		if typeof(pausedRemaining) == "number" then
+			return math.max(0, pausedRemaining)
+		end
+	end
+
 	local matchEndUnix = matchState:GetAttribute("MatchEndUnix")
 	if typeof(matchEndUnix) ~= "number" or matchEndUnix <= 0 then
 		if matchState:GetAttribute("IsMatchActive") == true then
@@ -349,11 +356,35 @@ local function isAnimPreloadReady(): boolean
 	return matchState:GetAttribute("AnimPreloadReady") == true
 end
 
+local function isPresentationPaused(): boolean
+	local matchState = getMatchState()
+	return matchState ~= nil and matchState:GetAttribute("PresentationPaused") == true
+end
+
+local function consumePauseDrift(generation: number): number?
+	if not isPresentationPaused() then
+		return 0
+	end
+	local frozen = TimeUtil.getCurrentUnixTime()
+	while isPresentationPaused() do
+		if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
+			return nil
+		end
+		task.wait()
+	end
+	return math.max(0, TimeUtil.getCurrentUnixTime() - frozen)
+end
+
 local function waitUntilUnix(generation: number, unixTime: number): boolean
 	while TimeUtil.getCurrentUnixTime() < unixTime do
 		if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
 			return false
 		end
+		local drift = consumePauseDrift(generation)
+		if drift == nil then
+			return false
+		end
+		unixTime += drift
 		task.wait()
 	end
 
@@ -405,8 +436,17 @@ function UIController.isMatchInputLocked(): boolean
 	return isMatchInputLocked
 end
 
+local function isLoadingApproved(): boolean
+	local matchState = getMatchState()
+	return matchState ~= nil and matchState:GetAttribute("LoadingApproved") == true
+end
+
 local function beginKickoffSequence(player: Player)
-	if getMatchPhase() ~= Enums.MatchPhase.Preparation then
+	local prepStart = getPrepStartUnix()
+	if getMatchPhase() ~= Enums.MatchPhase.Preparation or not isLoadingApproved() then
+		return
+	end
+	if typeof(prepStart) ~= "number" or prepStart <= 0 then
 		return
 	end
 
@@ -431,6 +471,12 @@ local function beginKickoffSequence(player: Player)
 			if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
 				return
 			end
+			local drift = consumePauseDrift(generation)
+			if drift == nil then
+				return
+			end
+			overlayEndsAt += drift
+			preloadDeadline += drift
 			task.wait()
 			now = TimeUtil.getCurrentUnixTime()
 		end
@@ -453,6 +499,12 @@ local function beginKickoffSequence(player: Player)
 			if generation ~= kickoffGeneration or getMatchPhase() ~= Enums.MatchPhase.Preparation then
 				return
 			end
+			local drift = consumePauseDrift(generation)
+			if drift == nil then
+				return
+			end
+			readyEndsAt += drift
+			preloadDeadline += drift
 			task.wait()
 			now = TimeUtil.getCurrentUnixTime()
 		end
@@ -518,9 +570,7 @@ local function showStageEndUi(player: Player)
 
 	local isVictory = getWinner() == Enums.TeamType.Blue
 	StageEndUIController.show(isVictory, player)
-	if isVictory then
-		DialoguePresenterController.notifyRewardPresented()
-	else
+	if not isVictory then
 		DialoguePresenterController.dismissPlayback()
 	end
 end
@@ -534,6 +584,18 @@ local function waitResultSeconds(seconds: number): boolean
 	while os.clock() < deadline do
 		if not isResultSequenceCurrent() then
 			return false
+		end
+		task.wait(0.05)
+	end
+	return isResultSequenceCurrent()
+end
+
+local function waitForStageClearDialogue(): boolean
+	DialoguePresenterController.notifyRewardPresented()
+	local deadline = os.clock() + 40
+	while DialoguePresenterController.isPlaybackActive() do
+		if not isResultSequenceCurrent() or os.clock() >= deadline then
+			return isResultSequenceCurrent()
 		end
 		task.wait(0.05)
 	end
@@ -582,6 +644,9 @@ local function beginMatchResultSequence(player: Player)
 			end
 		end
 
+		if isVictory and not waitForStageClearDialogue() then
+			return
+		end
 		if isResultSequenceCurrent() then
 			showStageEndUi(player)
 		end
@@ -748,6 +813,58 @@ function refreshCards(player: Player)
 	currentHud.setEnergy(energy, maxEnergy)
 	refreshEnergyUpgrade(player)
 	refreshHudDeckSlots()
+end
+
+function UIController.canSummonSlot(slotIndex: number): boolean
+	if isMatchInputLocked then
+		return false
+	end
+
+	local phase = getMatchPhase()
+	if phase ~= Enums.MatchPhase.Preparation and phase ~= Enums.MatchPhase.Playing then
+		return false
+	end
+	if slotIndex < 1 or slotIndex > DECK_SLOT_COUNT or slotPhase[slotIndex] ~= "Ready" then
+		return false
+	end
+
+	local unitId = deckUnitIds[slotIndex]
+	if unitId == nil then
+		return false
+	end
+
+	local stats = UnitData.getUnit(unitId)
+	local player = Players.LocalPlayer
+	if stats == nil or stats.ReqEnergy <= 0 or getCurrentEnergy(player) < stats.ReqEnergy then
+		return false
+	end
+
+	return UIController.getSummonCardButton(slotIndex) ~= nil
+end
+
+function UIController.getSummonCardButton(slotIndex: number): GuiButton?
+	local currentHud = hud
+	if currentHud == nil then
+		return nil
+	end
+
+	return currentHud.getCardButton(slotIndex)
+end
+
+function UIController.isKickoffVisible(): boolean
+	local currentHud = hud
+	return currentHud ~= nil and currentHud.isKickoffVisible()
+end
+
+function UIController.isSummonPresentationPlaying(): boolean
+	for index = 1, DECK_SLOT_COUNT do
+		local phase = slotPhase[index]
+		if phase == "EmptyWait" or phase == "MovingNext" then
+			return true
+		end
+	end
+
+	return false
 end
 
 function UIController.tryBeginSummon(slotIndex: number): number?
@@ -987,9 +1104,16 @@ function UIController.init()
 
 		refreshStage(player)
 		refreshTimer()
-		if getMatchPhase() == Enums.MatchPhase.Preparation then
+		if getMatchPhase() == Enums.MatchPhase.Preparation and isLoadingApproved() then
 			beginKickoffSequence(player)
 		end
+		local function tryKickoff()
+			if isLoadingApproved() and getMatchPhase() == Enums.MatchPhase.Preparation then
+				beginKickoffSequence(player)
+			end
+		end
+		matchState:GetAttributeChangedSignal("LoadingApproved"):Connect(tryKickoff)
+		matchState:GetAttributeChangedSignal("MatchPrepStartUnix"):Connect(tryKickoff)
 
 		matchState:GetAttributeChangedSignal("IsMatchActive"):Connect(function()
 			lastDisplayedSecond = nil
@@ -1016,7 +1140,9 @@ function UIController.init()
 			if phase == Enums.MatchPhase.Preparation then
 				resetSummonPresentation()
 				refreshCards(player)
-				beginKickoffSequence(player)
+				if isLoadingApproved() then
+					beginKickoffSequence(player)
+				end
 			elseif phase == Enums.MatchPhase.Playing or phase == Enums.MatchPhase.Ended then
 				kickoffGeneration += 1
 				if phase == Enums.MatchPhase.Ended then
@@ -1088,6 +1214,10 @@ function UIController.clearSelectedUnit()
 end
 
 function UIController.pressCard(index: number, input: InputObject)
+	local LoadingInputLock = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LoadingInputLock"))
+	if LoadingInputLock.isLocked() then
+		return
+	end
 	local settings = Controllers:FindFirstChild("SettingsController")
 	if settings ~= nil and settings:IsA("ModuleScript") and require(settings).isModalOpen() then
 		return

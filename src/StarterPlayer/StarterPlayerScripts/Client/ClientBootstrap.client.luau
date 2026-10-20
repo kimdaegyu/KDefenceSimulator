@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 
+require(Controllers:WaitForChild("LoadingSessionController")).beginGame()
 require(Shared:WaitForChild("Util"):WaitForChild("StatUtil")).init()
 
 require(Controllers:WaitForChild("PlayerDataController")).init()
@@ -27,10 +28,8 @@ require(Controllers:WaitForChild("CameraController")).init()
 require(Controllers:WaitForChild("DialoguePresenterController")).init({
 	Place = "Game",
 })
-require(Controllers:WaitForChild("TutorialPresenterController")).init({
-	Place = "Game",
-})
 require(Controllers:WaitForChild("UIController")).init()
+require(Controllers:WaitForChild("FirstSummonPointerController")).init()
 require(Controllers:WaitForChild("BottomHudScaleController")).init()
 require(Controllers:WaitForChild("HudDeckUIController")).init()
 require(Controllers:WaitForChild("PlacementController")).init()
@@ -51,4 +50,5 @@ require(Controllers:WaitForChild("VFXController")).init()
 require(Controllers:WaitForChild("DamageTextController")).init()
 require(Controllers:WaitForChild("ProjectileVisualController")).init()
 require(Controllers:WaitForChild("MapTilingTextureController")).init()
+require(Controllers:WaitForChild("LoadingSessionController")).markClientSystemsReady()
 -- GroundFogController 코드는 보존하되, Game Place에서는 실행하지 않습니다.

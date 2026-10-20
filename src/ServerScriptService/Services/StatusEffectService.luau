@@ -68,6 +68,20 @@ function StatusEffectService.clearTarget(targetId: number)
 	sync(targetId)
 end
 
+function StatusEffectService.shiftTimes(seconds: number)
+	if seconds == 0 then
+		return
+	end
+	for targetId, effects in active do
+		for _, effect in effects do
+			effect.AppliedAt += seconds
+			effect.EndTime += seconds
+		end
+		sync(targetId)
+	end
+	lastStep += seconds
+end
+
 function StatusEffectService.clearAll()
 	for targetId in active do StatusEffectService.clearTarget(targetId) end
 end

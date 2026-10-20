@@ -27,6 +27,7 @@ local currentData: PlayerData? = nil
 local listeners: { Listener } = {}
 local isInitialized = false
 local syncRevision = 0
+local fetchRemote: RemoteFunction? = nil
 
 local function notifyListeners(data: PlayerData)
 	for _, listener in table.clone(listeners) do
@@ -62,6 +63,20 @@ function PlayerDataController.waitFor(timeoutSeconds: number?): PlayerData?
 		task.wait()
 	end
 
+	return currentData
+end
+
+function PlayerDataController.refetch(): PlayerData?
+	local remote = fetchRemote
+	if remote == nil then
+		return currentData
+	end
+	local ok, fetched = pcall(function()
+		return remote:InvokeServer()
+	end)
+	if ok and currentData == nil and typeof(fetched) == "table" then
+		applyData(fetched)
+	end
 	return currentData
 end
 
@@ -116,10 +131,11 @@ function PlayerDataController.init()
 
 	-- 서버가 첫 동기화를 보낸 뒤에 이 컨트롤러가 붙었을 수 있으므로 한 번 당겨옵니다.
 	task.spawn(function()
-		local fetchRemote = remotesFolder:WaitForChild(FETCH_REMOTE_NAME, 30)
-		if fetchRemote == nil or not fetchRemote:IsA("RemoteFunction") then
+		local remote = remotesFolder:WaitForChild(FETCH_REMOTE_NAME, 30)
+		if remote == nil or not remote:IsA("RemoteFunction") then
 			return
 		end
+		fetchRemote = remote
 
 		local fetched = fetchRemote:InvokeServer()
 		if currentData == nil and typeof(fetched) == "table" then

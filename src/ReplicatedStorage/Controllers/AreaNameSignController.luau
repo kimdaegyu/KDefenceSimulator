@@ -17,6 +17,7 @@ local Data = Shared:WaitForChild("Data")
 
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaLiberation = require(Shared:WaitForChild("AreaLiberation"))
+local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local AreaSignStyle = require(Shared:WaitForChild("AreaSignStyle"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local AreaDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("AreaDisplayTextUtil"))
@@ -27,6 +28,7 @@ local AREAS_FOLDER_NAME = "Areas"
 local NAME_PART_NAME = "Name"
 local SURFACE_GUI_NAME = "SurfaceGui"
 local WAIT_SECONDS = 15
+local CURRENT_AREA_TEXT_COLOR = Color3.fromRGB(98, 234, 212)
 
 type Runtime = {
 	areaId: number,
@@ -313,13 +315,15 @@ local function applyVisual(runtime: Runtime, cleared: boolean, text: string)
 	local background = readBackground(runtime)
 	local sheetColor = if cleared then runtime.area.ClearedNameColor else runtime.area.NameColor
 	local calm = AreaSignStyle.withContrast(AreaSignStyle.numberColor(runtime.area.NameColor), background)
+	local currentArea = AreaProgress.getLobbyFacingAreaId(PlayerDataController.get()) == runtime.areaId
+	local textColor = if currentArea then CURRENT_AREA_TEXT_COLOR else nil
 	runtime.numberLabel.TextTransparency = 0
-	runtime.numberLabel.TextColor3 = calm
+	runtime.numberLabel.TextColor3 = textColor or calm
 	runtime.separatorLabel.TextTransparency = 0
-	runtime.separatorLabel.TextColor3 = calm
+	runtime.separatorLabel.TextColor3 = textColor or calm
 	runtime.nameLabel.Text = text
 	runtime.nameLabel.TextTransparency = 0
-	runtime.nameLabel.TextColor3 = AreaSignStyle.withContrast(sheetColor, background)
+	runtime.nameLabel.TextColor3 = textColor or AreaSignStyle.withContrast(sheetColor, background)
 	runtime.outline.Transparency = AreaSignStyle.OutlineTransparency
 	runtime.outline.Color = AreaSignStyle.OutlineColor
 	runtime.glow.Enabled = cleared

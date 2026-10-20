@@ -353,7 +353,7 @@ function AreaVisualService.getPlacedTowerVisual(_phase: number, factionName: str
 	return if tower ~= nil and tower:IsA("Model") then tower else nil
 end
 
-function AreaVisualService.apply(areaId: number)
+function AreaVisualService.apply(areaId: number): boolean
 	applyAreaLighting(areaId)
 
 	local area = AreaData.getArea(areaId)
@@ -361,18 +361,18 @@ function AreaVisualService.apply(areaId: number)
 	local assetAreaId = AreaData.getAssetAreaId(areaId)
 	if assetAreaId < 1 then
 		warn(`[AreaVisualService] Area {areaId} 의 에셋 지역 Id({assetAreaId}) 가 올바르지 않습니다.`)
-		return
+		return false
 	end
 
 	local map = Workspace:FindFirstChild(MAP_NAME)
 	if map == nil then
 		warn("[AreaVisualService] Workspace.Map 이 없어 지역 비주얼을 배치하지 않습니다.")
-		return
+		return false
 	end
 	local gameplayCore = map:FindFirstChild(GAMEPLAY_CORE_NAME)
 	if gameplayCore == nil then
 		warn(`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME} 을 찾지 못했습니다.`)
-		return
+		return false
 	end
 	applyBattlefieldDistance(gameplayCore, getAreaDistance(areaId))
 	applyGroundTheme(gameplayCore, areaId)
@@ -381,21 +381,21 @@ function AreaVisualService.apply(areaId: number)
 	local mapOrigin = gameplayCore:FindFirstChild(MAP_ORIGIN_NAME)
 	if mapOrigin == nil or not mapOrigin:IsA("BasePart") then
 		warn(`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME}.{MAP_ORIGIN_NAME} Part 를 찾지 못했습니다.`)
-		return
+		return false
 	end
 
 	local areaFolder = getAssetFolder(mapAreaName)
 	if areaFolder == nil then
-		return
+		return false
 	end
 	local towerFolder = getTowerFolder(areaFolder, assetAreaId)
 	if towerFolder == nil then
-		return
+		return false
 	end
 	local towerTemplate = towerFolder:FindFirstChild(TOWER_MODEL_NAME)
 	if towerTemplate == nil or not towerTemplate:IsA("Model") then
 		warn(`[AreaVisualService] {towerFolder:GetFullName()}.{TOWER_MODEL_NAME} Model 을 찾지 못했습니다.`)
-		return
+		return false
 	end
 
 	AreaVisualService.clear()
@@ -442,6 +442,7 @@ function AreaVisualService.apply(areaId: number)
 	end
 
 	print(`[AreaVisualService] Area {areaId} 비주얼 배치 완료. (AreaAssets.{mapAreaName})`)
+	return true
 end
 
 return AreaVisualService

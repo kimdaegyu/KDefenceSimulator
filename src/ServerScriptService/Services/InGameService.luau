@@ -37,6 +37,8 @@ local CostManager = require(Managers:WaitForChild("CostManager"))
 local DeckManager = require(Managers:WaitForChild("DeckManager"))
 local UnitManager = require(Managers:WaitForChild("UnitManager"))
 local CombatService = require(Services:WaitForChild("CombatService"))
+local ProjectileService = require(Services:WaitForChild("ProjectileService"))
+local StatusEffectService = require(Services:WaitForChild("StatusEffectService"))
 local MovementService = require(Services:WaitForChild("MovementService"))
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local DialogueCueService = require(Services:WaitForChild("DialogueCueService"))
@@ -49,6 +51,7 @@ local SmartSummonConfig = require(Services:WaitForChild("SmartSummonConfig"))
 local SmartSummonPolicy = require(Services:WaitForChild("SmartSummonPolicy"))
 local SmartSummonService = require(Services:WaitForChild("SmartSummonService"))
 local StageUnitSpawnService = require(Services:WaitForChild("StageUnitSpawnService"))
+local LoadingGateService = require(Services:WaitForChild("LoadingGateService"))
 
 type TeamType = Enums.TeamType
 type MatchPhase = Enums.MatchPhase
@@ -64,6 +67,7 @@ InGameService.MatchResult = nil :: MatchResult?
 local MATCH_STATE_NAME = "MatchState"
 local MATCH_EARNED_STARS_ATTRIBUTE = "MatchEarnedStars"
 local ANIM_PRELOAD_READY_REMOTE_NAME = "AnimationPreloadReady"
+local PRESENTATION_PAUSE_REMOTE_NAME = "PresentationPause"
 local ANIM_PRELOAD_READY_ATTRIBUTE = "AnimPreloadReady"
 local UNIT_MODEL_PRELOAD_READY_ATTRIBUTE = "UnitModelPreloadReady"
 local UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE = "UnitModelPreloadCount"
@@ -75,6 +79,10 @@ local scheduledThreads: { thread } = {}
 local matchTimerThread: thread? = nil
 local prepCountdownThread: thread? = nil
 local matchStartClock = 0
+local simulationPauseOffset = 0
+local simulationPauseBegan: number? = nil
+local simulationPauseBeganUnix: number? = nil
+local presentationHolds: { [Player]: boolean } = {}
 local currentAreaStageEntry: AreaStageData.AreaStageEntry? = nil
 local callbackRegistered = false
 local listenerRegistered = false
@@ -88,6 +96,45 @@ local function safeCancel(thread: thread?)
 	if thread ~= nil and coroutine.running() ~= thread then
 		pcall(task.cancel, thread)
 	end
+end
+
+local endMatch: (TeamType?, string) -> ()
+
+local function simulationNow(): number
+	local clock = os.clock()
+	if simulationPauseBegan ~= nil then
+		return simulationPauseBegan - simulationPauseOffset
+	end
+	return clock - simulationPauseOffset
+end
+
+local function armMatchTimer(token: number)
+	safeCancel(matchTimerThread)
+	matchTimerThread = nil
+	if not InGameService.IsMatchActive or simulationPauseBegan ~= nil then
+		return
+	end
+	local remaining = math.max(0, Constants.Match.DurationSeconds - (simulationNow() - matchStartClock))
+	matchTimerThread = task.delay(remaining, function()
+		if token ~= matchToken or simulationPauseBegan ~= nil then
+			return
+		end
+		endMatch(Enums.TeamType.Red, "TimeUp: Blue defeated")
+	end)
+end
+
+local function waitWhilePresentationPaused(token: number): number
+	if simulationPauseBegan == nil then
+		return 0
+	end
+	local started = TimeUtil.getCurrentUnixTime()
+	while simulationPauseBegan ~= nil and token == matchToken do
+		task.wait(0.05)
+	end
+	if token ~= matchToken then
+		return 0
+	end
+	return math.max(0, TimeUtil.getCurrentUnixTime() - started)
 end
 
 local function ensureMatchState(): Folder
@@ -112,9 +159,12 @@ local function ensureMatchState(): Folder
 	folder:SetAttribute("IsMapPhaseActive", false)
 	folder:SetAttribute("EnergyRegenActive", false)
 	folder:SetAttribute("EnergyGetSec", 1)
+	folder:SetAttribute("PresentationPaused", false)
+	folder:SetAttribute("PausedRemainingSeconds", 0)
 	folder:SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, false)
 	folder:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, false)
 	folder:SetAttribute(UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE, 0)
+	folder:SetAttribute("LoadingApproved", false)
 	return folder
 end
 
@@ -140,6 +190,76 @@ local function publishMatchState(active: boolean, remainingSeconds: number?)
 	end
 end
 
+local function presentationHoldCount(): number
+	local count = 0
+	for _, held in presentationHolds do
+		if held then
+			count += 1
+		end
+	end
+	return count
+end
+
+local function beginPresentationPause()
+	if simulationPauseBegan ~= nil then
+		return
+	end
+	simulationPauseBegan = os.clock()
+	simulationPauseBeganUnix = TimeUtil.getCurrentUnixTime()
+	local state = ensureMatchState()
+	local remaining = if InGameService.IsMatchActive
+		then math.max(0, Constants.Match.DurationSeconds - (simulationNow() - matchStartClock))
+		else 0
+	state:SetAttribute("PausedRemainingSeconds", remaining)
+	state:SetAttribute("PresentationPaused", true)
+	safeCancel(matchTimerThread)
+	matchTimerThread = nil
+	CostManager.setSimulationPaused(true)
+end
+
+local function endPresentationPause()
+	if simulationPauseBegan == nil or simulationPauseBeganUnix == nil then
+		simulationPauseBegan = nil
+		simulationPauseBeganUnix = nil
+		ensureMatchState():SetAttribute("PresentationPaused", false)
+		return
+	end
+	local elapsedClock = math.max(0, os.clock() - simulationPauseBegan)
+	local elapsedUnix = math.max(0, TimeUtil.getCurrentUnixTime() - simulationPauseBeganUnix)
+	simulationPauseOffset += elapsedClock
+	simulationPauseBegan = nil
+	simulationPauseBeganUnix = nil
+	ProjectileService.shiftImpactTimes(elapsedUnix)
+	StatusEffectService.shiftTimes(elapsedUnix)
+	CostManager.setSimulationPaused(false)
+	local state = ensureMatchState()
+	state:SetAttribute("PresentationPaused", false)
+	if InGameService.IsMatchActive then
+		local remaining = math.max(0, Constants.Match.DurationSeconds - (simulationNow() - matchStartClock))
+		publishMatchState(true, remaining)
+		armMatchTimer(matchToken)
+	end
+end
+
+local function setPresentationHold(player: Player, paused: boolean)
+	local phase = ensureMatchState():GetAttribute("MatchPhase")
+	if paused and phase ~= Enums.MatchPhase.Preparation and phase ~= Enums.MatchPhase.Playing then
+		return
+	end
+	local wasPaused = presentationHoldCount() > 0
+	if paused then
+		presentationHolds[player] = true
+	else
+		presentationHolds[player] = nil
+	end
+	local isPaused = presentationHoldCount() > 0
+	if isPaused and not wasPaused then
+		beginPresentationPause()
+	elseif wasPaused and not isPaused then
+		endPresentationPause()
+	end
+end
+
 local function registerListeners()
 	if listenerRegistered then return end
 	listenerRegistered = true
@@ -149,8 +269,18 @@ local function registerListeners()
 	remote.OnServerEvent:Connect(function(player: Player)
 		animationPreloadReadyPlayers[player] = true
 	end)
+	local pauseRemote = Instance.new("RemoteEvent")
+	pauseRemote.Name = PRESENTATION_PAUSE_REMOTE_NAME
+	pauseRemote.Parent = ensureMatchState()
+	pauseRemote.OnServerEvent:Connect(function(player: Player, paused: unknown)
+		if typeof(paused) ~= "boolean" then
+			return
+		end
+		setPresentationHold(player, paused)
+	end)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		animationPreloadReadyPlayers[player] = nil
+		setPresentationHold(player, false)
 		task.defer(function()
 			if #Players:GetPlayers() == 0 then
 				SmartSummonService.stop(matchToken)
@@ -298,10 +428,8 @@ local function getUnitLevel(unitId: number, teamType: TeamType): number
 end
 
 local function getHp(unitId: number, level: number): number
-	local stats = StatUtil.getUnitStats(unitId, level)
-	if stats ~= nil then return stats.Hp end
-	local base = UnitData.getUnit(unitId)
-	return if base ~= nil then base.Hp else DEFAULT_TOWER_HP
+	local stats = StatUtil.resolveCombatStats(unitId, level)
+	return if stats ~= nil then stats.Hp else DEFAULT_TOWER_HP
 end
 
 local function getCFrame(instance: Instance): CFrame?
@@ -375,7 +503,7 @@ local function collapseTower(target: Instance)
 	end)
 end
 
-local function endMatch(winner: TeamType?, reason: string)
+endMatch = function(winner: TeamType?, reason: string)
 	if not InGameService.IsMatchActive then return end
 	SmartSummonService.stop(matchToken)
 	local remaining = InGameService.getRemainingSeconds()
@@ -385,7 +513,12 @@ local function endMatch(winner: TeamType?, reason: string)
 	for _, thread in scheduledThreads do safeCancel(thread) end
 	table.clear(scheduledThreads)
 	CostManager.stopMatch(); DeckManager.clearMatch(); CombatService.stop(); CombatService.freezeAllUnitsIdle()
+	simulationPauseBegan = nil
+	simulationPauseBeganUnix = nil
+	table.clear(presentationHolds)
+	CostManager.setSimulationPaused(false)
 	local state = ensureMatchState()
+	state:SetAttribute("PresentationPaused", false)
 	state:SetAttribute("MatchPhase", Enums.MatchPhase.Ended)
 	state:SetAttribute("Winner", winner or "")
 	state:SetAttribute("MatchResultPhase", "Result")
@@ -599,7 +732,7 @@ local function startSmartSummon(token: number)
 			return token == matchToken and InGameService.IsMatchActive
 		end,
 		now = function(): number
-			return os.clock()
+			return simulationNow()
 		end,
 		getBattlefield = function(): SmartSummonService.Battlefield
 			local units: { SmartSummonPolicy.BattlefieldUnit } = {}
@@ -663,7 +796,7 @@ local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token
 		return
 	end
 	InGameService.IsMatchActive = true
-	matchStartClock = os.clock()
+	matchStartClock = simulationNow()
 	ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Playing)
 	publishMatchState(true, Constants.Match.DurationSeconds)
 	publishMapActive(true)
@@ -689,12 +822,7 @@ local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token
 		end
 	end
 	]]
-	matchTimerThread = task.delay(Constants.Match.DurationSeconds, function()
-		if token ~= matchToken then
-			return
-		end
-		endMatch(Enums.TeamType.Red, "TimeUp: Blue defeated")
-	end)
+	armMatchTimer(token)
 	print(`[InGameService] Match started. ({Constants.Match.DurationSeconds}s)`)
 end
 
@@ -716,7 +844,7 @@ function InGameService.init(areaId: number, stage: number?)
 	table.clear(towerRecords); table.clear(animationPreloadReadyPlayers)
 	local state = ensureMatchState()
 	state:SetAttribute("Stage", InGameService.CurrentStage); state:SetAttribute("Winner", ""); state:SetAttribute("MatchResultPhase", "")
-	state:SetAttribute("MatchPhase", Enums.MatchPhase.Preparation); state:SetAttribute("MatchPrepStartUnix", TimeUtil.getCurrentUnixTime()); state:SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, false)
+	state:SetAttribute("MatchPhase", Enums.MatchPhase.Preparation); state:SetAttribute("MatchPrepStartUnix", 0); state:SetAttribute("LoadingApproved", false); state:SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, false)
 	state:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, false)
 	state:SetAttribute(UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE, 0)
 	state:SetAttribute("RedEnergy", 0)
@@ -725,12 +853,17 @@ function InGameService.init(areaId: number, stage: number?)
 	-- 입장 준비 화면부터 결과 화면 전까지 단일 전장 카메라를 고정합니다.
 	publishMatchState(false); publishMapActive(true)
 	CostManager.setRegen(false); CombatService.setEnabled(false); DeckManager.initMatchForAllPlayers()
+	local owner = Players:GetPlayers()[1]
+	if owner == nil or not LoadingGateService.begin(owner, token, areaId, InGameService.CurrentStage) then
+		return
+	end
 	local smartMode = SmartSummonConfig.Mode == "Smart"
 	local summons = AreaSummonData.getAreaSummons(areaId)
 	local stageEntry = currentAreaStageEntry
 	if not smartMode and summons == nil then
 		warn(`[InGameService] Area '{areaId}' has no summon data.`)
 		ensureMatchState():SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, true)
+		LoadingGateService.fail(token, "LD-AREA", "지역 소환 정보가 없습니다.")
 		return
 	end
 	if smartMode and stageEntry == nil then
@@ -738,6 +871,7 @@ function InGameService.init(areaId: number, stage: number?)
 		warn(`[InGameService] SmartSummon 데이터 오류로 매치를 시작하지 않습니다: {smartSummonBlockReason}`)
 		state:SetAttribute("SmartSummonBlockReason", smartSummonBlockReason)
 		state:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, true)
+		LoadingGateService.fail(token, "LD-AREA", "스테이지 정보를 찾지 못했습니다.")
 		return
 	end
 	if smartMode and stageEntry ~= nil then
@@ -757,28 +891,38 @@ function InGameService.init(areaId: number, stage: number?)
 			warn(`[InGameService] SmartSummon 데이터 오류로 매치를 시작하지 않습니다: {smartSummonBlockReason}`)
 			state:SetAttribute("SmartSummonBlockReason", smartSummonBlockReason)
 			state:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, true)
+			LoadingGateService.fail(token, "LD-AREA", "스테이지 전투 정보가 올바르지 않습니다.")
 			return
 		end
 	end
 	local blueTowerId = Constants.Unit.BluePlayerTowerUnitId
 	local redTowerId = if smartMode and stageEntry ~= nil then stageEntry.RedTower else (findMainTowerUnitId(summons, Enums.TeamType.Red) or 0)
+	local requiredUnitIds = collectMatchPreloadUnitIds(areaId, stageEntry, blueTowerId, redTowerId)
+	LoadingGateService.setRequiredUnits(token, requiredUnitIds)
 	task.spawn(function()
 		if token ~= matchToken then
 			return
 		end
 		local preloadCount = 0
 		local warmed, warmErr = pcall(function()
-			preloadCount = UnitModelService.prepareMatchUnitPreload(collectMatchPreloadUnitIds(areaId, stageEntry, blueTowerId, redTowerId))
+			preloadCount = UnitModelService.prepareMatchUnitPreload(requiredUnitIds)
 		end)
 		if token ~= matchToken then
 			return
 		end
 		if not warmed then
 			warn(`[InGameService] Unit model preload failed: {warmErr}`)
+			LoadingGateService.fail(token, "LD-REPL", "유닛 모델을 준비하지 못했습니다.")
+			return
 		end
 		local preloadState = ensureMatchState()
 		preloadState:SetAttribute(UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE, preloadCount)
+		if #requiredUnitIds > 0 and preloadCount < #requiredUnitIds then
+			LoadingGateService.markUnitsReady(token, preloadCount)
+			return
+		end
 		preloadState:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, true)
+		LoadingGateService.markUnitsReady(token, preloadCount)
 	end)
 	if not callbackRegistered then
 		UnitManager.onUnitRemoved(onUnitRemoved)
@@ -786,9 +930,12 @@ function InGameService.init(areaId: number, stage: number?)
 	end
 	task.spawn(function()
 		if token ~= matchToken or not waitForMap() or token ~= matchToken then
+			if token == matchToken then
+				LoadingGateService.fail(token, "LD-AREA", "전장 배치를 준비하지 못했습니다.")
+			end
 			return
 		end
-		AreaVisualService.apply(areaId)
+		local visualOk = AreaVisualService.apply(areaId)
 		PlacementGeometryUtil.invalidateCaches()
 		local redOk = false
 		local blueOk = false
@@ -812,27 +959,27 @@ function InGameService.init(areaId: number, stage: number?)
 		if token ~= matchToken then
 			return
 		end
-		isMapPrepared = redOk and blueOk
+		isMapPrepared = redOk and blueOk and visualOk
 		if not isMapPrepared then
 			warn("[InGameService] RedFaction/BlueFaction MainTower 생성이 완료되지 않았습니다.")
+			LoadingGateService.fail(token, "LD-AREA", "지역과 타워를 준비하지 못했습니다.")
+			return
 		end
+		LoadingGateService.markAreaReady(token)
 	end)
 	prepCountdownThread = task.spawn(function()
 		if token ~= matchToken then
 			return
 		end
-		local preloadDeadline = os.clock() + Constants.Match.AnimPreloadTimeoutSeconds
-		local mapDeadline = os.clock() + Constants.Match.MapLoadTimeoutSeconds
-		while not isMapPrepared and os.clock() < mapDeadline do
-			if token ~= matchToken then
-				return
-			end
-			task.wait()
+		-- 고정 시간이나 프리로드 시간 초과를 준비 완료로 보지 않습니다.
+		-- 전투·자원·타이머는 승인이 난 뒤 Ready/Go 연출이 끝난 다음에만 시작합니다.
+		if not LoadingGateService.waitUntilApproved(token) or token ~= matchToken then
+			return
 		end
-		if token ~= matchToken or not isMapPrepared then return end
-		-- Ready 는 오버레이가 끝나면 바로 나갑니다. Go 는 Ready 최소 시간 이후, 프리로드가 끝난 뒤에 시작합니다.
+		ensureMatchState():SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, true)
 		local prepStart = ensureMatchState():GetAttribute("MatchPrepStartUnix")
-		if typeof(prepStart) ~= "number" then
+		if typeof(prepStart) ~= "number" or prepStart <= 0 then
+			LoadingGateService.fail(token, "LD-TIMEOUT", "전투 시작 시각을 확인하지 못했습니다.")
 			return
 		end
 		local readyEndsAt = prepStart + Constants.Match.PrepOverlaySeconds + Constants.Match.PrepReadySeconds
@@ -840,9 +987,12 @@ function InGameService.init(areaId: number, stage: number?)
 			if token ~= matchToken then
 				return
 			end
+			readyEndsAt += waitWhilePresentationPaused(token)
+			if token ~= matchToken then
+				return
+			end
 			task.wait()
 		end
-		waitForMatchPreload(preloadDeadline)
 		if token ~= matchToken or smartSummonBlockReason ~= nil then
 			return
 		end
@@ -852,7 +1002,19 @@ function InGameService.init(areaId: number, stage: number?)
 			return
 		end
 		ensureMatchState():SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, true)
-		task.wait(Constants.Match.PrepGoSeconds)
+		local goStarted = os.clock()
+		local goDelay = Constants.Match.PrepGoSeconds
+		while os.clock() - goStarted < goDelay do
+			if token ~= matchToken then
+				return
+			end
+			if simulationPauseBegan ~= nil then
+				local pausedAt = os.clock()
+				waitWhilePresentationPaused(token)
+				goStarted += os.clock() - pausedAt
+			end
+			task.wait(0.05)
+		end
 		if token ~= matchToken then
 			return
 		end
@@ -862,7 +1024,7 @@ end
 
 function InGameService.getRemainingSeconds(): number
 	if not InGameService.IsMatchActive then return 0 end
-	return math.max(0, Constants.Match.DurationSeconds - (os.clock() - matchStartClock))
+	return math.max(0, Constants.Match.DurationSeconds - (simulationNow() - matchStartClock))
 end
 function InGameService.isMatchActive(): boolean return InGameService.IsMatchActive end
 function InGameService.getMatchPhase(): MatchPhase return ensureMatchState():GetAttribute("MatchPhase") :: MatchPhase end

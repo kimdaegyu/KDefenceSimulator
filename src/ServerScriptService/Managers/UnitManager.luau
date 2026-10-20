@@ -470,15 +470,16 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 
 	local level = params.Level or Constants.Unit.DefaultLevel
 	local levelStats = StatUtil.getUnitStats(params.UnitType, level)
+	local combat = StatUtil.resolveCombatStats(params.UnitType, level)
 
 	local maxHealth: number
 	local damage = 0
-	if levelStats ~= nil then
-		maxHealth = levelStats.Hp
-		damage = levelStats.Damage
-	elseif unitStats ~= nil then
-		maxHealth = params.MaxHealth or unitStats.Hp
-		damage = unitStats.Damage
+	if levelStats ~= nil and combat ~= nil then
+		maxHealth = combat.Hp
+		damage = combat.Damage
+	elseif unitStats ~= nil and combat ~= nil then
+		maxHealth = params.MaxHealth or combat.Hp
+		damage = combat.Damage
 	else
 		maxHealth = params.MaxHealth or 1
 	end

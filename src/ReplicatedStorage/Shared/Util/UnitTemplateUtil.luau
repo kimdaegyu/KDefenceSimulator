@@ -98,6 +98,27 @@ local syncedEnergy = 0
 local syncedMaxEnergy = Constants.Energy.Max
 local energySyncClock = 0
 local lastRegenActive = false
+local predictionPausedAt: number? = nil
+
+local function isPresentationPaused(): boolean
+	local matchState = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
+	return matchState ~= nil and matchState:IsA("Folder") and matchState:GetAttribute("PresentationPaused") == true
+end
+
+local function syncPredictionPause(paused: boolean)
+	local now = os.clock()
+	if paused then
+		if predictionPausedAt == nil then
+			predictionPausedAt = now
+		end
+		return
+	end
+
+	if predictionPausedAt ~= nil then
+		energySyncClock += now - predictionPausedAt
+		predictionPausedAt = nil
+	end
+end
 
 local function isEnergyRegenActive(): boolean
 	local matchState = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
@@ -124,10 +145,13 @@ end
 
 local function getPredictedEnergy(): number
 	local regenActive = isEnergyRegenActive()
+	local paused = isPresentationPaused()
 	if regenActive ~= lastRegenActive then
 		lastRegenActive = regenActive
 		energySyncClock = os.clock()
+		predictionPausedAt = if paused then energySyncClock else nil
 	end
+	syncPredictionPause(paused)
 
 	if not regenActive then
 		return syncedEnergy
@@ -138,9 +162,10 @@ local function getPredictedEnergy(): number
 		return syncedEnergy
 	end
 
+	local elapsedEnd = if predictionPausedAt ~= nil then predictionPausedAt else os.clock()
 	local regenPerSecond = 1 / interval
 	return math.clamp(
-		syncedEnergy + (os.clock() - energySyncClock) * regenPerSecond,
+		syncedEnergy + (elapsedEnd - energySyncClock) * regenPerSecond,
 		Constants.Energy.Min,
 		syncedMaxEnergy
 	)
@@ -157,6 +182,9 @@ function UnitTemplateUtil.syncEnergy(energy: number, maxEnergy: number?)
 
 	syncedEnergy = energy
 	energySyncClock = os.clock()
+	if predictionPausedAt ~= nil then
+		predictionPausedAt = energySyncClock
+	end
 end
 
 function UnitTemplateUtil.getPredictedEnergy(): number
@@ -164,7 +192,7 @@ function UnitTemplateUtil.getPredictedEnergy(): number
 end
 
 function UnitTemplateUtil.getRegenPerSecond(): number
-	if not isEnergyRegenActive() then
+	if isPresentationPaused() or not isEnergyRegenActive() then
 		return 0
 	end
 

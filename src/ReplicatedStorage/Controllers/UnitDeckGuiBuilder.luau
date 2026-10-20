@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
+local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 local Layout = require(script.Parent:WaitForChild("UnitDeckGuiLayout"))
 
 export type CollectionCardRefs = {
@@ -163,7 +164,7 @@ local function label(
 	textSize: number,
 	xAlign: Enum.TextXAlignment
 ): TextLabel
-	local textLabel = Instance.new("TextLabel")
+	local textLabel = TextLabelUtil.create()
 	textLabel.Name = name
 	textLabel.BackgroundTransparency = 1
 	textLabel.Position = position

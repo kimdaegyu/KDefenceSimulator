@@ -118,6 +118,10 @@ local function syncSprintVisual()
 end
 
 local function toggleSprint()
+	local LoadingInputLock = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LoadingInputLock"))
+	if LoadingInputLock.isLocked() then
+		return
+	end
 	isSprinting = not isSprinting
 
 	local player = Players.LocalPlayer

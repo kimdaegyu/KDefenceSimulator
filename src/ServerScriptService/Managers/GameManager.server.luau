@@ -46,7 +46,6 @@ function GameManager.init()
 	PlayerDataService.setApplyDefaultAuraOnLoad(true)
 	PlayerDataService.init()
 	require(Services:WaitForChild("DialogueCueService")).init("Game")
-	require(Services:WaitForChild("TutorialCueService")).init("Game")
 	require(Services:WaitForChild("SettingsService")).init()
 	StudioCheatService.init()
 	FreeOrbService.init()
@@ -127,7 +126,22 @@ function GameManager.init()
 		end
 
 		InGameService.init(resolvedAreaId, resolvedStage)
-		require(Services:WaitForChild("TutorialCueService")).noteMatchEntry(resolvedAreaId, resolvedStage)
+		if resolvedAreaId == 1 and resolvedStage == 1 then
+			local function markEntered(target: Player)
+				task.spawn(function()
+					if PlayerDataService.waitFor(target, 30) == nil or target.Parent == nil then
+						return
+					end
+					PlayerDataService.update(target, function(draft)
+						draft.Account.EnteredArea1Stage1 = true
+					end)
+				end)
+			end
+			for _, target in Players:GetPlayers() do
+				markEntered(target)
+			end
+			Players.PlayerAdded:Connect(markEntered)
+		end
 	end)
 end
 

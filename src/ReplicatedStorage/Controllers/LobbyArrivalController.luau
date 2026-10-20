@@ -3,6 +3,7 @@
 	LobbyArrivalController (Client)
 	역할: 로비에 들어온 뒤, 이 플레이어의 일반 지역 진행에 맞는 AreaBase 를 바라보게 합니다.
 	      위치가 아니라 방향만 바꿉니다. 12지역 10스테이지 클리어 후에는 바꾸지 않습니다.
+	      캐릭터 회전과 카메라 고정은 잠시 주석 처리되어 있습니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -19,10 +20,10 @@ local PlayerDataController = require(Controllers:WaitForChild("PlayerDataControl
 local AREAS_FOLDER_NAME = "Areas"
 local AREA_BASE_NAME = "AreaBase"
 local WAIT_SECONDS = 20
-local CAMERA_STEP_NAME = "LobbyArrivalFacing"
-local CAMERA_HOLD_FRAMES = 5
+-- local CAMERA_STEP_NAME = "LobbyArrivalFacing"
+-- local CAMERA_HOLD_FRAMES = 5
 local MIN_FLAT_DISTANCE = 1
-local DEFAULT_CAMERA_DISTANCE = 12
+-- local DEFAULT_CAMERA_DISTANCE = 12
 
 local LobbyArrivalController = {}
 
@@ -80,42 +81,43 @@ local function faceAreaBase(character: Model, target: Vector3)
 		return
 	end
 
-	local facing = CFrame.lookAt(pivot.Position, flatTarget)
-	character:PivotTo(facing)
-
-	local root = character:FindFirstChild("HumanoidRootPart")
-	if root == nil or not root:IsA("BasePart") then
-		return
-	end
-
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	local camera = Workspace.CurrentCamera
-	local focus = root.Position + Vector3.new(0, 2, 0)
-	local look = facing.LookVector
-	local distance = DEFAULT_CAMERA_DISTANCE
-	if camera ~= nil then
-		local currentDistance = (camera.CFrame.Position - focus).Magnitude
-		if currentDistance >= 6 and currentDistance <= 28 then
-			distance = currentDistance
-		end
-	end
-	local cameraPosition = focus - look * distance + Vector3.new(0, math.clamp(distance * 0.35, 4, 10), 0)
-	local cameraCFrame = CFrame.lookAt(cameraPosition, focus + look * 24)
-
-	local frames = 0
-	RunService:BindToRenderStep(CAMERA_STEP_NAME, Enum.RenderPriority.Camera.Value + 1, function()
-		frames += 1
-		local currentCamera = Workspace.CurrentCamera
-		if currentCamera ~= nil and character.Parent ~= nil then
-			if humanoid ~= nil then
-				currentCamera.CameraSubject = humanoid
-			end
-			currentCamera.CFrame = cameraCFrame
-		end
-		if frames >= CAMERA_HOLD_FRAMES then
-			RunService:UnbindFromRenderStep(CAMERA_STEP_NAME)
-		end
-	end)
+	-- 진행 중인 지역에 맞춰 캐릭터와 카메라를 돌리는 처리는 잠시 끕니다.
+	-- local facing = CFrame.lookAt(pivot.Position, flatTarget)
+	-- character:PivotTo(facing)
+	--
+	-- local root = character:FindFirstChild("HumanoidRootPart")
+	-- if root == nil or not root:IsA("BasePart") then
+	-- 	return
+	-- end
+	--
+	-- local humanoid = character:FindFirstChildOfClass("Humanoid")
+	-- local camera = Workspace.CurrentCamera
+	-- local focus = root.Position + Vector3.new(0, 2, 0)
+	-- local look = facing.LookVector
+	-- local distance = DEFAULT_CAMERA_DISTANCE
+	-- if camera ~= nil then
+	-- 	local currentDistance = (camera.CFrame.Position - focus).Magnitude
+	-- 	if currentDistance >= 6 and currentDistance <= 28 then
+	-- 		distance = currentDistance
+	-- 	end
+	-- end
+	-- local cameraPosition = focus - look * distance + Vector3.new(0, math.clamp(distance * 0.35, 4, 10), 0)
+	-- local cameraCFrame = CFrame.lookAt(cameraPosition, focus + look * 24)
+	--
+	-- local frames = 0
+	-- RunService:BindToRenderStep(CAMERA_STEP_NAME, Enum.RenderPriority.Camera.Value + 1, function()
+	-- 	frames += 1
+	-- 	local currentCamera = Workspace.CurrentCamera
+	-- 	if currentCamera ~= nil and character.Parent ~= nil then
+	-- 		if humanoid ~= nil then
+	-- 			currentCamera.CameraSubject = humanoid
+	-- 		end
+	-- 		currentCamera.CFrame = cameraCFrame
+	-- 	end
+	-- 	if frames >= CAMERA_HOLD_FRAMES then
+	-- 		RunService:UnbindFromRenderStep(CAMERA_STEP_NAME)
+	-- 	end
+	-- end)
 end
 
 local function applyFacing(areaId: number)

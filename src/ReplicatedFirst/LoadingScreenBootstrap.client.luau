@@ -1,0 +1,122 @@
+--!strict
+--[[
+	LoadingScreenBootstrap (ReplicatedFirst)
+	역할: 공통 모듈을 기다리지 않고 로딩 화면을 먼저 띄웁니다.
+	커스텀 화면을 붙인 뒤 기본 로딩 화면을 제거합니다.
+	TeleportService:SetTeleportGui 로 넘어온 화면이 있으면 그것을 이어서 씁니다.
+]]
+
+local ContextActionService = game:GetService("ContextActionService")
+local Players = game:GetService("Players")
+local ReplicatedFirst = game:GetService("ReplicatedFirst")
+local TeleportService = game:GetService("TeleportService")
+
+local SCREEN_NAME = "LoadingScreen"
+local LOBBY_PLACE_ID = 98623438739756
+local GAME_PLACE_ID = 71376658886423
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local function fallbackText(): string
+	if game.PlaceId == LOBBY_PLACE_ID then
+		return "로비를 준비하고 있습니다"
+	end
+	if game.PlaceId == GAME_PLACE_ID then
+		return "지역을 준비하고 있습니다"
+	end
+	return "준비하고 있습니다"
+end
+
+local function prepareScreen(screen: ScreenGui)
+	screen.Name = SCREEN_NAME
+	screen.ResetOnSpawn = false
+	screen.IgnoreGuiInset = true
+	screen.ClipToDeviceSafeArea = false
+	screen.DisplayOrder = 100000
+	screen.Enabled = true
+	screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	if screen.Parent ~= playerGui then
+		screen.Parent = playerGui
+	end
+end
+
+local function createScreen(): ScreenGui
+	local screen = Instance.new("ScreenGui")
+	screen.Name = SCREEN_NAME
+	prepareScreen(screen)
+
+	local background = Instance.new("Frame")
+	background.Name = "Background"
+	background.BackgroundColor3 = Color3.fromRGB(18, 16, 36)
+	background.BorderSizePixel = 0
+	background.Size = UDim2.fromScale(1, 1)
+	background.Parent = screen
+
+	local art = Instance.new("ImageLabel")
+	art.Name = "BackgroundArt"
+	art.BackgroundTransparency = 1
+	art.Size = UDim2.fromScale(1, 1)
+	art.ScaleType = Enum.ScaleType.Crop
+	art.Parent = background
+
+	local sink = Instance.new("TextButton")
+	sink.Name = "InputSink"
+	sink.Size = UDim2.fromScale(1, 1)
+	sink.BackgroundTransparency = 1
+	sink.Text = ""
+	sink.Modal = true
+	sink.Active = true
+	sink.AutoButtonColor = false
+	sink.ZIndex = 2
+	sink.Parent = screen
+
+	local status = Instance.new("TextLabel")
+	status.Name = "Status"
+	status.AnchorPoint = Vector2.new(0.5, 1)
+	status.Position = UDim2.new(0.5, 0, 1, -36)
+	status.Size = UDim2.new(0.8, 0, 0, 32)
+	status.BackgroundTransparency = 1
+	status.Font = Enum.Font.GothamMedium
+	status.TextSize = 20
+	status.TextColor3 = Color3.fromRGB(244, 240, 255)
+	status.TextStrokeTransparency = 0.6
+	status.Text = fallbackText()
+	status.Parent = screen
+
+	local baseText = status.Text
+	task.spawn(function()
+		local step = 0
+		while screen.Parent ~= nil and screen:GetAttribute("PresenterOwned") ~= true do
+			step += 1
+			local dots = string.rep(".", (step % 3) + 1)
+			status.Text = baseText .. dots
+			task.wait(0.4)
+		end
+	end)
+
+	return screen
+end
+
+local existing = playerGui:FindFirstChild(SCREEN_NAME)
+local arriving = TeleportService:GetArrivingTeleportGui()
+if arriving ~= nil and arriving:IsA("ScreenGui") then
+	prepareScreen(arriving)
+	if existing ~= nil and existing ~= arriving then
+		existing:Destroy()
+	end
+elseif existing ~= nil and existing:IsA("ScreenGui") then
+	prepareScreen(existing)
+elseif existing == nil then
+	createScreen()
+end
+
+pcall(function()
+	ContextActionService:BindActionAtPriority("LoadingBootstrapSink", function()
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.ContextActionPriority.High.Value + 1000, Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D, Enum.KeyCode.Space, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonA, Enum.KeyCode.ButtonB)
+end)
+
+pcall(function()
+	ReplicatedFirst:RemoveDefaultLoadingScreen()
+end)

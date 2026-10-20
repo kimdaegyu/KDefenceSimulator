@@ -130,8 +130,8 @@ local function resolveMainDeckUI(root: Instance): MainDeckUIRefs?
 
 	local levelLabel = expGaugeContainer:FindFirstChild("LevelLabel")
 	local expLabel = expGaugeContainer:FindFirstChild("ExpLabel")
-	if levelLabel ~= nil and not levelLabel:IsA("TextLabel") then
-		warn(`[MainDeckUIController] LevelLabel(TextLabel) 형식이 올바르지 않습니다.`)
+	if levelLabel ~= nil and not levelLabel:IsA("TextLabel") and not levelLabel:IsA("TextButton") then
+		warn(`[MainDeckUIController] LevelLabel 형식이 올바르지 않습니다.`)
 		levelLabel = nil
 	end
 	if expLabel ~= nil and not expLabel:IsA("TextLabel") then
@@ -192,11 +192,25 @@ local function getDeckUnitId(deck: PlayerDataSchema.DeckData, slotIndex: number)
 	return 0
 end
 
+local function liveLevelLabel(refs: MainDeckUIRefs): TextLabel?
+	local host = refs.ExpGaugeContainer:FindFirstChild("LevelLabel")
+	if host ~= nil and host:IsA("TextLabel") then
+		return host
+	end
+	if host ~= nil then
+		local caption = host:FindFirstChild("Caption")
+		if caption ~= nil and caption:IsA("TextLabel") then
+			return caption
+		end
+	end
+	return refs.LevelLabel
+end
+
 local function applyAccountSection(refs: MainDeckUIRefs, data: PlayerData)
 	local towerTier = TowerTierUtil.getTowerTier(data)
 	local progress = TowerTierUtil.getExpProgress(data)
 
-	local levelLabel = refs.LevelLabel
+	local levelLabel = liveLevelLabel(refs)
 	if levelLabel ~= nil then
 		levelLabel.AutoLocalize = false
 		local prefix = Localization.getText(TOWER_TIER_KEY)

@@ -23,6 +23,7 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
 local MapLayoutUtil = require(Shared:WaitForChild("Util"):WaitForChild("MapLayoutUtil"))
+local LoadingInputLock = require(Shared:WaitForChild("LoadingInputLock"))
 
 local player = Players.LocalPlayer
 
@@ -591,6 +592,9 @@ end
 
 local function bindInput()
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if LoadingInputLock.isLocked() then
+			return
+		end
 		if isSettingsModalOpen() then
 			releasePointer()
 			return
@@ -634,6 +638,9 @@ local function bindInput()
 	end)
 
 	UserInputService.InputChanged:Connect(function(input, gameProcessed)
+		if LoadingInputLock.isLocked() then
+			return
+		end
 		if isSettingsModalOpen() then
 			releasePointer()
 			return

@@ -14,6 +14,7 @@ local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local UnitTemplateUtil = require(Util:WaitForChild("UnitTemplateUtil"))
+local TextLabelUtil = require(Util:WaitForChild("TextLabelUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local GradeData = require(Shared:WaitForChild("Data"):WaitForChild("GradeData"))
 local UnitDeckGuiBuilder = require(script.Parent:WaitForChild("UnitDeckGuiBuilder"))
@@ -197,7 +198,7 @@ local function label(
 	xAlign: Enum.TextXAlignment,
 	wrapped: boolean?
 ): TextLabel
-	local textLabel = Instance.new("TextLabel")
+	local textLabel = TextLabelUtil.create()
 	textLabel.Name = name
 	textLabel.BackgroundTransparency = 1
 	textLabel.Position = position

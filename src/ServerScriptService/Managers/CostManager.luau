@@ -30,6 +30,7 @@ local playerMaxEnergy: { [Player]: number } = {}
 local playerUpgradeLevel: { [Player]: number } = {}
 local upgradeBusy: { [Player]: boolean } = {}
 local regenThread: thread? = nil
+local simulationPauseBegan: number? = nil
 local isRunning = false
 local isMatchActive = false
 local isRegenActive = false
@@ -132,13 +133,6 @@ function CostManager.tryUpgradeMaxEnergy(player: Player): boolean
 	playerMaxEnergy[player] = offer.NextMaxEnergy
 	publishUpgradeState(player)
 	upgradeBusy[player] = false
-	local ok, err = pcall(function()
-		local TutorialCueService = require(Services:WaitForChild("TutorialCueService"))
-		TutorialCueService.noteAction(player, "MaxEnergyUpgraded")
-	end)
-	if not ok then
-		warn(`[CostManager] 최대 에너지 증가 안내 기록에 실패했습니다: {err}`)
-	end
 	return true
 end
 
@@ -170,6 +164,19 @@ function CostManager.cleanupPlayer(player: Player)
 	playerMaxEnergy[player] = nil
 	playerUpgradeLevel[player] = nil
 	upgradeBusy[player] = nil
+end
+
+function CostManager.setSimulationPaused(paused: boolean)
+	if paused then
+		if simulationPauseBegan == nil then
+			simulationPauseBegan = os.clock()
+		end
+		return
+	end
+	if simulationPauseBegan ~= nil and isMatchActive then
+		matchStartClock += os.clock() - simulationPauseBegan
+	end
+	simulationPauseBegan = nil
 end
 
 function CostManager.setRegen(active: boolean, intervalSeconds: number?)
@@ -233,6 +240,9 @@ local function startEnergyRegen()
 			task.wait(REGEN_POLL_SECONDS)
 			if not isRegenActive then
 				elapsed = 0
+				continue
+			end
+			if simulationPauseBegan ~= nil then
 				continue
 			end
 

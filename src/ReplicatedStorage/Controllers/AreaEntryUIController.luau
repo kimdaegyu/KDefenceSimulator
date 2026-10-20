@@ -37,6 +37,7 @@ local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local AreaDisplayTextUtil = require(Util:WaitForChild("AreaDisplayTextUtil"))
+local TextLabelUtil = require(Util:WaitForChild("TextLabelUtil"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
@@ -874,12 +875,14 @@ local function titleGroupWidth(index: string, name: string, nameSize: number, cl
 end
 
 local function makeTitleLabel(name: string, layoutOrder: number, parent: Instance, fontFace: Font): TextLabel
-	local label = Instance.new("TextLabel")
+	local label = TextLabelUtil.create()
 	label.Name = name
 	label.BackgroundTransparency = 1
 	label.BorderSizePixel = 0
 	label.FontFace = fontFace
 	label.Text = ""
+	label.AutoLocalize = false
+	label.TextDirection = Enum.TextDirection.LeftToRight
 	label.TextScaled = false
 	label.TextWrapped = false
 	label.TextXAlignment = Enum.TextXAlignment.Center
@@ -1324,8 +1327,21 @@ function AreaEntryUIController.open(areaId: number)
 end
 
 function AreaEntryUIController.close()
+	if isTeleporting then
+		return
+	end
 	if GuiController.getCurrent() == "AreaEntry" then
 		GuiController.showMainDeck()
+	end
+end
+
+local function restoreEntryTravel()
+	isTeleporting = false
+	local LobbyArrowController = require(Controllers:WaitForChild("LobbyArrowController"))
+	LobbyArrowController.setTraveling(false)
+	local refs = uiRefs
+	if refs ~= nil and currentAreaId ~= nil then
+		applyPlayButtonState(refs, currentAreaId, PlayerDataController.get())
 	end
 end
 
@@ -1336,38 +1352,48 @@ local function teleportToGame()
 		return
 	end
 
+	local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
+	local LoadingPolicy = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LoadingPolicy"))
+	if not LoadingSessionController.beginTravel(restoreEntryTravel) then
+		return
+	end
+	isTeleporting = true
+	local refs = uiRefs
+	if refs ~= nil then
+		applyPlayButtonState(refs, areaId, PlayerDataController.get())
+	end
+
 	if AreaData.getArea(areaId) == nil then
 		warn(`[AreaEntryUIController] 이동할 AreaDataSheet.Id({areaId}) 가 없습니다.`)
+		LoadingSessionController.cancelTravel()
 		return
 	end
 
 	if not AreaProgress.canEnter(PlayerDataController.get(), areaId, selectedStage) then
 		warn(`[AreaEntryUIController] Area {areaId} Stage {selectedStage} 은 아직 입장할 수 없습니다.`)
 		SoundManager.playSfx("UIError")
+		LoadingSessionController.cancelTravel()
 		return
 	end
 
 	local requestRemote = teleportRequestRemote
 	if requestRemote == nil then
 		warn("[AreaEntryUIController] 인게임 Place 이동 RemoteEvent 를 찾지 못했습니다.")
+		LoadingSessionController.failTravel(LoadingPolicy.formatError("LD-TELEPORT", "인게임 Place 이동 연결을 찾지 못했습니다."))
 		return
 	end
 
-	isTeleporting = true
 	task.spawn(function()
 		local SettingsController = require(Controllers:WaitForChild("SettingsController"))
 		if not SettingsController.flushForTeleport() then
-			isTeleporting = false
-			local refs = uiRefs
-			if refs ~= nil and currentAreaId ~= nil then
-				applyPlayButtonState(refs, currentAreaId, PlayerDataController.get())
-			end
 			SoundManager.playSfx("UIError")
 			warn("[AreaEntryUIController] 설정 동기화에 실패해 이동하지 않습니다.")
+			LoadingSessionController.failTravel(LoadingPolicy.formatError("LD-SETTINGS", "설정 동기화에 실패했습니다."))
 			return
 		end
 		local LobbyArrowController = require(Controllers:WaitForChild("LobbyArrowController"))
 		LobbyArrowController.setTraveling(true)
+		LoadingSessionController.markTraveling()
 		requestRemote:FireServer(areaId, selectedStage)
 	end)
 end
@@ -1735,16 +1761,12 @@ function AreaEntryUIController.init()
 		end
 
 		teleportRequestRemote = requestRemote
-		requestRemote.OnClientEvent:Connect(function(err: unknown)
-			isTeleporting = false
-			local LobbyArrowController = require(Controllers:WaitForChild("LobbyArrowController"))
-			LobbyArrowController.setTraveling(false)
-			local refs = uiRefs
-			if refs ~= nil and currentAreaId ~= nil then
-				applyPlayButtonState(refs, currentAreaId, PlayerDataController.get())
-			end
-			warn(`[AreaEntryUIController] 인게임 Place 이동에 실패했습니다: {err}`)
-		end)
+				requestRemote.OnClientEvent:Connect(function(err: unknown)
+					local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
+					local message = if typeof(err) == "string" then err else "LD-TELEPORT|인게임 Place 이동에 실패했습니다."
+					warn(`[AreaEntryUIController] 인게임 Place 이동에 실패했습니다: {message}`)
+					LoadingSessionController.failTravel(message)
+				end)
 	end)
 
 	task.spawn(function()

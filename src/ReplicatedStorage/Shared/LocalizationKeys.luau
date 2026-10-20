@@ -252,22 +252,9 @@ local LocalizationKeys = {
 			},
 		},
 		Tutorial = {
-			DamageReductionAura = {
-				Text = "Tutorial.DamageReductionAura.Text",
-			},
 			DeployUnit = {
-				KeyboardHint = "Tutorial.DeployUnit.KeyboardHint",
-				Text = "Tutorial.DeployUnit.Text",
-			},
-			FirstArea = {
-				Text = "Tutorial.FirstArea.Text",
-			},
-			LobbySummon = {
-				Text = "Tutorial.LobbySummon.Text",
-			},
-			MaxEnergy = {
-				KeyboardHint = "Tutorial.MaxEnergy.KeyboardHint",
-				Text = "Tutorial.MaxEnergy.Text",
+				PointerKeyboardHint = "Tutorial.DeployUnit.PointerKeyboardHint",
+				PointerText = "Tutorial.DeployUnit.PointerText",
 			},
 		},
 		UI = {
@@ -521,6 +508,18 @@ local LocalizationKeys = {
 				Summon = "UI.LeftMenu.Summon",
 				UnitDeck = "UI.LeftMenu.UnitDeck",
 			},
+			Loading = {
+				ErrorCode = "UI.Loading.ErrorCode",
+				Failed = "UI.Loading.Failed",
+				LobbyPreparing = "UI.Loading.LobbyPreparing",
+				PreparingArea = "UI.Loading.PreparingArea",
+				PreparingBattle = "UI.Loading.PreparingBattle",
+				PreparingUnits = "UI.Loading.PreparingUnits",
+				Retry = "UI.Loading.Retry",
+				ReturnLobby = "UI.Loading.ReturnLobby",
+				SavingProgress = "UI.Loading.SavingProgress",
+				Traveling = "UI.Loading.Traveling",
+			},
 			Options = {
 				Applied = "UI.Options.Applied",
 				Applying = "UI.Options.Applying",
@@ -646,6 +645,16 @@ local LocalizationKeys = {
 				Purchasing = "UI.Shop.Purchasing",
 				ReasonPurchase = "UI.Shop.ReasonPurchase",
 				Title = "UI.Shop.Title",
+			},
+			TowerTier = {
+				Attack = "UI.TowerTier.Attack",
+				AttackSpeed = "UI.TowerTier.AttackSpeed",
+				AttackSpeedValue = "UI.TowerTier.AttackSpeedValue",
+				Energy = "UI.TowerTier.Energy",
+				EnergyValue = "UI.TowerTier.EnergyValue",
+				Health = "UI.TowerTier.Health",
+				NoticeTitle = "UI.TowerTier.NoticeTitle",
+				Seconds = "UI.TowerTier.Seconds",
 			},
 		},
 		Unit1 = {

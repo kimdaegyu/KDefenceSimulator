@@ -39,6 +39,7 @@ local playbackActive = false
 local holdForFirstGate = false
 local gateSettled = false
 local idleListeners: { () -> () } = {}
+local startedListeners: { () -> () } = {}
 
 local function finishPlayback(token: number)
 	if token ~= requestToken or not playbackActive then
@@ -62,6 +63,10 @@ end
 
 function DialoguePresenterController.onIdle(listener: () -> ())
 	table.insert(idleListeners, listener)
+end
+
+function DialoguePresenterController.onStarted(listener: () -> ())
+	table.insert(startedListeners, listener)
 end
 
 local function stageKey(): string?
@@ -152,6 +157,10 @@ local function onPlay(payload: unknown)
 				local confirm = confirmRemote
 				if confirm ~= nil then
 					confirm:FireServer(groupId)
+				end
+				local listeners = table.clone(startedListeners)
+				for _, listener in listeners do
+					task.spawn(listener)
 				end
 			end,
 			OnClosed = function()

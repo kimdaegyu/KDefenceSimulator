@@ -293,13 +293,13 @@ local function applyBestAuras(
 				regenFractionByUnitId[unit.Id] = nil
 			end
 			if wholeHeal > 0 then
-				local healthBefore = unit.Health
+				-- local healthBefore = unit.Health
 				unit.Health = math.min(unit.MaxHealth, unit.Health + wholeHeal)
 				unitManagerModule.syncModelHealth(unit)
-				local modelName = if unit.Model ~= nil then unit.Model.Name else "?"
-				print(
-					`[AuraService] 오오라 회복 unit={unit.Id}({modelName}) power={regenPower} 시트={healPerSecond}HP/초 경과={string.format("%.3f", elapsedSeconds)}초 계산={string.format("%.2f", exactHeal)} 적용={wholeHeal} HP {healthBefore}->{unit.Health}/{unit.MaxHealth}`
-				)
+				-- local modelName = if unit.Model ~= nil then unit.Model.Name else "?"
+				-- print(
+				-- 	`[AuraService] 오오라 회복 unit={unit.Id}({modelName}) power={regenPower} 시트={healPerSecond}HP/초 경과={string.format("%.3f", elapsedSeconds)}초 계산={string.format("%.2f", exactHeal)} 적용={wholeHeal} HP {healthBefore}->{unit.Health}/{unit.MaxHealth}`
+				-- )
 			end
 		elseif applyRegen then
 			regenFractionByUnitId[unit.Id] = nil
@@ -412,19 +412,6 @@ local function runBuffLoop()
 	end
 end
 
-local function noteDamageReductionSelected(player: Player, auraType: Enums.AuraType)
-	if auraType ~= Enums.AuraType.DamageReduction then
-		return
-	end
-	local ok, err = pcall(function()
-		local TutorialCueService = require(Services:WaitForChild("TutorialCueService"))
-		TutorialCueService.noteAction(player, "DamageReductionSelected")
-	end)
-	if not ok then
-		warn(`[AuraService] 피해 감소 오오라 안내 기록에 실패했습니다: {err}`)
-	end
-end
-
 local function trySetAuraType(player: Player, auraTypeValue: unknown): boolean
 	if typeof(auraTypeValue) ~= "string" then
 		return false
@@ -447,7 +434,6 @@ local function trySetAuraType(player: Player, auraTypeValue: unknown): boolean
 
 	if data.Account.AuraType == auraType then
 		AuraAttributeService.sync(player, data)
-		noteDamageReductionSelected(player, auraType)
 		return true
 	end
 
@@ -460,7 +446,6 @@ local function trySetAuraType(player: Player, auraTypeValue: unknown): boolean
 	end
 
 	AuraAttributeService.sync(player, updated)
-	noteDamageReductionSelected(player, auraType)
 	return true
 end
 

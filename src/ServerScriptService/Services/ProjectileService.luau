@@ -353,12 +353,26 @@ local function processDueImpacts()
 	end
 end
 
+local function isPresentationPaused(): boolean
+	local state = ReplicatedStorage:FindFirstChild("MatchState")
+	return state ~= nil and state:GetAttribute("PresentationPaused") == true
+end
+
 local function onHeartbeat()
-	if not isEnabled then
+	if not isEnabled or isPresentationPaused() then
 		return
 	end
 	processDueImpacts()
 	StatusEffectService.step()
+end
+
+function ProjectileService.shiftImpactTimes(seconds: number)
+	if seconds == 0 then
+		return
+	end
+	for _, impact in impactHeap do
+		impact.ImpactTime += seconds
+	end
 end
 
 function ProjectileService.setDamageApplier(applier: (ImpactContext) -> ())

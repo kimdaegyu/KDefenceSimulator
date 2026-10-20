@@ -354,32 +354,14 @@ end
 
 function CombatService.getUnitMaxHealth(unitType: number, level: number?): number?
 	local resolvedLevel = level or Constants.Unit.DefaultLevel
-	local levelStats = StatUtil.getUnitStats(unitType, resolvedLevel)
-	if levelStats ~= nil then
-		return levelStats.Hp
-	end
-
-	local unitStats = UnitData.getUnit(unitType)
-	if unitStats == nil then
-		return nil
-	end
-
-	return unitStats.Hp
+	local combat = StatUtil.resolveCombatStats(unitType, resolvedLevel)
+	return if combat ~= nil then combat.Hp else nil
 end
 
 function CombatService.getUnitDamage(unitType: number, level: number?): number?
 	local resolvedLevel = level or Constants.Unit.DefaultLevel
-	local levelStats = StatUtil.getUnitStats(unitType, resolvedLevel)
-	if levelStats ~= nil then
-		return levelStats.Damage
-	end
-
-	local unitStats = UnitData.getUnit(unitType)
-	if unitStats == nil then
-		return nil
-	end
-
-	return unitStats.Damage
+	local combat = StatUtil.resolveCombatStats(unitType, resolvedLevel)
+	return if combat ~= nil then combat.Damage else nil
 end
 
 dealDamageToUnit = function(request: DamageRequest)
@@ -1164,8 +1146,13 @@ local function buildMobileOccupants(layer: MovementService.OccupancyLayer): { Mo
 	return occupants
 end
 
+local function isPresentationPaused(): boolean
+	local state = ReplicatedStorage:FindFirstChild("MatchState")
+	return state ~= nil and state:GetAttribute("PresentationPaused") == true
+end
+
 local function onHeartbeat(deltaTime: number)
-	if not isEnabled then
+	if not isEnabled or isPresentationPaused() then
 		return
 	end
 

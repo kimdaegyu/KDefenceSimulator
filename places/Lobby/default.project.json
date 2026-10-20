@@ -53,6 +53,13 @@
       }
     },
 
+    "ReplicatedFirst": {
+      "$className": "ReplicatedFirst",
+      "LoadingScreenBootstrap": {
+        "$path": "../../src/ReplicatedFirst/LoadingScreenBootstrap.client.luau"
+      }
+    },
+
     "StarterGui": {
       "$className": "StarterGui",
       "$path": "src/ui",

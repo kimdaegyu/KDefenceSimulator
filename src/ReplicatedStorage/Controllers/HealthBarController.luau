@@ -22,6 +22,7 @@ local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local ElementStatusVisualData = require(Shared:WaitForChild("Data"):WaitForChild("ElementStatusVisualData"))
 local UnitModelData = require(Shared:WaitForChild("Data"):WaitForChild("UnitModelData"))
 local ElementStatusVisualUtil = require(Shared:WaitForChild("Util"):WaitForChild("ElementStatusVisualUtil"))
+local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 
 local HealthBarController = {}
 
@@ -107,7 +108,7 @@ local function shouldAlwaysShowGauge(moveType: Enums.MoveType?): boolean
 end
 
 local function createHealthValueLabel(container: Frame): TextLabel
-	local label = Instance.new("TextLabel")
+	local label = TextLabelUtil.create()
 	label.Name = "HealthValue"
 	label.BackgroundTransparency = 1
 	label.AnchorPoint = Vector2.new(0.5, 1)
@@ -242,7 +243,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	levelBadgeCorner.CornerRadius = UDim.new(0, 2)
 	levelBadgeCorner.Parent = levelBadge
 
-	local levelLabel = Instance.new("TextLabel")
+	local levelLabel = TextLabelUtil.create()
 	levelLabel.Name = "Level"
 	levelLabel.BackgroundTransparency = 1
 	levelLabel.AnchorPoint = Vector2.new(0.5, 0.5)

@@ -431,6 +431,14 @@ local function bind(ui: PopupRefs)
 	end)
 end
 
+function PassRewardPopupController.isBusy(): boolean
+	if currentNotice ~= nil then
+		return true
+	end
+	local notice = findPendingNotice(PlayerDataController.get())
+	return notice ~= nil
+end
+
 function PassRewardPopupController.init()
 	if isInitialized then
 		return

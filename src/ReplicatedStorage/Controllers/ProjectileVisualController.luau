@@ -60,6 +60,14 @@ local fading: { { Part: BasePart, ShapeType: ProjectileEnums.ProjectileShapeType
 local folder: Folder? = nil
 local missingAssetWarned: { [string]: boolean } = {}
 local missingUnitWarned: { [string]: boolean } = {}
+local visualPauseAt: number? = nil
+
+local function visualNow(): number
+	if visualPauseAt ~= nil then
+		return visualPauseAt
+	end
+	return Workspace:GetServerTimeNow()
+end
 
 local function getFolder(): Folder
 	if folder ~= nil and folder.Parent ~= nil then
@@ -294,7 +302,7 @@ local function retireVisual(index: number)
 	-- 명중 뒤 남은 발사체 입자가 위로 떠오르지 않게 바로 지웁니다.
 	local lifetime = CombatVFXUtil.stopProjectile(visual.Part, true)
 	table.insert(fading, { Part = visual.Part, ShapeType = visual.ShapeType,
-		EndTime = Workspace:GetServerTimeNow() + lifetime })
+		EndTime = visualNow() + lifetime })
 	local last = active[#active]
 	active[index] = last
 	active[#active] = nil
@@ -432,8 +440,42 @@ local function despawnVisual(instanceId: string)
 	end
 end
 
+local function shiftVisualClock(seconds: number)
+	if seconds <= 0 then
+		return
+	end
+	for _, visual in active do
+		visual.LaunchServerTime += seconds
+	end
+	for _, visual in fading do
+		visual.EndTime += seconds
+	end
+end
+
+local function bindPresentationPause()
+	task.spawn(function()
+		local state = ReplicatedStorage:WaitForChild("MatchState", 30)
+		if state == nil then
+			return
+		end
+		local function syncPause()
+			local paused = state:GetAttribute("PresentationPaused") == true
+			local now = Workspace:GetServerTimeNow()
+			if paused and visualPauseAt == nil then
+				visualPauseAt = now
+			elseif not paused and visualPauseAt ~= nil then
+				-- 일시정지 동안 멈춘 발사체만 출발 시각을 밀고, 이후 발사체는 서버 시각 그대로 날아갑니다.
+				shiftVisualClock(math.max(0, now - visualPauseAt))
+				visualPauseAt = nil
+			end
+		end
+		state:GetAttributeChangedSignal("PresentationPaused"):Connect(syncPause)
+		syncPause()
+	end)
+end
+
 local function onRenderStepped(deltaTime: number)
-	local now = Workspace:GetServerTimeNow()
+	local now = visualNow()
 	for i = #fading, 1, -1 do
 		local visual = fading[i]
 		if now >= visual.EndTime then
@@ -526,6 +568,7 @@ function ProjectileVisualController.init()
 	if renderConnection == nil then
 		renderConnection = RunService.RenderStepped:Connect(onRenderStepped)
 	end
+	bindPresentationPause()
 end
 
 function ProjectileVisualController.clear()

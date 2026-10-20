@@ -6,6 +6,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextLabelUtil = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -154,7 +155,7 @@ local function addCorner(parent: Instance, radius: number)
 end
 
 local function createTextLabel(parent: Instance, text: string, size: UDim2, position: UDim2): TextLabel
-	local label = Instance.new("TextLabel")
+	local label = TextLabelUtil.create()
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.Gotham
 	label.Text = text

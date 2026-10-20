@@ -3,10 +3,11 @@
 	DialogueUIController (Client)
 	역할: 진 초상과 9-slice 대화창을 표시합니다.
 	      표정만 같은 ImageLabel 안에서 바꾸고, 이름과 대사는 로컬키로 그립니다.
-	      튜토리얼은 같은 창에서 화자 이름 없이 아이콘과 안내 문장만 보여 줍니다.
+	      Game Place 에서는 대화가 떠 있는 동안 경기를 일시정지합니다.
 	      답변 선택지는 만들지 않습니다.
 ]]
 
+local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local TextService = game:GetService("TextService")
 local UserInputService = game:GetService("UserInputService")
@@ -22,25 +23,23 @@ local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PresentationSlot = require(Shared:WaitForChild("PresentationSlot"))
 local UIImageUtil = require(Util:WaitForChild("UIImageUtil"))
+local TextLabelUtil = require(Util:WaitForChild("TextLabelUtil"))
 
 local DIALOGUE_SCALE = 1.2
+local DIALOGUE_DISPLAY_ORDER = 80
+local DIM_DISPLAY_ORDER = 79
+local MATCH_STATE_NAME = "MatchState"
+local PAUSE_REMOTE_NAME = "PresentationPause"
+-- 임시로 자동 넘김을 끕니다. 다시 켤 때는 true 로 되돌립니다.
+local AUTO_ADVANCE_ENABLED = false
+local ADVANCE_ACTION = "DialogueAdvance"
 local PANEL_KEY = "dialogue-panel-9slice"
 local SLICE_CENTER = Rect.new(48, 48, 208, 208)
 local NAME_COLOR = Color3.fromRGB(126, 232, 196)
 local BODY_COLOR = Color3.fromRGB(244, 240, 255)
 local NEXT_COLOR = Color3.fromRGB(126, 214, 190)
-local SKIP_COLOR = Color3.fromRGB(72, 52, 112)
 local NEXT_TEXT = Color3.fromRGB(28, 24, 42)
 local HINT_COLOR = Color3.fromRGB(186, 214, 206)
-
-export type GuideOptions = {
-	TextKey: string,
-	KeyboardHintKey: string,
-	IconKey: string,
-	AllowDismiss: boolean,
-	OnClose: () -> (),
-	OnShown: () -> (),
-}
 
 local DialogueUIController = {}
 
@@ -58,6 +57,7 @@ local renderGeneration = 0
 local lineToken = 0
 local advancing = false
 local shown = false
+local dialogueOpened = false
 local displayMode = "Dialogue"
 local currentIndex = 0
 local currentLines: { Line } = {}
@@ -65,13 +65,11 @@ local startedNotified = false
 local onStarted: (() -> ())? = nil
 local onClosed: (() -> ())? = nil
 local allowSkip = true
-local guideShown = false
-local guideCloseHandler: (() -> ())? = nil
-local hintKey = ""
 local hintText = ""
-local inputConnection: RBXScriptConnection? = nil
 
 local screenGui: ScreenGui? = nil
+local dimGui: ScreenGui? = nil
+local matchPauseHeld = false
 local panel: Frame? = nil
 local portrait: ImageButton? = nil
 local portraitHolder: Frame? = nil
@@ -84,10 +82,38 @@ local hintRow: Frame? = nil
 local hintPc: TextLabel? = nil
 local hintKeycap: TextLabel? = nil
 local pageLabel: TextLabel? = nil
-local guideCloseButton: TextButton? = nil
 local nextButton: TextButton? = nil
-local skipButton: TextButton? = nil
 local viewportConnection: RBXScriptConnection? = nil
+local spaceBound = false
+local lastAdvanceAt = 0
+
+local function setMatchPaused(paused: boolean)
+	if matchPauseHeld == paused then
+		return
+	end
+	local state = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
+	if state == nil then
+		return
+	end
+	local remote = state:FindFirstChild(PAUSE_REMOTE_NAME)
+	if remote == nil or not remote:IsA("RemoteEvent") then
+		return
+	end
+	matchPauseHeld = paused
+	remote:FireServer(paused)
+end
+
+local function syncMatchPause()
+	setMatchPaused(shown)
+end
+
+local function applyDim()
+	local dim = dimGui
+	if dim == nil then
+		return
+	end
+	dim.Enabled = shown
+end
 
 local function currentViewport(): Vector2
 	local camera = Workspace.CurrentCamera
@@ -98,17 +124,17 @@ local function currentViewport(): Vector2
 end
 
 local function uiScale(): number
-	return if displayMode == "Guide" then 1 else DIALOGUE_SCALE
+	return DIALOGUE_SCALE
 end
 
 local function layoutMetrics(viewport: Vector2, includePortrait: boolean): (number, number, number, number)
 	local scale = uiScale()
 	local margin = math.floor(24 * scale)
-	local maxWidth = math.floor((if displayMode == "Guide" then 760 else 680) * scale)
+	local maxWidth = math.floor(680 * scale)
 	local minWidth = math.min(math.floor(280 * scale), math.max(160, viewport.X - margin))
 	local width = math.clamp(viewport.X - margin, minWidth, maxWidth)
 	local compact = displayMode == "Toast" or viewport.Y < 520 or viewport.X < 420
-	local portraitBase = if displayMode == "Guide" then 120 else (if compact then 84 else 112)
+	local portraitBase = if compact then 84 else 112
 	local portraitSize = if includePortrait then math.floor(portraitBase * scale) else 0
 	local inner = width - math.floor(24 * scale)
 	local minColumn = math.floor((24 + 24 + 96) * scale)
@@ -169,21 +195,18 @@ local function layout()
 
 	local scale = uiScale()
 	local sidePad = math.max(24, math.floor(24 * scale))
-	local rightPad = if guideShown then sidePad + 40 else sidePad
-	local buttonHeight = math.floor(36 * scale * 0.6)
+	local rightPad = sidePad
+	local buttonHeight = math.floor(math.floor(36 * scale * 0.6) * 0.8)
 	local buttonText = math.floor(14 * scale)
-	local function fitButton(button: TextButton?)
-		if button == nil then
-			return
-		end
-		button.TextSize = buttonText
-		button.Size = UDim2.fromOffset(0, buttonHeight)
+	if nextButton ~= nil then
+		nextButton.TextSize = buttonText
+		nextButton.Size = UDim2.fromOffset(0, buttonHeight)
 	end
-	fitButton(skipButton)
-	fitButton(nextButton)
 
 	local scrollWidth = math.max(32, textWidth - sidePad - rightPad)
 	local visibleHeight, fullHeight = measureBody(body.Text, textSize, scrollWidth)
+	local _, threeLineHeight = measureBody("가\n가\n가", textSize, scrollWidth)
+	visibleHeight = math.max(visibleHeight, threeLineHeight)
 	scroll.Size = UDim2.fromOffset(scrollWidth, visibleHeight)
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.None
 	scroll.ScrollingEnabled = fullHeight > visibleHeight + 1
@@ -223,7 +246,6 @@ local function layout()
 
 	local header = column:FindFirstChild("Header")
 	local footer = column:FindFirstChild("Footer")
-	local skipVisible = skipButton ~= nil and skipButton.Visible
 	local nextVisible = nextButton ~= nil and nextButton.Visible
 	local nameVisible = nameLabel ~= nil and nameLabel.Visible
 	local nameRow = math.floor(22 * scale)
@@ -235,48 +257,20 @@ local function layout()
 		nameLabel.Size = UDim2.new(1, 0, 1, 0)
 		nameLabel.TextSize = textSize + 1
 	end
-
-	local function buttonWidth(button: TextButton?): number
-		if button == nil then
-			return math.floor(96 * scale)
-		end
-		local ok, bounds = pcall(function()
-			return TextService:GetTextSize(button.Text, button.TextSize, button.Font, Vector2.new(1000, buttonHeight))
-		end)
-		local textWidth = if ok and typeof(bounds) == "Vector2" then bounds.X else math.floor(72 * scale)
-		return textWidth + math.floor(28 * scale)
-	end
-
-	local gap = math.floor(8 * scale)
-	local nextWidth = if nextVisible then buttonWidth(nextButton) else 0
-	local skipWidth = if skipVisible then buttonWidth(skipButton) else 0
-	if nextButton ~= nil then
-		nextButton.AnchorPoint = Vector2.new(1, 0.5)
-		nextButton.Position = UDim2.new(1, 0, 0.5, 0)
-	end
-	if skipButton ~= nil then
-		local skipOffset = if nextVisible then nextWidth + gap else 0
-		skipButton.AnchorPoint = Vector2.new(1, 0.5)
-		skipButton.Position = UDim2.new(1, -skipOffset, 0.5, 0)
-	end
-	local buttonsWidth = nextWidth + skipWidth
-	if nextVisible and skipVisible then
-		buttonsWidth += gap
-	end
 	if footer ~= nil and footer:IsA("Frame") then
-		footer.Visible = nextVisible or skipVisible
+		footer.Visible = nextVisible
 		footer.Size = UDim2.new(1, 0, 0, if footer.Visible then buttonHeight else 0)
 	end
 	if pageLabel ~= nil then
 		local pages = #currentLines
-		pageLabel.Visible = not guideShown and (nextVisible or skipVisible) and pages > 1
+		pageLabel.Visible = nextVisible and pages > 1
 		pageLabel.Text = `{currentIndex} / {pages}`
 		pageLabel.TextSize = buttonText
-		pageLabel.Position = UDim2.new(1, -(buttonsWidth + 14), 0.5, 0)
+		pageLabel.Size = UDim2.fromOffset(0, buttonHeight)
 	end
 
 	local nameHeight = if header ~= nil and header:IsA("GuiObject") and header.Visible then nameRow + math.floor(6 * scale) else 0
-	local buttonRow = if nextVisible or skipVisible then buttonHeight + math.floor(4 * scale) else 0
+	local buttonRow = if nextVisible then buttonHeight + math.floor(4 * scale) else 0
 	local textBlock = nameHeight + visibleHeight + hintHeight + buttonRow
 	holder.Size = UDim2.fromOffset(math.max(portraitSize, 0), math.max(portraitSize, textBlock))
 	local contentHeight = math.max(if includePortrait then portraitSize else 0, textBlock) + math.floor(24 * scale)
@@ -297,7 +291,7 @@ local function layout()
 		textPadding.PaddingRight = UDim.new(0, rightPad)
 	end
 	local background = frame:FindFirstChild("Background")
-	local usePanelImage = not guideShown
+	local usePanelImage = true
 	if background ~= nil and background:IsA("ImageLabel") then
 		if usePanelImage then
 			local applied = UIImageUtil.apply(background, PANEL_KEY)
@@ -327,13 +321,8 @@ local function layout()
 		end
 	end
 	frame.Size = UDim2.fromOffset(width, contentHeight)
-	if guideShown then
-		frame.AnchorPoint = Vector2.new(0.5, 0)
-		frame.Position = UDim2.new(0.5, 0, 0, 64)
-	else
-		frame.AnchorPoint = Vector2.new(0.5, 1)
-		frame.Position = UDim2.new(0.5, 0, 1, -8)
-	end
+	frame.AnchorPoint = Vector2.new(0.5, 1)
+	frame.Position = UDim2.new(0.5, 0, 1, -8)
 	local content = frame:FindFirstChild("Content")
 	if content ~= nil and content:IsA("Frame") then
 		content.AutomaticSize = Enum.AutomaticSize.None
@@ -363,6 +352,8 @@ local function renderLine(line: Line)
 	layout()
 end
 
+local setSpaceAdvance: (boolean) -> ()
+
 local function dismissInternal()
 	if not shown then
 		return
@@ -378,16 +369,22 @@ local function dismissInternal()
 	local closed = onClosed
 	onClosed = nil
 	local gui = screenGui
-	if gui ~= nil and not guideShown then
+	if gui ~= nil then
 		gui.Enabled = false
 	end
 	PresentationSlot.release("Dialogue")
+	setSpaceAdvance(false)
+	applyDim()
+	syncMatchPause()
 	if closed ~= nil then
 		closed()
 	end
 end
 
 local function armAuto(line: Line)
+	if not AUTO_ADVANCE_ENABLED then
+		return
+	end
 	lineToken += 1
 	local token = lineToken
 	local sessionAt = session
@@ -427,6 +424,71 @@ local function showIndex(index: number)
 	armAuto(line)
 end
 
+local function requestAdvance()
+	if not shown then
+		return
+	end
+	-- 모바일 에뮬레이터는 한 번에 터치와 마우스 입력을 같이 보냅니다.
+	local now = os.clock()
+	if now - lastAdvanceAt < 0.08 then
+		return
+	end
+	lastAdvanceAt = now
+	DialogueUIController.advance()
+end
+
+local function bindAdvanceTap(guiObject: GuiObject)
+	local starts: { [InputObject]: Vector2 } = {}
+	guiObject.InputBegan:Connect(function(input: InputObject)
+		if not shown then
+			return
+		end
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1
+			and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		starts[input] = Vector2.new(input.Position.X, input.Position.Y)
+	end)
+	guiObject.InputEnded:Connect(function(input: InputObject)
+		local began = starts[input]
+		starts[input] = nil
+		if began == nil or not shown then
+			return
+		end
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1
+			and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		local delta = Vector2.new(input.Position.X, input.Position.Y) - began
+		if delta.Magnitude > 16 then
+			return
+		end
+		requestAdvance()
+	end)
+end
+
+function setSpaceAdvance(enabled: boolean)
+	if enabled == spaceBound then
+		return
+	end
+	spaceBound = enabled
+	if not enabled then
+		ContextActionService:UnbindAction(ADVANCE_ACTION)
+		return
+	end
+
+	ContextActionService:BindActionAtPriority(ADVANCE_ACTION, function(_actionName: string, state: Enum.UserInputState, _input: InputObject)
+		if UserInputService:GetFocusedTextBox() ~= nil then
+			return Enum.ContextActionResult.Pass
+		end
+		if state ~= Enum.UserInputState.Begin or not shown then
+			return Enum.ContextActionResult.Sink
+		end
+		requestAdvance()
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.ContextActionPriority.High.Value + 50, Enum.KeyCode.Space)
+end
+
 function DialogueUIController.advance()
 	if not shown or advancing then
 		return
@@ -458,6 +520,24 @@ end
 
 function DialogueUIController.isShowing(): boolean
 	return shown
+end
+
+function DialogueUIController.hasOpenedDialogue(): boolean
+	return dialogueOpened
+end
+
+-- 대화 플래그만 남고 창은 꺼진 경우 표시 자리를 되돌립니다.
+function DialogueUIController.recoverStuckDialogue(): boolean
+	if not shown then
+		return false
+	end
+	local gui = screenGui
+	-- 창을 만드는 중에는 screenGui 가 아직 없습니다.
+	if gui == nil or gui.Enabled then
+		return false
+	end
+	dismissInternal()
+	return true
 end
 
 local function makeButton(name: string, color: Color3, textColor: Color3): TextButton
@@ -499,10 +579,28 @@ local function ensureGui(): ScreenGui
 	gui.IgnoreGuiInset = false
 	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	gui.ClipToDeviceSafeArea = true
-	gui.DisplayOrder = 40
+	gui.DisplayOrder = DIALOGUE_DISPLAY_ORDER
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Enabled = false
 	gui.Parent = playerGui
+
+	local dim = Instance.new("ScreenGui")
+	dim.Name = "DialogueDimGui"
+	dim.ResetOnSpawn = false
+	dim.IgnoreGuiInset = true
+	dim.ScreenInsets = Enum.ScreenInsets.None
+	dim.DisplayOrder = DIM_DISPLAY_ORDER
+	dim.Enabled = false
+	dim.Parent = playerGui
+	local dimFrame = Instance.new("Frame")
+	dimFrame.Name = "Dim"
+	dimFrame.BackgroundColor3 = Color3.fromRGB(8, 6, 16)
+	dimFrame.BackgroundTransparency = 0.45
+	dimFrame.BorderSizePixel = 0
+	dimFrame.Size = UDim2.fromScale(1, 1)
+	dimFrame.Active = true
+	dimFrame.Parent = dim
+	dimGui = dim
 
 	local root = Instance.new("Frame")
 	root.Name = "Root"
@@ -521,7 +619,9 @@ local function ensureGui(): ScreenGui
 	frame.BackgroundTransparency = 0.06
 	frame.BorderSizePixel = 0
 	frame.Active = true
+	frame.ZIndex = 2
 	frame.Parent = root
+	bindAdvanceTap(frame)
 	local panelCorner = Instance.new("UICorner")
 	panelCorner.CornerRadius = UDim.new(0, 18)
 	panelCorner.Parent = frame
@@ -603,10 +703,7 @@ local function ensureGui(): ScreenGui
 	image.ScaleType = Enum.ScaleType.Fit
 	image.Parent = holder
 	image.Activated:Connect(function()
-		if guideShown then
-			return
-		end
-		DialogueUIController.advance()
+		requestAdvance()
 	end)
 
 	local column = Instance.new("Frame")
@@ -638,7 +735,7 @@ local function ensureGui(): ScreenGui
 	header.Active = false
 	header.Parent = column
 
-	local name = Instance.new("TextLabel")
+	local name = TextLabelUtil.create()
 	name.Name = "Speaker"
 	name.BackgroundTransparency = 1
 	name.Font = Enum.Font.GothamBold
@@ -666,8 +763,9 @@ local function ensureGui(): ScreenGui
 	scroll.LayoutOrder = 2
 	scroll.Active = true
 	scroll.Parent = column
+	bindAdvanceTap(scroll)
 
-	local body = Instance.new("TextLabel")
+	local body = TextLabelUtil.create()
 	body.Name = "Body"
 	body.BackgroundTransparency = 1
 	body.Font = Enum.Font.Gotham
@@ -691,7 +789,7 @@ local function ensureGui(): ScreenGui
 	hint.Active = false
 	hint.Parent = column
 
-	local hintPcLabel = Instance.new("TextLabel")
+	local hintPcLabel = TextLabelUtil.create()
 	hintPcLabel.Name = "Pc"
 	hintPcLabel.BackgroundTransparency = 1
 	hintPcLabel.Font = Enum.Font.GothamBold
@@ -704,7 +802,7 @@ local function ensureGui(): ScreenGui
 	hintPcLabel.AutoLocalize = false
 	hintPcLabel.Parent = hint
 
-	local keycap = Instance.new("TextLabel")
+	local keycap = TextLabelUtil.create()
 	keycap.Name = "Keycap"
 	keycap.BackgroundColor3 = Color3.fromRGB(58, 46, 92)
 	keycap.BackgroundTransparency = 0
@@ -727,7 +825,7 @@ local function ensureGui(): ScreenGui
 	keyStroke.Transparency = 0.2
 	keyStroke.Parent = keycap
 
-	local hintTextLabel = Instance.new("TextLabel")
+	local hintTextLabel = TextLabelUtil.create()
 	hintTextLabel.Name = "Text"
 	hintTextLabel.BackgroundTransparency = 1
 	hintTextLabel.Font = Enum.Font.Gotham
@@ -750,13 +848,20 @@ local function ensureGui(): ScreenGui
 	footer.LayoutOrder = 4
 	footer.Active = false
 	footer.Parent = column
+	local footerLayout = Instance.new("UIListLayout")
+	footerLayout.FillDirection = Enum.FillDirection.Horizontal
+	footerLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	footerLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	footerLayout.Padding = UDim.new(0, 8)
+	footerLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	footerLayout.Parent = footer
 
-	local page = Instance.new("TextLabel")
+	local page = TextLabelUtil.create()
 	page.Name = "Page"
 	page.BackgroundTransparency = 1
-	page.AnchorPoint = Vector2.new(1, 0.5)
-	page.Position = UDim2.new(1, -120, 0.5, 0)
-	page.Size = UDim2.fromOffset(72, 24)
+	page.AnchorPoint = Vector2.new(0, 0)
+	page.AutomaticSize = Enum.AutomaticSize.X
+	page.Size = UDim2.fromOffset(0, 24)
 	page.Font = Enum.Font.Gotham
 	page.TextXAlignment = Enum.TextXAlignment.Right
 	page.TextYAlignment = Enum.TextYAlignment.Center
@@ -764,68 +869,20 @@ local function ensureGui(): ScreenGui
 	page.TextSize = 14
 	page.Text = ""
 	page.Visible = false
+	page.LayoutOrder = 1
 	page.Active = false
 	page.ZIndex = 3
 	page.AutoLocalize = false
 	page.Parent = footer
 
-	local skip = makeButton("Skip", SKIP_COLOR, BODY_COLOR)
-	skip.AnchorPoint = Vector2.new(1, 0.5)
-	skip.Position = UDim2.new(1, -96, 0.5, 0)
-	skip.AutoLocalize = false
-	skip.ZIndex = 3
-	skip.Parent = footer
-	skip.Activated:Connect(function()
-		if guideShown then
-			local handler = guideCloseHandler
-			if handler ~= nil then
-				handler()
-			end
-			return
-		end
-		DialogueUIController.skip()
-	end)
-
 	local nextButtonLocal = makeButton("Next", NEXT_COLOR, NEXT_TEXT)
-	nextButtonLocal.AnchorPoint = Vector2.new(1, 0.5)
-	nextButtonLocal.Position = UDim2.new(1, 0, 0.5, 0)
+	nextButtonLocal.AnchorPoint = Vector2.new(0, 0)
+	nextButtonLocal.LayoutOrder = 3
 	nextButtonLocal.AutoLocalize = false
 	nextButtonLocal.ZIndex = 3
 	nextButtonLocal.Parent = footer
 	nextButtonLocal.Activated:Connect(function()
-		DialogueUIController.advance()
-	end)
-
-	local guideClose = Instance.new("TextButton")
-	guideClose.Name = "GuideClose"
-	guideClose.AnchorPoint = Vector2.new(1, 0)
-	guideClose.Position = UDim2.new(1, -12, 0, 12)
-	guideClose.Size = UDim2.fromOffset(32, 32)
-	guideClose.BackgroundColor3 = Color3.fromRGB(54, 42, 88)
-	guideClose.BackgroundTransparency = 0
-	guideClose.BorderSizePixel = 0
-	guideClose.Font = Enum.Font.GothamBold
-	guideClose.Text = "×"
-	guideClose.TextSize = 20
-	guideClose.TextColor3 = Color3.fromRGB(226, 218, 242)
-	guideClose.AutoButtonColor = true
-	guideClose.Visible = false
-	guideClose.ZIndex = 5
-	guideClose.AutoLocalize = false
-	guideClose.Parent = frame
-	local closeCorner = Instance.new("UICorner")
-	closeCorner.CornerRadius = UDim.new(1, 0)
-	closeCorner.Parent = guideClose
-	local closeStroke = Instance.new("UIStroke")
-	closeStroke.Color = Color3.fromRGB(186, 170, 220)
-	closeStroke.Thickness = 1.5
-	closeStroke.Transparency = 0.15
-	closeStroke.Parent = guideClose
-	guideClose.Activated:Connect(function()
-		local handler = guideCloseHandler
-		if handler ~= nil then
-			handler()
-		end
+		requestAdvance()
 	end)
 
 	screenGui = gui
@@ -841,14 +898,12 @@ local function ensureGui(): ScreenGui
 	hintPc = hintPcLabel
 	hintKeycap = keycap
 	pageLabel = page
-	guideCloseButton = guideClose
 	nextButton = nextButtonLocal
-	skipButton = skip
 
 	local camera = Workspace.CurrentCamera
 	if camera ~= nil and viewportConnection == nil then
 		viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-			if shown or guideShown then
+			if shown then
 				layout()
 			end
 		end)
@@ -866,6 +921,7 @@ function DialogueUIController.show(lines: { Line }, options: ShowOptions)
 	PresentationSlot.acquire("Dialogue")
 	session += 1
 	shown = true
+	dialogueOpened = true
 	advancing = false
 	startedNotified = false
 	currentLines = lines
@@ -876,181 +932,17 @@ function DialogueUIController.show(lines: { Line }, options: ShowOptions)
 
 	local gui = ensureGui()
 	gui.Enabled = true
-	if guideCloseButton ~= nil then
-		guideCloseButton.Visible = false
-	end
+	applyDim()
+	syncMatchPause()
 	local nextLabel = nextButton
-	local skipLabel = skipButton
 	if nextLabel ~= nil then
 		nextLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.HUD.Next)
 	end
-	if skipLabel ~= nil then
-		skipLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.Gacha.RevealSkipAll)
-		skipLabel.Visible = options.AllowSkip
-	end
 	showIndex(1)
+	applyDim()
+	syncMatchPause()
+	setSpaceAdvance(true)
 end
 
-local function disconnectHintInput()
-	if inputConnection ~= nil then
-		inputConnection:Disconnect()
-		inputConnection = nil
-	end
-end
-
-local function applyGuideIcon(iconKey: string): boolean
-	local image = portrait
-	local holder = portraitHolder
-	if image == nil or holder == nil then
-		return false
-	end
-	if iconKey == "" then
-		holder.Visible = false
-		return false
-	end
-	local anchor = image.AnchorPoint
-	local position = image.Position
-	local size = image.Size
-	local applied = UIImageUtil.apply(image, iconKey)
-	image.ScaleType = Enum.ScaleType.Fit
-	image.BackgroundTransparency = 1
-	image.AnchorPoint = anchor
-	image.Position = position
-	image.Size = size
-	image.AutoButtonColor = false
-	holder.Visible = applied
-	return applied
-end
-
-local function keycapFromHint(text: string): string?
-	if string.find(text, "1", 1, true) ~= nil and string.find(text, "4", 1, true) ~= nil then
-		return "1-4"
-	end
-	if string.find(text, "Q", 1, true) ~= nil or string.find(text, "q", 1, true) ~= nil then
-		return "Q"
-	end
-	return nil
-end
-
-local function refreshHint()
-	local row = hintRow
-	local label = hintLabel
-	if row == nil or label == nil then
-		return
-	end
-	local keyboard = UserInputService:GetLastInputType() == Enum.UserInputType.Keyboard
-	local visible = hintText ~= "" and keyboard
-	row.Visible = visible
-	label.Visible = visible
-	label.Text = hintText
-	local key = if visible then keycapFromHint(hintText) else nil
-	if hintPc ~= nil then
-		hintPc.Visible = visible
-	end
-	if hintKeycap ~= nil then
-		hintKeycap.Visible = key ~= nil
-		hintKeycap.Text = if key ~= nil then key else ""
-	end
-	if guideShown then
-		layout()
-	end
-end
-
-function DialogueUIController.dismissGuide()
-	if not guideShown then
-		return
-	end
-	guideShown = false
-	session += 1
-	guideCloseHandler = nil
-	hintKey = ""
-	hintText = ""
-	disconnectHintInput()
-	if nameLabel ~= nil then
-		nameLabel.Visible = true
-	end
-	if portraitHolder ~= nil then
-		portraitHolder.Visible = true
-	end
-	if hintLabel ~= nil then
-		hintLabel.Visible = false
-		hintLabel.Text = ""
-	end
-	if hintRow ~= nil then
-		hintRow.Visible = false
-	end
-	if hintKeycap ~= nil then
-		hintKeycap.Visible = false
-		hintKeycap.Text = ""
-	end
-	if nextButton ~= nil then
-		nextButton.Visible = true
-	end
-	if guideCloseButton ~= nil then
-		guideCloseButton.Visible = false
-	end
-	local gui = screenGui
-	if gui ~= nil and not shown then
-		gui.Enabled = false
-	end
-	PresentationSlot.release("Tutorial")
-end
-
-function DialogueUIController.isGuideShowing(): boolean
-	return guideShown
-end
-
-function DialogueUIController.showGuide(options: GuideOptions): boolean
-	if shown or guideShown then
-		return false
-	end
-	if not PresentationSlot.acquire("Tutorial") then
-		return false
-	end
-
-	session += 1
-	local sessionAt = session
-	guideShown = true
-	displayMode = "Guide"
-	guideCloseHandler = options.OnClose
-	hintKey = options.KeyboardHintKey
-	hintText = ""
-
-	local gui = ensureGui()
-	gui.Enabled = true
-	local bodyText = Localization.getTextAsync(options.TextKey)
-	local loadedHint = if hintKey ~= "" then Localization.getTextAsync(hintKey) else ""
-	if sessionAt ~= session or not guideShown then
-		if guideShown then
-			DialogueUIController.dismissGuide()
-		end
-		return false
-	end
-
-	if nameLabel ~= nil then
-		nameLabel.Visible = false
-		nameLabel.Text = ""
-	end
-	if nextButton ~= nil then
-		nextButton.Visible = false
-	end
-	if skipButton ~= nil then
-		skipButton.Visible = false
-	end
-	if guideCloseButton ~= nil then
-		guideCloseButton.Visible = options.AllowDismiss
-	end
-	applyGuideIcon(options.IconKey)
-	local body = bodyLabel
-	if body ~= nil then
-		body.Text = bodyText
-	end
-	hintText = loadedHint
-	refreshHint()
-	disconnectHintInput()
-	inputConnection = UserInputService.LastInputTypeChanged:Connect(refreshHint)
-	options.OnShown()
-	return true
-end
 
 return DialogueUIController

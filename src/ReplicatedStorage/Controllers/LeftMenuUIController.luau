@@ -26,6 +26,7 @@ local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local DeckScreenState = require(Util:WaitForChild("DeckScreenState"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
+local TextLabelUtil = require(Util:WaitForChild("TextLabelUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -120,7 +121,7 @@ local function createNoticeBadge(button: ImageButton): BadgeRefs
 	outline.Thickness = 1.5
 	outline.Parent = badge
 
-	local amount = Instance.new("TextLabel")
+	local amount = TextLabelUtil.create()
 	amount.Name = "Amount"
 	amount.BackgroundTransparency = 1
 	amount.Size = UDim2.fromScale(1, 1)

@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 
 local DamageTextController = {}
 
@@ -64,7 +65,7 @@ local function ensureFloater(): Floater?
 	billboard.StudsOffset = Vector3.new(0, 2, 0)
 	billboard.Parent = part
 
-	local textLabel = Instance.new("TextLabel")
+	local textLabel = TextLabelUtil.create()
 	textLabel.Name = "Amount"
 	textLabel.BackgroundTransparency = 1
 	textLabel.Size = UDim2.fromScale(1, 1)

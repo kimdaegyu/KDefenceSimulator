@@ -18,6 +18,7 @@ local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local TextLabelUtil = require(Util:WaitForChild("TextLabelUtil"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local LeftMenuUIController = require(Controllers:WaitForChild("LeftMenuUIController"))
 local LobbyHudController = require(Controllers:WaitForChild("LobbyHudController"))
@@ -118,7 +119,7 @@ local function gainLabel(
 	place: (GuiObject, Vector2) -> (),
 	below: boolean?
 ): TextLabel
-	local label = Instance.new("TextLabel")
+	local label = TextLabelUtil.create()
 	label.Name = "RewardFlyGain"
 	label.BackgroundTransparency = 1
 	if below == true then

@@ -232,6 +232,10 @@ local function playTest()
 	})
 end
 
+function RewardFlyController.isBusy(): boolean
+	return playing or not hudReady
+end
+
 function RewardFlyController.init()
 	if isInitialized then
 		return

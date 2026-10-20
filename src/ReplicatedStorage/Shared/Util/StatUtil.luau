@@ -57,6 +57,29 @@ function StatUtil.init()
 	isInitialized = true
 end
 
+-- 레벨 행이 있으면 그 스탯, 없으면 유닛 기본 스탯입니다. 없는 레벨은 경고하지 않습니다.
+function StatUtil.resolveCombatStats(unitId: number, level: number): UnitLevelStats?
+	if not isInitialized then
+		StatUtil.init()
+	end
+
+	local unitCache = cache[unitId]
+	local stats = if unitCache ~= nil then unitCache[level] else nil
+	if stats ~= nil then
+		return stats
+	end
+
+	local base = UnitData.getUnit(unitId)
+	if base == nil then
+		return nil
+	end
+
+	return {
+		Damage = base.Damage,
+		Hp = base.Hp,
+	}
+end
+
 function StatUtil.getUnitStats(unitId: number, level: number): UnitLevelStats?
 	if not isInitialized then
 		StatUtil.init()
