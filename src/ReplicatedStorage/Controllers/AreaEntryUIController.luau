@@ -33,7 +33,11 @@ local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
+local BossRules = require(Util:WaitForChild("BossRules"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local StageEnemyPreview = require(Util:WaitForChild("StageEnemyPreview"))
+local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
+local UnitTemplateUtil = require(Util:WaitForChild("UnitTemplateUtil"))
 local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local AreaDisplayTextUtil = require(Util:WaitForChild("AreaDisplayTextUtil"))
@@ -58,6 +62,11 @@ local COLOR_MINT = Color3.fromRGB(98, 234, 212)
 local COLOR_PURPLE = Color3.fromRGB(118, 91, 159)
 local COLOR_INK = Color3.fromRGB(33, 28, 48)
 local COLOR_TEXT = Color3.fromRGB(245, 247, 251)
+local BOSS_STROKE_COLOR = Color3.fromRGB(255, 176, 64)
+local DESIGN_ENEMY_SLOTS = 5
+local ENEMY_ICON_MAX = 32
+local BOSS_ICON_SCALE = 1.2
+local ENEMY_ROW_NAME = "EnemyRow"
 local STAR_YELLOW_HEX = "#FFD64A"
 local LOCKED_BACKGROUND = Color3.fromRGB(22, 18, 32)
 local PANEL_DESIGN_WIDTH = 980
@@ -156,6 +165,7 @@ local modeBound = false
 local layoutEntry: (AreaEntryUIRefs) -> ()
 local layoutFitGeneration = 0
 local dailyResetThread: thread? = nil
+local warnedEnemyKeys: { [string]: boolean } = {}
 
 local function disconnectCellConnections()
 	for _, connection in cellActivatedConnections do
@@ -778,6 +788,255 @@ local function scheduleDailyResetRefresh()
 	end)
 end
 
+local function warnEnemyOnce(key: string, message: string)
+	if warnedEnemyKeys[key] == true then
+		return
+	end
+	warnedEnemyKeys[key] = true
+	warn(message)
+end
+
+local function setEnemyPassive(gui: GuiObject)
+	gui.Active = false
+	gui.Interactable = false
+	gui.Selectable = false
+end
+
+local function ensureEnemyRow(body: Frame): Frame
+	local existing = body:FindFirstChild(ENEMY_ROW_NAME)
+	if existing ~= nil and existing:IsA("Frame") then
+		existing.LayoutOrder = 3
+		return existing
+	end
+
+	local row = Instance.new("Frame")
+	row.Name = ENEMY_ROW_NAME
+	row.BackgroundTransparency = 1
+	row.BorderSizePixel = 0
+	row.Size = UDim2.new(1, 0, 0, ENEMY_ICON_MAX)
+	row.LayoutOrder = 3
+	row.ClipsDescendants = false
+	setEnemyPassive(row)
+	row.Parent = body
+
+	local list = Instance.new("UIListLayout")
+	list.FillDirection = Enum.FillDirection.Horizontal
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	list.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Padding = UDim.new(0, 2)
+	list.Parent = row
+	return row
+end
+
+local function clearEnemySlots(row: Frame)
+	for _, child in row:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+end
+
+local function applyEnemyCrown(crown: ImageLabel)
+	local applied = ItemIconUtil.apply(crown, BossRules.IconItemId)
+	crown.ImageTransparency = if applied then 0 else 1
+	if not applied then
+		warnEnemyOnce(
+			"boss-crown",
+			`[AreaEntryUIController] 보스 왕관 아이템 아이콘({BossRules.IconItemId}) 적용에 실패했습니다.`
+		)
+	end
+end
+
+local function enemyStrokeColor(areaId: number, stage: number, slot: StageEnemyPreview.EnemySlot): Color3
+	if slot.IsBoss then
+		return BOSS_STROKE_COLOR
+	end
+
+	local gradeColor = UnitTemplateUtil.getUnitGradeColor(slot.UnitId)
+	if gradeColor == nil then
+		warnEnemyOnce(
+			`grade-{slot.UnitId}`,
+			`[AreaEntryUIController] 지역 {areaId} 스테이지 {stage} 유닛 {slot.UnitId} 등급색을 찾지 못했습니다.`
+		)
+		return COLOR_PURPLE
+	end
+
+	return gradeColor
+end
+
+local function createEnemySlot(row: Frame, areaId: number, stage: number, slot: StageEnemyPreview.EnemySlot, index: number)
+	local host = Instance.new("Frame")
+	host.Name = if slot.IsBoss then `Boss_{index}` else `Unit_{index}`
+	host.BackgroundTransparency = 1
+	host.BorderSizePixel = 0
+	host.LayoutOrder = index
+	host.Size = UDim2.fromOffset(ENEMY_ICON_MAX, ENEMY_ICON_MAX)
+	host.ClipsDescendants = false
+	setEnemyPassive(host)
+	host.Parent = row
+
+	local portrait = Instance.new("ImageLabel")
+	portrait.Name = "Portrait"
+	portrait.AnchorPoint = Vector2.new(0.5, 1)
+	portrait.Position = UDim2.new(0.5, 0, 1, 0)
+	portrait.Size = UDim2.fromScale(1, 1)
+	portrait.BackgroundColor3 = COLOR_INK
+	portrait.BackgroundTransparency = 0
+	portrait.BorderSizePixel = 0
+	portrait.ScaleType = Enum.ScaleType.Crop
+	portrait.ZIndex = 2
+	setEnemyPassive(portrait)
+	portrait.Parent = host
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 4)
+	corner.Parent = portrait
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "PortraitStroke"
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Thickness = 1.5
+	stroke.Color = enemyStrokeColor(areaId, stage, slot)
+	stroke.Parent = portrait
+
+	local applied = UnitIconUtil.apply(portrait, slot.UnitId)
+	if applied then
+		UnitIconUtil.useContentRect(portrait)
+		portrait.ScaleType = Enum.ScaleType.Crop
+		portrait.ImageTransparency = 0
+	else
+		portrait.ImageTransparency = 1
+		warnEnemyOnce(
+			`icon-{slot.UnitId}`,
+			`[AreaEntryUIController] 지역 {areaId} 스테이지 {stage} 유닛 {slot.UnitId} 초상화를 적용하지 못했습니다.`
+		)
+	end
+
+	if not slot.IsBoss then
+		return
+	end
+
+	local crown = Instance.new("ImageLabel")
+	crown.Name = "Crown"
+	crown.BackgroundTransparency = 1
+	crown.BorderSizePixel = 0
+	crown.AnchorPoint = Vector2.new(0.5, 1)
+	crown.Position = UDim2.new(0.5, 0, 0, 2)
+	crown.Size = UDim2.fromScale(0.42, 0.42)
+	crown.ScaleType = Enum.ScaleType.Fit
+	crown.ZIndex = 5
+	setEnemyPassive(crown)
+	crown.Parent = host
+	applyEnemyCrown(crown)
+end
+
+local function formatSummonUnits(unitIds: { number }): string
+	local parts = table.create(#unitIds)
+	for index, unitId in unitIds do
+		parts[index] = tostring(unitId)
+	end
+	return table.concat(parts, ";")
+end
+
+local function applyCellEnemies(frame: Frame, areaId: number, stage: number)
+	local body = frame:FindFirstChild("Body")
+	if body == nil or not body:IsA("Frame") then
+		warnEnemyOnce(`body-{areaId}-{stage}`, `[AreaEntryUIController] 스테이지 {stage} 카드 Body 를 찾지 못했습니다.`)
+		return
+	end
+
+	local row = ensureEnemyRow(body)
+	clearEnemySlots(row)
+
+	local entry = AreaStageData.getStage(areaId, stage)
+	if entry == nil then
+		warnEnemyOnce(
+			`stage-{areaId}-{stage}`,
+			`[AreaEntryUIController] 지역 {areaId} 스테이지 {stage} 데이터를 찾지 못했습니다.`
+		)
+	end
+	local slots = if entry == nil
+		then StageEnemyPreview.build(nil)
+		else StageEnemyPreview.build({
+			BossId = entry.BossId,
+			SummonUnits = entry.SummonUnits,
+		})
+	if #slots > DESIGN_ENEMY_SLOTS and entry ~= nil then
+		warnEnemyOnce(
+			`overflow-{areaId}-{stage}`,
+			`[AreaEntryUIController] 지역 {areaId} 스테이지 {stage} 출현 표시 슬롯이 {#slots}개입니다. BossId={entry.BossId}, SummonUnits={formatSummonUnits(entry.SummonUnits)}`
+		)
+	end
+
+	for index, slot in slots do
+		createEnemySlot(row, areaId, stage, slot, index)
+	end
+end
+
+local function countEnemySlots(row: Frame): number
+	local count = 0
+	for _, child in row:GetChildren() do
+		if child:IsA("GuiObject") then
+			count += 1
+		end
+	end
+	return count
+end
+
+local function enemyIconSize(cellWidth: number, bodyPadX: number, iconGap: number, slotCount: number): number
+	local slots = math.max(DESIGN_ENEMY_SLOTS, slotCount)
+	local budget = cellWidth - (bodyPadX * 2) - (iconGap * math.max(0, slots - 1))
+	return math.clamp(math.floor(budget / slots), 1, ENEMY_ICON_MAX)
+end
+
+local function bossIconSize(iconSize: number): number
+	return math.max(iconSize + 1, math.floor(iconSize * BOSS_ICON_SCALE + 0.5))
+end
+
+local function enemyCrownMetrics(iconSize: number): (number, number, number)
+	local crownSize = math.max(6, math.floor(iconSize * 0.42))
+	local crownOverlap = 2
+	local crownLift = math.max(0, crownSize - crownOverlap)
+	return crownSize, crownOverlap, crownLift
+end
+
+local function layoutEnemyRow(row: Frame, iconSize: number, iconGap: number, rowHeight: number)
+	row.Size = UDim2.new(1, 0, 0, rowHeight)
+	local list = row:FindFirstChildOfClass("UIListLayout")
+	if list ~= nil then
+		list.Padding = UDim.new(0, iconGap)
+		list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		list.VerticalAlignment = Enum.VerticalAlignment.Center
+	end
+
+	local crownSize, crownOverlap = enemyCrownMetrics(bossIconSize(iconSize))
+	for _, slot in row:GetChildren() do
+		if slot:IsA("GuiObject") then
+			local isBoss = string.sub(slot.Name, 1, 5) == "Boss_"
+			local slotSize = if isBoss then bossIconSize(iconSize) else iconSize
+			slot.Size = UDim2.fromOffset(slotSize, slotSize)
+			local portrait = slot:FindFirstChild("Portrait")
+			if portrait ~= nil and portrait:IsA("ImageLabel") then
+				local corner = portrait:FindFirstChildOfClass("UICorner")
+				if corner ~= nil then
+					corner.CornerRadius = UDim.new(0, math.max(3, math.floor(slotSize * 0.22)))
+				end
+				local stroke = portrait:FindFirstChild("PortraitStroke")
+				if stroke ~= nil and stroke:IsA("UIStroke") then
+					stroke.Thickness = if slotSize < 24 then 1 else 1.5
+				end
+			end
+			local crown = slot:FindFirstChild("Crown")
+			if crown ~= nil and crown:IsA("ImageLabel") then
+				crown.AnchorPoint = Vector2.new(0.5, 1)
+				crown.Position = UDim2.new(0.5, 0, 0, crownOverlap)
+				crown.Size = UDim2.fromOffset(crownSize, crownSize)
+			end
+		end
+	end
+end
+
 local function applyCellStars(cell: StageCellRefs, areaId: number, playerData: PlayerData?)
 	local areaKey = PlayerDataSchema.areaKey(areaId)
 	for starIndex, star in cell.Stars do
@@ -1243,6 +1502,7 @@ local function buildCells(refs: AreaEntryUIRefs, areaId: number, player: Player,
 		}
 
 		applyCellStars(cell, areaId, playerData)
+		applyCellEnemies(frame, areaId, stage)
 		applyCellAccess(cell, AreaProgress.canEnter(playerData, areaId, stage))
 		bindCellInput(cell)
 		table.insert(refs.Cells, cell)
@@ -1510,7 +1770,22 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 	local stageColumns = 5
 	local stageRows = 2
 	local cellWidth = math.floor((innerWidth - (cellGap * (stageColumns - 1))) / stageColumns)
-	local cellHeight = math.clamp(math.floor(cellWidth * 96 / 180), if compact then 58 else 72, 100)
+	local bodyPadTop = 4
+	local bodyPadBottom = 16
+	local bodyPadX = 4
+	local listGap = 4
+	local nameHeight = if compact then 16 else 18
+	local nameTextSize = if compact then 12 else 15
+	local iconGap = 6
+	local iconSize = enemyIconSize(cellWidth, bodyPadX, iconGap, DESIGN_ENEMY_SLOTS)
+	local _, _, crownLift = enemyCrownMetrics(bossIconSize(iconSize))
+	local rowHeight = bossIconSize(iconSize) + crownLift
+	local starSize = math.clamp(math.floor((cellWidth - 16) / STAR_COUNT), 10, 18)
+	local contentHeight = bodyPadTop + bodyPadBottom + nameHeight + listGap + starSize + listGap + rowHeight
+	local cellHeight = math.max(
+		math.clamp(math.floor(cellWidth * 96 / 180), if compact then 58 else 72, 100),
+		contentHeight
+	)
 	local grid = refs.StageGrid:FindFirstChildOfClass("UIGridLayout")
 	if grid ~= nil then
 		grid.FillDirectionMaxCells = stageColumns
@@ -1518,9 +1793,25 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 		grid.CellSize = UDim2.fromOffset(cellWidth, cellHeight)
 	end
 	local stageHeight = (stageRows * cellHeight) + ((stageRows - 1) * cellGap)
-	local starSize = math.clamp(math.floor((cellWidth - 16) / STAR_COUNT), 10, 18)
 	for _, child in refs.StageGrid:GetChildren() do
 		if child:IsA("Frame") then
+			local body = child:FindFirstChild("Body")
+			if body ~= nil and body:IsA("Frame") then
+				local bodyPadding = body:FindFirstChildOfClass("UIPadding")
+				if bodyPadding ~= nil then
+					bodyPadding.PaddingTop = UDim.new(0, bodyPadTop)
+					bodyPadding.PaddingBottom = UDim.new(0, bodyPadBottom)
+					bodyPadding.PaddingLeft = UDim.new(0, bodyPadX)
+					bodyPadding.PaddingRight = UDim.new(0, bodyPadX)
+				end
+				local bodyList = body:FindFirstChildOfClass("UIListLayout")
+				if bodyList ~= nil then
+					bodyList.Padding = UDim.new(0, listGap)
+					bodyList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+					bodyList.VerticalAlignment = Enum.VerticalAlignment.Top
+					bodyList.VerticalFlex = Enum.UIFlexAlignment.None
+				end
+			end
 			local stars = child:FindFirstChild("StarsContainer", true)
 			if stars ~= nil and stars:IsA("GuiObject") then
 				stars.Size = UDim2.new(1, 0, 0, starSize)
@@ -1532,7 +1823,18 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 			end
 			local stageName = child:FindFirstChild("StageName", true)
 			if stageName ~= nil and stageName:IsA("TextLabel") then
-				stageName.TextSize = if starSize < 14 then 12 else 15
+				stageName.Size = UDim2.new(1, 0, 0, nameHeight)
+				stageName.TextScaled = false
+				stageName.TextWrapped = false
+				stageName.TextSize = nameTextSize
+			end
+			local enemyRow = child:FindFirstChild(ENEMY_ROW_NAME, true)
+			if enemyRow ~= nil and enemyRow:IsA("Frame") then
+				local slotCount = countEnemySlots(enemyRow)
+				local rowIconSize = if slotCount > DESIGN_ENEMY_SLOTS
+					then enemyIconSize(cellWidth, bodyPadX, iconGap, slotCount)
+					else iconSize
+				layoutEnemyRow(enemyRow, rowIconSize, iconGap, rowHeight)
 			end
 		end
 	end

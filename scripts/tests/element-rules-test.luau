@@ -337,6 +337,89 @@ check(killed.Contributors[7] == true and #killed.FireStacks == 0, "blocked letha
 local claimed = ElementRules.collectContributorIds(killed)
 check(#claimed == 1 and claimed[1] == 7, "blocked lethal hit can still grant credit")
 
+local function earthHit(attackerScale: number?, targetScale: number?): (ElementRules.HitEffectResult, ElementRules.StatusState)
+	local state = ElementRules.newStatus()
+	local result = ElementRules.applyHitEffects(state, {
+		Now = 0,
+		CanTriggerElement = true,
+		DidDealDamage = true,
+		TargetAlive = true,
+		DirectDamage = 10,
+		AttackerId = 3,
+		AttackerElement = "Earth",
+		TargetElement = "None",
+		ElementPower = 12,
+		AttackerX = 0,
+		AttackerZ = 0,
+		TargetX = 10,
+		TargetY = 4,
+		TargetZ = 0,
+		FallbackDirX = 1,
+		FallbackDirZ = 0,
+		CanDisplace = true,
+		AttackerScale = attackerScale,
+		TargetScale = targetScale,
+		Config = ccConfig,
+	})
+	return result, state
+end
+
+local biggerResult, biggerState = earthHit(1, 1.5)
+check(biggerResult.HardCC == nil and biggerResult.KnockbackDistance == 0 and biggerState.Knockback == nil and biggerState.ActiveHardCC == nil and biggerState.HardCCImmuneUntil == 0, "larger target scale blocks Earth knockback")
+local smallerResult, smallerState = earthHit(1.5, 1)
+check(smallerResult.HardCC == "Knockback" and smallerState.Knockback ~= nil, "smaller target scale still knocks back")
+local equalResult = earthHit(1, 1)
+check(equalResult.HardCC == "Knockback", "equal scale still knocks back")
+check(not ElementRules.knockbackBlockedByScale(1, 1) and ElementRules.knockbackBlockedByScale(1, 1.01), "scale block is only when the target is larger")
+
+local bossState = ElementRules.newStatus()
+local bossFire = ElementRules.applyHitEffects(bossState, {
+	Now = 10,
+	CanTriggerElement = true,
+	DidDealDamage = true,
+	TargetAlive = true,
+	DirectDamage = 120,
+	AttackerId = 7,
+	AttackerElement = "Fire",
+	TargetElement = "Nature",
+	ElementPower = 20,
+	AttackerX = 0,
+	AttackerZ = 0,
+	TargetX = 10,
+	TargetY = 4,
+	TargetZ = 0,
+	FallbackDirX = 0,
+	FallbackDirZ = -1,
+	CanDisplace = true,
+	SuppressSecondaryEffects = true,
+	Config = shipped,
+})
+check(bossFire.FireStacked == false and #bossState.FireStacks == 0 and bossState.Contributors[7] == true, "boss skips fire bonus stacks and still records the hit")
+check(multiplier("Fire", "Nature", shipped) == 1.2, "boss still takes element advantage damage")
+
+local bossLight = ElementRules.applyHitEffects(ElementRules.newStatus(), {
+	Now = 10,
+	CanTriggerElement = true,
+	DidDealDamage = true,
+	TargetAlive = true,
+	DirectDamage = 100,
+	AttackerId = 8,
+	AttackerElement = "Light",
+	TargetElement = "None",
+	ElementPower = 20,
+	AttackerX = 0,
+	AttackerZ = 0,
+	TargetX = 10,
+	TargetY = 4,
+	TargetZ = 0,
+	FallbackDirX = 0,
+	FallbackDirZ = -1,
+	CanDisplace = true,
+	SuppressSecondaryEffects = true,
+	Config = shipped,
+})
+check(bossLight.HealAmount == 20, "light heal still resolves when secondary effects are suppressed")
+
 if failures > 0 then
 	error(tostring(failures) .. " element rule checks failed")
 end

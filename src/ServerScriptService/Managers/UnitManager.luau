@@ -39,6 +39,13 @@ export type SpawnUnitParams = {
 	Level: number?,
 	-- true 면 물리적으로 땅에 닿기 전까지 전투/경로 이동을 시작하지 않습니다.
 	WaitForLanding: boolean?,
+	-- 지정하면 레벨 스탯 대신 이 값을 씁니다. 보스 등급 배율용입니다.
+	HealthOverride: number?,
+	DamageOverride: number?,
+	SpeedOverride: number?,
+	AttackSpeedOverride: number?,
+	BossElementImmune: boolean?,
+	BossGaugeColor: Color3?,
 }
 
 export type SpawnedUnit = {
@@ -79,6 +86,8 @@ export type SpawnedUnit = {
 	FacingDirection: Vector3,
 	-- XZ 충돌 반지름. 공격 사거리는 (중심거리 - CollisionRadius) 기준.
 	CollisionRadius: number,
+	-- 속성 부가 효과(화염 보너스, 슬로우, 스턴, 약화, 넉백)를 받지 않습니다.
+	BossElementImmune: boolean?,
 }
 
 local UnitManager = {}
@@ -488,6 +497,19 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 	if unitStats ~= nil then
 		moveSpeed = unitStats.Speed
 	end
+	local fireRate = if unitStats ~= nil then unitStats.AttackSpeed else 1
+	if params.HealthOverride ~= nil then
+		maxHealth = params.HealthOverride
+	end
+	if params.DamageOverride ~= nil then
+		damage = params.DamageOverride
+	end
+	if params.SpeedOverride ~= nil then
+		moveSpeed = params.SpeedOverride
+	end
+	if params.AttackSpeedOverride ~= nil then
+		fireRate = params.AttackSpeedOverride
+	end
 
 	local facingDirection = Vector3.new(0, 0, -1)
 	if model ~= nil then
@@ -522,7 +544,7 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		BaseDamage = damage,
 		ElementType = elementType,
 		ElementPower = elementPower,
-		BaseFireRate = if unitStats ~= nil then unitStats.AttackSpeed else 1,
+		BaseFireRate = fireRate,
 		Damage = damage,
 		DamageReduction = 0,
 		Level = level,
@@ -531,7 +553,7 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		State = spawnState,
 		Model = model,
 		TargetId = nil,
-		FireRate = if unitStats ~= nil then unitStats.AttackSpeed else 1,
+		FireRate = fireRate,
 		AttackIdleTime = if unitStats ~= nil then unitStats.AttackIdleTime else 0.3,
 		AttackElapsed = 0,
 		DamageAppliedThisSwing = false,
@@ -543,6 +565,7 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		TargetFacing = facingDirection,
 		FacingDirection = facingDirection,
 		CollisionRadius = params.CollisionRadius or 0,
+		BossElementImmune = if params.BossElementImmune == true then true else nil,
 	}
 
 	if model ~= nil then
@@ -562,9 +585,19 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		if params.TeamType ~= nil then
 			model:SetAttribute("TeamType", params.TeamType)
 		end
+		if spawnedUnit.BossElementImmune == true then
+			model:SetAttribute("IsBoss", true)
+		end
+		if typeof(params.BossGaugeColor) == "Color3" then
+			model:SetAttribute("BossGaugeColor", params.BossGaugeColor)
+		end
 	end
 
-	if spawnedUnit.IsLanded and (moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fire) then
+	if spawnedUnit.IsLanded and (
+		moveType == Enums.MoveType.Walk
+		or moveType == Enums.MoveType.Fire
+		or moveType == Enums.MoveType.Collision
+	) then
 		MovementService.registerUnitPathOrigin(
 			spawnedUnit.Id,
 			spawnedUnit.Position,
@@ -586,6 +619,16 @@ end
 
 function UnitManager.updateLanding(unit: SpawnedUnit): boolean
 	if unit.IsLanded then
+		return true
+	end
+
+	if unit.MoveType == Enums.MoveType.Collision then
+		unit.IsLanded = true
+		unit.IsAirborne = false
+		if unit.Model ~= nil then
+			unit.Model:SetAttribute("IsLanded", true)
+		end
+		MovementService.registerUnitPathOrigin(unit.Id, unit.Position, unit.UnitType, unit.TeamType)
 		return true
 	end
 
@@ -615,7 +658,7 @@ function UnitManager.updateLanding(unit: SpawnedUnit): boolean
 	model:SetAttribute("IsLanded", true)
 
 	local moveType = unit.MoveType
-	if moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fire then
+	if moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fire or moveType == Enums.MoveType.Collision then
 		MovementService.registerUnitPathOrigin(unit.Id, unit.Position, unit.UnitType, unit.TeamType)
 	end
 	return true

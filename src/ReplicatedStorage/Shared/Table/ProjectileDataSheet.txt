@@ -14,8 +14,8 @@ Id,Key,ShapeType,ElementType,MoveType,ImpactMode,Speed,ArcHeight,Scale,RotationM
 13,Orb_Fire_Huge,Orb,Fire,Linear,Target,15,0,3,Spin,Glow,,4
 14,Orb_Fire_Arc,Orb,Fire,Arc,Target,10,0,1.5,Spin,Glow,,6
 15,Orb_Ice_Huge,Orb,Ice,Linear,Target,10,0,2,Spin,Glow,,6
-1001,Unit1,Arrow,Normal,Homing,Target,20,0,1,FaceVelocity,Line,,4
-1002,Unit2,Arrow,Normal,Homing,Target,20,0,1,FaceVelocity,Line,,4
+1001,Unit1,Arrow,Normal,Homing,Target,40,0,1,FaceVelocity,Line,,4
+1002,Unit2,Arrow,Normal,Homing,Target,40,0,1,FaceVelocity,Line,,4
 1102,Unit102,Orb,Dark,Homing,Target,20,0,0.6,Fixed,Glow,,4
 1105,Unit105,Arrow,Normal,Homing,Target,20,0,1,FaceVelocity,Line,,4
 1107,Unit107,Orb,Fire,Homing,Target,30,0,0.6,Fixed,Glow,,4

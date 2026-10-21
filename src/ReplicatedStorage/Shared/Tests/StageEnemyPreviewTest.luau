@@ -1,0 +1,58 @@
+--!strict
+-- Studio Client Command Bar: require(game.ReplicatedStorage.Shared.Tests.StageEnemyPreviewTest).run()
+local Shared = script.Parent.Parent
+local StageEnemyPreview = require(Shared:WaitForChild("Util"):WaitForChild("StageEnemyPreview"))
+
+local StageEnemyPreviewTest = {}
+
+function StageEnemyPreviewTest.run()
+	local failures = {}
+	local function check(ok: boolean, message: string)
+		if not ok then
+			table.insert(failures, message)
+		end
+	end
+
+	local function slotText(slots: { StageEnemyPreview.EnemySlot }): string
+		local parts = {}
+		for _, slot in slots do
+			table.insert(parts, `{if slot.IsBoss then "B" else "N"}{slot.UnitId}`)
+		end
+		return table.concat(parts, ",")
+	end
+
+	local noBoss = StageEnemyPreview.build({
+		BossId = 0,
+		SummonUnits = { 101, 111 },
+	})
+	check(slotText(noBoss) == "N101,N111", "empty boss id has no boss slot")
+
+	local withBoss = StageEnemyPreview.build({
+		BossId = 102,
+		SummonUnits = { 101, 102, 103 },
+	})
+	check(slotText(withBoss) == "B102,N101,N102,N103", "boss stays first and is not merged with the same normal id")
+
+	local sameId = StageEnemyPreview.build({
+		BossId = 101,
+		SummonUnits = { 101, 115 },
+	})
+	check(slotText(sameId) == "B101,N101,N115", "boss and normal keep separate slots for the same unit id")
+	check(sameId[1].IsBoss ~= sameId[2].IsBoss, "shared unit id still has both roles")
+
+	local duplicateNormals = StageEnemyPreview.build({
+		BossId = 101,
+		SummonUnits = { 115, 101, 115, 103, 101 },
+	})
+	check(slotText(duplicateNormals) == "B101,N115,N101,N103", "normal duplicates keep the first order only")
+
+	local missing = StageEnemyPreview.build(nil)
+	check(#missing == 0, "missing stage has no slots")
+
+	if #failures > 0 then
+		error(table.concat(failures, "\n"))
+	end
+	print("[StageEnemyPreviewTest] passed")
+end
+
+return StageEnemyPreviewTest

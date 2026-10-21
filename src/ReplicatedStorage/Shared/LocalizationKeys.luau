@@ -310,6 +310,8 @@ local LocalizationKeys = {
 				AttackTarget = "UI.Deck.AttackTarget",
 				Building = "UI.Deck.Building",
 				Buy = "UI.Deck.Buy",
+				CollisionDamage = "UI.Deck.CollisionDamage",
+				CollisionDamageHelp = "UI.Deck.CollisionDamageHelp",
 				Damage = "UI.Deck.Damage",
 				DamageArea = "UI.Deck.DamageArea",
 				DamageAreaHelp = "UI.Deck.DamageAreaHelp",
@@ -659,6 +661,21 @@ local LocalizationKeys = {
 		},
 		Unit1 = {
 			Name = "Unit1.Name",
+		},
+		Unit1001 = {
+			Name = "Unit1001.Name",
+		},
+		Unit1002 = {
+			Name = "Unit1002.Name",
+		},
+		Unit1003 = {
+			Name = "Unit1003.Name",
+		},
+		Unit1004 = {
+			Name = "Unit1004.Name",
+		},
+		Unit1005 = {
+			Name = "Unit1005.Name",
 		},
 		Unit101 = {
 			Name = "Unit101.Name",

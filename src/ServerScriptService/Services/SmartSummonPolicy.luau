@@ -391,7 +391,12 @@ local function profileFromUnit(unit: UnitRecord, hpPercentile: number, hpPerEner
 	local hpPerEnergy = if unit.ReqEnergy > 0 then orderHp / unit.ReqEnergy else 0
 	local dpsPerEnergy = if unit.ReqEnergy > 0 then orderDps / unit.ReqEnergy else 0
 	local tags: { [string]: boolean } = {}
-	local advancing = (unit.MoveType == "Walk" or unit.MoveType == "Fly" or unit.MoveType == "Fire") and unit.Speed > 0
+	local advancing = (
+		unit.MoveType == "Walk"
+		or unit.MoveType == "Fly"
+		or unit.MoveType == "Fire"
+		or unit.MoveType == "Collision"
+	) and unit.Speed > 0
 
 	if unit.Speed <= 0 then
 		tags.StationaryDefense = true
@@ -613,7 +618,7 @@ function SmartSummonPolicy.validateStage(input: {
 		if unit.SummonUnitCount < 1 or not isInteger(unit.SummonUnitCount) then
 			table.insert(errors, `invalid-count:{unitId}`)
 		end
-		if (unit.MoveType == "Walk" or unit.MoveType == "Fly" or unit.MoveType == "Fire") and unit.Speed <= 0 then
+		if (unit.MoveType == "Walk" or unit.MoveType == "Fly" or unit.MoveType == "Fire" or unit.MoveType == "Collision") and unit.Speed <= 0 then
 			table.insert(warnings, `stationary-speed:{unitId}`)
 		end
 		if unit.AttackType == "All" then

@@ -7,6 +7,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
@@ -20,12 +21,14 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
+local BossRules = require(Shared:WaitForChild("Util"):WaitForChild("BossRules"))
 local AreaDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("AreaDisplayTextUtil"))
 local IngameDeckUtil = require(Shared:WaitForChild("Util"):WaitForChild("IngameDeckUtil"))
 local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitTemplateUtil"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local Data = Shared:WaitForChild("Data")
 local UnitData = require(Data:WaitForChild("UnitData"))
+local AreaData = require(Data:WaitForChild("AreaData"))
 local EnergyUpgradeData = require(Data:WaitForChild("EnergyUpgradeData"))
 local SummonFeedbackData = require(Data:WaitForChild("SummonFeedbackData"))
 local HudBuilder = require(Controllers:WaitForChild("HudBuilder"))
@@ -261,7 +264,10 @@ local function getRemainingSeconds(): number?
 	local matchEndUnix = matchState:GetAttribute("MatchEndUnix")
 	if typeof(matchEndUnix) ~= "number" or matchEndUnix <= 0 then
 		if matchState:GetAttribute("IsMatchActive") == true then
-			return Constants.Match.DurationSeconds
+			local areaId = matchState:GetAttribute("AreaId")
+			local area = if typeof(areaId) == "number" then AreaData.getArea(areaId) else nil
+			local areaType = if area ~= nil then area.AreaType else nil
+			return Constants.getMatchDurationSeconds(areaType)
 		end
 		return nil
 	end
@@ -1095,6 +1101,9 @@ function UIController.init()
 					lockMatchInput()
 				end
 				hideKickoffUi()
+				if hud ~= nil then
+					hud.hideBossCallout()
+				end
 				if phase == Enums.MatchPhase.Ended and hasShownMatchHud then
 					beginMatchResultSequence(player)
 				end
@@ -1113,6 +1122,32 @@ function UIController.init()
 		matchState:GetAttributeChangedSignal("Stage"):Connect(function()
 			refreshStage(player)
 		end)
+		local function syncBossCallout()
+			local token = matchState:GetAttribute("BossCalloutToken")
+			if hud == nil then
+				return
+			end
+			if typeof(token) == "number" and token > 0 then
+				hud.playBossCallout(function(): number
+					local startedAt = matchState:GetAttribute("BossCalloutStart")
+					if typeof(startedAt) ~= "number" or startedAt <= 0 then
+						return 0
+					end
+					local paused = matchState:GetAttribute("BossCalloutPaused")
+					local pauseBegan = matchState:GetAttribute("BossCalloutPauseBegan")
+					return BossRules.elapsedSeconds(
+						Workspace:GetServerTimeNow(),
+						startedAt,
+						if typeof(paused) == "number" then paused else 0,
+						if typeof(pauseBegan) == "number" then pauseBegan else 0
+					)
+				end)
+			else
+				hud.hideBossCallout()
+			end
+		end
+		matchState:GetAttributeChangedSignal("BossCalloutToken"):Connect(syncBossCallout)
+		syncBossCallout()
 		matchState:GetAttributeChangedSignal("MatchEndUnix"):Connect(function()
 			lastDisplayedSecond = nil
 			refreshTimer()

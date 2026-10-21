@@ -2814,6 +2814,8 @@ function MovementService.step(unit: MovingUnit, deltaTime: number)
 		stepFly(unit, deltaTime)
 	elseif unit.MoveType == Enums.MoveType.Fire then
 		stepFire(unit, deltaTime)
+	elseif unit.MoveType == Enums.MoveType.Collision then
+		stepWalk(unit, deltaTime)
 	end
 end
 

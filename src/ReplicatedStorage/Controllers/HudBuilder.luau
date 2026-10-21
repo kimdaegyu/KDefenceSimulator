@@ -20,6 +20,7 @@ local UnitIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitIconU
 local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitTemplateUtil"))
 local MintTextStyle = require(Shared:WaitForChild("Util"):WaitForChild("MintTextStyle"))
 local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
+local BossRules = require(Shared:WaitForChild("Util"):WaitForChild("BossRules"))
 local SummonFeedbackData = require(Shared:WaitForChild("Data"):WaitForChild("SummonFeedbackData"))
 
 local CARD_SLOT_COUNT = Constants.Deck.SlotCount
@@ -173,6 +174,8 @@ export type BattleHud = {
 	playKickoffCue: (kind: "Ready" | "Go", text: string) -> (),
 	hideKickoff: () -> (),
 	dismissKickoffUpward: (onComplete: () -> ()) -> (),
+	playBossCallout: (getElapsed: () -> number) -> (),
+	hideBossCallout: () -> (),
 	destroy: () -> (),
 }
 
@@ -886,7 +889,41 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	kickoffScale.Scale = 0.2
 	kickoffScale.Parent = kickoffLabel
 
+	local bossCallout = TextLabelUtil.create()
+	bossCallout.Name = "BossCallout"
+	bossCallout.BackgroundTransparency = 1
+	bossCallout.AnchorPoint = Vector2.new(0.5, 0.5)
+	bossCallout.Position = UDim2.fromScale(0.5, 0.16)
+	bossCallout.Size = UDim2.fromScale(0.72, 0.16)
+	bossCallout.Font = Enum.Font.GothamBlack
+	bossCallout.Text = ""
+	bossCallout.TextColor3 = COLOR.KickoffReady
+	bossCallout.TextTransparency = 1
+	bossCallout.TextStrokeColor3 = COLOR.KickoffReadyLabelStroke
+	bossCallout.TextStrokeTransparency = 1
+	bossCallout.TextScaled = true
+	bossCallout.Visible = false
+	bossCallout.ZIndex = 42
+	bossCallout.Parent = screenGui
+
+	local bossCalloutTextSize = Instance.new("UITextSizeConstraint")
+	bossCalloutTextSize.MinTextSize = 42
+	bossCalloutTextSize.MaxTextSize = 96
+	bossCalloutTextSize.Parent = bossCallout
+
+	local bossCalloutStroke = Instance.new("UIStroke")
+	bossCalloutStroke.Color = COLOR.KickoffReadyStroke
+	bossCalloutStroke.Thickness = 6
+	bossCalloutStroke.Transparency = 1
+	bossCalloutStroke.Parent = bossCallout
+
+	local bossCalloutScale = Instance.new("UIScale")
+	bossCalloutScale.Scale = 1
+	bossCalloutScale.Parent = bossCallout
+
 	local kickoffToken = 0
+	local bossCalloutToken = 0
+	local BOSS_CALLOUT_HOME = UDim2.fromScale(0.5, 0.16)
 	local KICKOFF_OVERLAY_TRANSPARENCY = 0.42
 
 	local function tween(instance: Instance, info: TweenInfo, properties: { [string]: any }): Tween
@@ -1008,6 +1045,96 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			end
 
 			pulseKickoff(token, if isGo then 1.12 else 1.06, if isGo then 0.18 else 0.32)
+		end)
+	end
+
+	local function waitIfBossCallout(token: number, seconds: number): boolean
+		local deadline = os.clock() + seconds
+		while os.clock() < deadline do
+			if bossCalloutToken ~= token then
+				return false
+			end
+			task.wait()
+		end
+		return bossCalloutToken == token
+	end
+
+	local function hideBossCallout()
+		bossCalloutToken += 1
+		bossCallout.Visible = false
+		bossCallout.Text = ""
+		bossCallout.Position = BOSS_CALLOUT_HOME
+		bossCallout.Rotation = 0
+		bossCallout.TextTransparency = 1
+		bossCallout.TextStrokeTransparency = 1
+		bossCalloutStroke.Transparency = 1
+		bossCalloutScale.Scale = 1
+	end
+
+	local function showBossBeat(text: string)
+		bossCallout.Text = text
+		bossCallout.Visible = true
+		bossCallout.Position = BOSS_CALLOUT_HOME
+		bossCallout.Rotation = -16
+		bossCallout.TextTransparency = 1
+		bossCallout.TextStrokeTransparency = 1
+		bossCalloutStroke.Transparency = 1
+		bossCalloutScale.Scale = 3.2
+		tween(
+			bossCallout,
+			TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ TextTransparency = 0, TextStrokeTransparency = 0.28, Rotation = 8 }
+		)
+		tween(
+			bossCalloutStroke,
+			TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Transparency = 0.15 }
+		)
+		tween(
+			bossCalloutScale,
+			TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			{ Scale = 1 }
+		)
+	end
+
+	local function playBossCallout(getElapsed: () -> number)
+		bossCalloutToken += 1
+		local token = bossCalloutToken
+		task.spawn(function()
+			local shown: string? = nil
+			while bossCalloutToken == token do
+				local text = BossRules.calloutText(getElapsed())
+				if text == nil then
+					if shown ~= "BOSS!" then
+						return
+					end
+					tween(
+						bossCallout,
+						TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+						{ Position = UDim2.fromScale(0.5, -0.12), TextTransparency = 1, TextStrokeTransparency = 1 }
+					)
+					tween(
+						bossCalloutStroke,
+						TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+						{ Transparency = 1 }
+					)
+					if not waitIfBossCallout(token, 0.35) then
+						return
+					end
+					if bossCalloutToken ~= token then
+						return
+					end
+					bossCallout.Visible = false
+					bossCallout.Text = ""
+					bossCallout.Position = BOSS_CALLOUT_HOME
+					return
+				end
+				if text ~= shown then
+					shown = text
+					showBossBeat(text)
+				end
+				task.wait()
+			end
 		end)
 	end
 
@@ -2012,8 +2139,11 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		playKickoffCue = playKickoffCue,
 		hideKickoff = hideKickoff,
 		dismissKickoffUpward = dismissKickoffUpward,
+		playBossCallout = playBossCallout,
+		hideBossCallout = hideBossCallout,
 		destroy = function()
 			kickoffToken += 1
+			bossCalloutToken += 1
 			cancelSummonMoves()
 			energyFillHeartbeat:Disconnect()
 			screenGui:Destroy()

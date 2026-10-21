@@ -2,7 +2,9 @@
 --[[
 	InGameService
 	단일 전장(GameplayCore) 매치를 제어합니다. Red MainTower 파괴 시 승리,
-	Blue MainTower 파괴 또는 7분 종료 시 패배합니다.
+	Blue MainTower 파괴 또는 제한 시간 종료 시 패배합니다.
+	일반 모드는 5분, 나이트·이벤트는 7분입니다.
+	일반 모드에서 보스 스테이지는 Red 타워와 보스를 모두 쓰러뜨려야 승리합니다.
 ]]
 
 local HttpService = game:GetService("HttpService")
@@ -28,6 +30,10 @@ local StatUtil = require(Util:WaitForChild("StatUtil"))
 local UnitModelBuilder = require(Util:WaitForChild("UnitModelBuilder"))
 local AreaSummonData = require(Data:WaitForChild("AreaSummonData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
+local AreaData = require(Data:WaitForChild("AreaData"))
+local BossGradeData = require(Data:WaitForChild("BossGradeData"))
+local UnitModelData = require(Data:WaitForChild("UnitModelData"))
+local BossRules = require(Util:WaitForChild("BossRules"))
 local AccountLevelData = require(Data:WaitForChild("AccountLevelData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 
@@ -75,6 +81,7 @@ local TOWER_STAND_SURFACE_Y = 5
 local DEFAULT_TOWER_HP = 1000
 local animationPreloadReadyPlayers: { [Player]: boolean } = {}
 local towerRecords: { [number]: TowerRecord } = {}
+local blueTowerDamaged = false
 local scheduledThreads: { thread } = {}
 local matchTimerThread: thread? = nil
 local prepCountdownThread: thread? = nil
@@ -91,6 +98,23 @@ local matchToken = 0
 -- 서버 간에도 겹치지 않는 매치 식별자. 같은 매치의 클리어 보상 중복 지급을 막는 데 씁니다.
 local matchId = ""
 local smartSummonBlockReason: string? = nil
+local bossRequired = false
+local bossGradeId = 0
+local bossUnitType = 0
+local bossArmed = false
+local bossInstanceId: number? = nil
+local bossDefeated = false
+local redTowerDestroyed = false
+local bossSpawnThread: thread? = nil
+local bossCalloutSerial = 0
+local bossPreparedModel: Model? = nil
+local bossPrepareCancelled = false
+local bossPrepareFinished = false
+local bossPrepareGeneration = 0
+local discardPreparedBoss: () -> ()
+local noteUnitHealth: (UnitManager.SpawnedUnit) -> ()
+local beginBossCallout: () -> ()
+local spawnBoss: (number, Model?, number) -> ()
 
 local function safeCancel(thread: thread?)
 	if thread ~= nil and coroutine.running() ~= thread then
@@ -108,13 +132,20 @@ local function simulationNow(): number
 	return clock - simulationPauseOffset
 end
 
+local function getMatchDurationSeconds(): number
+	local areaId = InGameService.CurrentAreaId
+	local area = if areaId ~= nil then AreaData.getArea(areaId) else nil
+	local areaType = if area ~= nil then area.AreaType else nil
+	return Constants.getMatchDurationSeconds(areaType)
+end
+
 local function armMatchTimer(token: number)
 	safeCancel(matchTimerThread)
 	matchTimerThread = nil
 	if not InGameService.IsMatchActive or simulationPauseBegan ~= nil then
 		return
 	end
-	local remaining = math.max(0, Constants.Match.DurationSeconds - (simulationNow() - matchStartClock))
+	local remaining = math.max(0, getMatchDurationSeconds() - (simulationNow() - matchStartClock))
 	matchTimerThread = task.delay(remaining, function()
 		if token ~= matchToken or simulationPauseBegan ~= nil then
 			return
@@ -166,6 +197,10 @@ local function ensureMatchState(): Folder
 	folder:SetAttribute(UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE, 0)
 	folder:SetAttribute("LoadingApproved", false)
 	folder:SetAttribute("MatchGeneration", 0)
+	folder:SetAttribute("BossCalloutToken", 0)
+	folder:SetAttribute("BossCalloutStart", 0)
+	folder:SetAttribute("BossCalloutPaused", 0)
+	folder:SetAttribute("BossCalloutPauseBegan", 0)
 	return folder
 end
 
@@ -209,7 +244,7 @@ local function beginPresentationPause()
 	simulationPauseBeganUnix = TimeUtil.getCurrentUnixTime()
 	local state = ensureMatchState()
 	local remaining = if InGameService.IsMatchActive
-		then math.max(0, Constants.Match.DurationSeconds - (simulationNow() - matchStartClock))
+		then math.max(0, getMatchDurationSeconds() - (simulationNow() - matchStartClock))
 		else 0
 	state:SetAttribute("PausedRemainingSeconds", remaining)
 	state:SetAttribute("PresentationPaused", true)
@@ -236,7 +271,7 @@ local function endPresentationPause()
 	local state = ensureMatchState()
 	state:SetAttribute("PresentationPaused", false)
 	if InGameService.IsMatchActive then
-		local remaining = math.max(0, Constants.Match.DurationSeconds - (simulationNow() - matchStartClock))
+		local remaining = math.max(0, getMatchDurationSeconds() - (simulationNow() - matchStartClock))
 		publishMatchState(true, remaining)
 		armMatchTimer(matchToken)
 	end
@@ -264,6 +299,15 @@ end
 local function registerListeners()
 	if listenerRegistered then return end
 	listenerRegistered = true
+	CombatService.setHealthChangedListener(function(unit)
+		if not blueTowerDamaged and unit.MaxHealth > 0 and unit.Health < unit.MaxHealth then
+			local record = towerRecords[unit.Id]
+			if record ~= nil and record.TeamType == Enums.TeamType.Blue then
+				blueTowerDamaged = true
+			end
+		end
+		noteUnitHealth(unit)
+	end)
 	local remote = Instance.new("RemoteEvent")
 	remote.Name = ANIM_PRELOAD_READY_REMOTE_NAME
 	remote.Parent = ensureMatchState()
@@ -513,6 +557,17 @@ local function collapseTower(target: Instance)
 	end)
 end
 
+function discardPreparedBoss()
+	bossPrepareGeneration += 1
+	bossPrepareCancelled = true
+	bossPrepareFinished = true
+	local model = bossPreparedModel
+	bossPreparedModel = nil
+	if model ~= nil then
+		UnitModelService.destroyUnitModel(model)
+	end
+end
+
 endMatch = function(winner: TeamType?, reason: string)
 	if not InGameService.IsMatchActive then return end
 	SmartSummonService.stop(matchToken)
@@ -520,6 +575,8 @@ endMatch = function(winner: TeamType?, reason: string)
 	InGameService.IsMatchActive = false
 	InGameService.MatchResult = { Winner = winner, Reason = reason }
 	safeCancel(matchTimerThread); matchTimerThread = nil
+	safeCancel(bossSpawnThread); bossSpawnThread = nil
+	discardPreparedBoss()
 	for _, thread in scheduledThreads do safeCancel(thread) end
 	table.clear(scheduledThreads)
 	CostManager.stopMatch(); DeckManager.clearMatch(); CombatService.stop(); CombatService.freezeAllUnitsIdle()
@@ -536,7 +593,10 @@ endMatch = function(winner: TeamType?, reason: string)
 	publishMatchState(false)
 	if winner == Enums.TeamType.Blue then
 		DailyRewardService.grantOnStageClear()
-		local stars = AreaStageStars.evaluateEarnedStars({ RemainingSeconds = remaining })
+		local stars = AreaStageStars.evaluateEarnedStars({
+			RemainingSeconds = remaining,
+			TowerUndamaged = not blueTowerDamaged,
+		})
 		for _, player in Players:GetPlayers() do
 			if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
 				local areaId = InGameService.CurrentAreaId
@@ -551,7 +611,213 @@ endMatch = function(winner: TeamType?, reason: string)
 	print(`[InGameService] Match ended: {winner or "Draw"} ({reason})`)
 end
 
+function noteUnitHealth(unit: UnitManager.SpawnedUnit)
+	if bossArmed or not bossRequired or not InGameService.IsMatchActive then
+		return
+	end
+	local record = towerRecords[unit.Id]
+	if record == nil or record.TeamType ~= Enums.TeamType.Red then
+		return
+	end
+	if not BossRules.healthAtOrBelowThreshold(unit.Health, unit.MaxHealth) then
+		return
+	end
+	beginBossCallout()
+end
+
+function spawnBoss(token: number, prepared: Model?, instanceId: number)
+	if token ~= matchToken or not InGameService.IsMatchActive or bossInstanceId ~= nil or bossDefeated then
+		if prepared ~= nil then
+			UnitModelService.destroyUnitModel(prepared)
+		end
+		return
+	end
+	local grade = BossGradeData.get(bossGradeId)
+	local stats = UnitData.getUnit(bossUnitType)
+	local modelStats = UnitModelData.getModel(bossUnitType)
+	local summon = MapLayoutUtil.getTeamSummonPositionPart(1, Enums.TeamType.Red)
+	if grade == nil or stats == nil or modelStats == nil or summon == nil then
+		warn(`[InGameService] 보스 소환 데이터가 없습니다. Grade={bossGradeId} Unit={bossUnitType}`)
+		if prepared ~= nil then
+			UnitModelService.destroyUnitModel(prepared)
+		end
+		bossDefeated = true
+		if redTowerDestroyed then
+			endMatch(Enums.TeamType.Blue, "Red MainTower destroyed")
+		end
+		return
+	end
+
+	local model = prepared
+	if model == nil then
+		model = UnitModelService.createUnitModel(bossUnitType, instanceId)
+	end
+	if model == nil or token ~= matchToken or not InGameService.IsMatchActive then
+		if model ~= nil then
+			UnitModelService.destroyUnitModel(model)
+		end
+		if token == matchToken and InGameService.IsMatchActive then
+			bossDefeated = true
+			if redTowerDestroyed then
+				endMatch(Enums.TeamType.Blue, "Red MainTower destroyed")
+			end
+		end
+		return
+	end
+
+	local hp, damage, speed, attackSpeed, scaled = BossRules.applyRates(
+		stats.Hp,
+		stats.Damage,
+		stats.Speed,
+		stats.AttackSpeed,
+		modelStats.Scale,
+		grade.HpRate,
+		grade.DamageRate,
+		grade.SpeedRate,
+		grade.AttackSpeedRate,
+		grade.Scale
+	)
+	model:SetAttribute("IsBoss", true)
+	model:SetAttribute("BossGaugeColor", grade.GaugeColor)
+	local standX = BossRules.spawnX(summon.Position.X)
+	local standZ = summon.Position.Z
+	local yaw = IngameConstants.TeamYawDegrees.Red
+	-- publish 가 시트 Scale 로 다시 맞추므로, 등급 배율은 그 다음에 적용합니다.
+	UnitModelService.publishAndPlaceUnit(model, standX, standZ, yaw, stats.MoveType)
+	if token ~= matchToken or not InGameService.IsMatchActive then
+		UnitModelService.destroyUnitModel(model)
+		return
+	end
+	local scaledOk, scaledErr = pcall(function()
+		model:ScaleTo(scaled)
+	end)
+	if not scaledOk then
+		warn(`[InGameService] 보스 Scale 적용 실패: {scaledErr}`)
+	end
+	UnitModelService.placeUnitOnGround(model, standX, standZ, yaw)
+
+	local placed = model:GetPivot().Position
+	local spawned = UnitManager.SpawnUnit({
+		InstanceId = instanceId,
+		UnitType = bossUnitType,
+		Position = placed,
+		MoveType = stats.MoveType,
+		TeamType = Enums.TeamType.Red,
+		Level = 1,
+		Model = model,
+		HealthOverride = hp,
+		DamageOverride = damage,
+		SpeedOverride = speed,
+		AttackSpeedOverride = attackSpeed,
+		BossElementImmune = true,
+		BossGaugeColor = grade.GaugeColor,
+	})
+	if spawned == nil then
+		UnitModelService.destroyUnitModel(model)
+		bossDefeated = true
+		if redTowerDestroyed then
+			endMatch(Enums.TeamType.Blue, "Red MainTower destroyed")
+		end
+		return
+	end
+
+	bossInstanceId = spawned.Id
+	local goal = MapLayoutUtil.getTowerPosition(1, Enums.TeamType.Blue)
+	if goal ~= nil then
+		MovementService.setUnitMarchGoal(spawned.Id, goal)
+	end
+end
+
+function beginBossCallout()
+	if bossArmed or not bossRequired or not InGameService.IsMatchActive then
+		return
+	end
+	bossArmed = true
+	bossCalloutSerial += 1
+	bossPrepareCancelled = false
+	bossPrepareFinished = false
+	bossPrepareGeneration += 1
+	local generation = bossPrepareGeneration
+	local token = matchToken
+	local instanceId = UnitManager.allocateInstanceId()
+	local startedAt = Workspace:GetServerTimeNow()
+	local pausedFor = 0
+	local pauseBegan = if simulationPauseBegan ~= nil then startedAt else 0
+	local state = ensureMatchState()
+	state:SetAttribute("BossCalloutStart", startedAt)
+	state:SetAttribute("BossCalloutPaused", pausedFor)
+	state:SetAttribute("BossCalloutPauseBegan", pauseBegan)
+	state:SetAttribute("BossCalloutToken", bossCalloutSerial)
+	-- 모델 생성은 카운트 중에 끝내 두고, "BOSS!" 가 되는 프레임에 전장에 냅니다.
+	task.spawn(function()
+		local created = UnitModelService.createUnitModel(bossUnitType, instanceId)
+		if generation ~= bossPrepareGeneration or bossPrepareCancelled or token ~= matchToken or not InGameService.IsMatchActive then
+			if created ~= nil then
+				UnitModelService.destroyUnitModel(created)
+			end
+			if generation == bossPrepareGeneration then
+				bossPrepareFinished = true
+			end
+			return
+		end
+		if created == nil then
+			bossPrepareFinished = true
+			return
+		end
+		bossPreparedModel = created
+		if generation ~= bossPrepareGeneration or bossPrepareCancelled or token ~= matchToken or not InGameService.IsMatchActive then
+			bossPreparedModel = nil
+			UnitModelService.destroyUnitModel(created)
+			return
+		end
+		bossPrepareFinished = true
+	end)
+	safeCancel(bossSpawnThread)
+	bossSpawnThread = task.spawn(function()
+		while true do
+			if token ~= matchToken or not InGameService.IsMatchActive then
+				return
+			end
+			local now = Workspace:GetServerTimeNow()
+			local pausing = simulationPauseBegan ~= nil
+			if pausing and pauseBegan <= 0 then
+				pauseBegan = now
+				state:SetAttribute("BossCalloutPauseBegan", pauseBegan)
+			elseif not pausing and pauseBegan > 0 then
+				pausedFor += math.max(0, now - pauseBegan)
+				pauseBegan = 0
+				state:SetAttribute("BossCalloutPaused", pausedFor)
+				state:SetAttribute("BossCalloutPauseBegan", 0)
+			end
+			local elapsed = BossRules.elapsedSeconds(now, startedAt, pausedFor, pauseBegan)
+			if BossRules.shouldSpawn(elapsed) then
+				break
+			end
+			task.wait()
+		end
+		while not bossPrepareFinished do
+			if generation ~= bossPrepareGeneration or token ~= matchToken or not InGameService.IsMatchActive then
+				return
+			end
+			task.wait()
+		end
+		if token ~= matchToken or not InGameService.IsMatchActive then
+			return
+		end
+		local prepared = bossPreparedModel
+		bossPreparedModel = nil
+		spawnBoss(token, prepared, instanceId)
+	end)
+end
+
 local function onUnitRemoved(unit: UnitManager.SpawnedUnit)
+	if unit.Id == bossInstanceId then
+		bossInstanceId = nil
+		bossDefeated = true
+		if BossRules.stageCleared(bossRequired, redTowerDestroyed, true) and InGameService.IsMatchActive then
+			endMatch(Enums.TeamType.Blue, "Red MainTower and Boss destroyed")
+		end
+	end
 	local record = towerRecords[unit.Id]
 	if record == nil then return end
 	towerRecords[unit.Id] = nil
@@ -560,7 +826,10 @@ local function onUnitRemoved(unit: UnitManager.SpawnedUnit)
 	local faction = if record.TeamType == Enums.TeamType.Red then "RedFaction" else "BlueFaction"
 	collapseTower(AreaVisualService.getPlacedTowerVisual(1, faction) or record.TowerObject)
 	if record.TeamType == Enums.TeamType.Red then
-		endMatch(Enums.TeamType.Blue, "Red MainTower destroyed")
+		redTowerDestroyed = true
+		if BossRules.stageCleared(bossRequired, true, bossDefeated) then
+			endMatch(Enums.TeamType.Blue, "Red MainTower destroyed")
+		end
 	else
 		endMatch(Enums.TeamType.Red, "Blue MainTower destroyed")
 	end
@@ -793,7 +1062,7 @@ local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token
 	InGameService.IsMatchActive = true
 	matchStartClock = simulationNow()
 	ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Playing)
-	publishMatchState(true, Constants.Match.DurationSeconds)
+	publishMatchState(true, getMatchDurationSeconds())
 	publishMapActive(true)
 	CombatService.setEnabled(true); CombatService.start(); CostManager.startMatch()
 	CostManager.setRegen(true, resolvePlayerEnergyGetSec())
@@ -818,7 +1087,7 @@ local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token
 	end
 	]]
 	armMatchTimer(token)
-	print(`[InGameService] Match started. ({Constants.Match.DurationSeconds}s)`)
+	print(`[InGameService] Match started. ({getMatchDurationSeconds()}s)`)
 end
 
 function InGameService.init(areaId: number, stage: number?)
@@ -833,10 +1102,28 @@ function InGameService.init(areaId: number, stage: number?)
 	InGameService.CurrentAreaId = areaId
 	InGameService.CurrentStage = if typeof(stage) == "number" and stage > 0 then math.floor(stage) else 1
 	currentAreaStageEntry = AreaStageData.getStage(areaId, InGameService.CurrentStage)
+	safeCancel(bossSpawnThread)
+	bossSpawnThread = nil
+	discardPreparedBoss()
+	bossPrepareCancelled = false
+	bossArmed = false
+	bossInstanceId = nil
+	bossDefeated = false
+	redTowerDestroyed = false
+	bossRequired = false
+	bossGradeId = 0
+	bossUnitType = 0
+	local area = AreaData.getArea(areaId)
+	if currentAreaStageEntry ~= nil and area ~= nil and BossRules.shouldArm(area.AreaType, currentAreaStageEntry.BossId) then
+		bossRequired = true
+		bossGradeId = currentAreaStageEntry.BossGrade
+		bossUnitType = currentAreaStageEntry.BossId
+	end
 	InGameService.IsMatchActive = false; InGameService.MatchResult = nil; matchStartClock = 0
 	isMapPrepared = false
 	smartSummonBlockReason = nil
 	table.clear(towerRecords); table.clear(animationPreloadReadyPlayers)
+	blueTowerDamaged = false
 	local state = ensureMatchState()
 	state:SetAttribute("Stage", InGameService.CurrentStage); state:SetAttribute("Winner", ""); state:SetAttribute("MatchResultPhase", "")
 	state:SetAttribute("MatchPhase", Enums.MatchPhase.Preparation); state:SetAttribute("MatchPrepStartUnix", 0); state:SetAttribute("LoadingApproved", false); state:SetAttribute(ANIM_PRELOAD_READY_ATTRIBUTE, false)
@@ -846,6 +1133,10 @@ function InGameService.init(areaId: number, stage: number?)
 	state:SetAttribute("RedEnergyRemainder", 0)
 	state:SetAttribute("SmartSummonBlockReason", "")
 	state:SetAttribute("MatchGeneration", token)
+	state:SetAttribute("BossCalloutToken", 0)
+	state:SetAttribute("BossCalloutStart", 0)
+	state:SetAttribute("BossCalloutPaused", 0)
+	state:SetAttribute("BossCalloutPauseBegan", 0)
 	-- 입장 준비 화면부터 결과 화면 전까지 단일 전장 카메라를 고정합니다.
 	publishMatchState(false); publishMapActive(true)
 	CostManager.setRegen(false); CombatService.setEnabled(false); DeckManager.initMatchForAllPlayers()
@@ -1020,7 +1311,7 @@ end
 
 function InGameService.getRemainingSeconds(): number
 	if not InGameService.IsMatchActive then return 0 end
-	return math.max(0, Constants.Match.DurationSeconds - (simulationNow() - matchStartClock))
+	return math.max(0, getMatchDurationSeconds() - (simulationNow() - matchStartClock))
 end
 function InGameService.isMatchActive(): boolean return InGameService.IsMatchActive end
 function InGameService.getMatchPhase(): MatchPhase return ensureMatchState():GetAttribute("MatchPhase") :: MatchPhase end

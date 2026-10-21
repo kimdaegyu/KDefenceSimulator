@@ -230,6 +230,8 @@ function AuraUIUtil.applyChoiceOption(
 		refs.NameLabel.TextTransparency = if available then 0 else 0.35
 	end
 	if refs.InUseLabel ~= nil then
+		-- StarterGui.AuraGui 배지 높이 16px의 70%. 프리팹이 갱신되지 않아도 이 값을 씁니다.
+		refs.InUseLabel.Size = UDim2.new(refs.InUseLabel.Size.X.Scale, refs.InUseLabel.Size.X.Offset, 0, 11.2)
 		refs.InUseLabel.Visible = isEquipped or isPreview
 		if isEquipped then
 			refs.InUseLabel.BackgroundColor3 = MINT

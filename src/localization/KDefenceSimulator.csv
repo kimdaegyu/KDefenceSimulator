@@ -98,9 +98,9 @@ Tutorial.DeployUnit.PointerKeyboardHint,PC: {key},First summon pointer keyboard 
 Tutorial.DeployUnit.PointerText,Select this unit!,First summon pointer,,이 유닛을 눌러봐!
 UI.AreaEntry.AutoGrant,Granted automatically on clear after the condition is met,Area entry reward notice,,조건 달성 후 클리어 시 자동 지급
 UI.AreaEntry.Condition1,Clear the stage,Area entry star condition 1,,스테이지를 클리어하세요
-UI.AreaEntry.Condition2,Clear with 2 minutes remaining,Area entry star condition 2,,2분 이상 남기고 클리어
-UI.AreaEntry.Condition3,Clear with 2 minutes 30 seconds remaining,Area entry star condition 3,,2분 30초 이상 남기고 클리어
-UI.AreaEntry.Condition4,Clear with 3 minutes remaining,Area entry star condition 4,,3분 이상 남기고 클리어
+UI.AreaEntry.Condition2,Clear without the tower taking damage,Area entry star condition 2,,타워에 데미지 없이 클리어
+UI.AreaEntry.Condition3,Clear with 3 minutes remaining,Area entry star condition 3,,3분 이상 남기고 클리어
+UI.AreaEntry.Condition4,Clear with 3 minutes 30 seconds remaining,Area entry star condition 4,,3분 30초 이상 남기고 클리어
 UI.AreaEntry.Condition5,Clear with 4 minutes remaining,Area entry star condition 5,,4분 이상 남기고 클리어
 UI.AreaEntry.ConditionsTitle,Star Conditions,Area entry conditions title,,별 획득 조건
 UI.AreaEntry.DailyReward,Daily Reward,Area entry daily reward title,,일일 보상
@@ -143,6 +143,8 @@ UI.Deck.AttackStyle,Attack Style,Deck info how damage is applied,,공격 방식
 UI.Deck.AttackTarget,Attack Target,Deck info attack target stat,,공격 대상
 UI.Deck.Building,Building,Deck info building unit type,,건물
 UI.Deck.Buy,Buy,Deck level up button buy label,,Buy
+UI.Deck.CollisionDamage,Collision,Deck damage application collision,,충돌
+UI.Deck.CollisionDamageHelp,Collision: Charges once and damages enemies around the target.,Deck collision damage help,,충돌 피해: 대상에게 돌진해 한 번 충돌하고 주변 적에게도 같은 피해를 줍니다.
 UI.Deck.Damage,Damage,Deck info damage stat,,Damage
 UI.Deck.DamageArea,Area,Deck damage application area,,범위
 UI.Deck.DamageAreaHelp,Area attack: Damages multiple targets in the area.,Deck damage type Multi help,,범위 공격: 범위 내 여러 대상에게 피해를 줍니다.
@@ -443,6 +445,11 @@ UI.TowerTier.Health,Tower Health,Tower tier detail and notice row,,타워 체력
 UI.TowerTier.NoticeTitle,Tower Tier Up!,Lobby notice when the tower tier increases,,타워 티어 상승!
 UI.TowerTier.Seconds,{seconds}s,Seconds shown on the tier notice,,{seconds}초
 Unit1.Name,Unit.MainTower.Name,,,Unit.MainTower.Name
+Unit1001.Name,Fire Elemental,,,불 엘리멘탈
+Unit1002.Name,Water Elemental,,,물 엘리멘탈
+Unit1003.Name,Lightning Elemental,,,번개 엘리멘탈
+Unit1004.Name,Nature Elemental,,,자연 엘리멘탈
+Unit1005.Name,Earth Elemental,,,대지 엘리멘탈
 Unit101.Name,Bony,Tower display name,,보니
 Unit102.Name,Rami,Tower display name,,라미
 Unit103.Name,Vlad,Tower display name,,블라드

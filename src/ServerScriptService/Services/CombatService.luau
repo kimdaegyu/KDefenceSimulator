@@ -34,6 +34,8 @@ local ProjectileData = require(Data:WaitForChild("ProjectileData"))
 local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
 local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
+local CollisionRules = require(Util:WaitForChild("CollisionRules"))
+local BossRules = require(Util:WaitForChild("BossRules"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
@@ -46,6 +48,11 @@ local StatusEffectService = require(Services:WaitForChild("StatusEffectService")
 local ElementService = require(Services:WaitForChild("ElementService"))
 
 local CombatService = {}
+local healthChangedListener: ((UnitManager.SpawnedUnit) -> ())? = nil
+
+function CombatService.setHealthChangedListener(listener: ((UnitManager.SpawnedUnit) -> ())?)
+	healthChangedListener = listener
+end
 
 -- 타워 Cylinder 바깥에서 멈추는 여유 (스터드)
 local COLLISION_STANDOFF = 0.5
@@ -168,6 +175,18 @@ local LOCOMOTION_EPSILON = 0.01
 local WALK_ANIM_HOLD_SECONDS = 0.2
 local lastLocomotionAt: { [number]: number } = {}
 
+type CollisionDive = {
+	TargetId: number,
+	StartDistance: number,
+	OriginalScale: number,
+	GroundY: number,
+	Detonated: boolean,
+}
+
+local collisionDives: { [number]: CollisionDive } = {}
+local clearCollision: (unitId: number, restore: boolean) -> ()
+local clearAllCollision: () -> ()
+
 local function markLocomotion(unitId: number)
 	lastLocomotionAt[unitId] = os.clock()
 end
@@ -274,7 +293,10 @@ function CombatService.init()
 	isRemovalCallbackRegistered = true
 
 	UnitManager.onUnitRemoved(function(unit)
+		local dive = collisionDives[unit.Id]
+		local vanishedByCollision = unit.MoveType == Enums.MoveType.Collision and dive ~= nil and dive.Detonated
 		lastLocomotionAt[unit.Id] = nil
+		clearCollision(unit.Id, false)
 		ElementService.clearUnit(unit.Id)
 		StatusEffectService.clearTarget(unit.Id)
 		TargetingService.onUnitRemoved(unit.Id)
@@ -300,7 +322,8 @@ function CombatService.init()
 		end
 
 		-- 타워(Base/Fix) 폭발은 InGameService 가 타워 구슬젝트 위치에서 재생합니다.
-		if not isTowerMoveType(unit.MoveType) then
+		-- 충돌로 소모된 Collision 유닛은 사망 이펙트와 사망 소리를 내지 않습니다.
+		if not vanishedByCollision and not isTowerMoveType(unit.MoveType) then
 			CombatService.playWorldEffect(
 				IngameConstants.VFX.UnitDestroy,
 				unit.Position,
@@ -318,6 +341,7 @@ function CombatService.setEnabled(enabled: boolean)
 	end
 	if not enabled then
 		ProjectileService.clear()
+		clearAllCollision()
 		clearCombatVFX()
 	end
 end
@@ -327,6 +351,7 @@ function CombatService.freezeAllUnitsIdle()
 	isEnabled = false
 	UnitManager.setStateUpdatesFrozen(true)
 	ProjectileService.clear()
+	clearAllCollision()
 	clearCombatVFX()
 
 	for _, unit in UnitManager.AliveUnits do
@@ -381,6 +406,9 @@ dealDamageToUnit = function(request: DamageRequest)
 	local newHealth, isDead = CombatService.applyDamage(target.Id, applied, target.Health)
 	target.Health = newHealth
 	UnitManager.syncModelHealth(target)
+	if healthChangedListener ~= nil then
+		healthChangedListener(target)
+	end
 	if applied > 0 then
 		local attackerUnitType = if attacker ~= nil then attacker.UnitType else 0
 		CombatService.playCombatVFX({
@@ -690,10 +718,20 @@ local function stepAttack(
 			and target.Id == attacker.AttackTargetId
 			and isValidLivingTarget(target)
 		then
-			if stats.RangeType == Enums.RangeType.Melee then
-				applyMeleeDamage(attacker, stats, target)
+			local strikeStats = stats
+			if attacker.BossElementImmune == true then
+				local damageType, splashRange = BossRules.areaDamage(stats.DamageType, stats.RangeType)
+				if splashRange ~= nil then
+					local copy = table.clone(stats)
+					copy.DamageType = damageType :: Enums.DamageType
+					copy.ProjectileDamageRange = splashRange
+					strikeStats = copy
+				end
+			end
+			if strikeStats.RangeType == Enums.RangeType.Melee then
+				applyMeleeDamage(attacker, strikeStats, target)
 			else
-				fireProjectile(attacker, stats, target)
+				fireProjectile(attacker, strikeStats, target)
 			end
 		end
 	end
@@ -787,6 +825,307 @@ local function applyContactPushes(
 	end
 end
 
+local AIM_PART_NAMES = { "UpperTorso", "Torso", "HumanoidRootPart" }
+
+local function collisionVec(position: Vector3): CollisionRules.Vec3
+	return { X = position.X, Y = position.Y, Z = position.Z }
+end
+
+local function collisionAimPoint(target: UnitManager.SpawnedUnit): Vector3
+	local model = target.Model
+	if model ~= nil then
+		for _, name in AIM_PART_NAMES do
+			local found = model:FindFirstChild(name, true)
+			if found ~= nil and found:IsA("BasePart") then
+				return found.Position
+			end
+		end
+		if model.PrimaryPart ~= nil then
+			return model.PrimaryPart.Position
+		end
+		return model:GetPivot().Position
+	end
+	return target.Position
+end
+
+local function readModelScale(model: Model): number
+	local ok, scale = pcall(function()
+		return model:GetScale()
+	end)
+	if ok and typeof(scale) == "number" and scale == scale and scale > 0 and scale < math.huge then
+		return scale
+	end
+	return 1
+end
+
+local function writeModelScale(model: Model, scale: number)
+	pcall(function()
+		model:ScaleTo(scale)
+	end)
+end
+
+function clearCollision(unitId: number, restore: boolean)
+	local dive = collisionDives[unitId]
+	if dive == nil then
+		return
+	end
+	collisionDives[unitId] = nil
+	if not restore then
+		return
+	end
+	local unit = UnitManager.getUnit(unitId)
+	if unit == nil then
+		return
+	end
+	unit.Position = Vector3.new(unit.Position.X, dive.GroundY, unit.Position.Z)
+	if unit.Model ~= nil then
+		writeModelScale(unit.Model, dive.OriginalScale)
+	end
+end
+
+function clearAllCollision()
+	for unitId in collisionDives do
+		clearCollision(unitId, true)
+	end
+end
+
+local function livingCollisionTarget(targetId: number): UnitManager.SpawnedUnit?
+	local target = UnitManager.getUnit(targetId)
+	if target == nil or target.Health <= 0 or target.State == Enums.UnitState.Dead then
+		return nil
+	end
+	return target
+end
+
+local function detonateCollision(unit: UnitManager.SpawnedUnit, target: UnitManager.SpawnedUnit, stats: UnitData.UnitStats)
+	local dive = collisionDives[unit.Id]
+	if dive == nil or dive.Detonated or unit.TeamType == nil then
+		return
+	end
+	dive.Detonated = true
+
+	local radius = stats.ProjectileDamageRange
+	local center = target.Position
+	collectHostileInRadius(center, radius, unit.TeamType, stats.AttackType, splashBuffer)
+	local victims: { UnitManager.SpawnedUnit } = {}
+	local seen: { [number]: boolean } = {}
+	for _, victim in splashBuffer do
+		if seen[victim.Id] ~= true and victim.Id ~= unit.Id then
+			seen[victim.Id] = true
+			table.insert(victims, victim)
+		end
+	end
+
+	local attackDamage = ElementService.resolveAttackDamage(unit.Id, unit.Damage)
+	local attackerId = unit.Id
+	local elementType = unit.ElementType
+	local elementPower = unit.ElementPower
+	local origin = unit.Position
+	local facing = unit.FacingDirection
+	local attackerTeam = unit.TeamType
+	local soundToken = nextHitSoundToken()
+	CombatService.playCombatVFX({
+		Action = "Area",
+		Position = center,
+		Radius = radius,
+		ElementType = stats.ElementType,
+		TargetId = target.Id,
+	})
+	for _, victim in victims do
+		if UnitManager.getUnit(victim.Id) == nil or victim.Health <= 0 then
+			continue
+		end
+		dealDamageToUnit({
+			Target = victim,
+			Amount = attackDamage,
+			AttackerId = attackerId,
+			StatusEffectId = nil,
+			ElementType = elementType,
+			ElementPower = elementPower,
+			DamageKind = "Direct",
+			Origin = origin,
+			Facing = facing,
+			AttackerTeam = attackerTeam,
+			SoundToken = soundToken,
+		})
+	end
+
+	if UnitManager.getUnit(unit.Id) == nil or unit.Health <= 0 then
+		return
+	end
+	unit.Health = 0
+	UnitManager.syncModelHealth(unit)
+	UnitManager.setState(unit, Enums.UnitState.Dead)
+	UnitManager.RemoveUnit(unit.Id)
+end
+
+local function stepCollisionDive(unit: UnitManager.SpawnedUnit, stats: UnitData.UnitStats, deltaTime: number): boolean
+	local dive = collisionDives[unit.Id]
+	if dive == nil or dive.Detonated then
+		return false
+	end
+	local target = livingCollisionTarget(dive.TargetId)
+	if target == nil then
+		clearCollision(unit.Id, true)
+		if unit.TeamType ~= nil then
+			MovementService.retargetNearestNode(unit.Id, unit.TeamType, unit.Position)
+		end
+		return false
+	end
+
+	local aim = collisionAimPoint(target)
+	local nextPoint = CollisionRules.advance(collisionVec(unit.Position), collisionVec(aim), unit.MoveSpeed, deltaTime)
+	local nextPosition = Vector3.new(nextPoint.X, nextPoint.Y, nextPoint.Z)
+	local moved = (nextPosition - unit.Position).Magnitude > LOCOMOTION_EPSILON
+	unit.Position = nextPosition
+	UnitManager.setFacingPosition(unit, aim)
+	local remaining = CollisionRules.distance(collisionVec(nextPosition), collisionVec(aim))
+	if unit.Model ~= nil then
+		writeModelScale(unit.Model, dive.OriginalScale * CollisionRules.scaleRatio(dive.StartDistance, remaining))
+	end
+	applyLocomotionState(unit, moved)
+	if CollisionRules.reached(collisionVec(unit.Position), collisionVec(aim)) then
+		detonateCollision(unit, target, stats)
+	end
+	return true
+end
+
+local function beginCollisionDive(unit: UnitManager.SpawnedUnit, target: UnitManager.SpawnedUnit)
+	local aim = collisionAimPoint(target)
+	local startDistance = CollisionRules.distance(collisionVec(unit.Position), collisionVec(aim))
+	local originalScale = 1
+	if unit.Model ~= nil then
+		originalScale = readModelScale(unit.Model)
+	end
+	collisionDives[unit.Id] = {
+		TargetId = target.Id,
+		StartDistance = math.max(startDistance, CollisionRules.HitDistance),
+		OriginalScale = originalScale,
+		GroundY = unit.Position.Y,
+		Detonated = false,
+	}
+	unit.TargetId = target.Id
+	MovementService.releaseAttackSlot(unit.Id)
+end
+
+local function stepCollision(
+	unit: UnitManager.SpawnedUnit,
+	stats: UnitData.UnitStats,
+	deltaTime: number,
+	occupants: { MovementService.Occupant }
+)
+	unit.AttackElapsed = 0
+	unit.DamageAppliedThisSwing = false
+	unit.AttackTargetId = nil
+	if stepCollisionDive(unit, stats, deltaTime) then
+		return
+	end
+
+	local target: UnitManager.SpawnedUnit? = nil
+	if unit.TargetId ~= nil then
+		target = livingCollisionTarget(unit.TargetId)
+		if target == nil then
+			unit.TargetId = nil
+			TargetingService.releaseLockForRescan(unit.Id)
+			if unit.TeamType ~= nil then
+				MovementService.retargetNearestNode(unit.Id, unit.TeamType, unit.Position)
+			end
+		end
+	end
+	if target ~= nil
+		and MovementService.isFollowingBridgeRoute(unit.Id)
+		and not MovementService.canWalkDirectly(unit.Position, target.Position)
+	then
+		target = nil
+	end
+	if target == nil and MovementService.hasReachedLaneEnd(unit.Id) then
+		local acquiredId = TargetingService.acquireNearestNow(unit :: any, stats.AggroRadius)
+		if acquiredId == nil then
+			acquiredId = TargetingService.acquireNearestObjectiveNow(unit :: any)
+		end
+		if acquiredId ~= nil then
+			target = livingCollisionTarget(acquiredId)
+			if target == nil then
+				unit.TargetId = nil
+			end
+		end
+	end
+	if target == nil and unit.TeamType ~= nil then
+		local pathGoal = MovementService.getPathGoalPosition(unit.Id, unit.TeamType, unit.Position)
+		local blockerIds = MovementService.findBlockingOccupantIds(unit.Id, unit.Position, pathGoal, occupants)
+		for _, blockerId in blockerIds do
+			if TargetingService.tryAcquireTarget(unit :: any, blockerId) then
+				local acquired = livingCollisionTarget(blockerId)
+				if acquired ~= nil then
+					target = acquired
+					break
+				end
+			end
+		end
+	end
+
+	if target ~= nil and CollisionRules.shouldDive(collisionVec(unit.Position), collisionVec(target.Position)) then
+		beginCollisionDive(unit, target)
+		stepCollisionDive(unit, stats, deltaTime)
+		return
+	end
+
+	local teamType = unit.TeamType
+	if teamType == nil then
+		return
+	end
+	MovementService.releaseAttackSlot(unit.Id)
+	local previousPosition = unit.Position
+	local newPosition: Vector3
+	if target ~= nil then
+		newPosition = MovementService.stepToward(
+			unit.Position,
+			target.Position,
+			unit.MoveSpeed,
+			deltaTime,
+			Enums.MoveType.Walk,
+			occupants,
+			unit.Id,
+			target.Id,
+			nil,
+			nil,
+			nil
+		)
+		if (newPosition - previousPosition).Magnitude <= 1e-4 then
+			newPosition = MovementService.stepCombatWalk(
+				unit.Id,
+				teamType,
+				unit.Position,
+				unit.MoveSpeed,
+				deltaTime,
+				nil,
+				false,
+				occupants,
+				nil
+			)
+		end
+	else
+		newPosition = MovementService.stepCombatWalk(
+			unit.Id,
+			teamType,
+			unit.Position,
+			unit.MoveSpeed,
+			deltaTime,
+			nil,
+			false,
+			occupants,
+			nil
+		)
+	end
+	local moved = (newPosition - previousPosition).Magnitude > LOCOMOTION_EPSILON
+	if moved then
+		UnitManager.setFacingPosition(unit, newPosition)
+		unit.Position = newPosition
+		syncOccupantPosition(occupants, unit.Id, unit.Position)
+	end
+	applyLocomotionState(unit, moved)
+end
+
 local function stepUnit(
 	unit: UnitManager.SpawnedUnit,
 	deltaTime: number,
@@ -814,6 +1153,10 @@ local function stepUnit(
 	end
 
 	local moveType = unit.MoveType or stats.MoveType
+	if moveType == Enums.MoveType.Collision then
+		stepCollision(unit, stats, deltaTime, occupants)
+		return
+	end
 	if moveType == Enums.MoveType.Fly then
 		unit.Position = MovementService.applyFlyAltitude(unit.Position)
 		unit.IsAirborne = true
@@ -1118,7 +1461,14 @@ local function buildMobileOccupants(layer: MovementService.OccupancyLayer): { Mo
 		end
 
 		local moveType = unit.MoveType
-		if moveType ~= Enums.MoveType.Walk and moveType ~= Enums.MoveType.Fly and moveType ~= Enums.MoveType.Fire then
+		if moveType ~= Enums.MoveType.Walk
+			and moveType ~= Enums.MoveType.Fly
+			and moveType ~= Enums.MoveType.Fire
+			and moveType ~= Enums.MoveType.Collision
+		then
+			continue
+		end
+		if moveType == Enums.MoveType.Collision and collisionDives[unit.Id] ~= nil then
 			continue
 		end
 
@@ -1194,7 +1544,11 @@ local function onHeartbeat(deltaTime: number)
 		UnitManager.smoothFacing(unit, deltaTime)
 		UnitManager.syncModelAnimation(unit)
 		local moveType = unit.MoveType
-		if moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fly or moveType == Enums.MoveType.Fire then
+		if moveType == Enums.MoveType.Walk
+			or moveType == Enums.MoveType.Fly
+			or moveType == Enums.MoveType.Fire
+			or moveType == Enums.MoveType.Collision
+		then
 			UnitManager.syncModelPosition(unit)
 		else
 			-- 고정 유닛은 배치 위치를 유지하고 공격 방향만 동기화합니다.
@@ -1222,6 +1576,7 @@ function CombatService.stop()
 		heartbeatConnection = nil
 	end
 	ProjectileService.stop()
+	clearAllCollision()
 	clearCombatVFX()
 end
 

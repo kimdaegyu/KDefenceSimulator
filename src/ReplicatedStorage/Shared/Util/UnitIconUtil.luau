@@ -26,7 +26,7 @@ local CONTENT_SIZE = CELL_SIZE - PADDING * 2
 -- Studio에서 assets/unit-icons/atlas/UnitIconAtlas_N.png 를 업로드한 뒤
 -- 해당 아틀라스의 Image AssetId 를 넣습니다. 0 이면 액세서리/셔츠 rbxthumb 폴백.
 local ATLAS_IMAGE_IDS: { [number]: number } = {
-	[1] = 108284445705667,
+	[1] = 86821169505550,
 }
 
 export type IconInfo = {

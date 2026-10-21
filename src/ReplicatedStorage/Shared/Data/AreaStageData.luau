@@ -1,7 +1,7 @@
 --!strict
 --[[
 	AreaStageData
-	역할: 지역·스테이지별 Tower Tier / 클리어 골드 / 입장 구슬 / Red 타워·소환 유닛·시작 에너지 Config. AreaStageDataSheet.xlsx에서 로드합니다.
+	역할: 지역·스테이지별 Tower Tier / 클리어 골드 / 입장 구슬 / Red 타워·소환 유닛·시작 에너지 / 보스 Config. AreaStageDataSheet.xlsx에서 로드합니다.
 	      Red 유닛 레벨은 TowerTier, 에너지 충전 시간은 TowerTierDataSheet.EnergyGetSec 를 사용합니다.
 ]]
 

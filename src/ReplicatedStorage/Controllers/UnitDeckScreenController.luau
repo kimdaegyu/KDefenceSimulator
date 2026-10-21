@@ -565,6 +565,16 @@ local function deckText(key: string, player: Player, fallback: string, args: Loc
 	return value
 end
 
+local function collisionStyleCopy(): { NameKey: string, NameFallback: string, HelpKey: string, HelpFallback: string }
+	local keys = LocalizationKeys.UI.Deck
+	return {
+		NameKey = keys.CollisionDamage,
+		NameFallback = "Collision",
+		HelpKey = keys.CollisionDamageHelp,
+		HelpFallback = "Collision: Charges once and damages enemies around the target.",
+	}
+end
+
 local function damageStyleCopy(damageType: Enums.DamageType): { NameKey: string, NameFallback: string, HelpKey: string, HelpFallback: string }?
 	local keys = LocalizationKeys.UI.Deck
 	if damageType == Enums.DamageType.Single then
@@ -739,8 +749,8 @@ local function placeDamageHelp(ui: UnitDeckGuiRefs, attempt: number?)
 	bubble.Position = UDim2.fromOffset(x, y)
 end
 
-local function openDamageHelp(ui: UnitDeckGuiRefs, player: Player, damageType: Enums.DamageType)
-	local copy = damageStyleCopy(damageType)
+local function openDamageHelp(ui: UnitDeckGuiRefs, player: Player, stats: UnitData.UnitStats)
+	local copy = if stats.MoveType == Enums.MoveType.Collision then collisionStyleCopy() else damageStyleCopy(stats.DamageType)
 	if copy == nil then
 		closeDamageHelp(ui)
 		return
@@ -788,7 +798,7 @@ local function renderDamageType(ui: UnitDeckGuiRefs, stats: UnitData.UnitStats?,
 		closeDamageHelp(ui)
 		return
 	end
-	local copy = damageStyleCopy(stats.DamageType)
+	local copy = if stats.MoveType == Enums.MoveType.Collision then collisionStyleCopy() else damageStyleCopy(stats.DamageType)
 	if copy == nil then
 		ui.DamageTypeButton.Visible = false
 		ui.DamageTypeLabel.Text = ""
@@ -798,7 +808,7 @@ local function renderDamageType(ui: UnitDeckGuiRefs, stats: UnitData.UnitStats?,
 	ui.DamageTypeButton.Visible = true
 	ui.DamageTypeLabel.Text = deckText(copy.NameKey, player, copy.NameFallback)
 	if damageHelpOpen then
-		openDamageHelp(ui, player, stats.DamageType)
+		openDamageHelp(ui, player, stats)
 	end
 end
 
@@ -873,8 +883,9 @@ local function renderStats(
 			end
 		end
 	end
-	local dps = if fireRate > 0 then damage / fireRate else damage
-	local nextDps = if nextDamage ~= nil and fireRate > 0 then nextDamage / fireRate else nil
+	local isCollision = stats.MoveType == Enums.MoveType.Collision
+	local dps = if isCollision then damage elseif fireRate > 0 then damage / fireRate else damage
+	local nextDps = if nextDamage == nil then nil elseif isCollision then nextDamage elseif fireRate > 0 then nextDamage / fireRate else nil
 	local second = textOrEmpty(LocalizationKeys.UI.Deck.Second, player)
 
 	ui.StatCells[1].Value.Text = withAddValue(damage, nextDamage)
@@ -1242,7 +1253,7 @@ local function bindControls(ui: UnitDeckGuiRefs)
 			closeDamageHelp(ui)
 			return
 		end
-		openDamageHelp(ui, player, stats.DamageType)
+		openDamageHelp(ui, player, stats)
 	end)
 	ui.DamageHelpCatcher.Activated:Connect(function()
 		closeDamageHelp(ui)

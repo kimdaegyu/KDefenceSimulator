@@ -1,6 +1,6 @@
 Id,NameKey,Concept,UnitAsset,Grade,ElementType,ReqEnergy,SummonUnitCount,Range,AggroRadius,Damage,Hp,AttackSpeed,AttackIdleTime,AttackType,MoveType,Speed,RangeType,ProjectileID,ProjectileDamageRange,DamageType,UnitAcquisitionType,Price,BattleRole,GachaCondition
-1,Unit1.Name,MainTower,User,Common,None,0,1,24,25,450,18000,1.5,0,All,Base,0,Ranged,1001,0,Single,Default,0,1,Never
-2,Unit2.Name,SubTower,User,Common,None,0,1,24,25,450,18000,1.5,0,All,Base,0,Ranged,1002,0,Single,Default,0,1,Never
+1,Unit1.Name,MainTower,User,Common,None,0,1,24,25,300,27000,1,0,All,Base,0,Ranged,1001,0,Single,Default,0,1,Never
+2,Unit2.Name,SubTower,User,Common,None,0,1,24,25,300,18000,1,0,All,Base,0,Ranged,1002,0,Single,Default,0,1,Never
 101,Unit101.Name,01_스켈레톤 Bony,Skeleton,Common,None,3,1,5,10,1091,6600,2,0,Ground,Walk,3,Melee,,0,Single,Default,0,1.1,Always
 102,Unit102.Name,05_미라 Rami,Mummy,Common,None,5,1,12,20,1615,8000,2.5,1.5,All,Walk,3,Ranged,1102,0,Single,StageReward,0,1,OwnedOnly
 103,Unit103.Name,02_드라큘라 Vlad,Dracula,Epic,Dark,10,1,5,10,3102,22000,1.5,0.5,Ground,Walk,5,Melee,,0,Single,StageReward,0,1,OwnedOnly
@@ -41,3 +41,8 @@ Id,NameKey,Concept,UnitAsset,Grade,ElementType,ReqEnergy,SummonUnitCount,Range,A
 138,Unit138.Name,Onryo   Urami,Onryo,Common,None,2,1,3,10,471,8500,2,0,Tower,Walk,3,Melee,,0,Single,Gacha,0,1.7,Always
 139,Unit139.Name,Saja   Dan,Saja,Epic,Dark,10,1,7,10,3065,13200,1,0,All,Walk,7,Melee,,0,Single,RobuxPurchase,1899,0.6,OwnedOnly
 140,Unit140.Name,Horse   Ma,Horse,Common,None,5,1,6,10,882,11000,1,0,Ground,Walk,4,Melee,,0,Single,Gacha,0,1.1,Always
+1001,Unit1001.Name,Fire Elemental,User,Common,Fire,2,1,5,10,926,800,1,0,All,Collision,25,Melee,,6,TargetMulti,Gacha,0,0.2,Always
+1002,Unit1002.Name,Water Elemental,User,Common,Water,2,1,5,10,463,1600,1,0,All,Collision,25,Melee,,6,TargetMulti,Gacha,0,0.4,Always
+1003,Unit1003.Name,Lightning Elemental,User,Common,Lightning,2,1,5,10,463,1600,1,0,All,Collision,25,Melee,,6,TargetMulti,Gacha,0,0.4,Always
+1004,Unit1004.Name,Nature Elemental,User,Rare,Nature,2,1,5,10,486,1680,1,0,All,Collision,25,Melee,,6,TargetMulti,Gacha,0,0.4,Always
+1005,Unit1005.Name,Earth Elemental,User,Rare,Earth,2,1,5,10,486,1680,1,0,All,Collision,25,Melee,,6,TargetMulti,Gacha,0,0.4,Always

@@ -88,9 +88,14 @@ export type HitEffectInput = {
 	FallbackDirX: number,
 	FallbackDirZ: number,
 	CanDisplace: boolean,
+	-- UnitModelData.Scale. 대상이 시전자보다 크면 Earth 넉백만 건너뜁니다.
+	AttackerScale: number?,
+	TargetScale: number?,
 	Config: ElementConfig,
 	-- 전투 판정 속성. 시각 효과 속성과 분리합니다.
 	TargetElement: ElementType,
+	-- 보스처럼 부가 효과만 받지 않는 대상. 상성 추가 피해는 이 함수 밖에서 적용됩니다.
+	SuppressSecondaryEffects: boolean?,
 }
 
 export type HitEffectResult = {
@@ -152,6 +157,20 @@ local EMPTY_HIT: HitEffectResult = {
 -- ADVANTAGE[대상] == 공격자 일 때 면역입니다.
 function ElementRules.isSecondaryEffectImmune(targetElement: ElementType, attackerElement: ElementType): boolean
 	return ADVANTAGE[targetElement] == attackerElement
+end
+
+-- 공격받는 유닛의 Scale 이 시전 유닛보다 크면 Earth 넉백을 발동하지 않습니다.
+function ElementRules.knockbackBlockedByScale(attackerScale: number?, targetScale: number?): boolean
+	if typeof(attackerScale) ~= "number" or typeof(targetScale) ~= "number" then
+		return false
+	end
+	if attackerScale ~= attackerScale or targetScale ~= targetScale then
+		return false
+	end
+	if attackerScale <= 0 or targetScale <= 0 or attackerScale == math.huge or targetScale == math.huge then
+		return false
+	end
+	return targetScale > attackerScale
 end
 
 -- 이 속성이 상성 추가 피해를 주는 일반 속성 대상입니다.
@@ -441,7 +460,7 @@ function ElementRules.applyHitEffects(state: StatusState, input: HitEffectInput)
 	end
 
 	-- 부가 효과만 건너뜁니다. 기여도 기록과 Light 회복은 위에서 이미 반영했습니다.
-	if ElementRules.isSecondaryEffectImmune(input.TargetElement, input.AttackerElement) then
+	if input.SuppressSecondaryEffects == true or ElementRules.isSecondaryEffectImmune(input.TargetElement, input.AttackerElement) then
 		return result
 	end
 
@@ -472,7 +491,8 @@ function ElementRules.applyHitEffects(state: StatusState, input: HitEffectInput)
 			result.HardCC = "Stun"
 			result.StunDuration = input.ElementPower
 		end
-	elseif input.AttackerElement == "Earth" and input.CanDisplace then
+	elseif input.AttackerElement == "Earth" and input.CanDisplace
+		and not ElementRules.knockbackBlockedByScale(input.AttackerScale, input.TargetScale) then
 		if ElementRules.canBeginHardCC(state, input.Now) then
 			local dirX, dirZ = ElementRules.horizontalDirection(
 				input.AttackerX,

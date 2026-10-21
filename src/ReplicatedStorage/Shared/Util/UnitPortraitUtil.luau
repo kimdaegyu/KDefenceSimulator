@@ -30,7 +30,7 @@ local CONTENT_SIZE = CELL_SIZE - PADDING * 2
 --   [3] = UnitPortraitAtlas_3.png
 -- 이전 7x7 아틀라스 AssetId는 슬롯 배치가 다르므로 여기에 넣지 않습니다.
 -- 키가 없거나 0이면 액세서리/셔츠 rbxthumb 폴백을 사용합니다.
-local ATLAS_IMAGE_IDS: { [number]: number } = {[1]=108948810698812,[2]=135359818258218,[3]=116246497733806}
+local ATLAS_IMAGE_IDS: { [number]: number } = {[1]=108948810698812,[2]=135359818258218,[3]=114713550936620}
 
 export type PortraitInfo = {
 	Image: string,

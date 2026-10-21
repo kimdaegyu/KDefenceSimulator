@@ -16,6 +16,7 @@ local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local ConstData = require(Data:WaitForChild("ConstData"))
+local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 local ElementRules = require(Util:WaitForChild("ElementRules"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
@@ -317,7 +318,10 @@ end
 
 local function isSummonedUnit(unit: UnitManager.SpawnedUnit): boolean
 	local moveType = unit.MoveType
-	return moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fly or moveType == Enums.MoveType.Fire
+	return moveType == Enums.MoveType.Walk
+		or moveType == Enums.MoveType.Fly
+		or moveType == Enums.MoveType.Fire
+		or moveType == Enums.MoveType.Collision
 end
 
 local function isTower(unit: UnitManager.SpawnedUnit): boolean
@@ -327,6 +331,18 @@ end
 
 local function canDisplace(unit: UnitManager.SpawnedUnit): boolean
 	return isSummonedUnit(unit)
+end
+
+local function modelScale(unitType: number): number?
+	local modelStats = UnitModelData.getModel(unitType)
+	if modelStats == nil then
+		return nil
+	end
+	local scale = modelStats.Scale
+	if scale ~= scale or scale <= 0 or scale == math.huge then
+		return nil
+	end
+	return scale
 end
 
 local function lockHardCC(unit: UnitManager.SpawnedUnit)
@@ -444,6 +460,7 @@ end
 function ElementService.handleDamageResolved(event: DamageEvent)
 	local now = serverNow()
 	local target = event.Target
+	local attacker = UnitManager.getUnit(event.AttackerId)
 	local state = ensureState(target.Id)
 	local origin = event.Origin or target.Position
 	local facing = event.Facing or Vector3.new(0, 0, -1)
@@ -465,6 +482,9 @@ function ElementService.handleDamageResolved(event: DamageEvent)
 		FallbackDirX = facing.X,
 		FallbackDirZ = facing.Z,
 		CanDisplace = canDisplace(target),
+		AttackerScale = if attacker ~= nil then modelScale(attacker.UnitType) else nil,
+		TargetScale = modelScale(target.UnitType),
+		SuppressSecondaryEffects = target.BossElementImmune == true,
 		Config = getConfig(),
 	})
 

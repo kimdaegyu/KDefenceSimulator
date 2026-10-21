@@ -11,6 +11,8 @@ export type EnergyConstants = {
 
 export type MatchConstants = {
 	DurationSeconds: number,
+	-- 나이트·이벤트 매치 제한 시간(초). 일반 모드는 DurationSeconds 입니다.
+	NightDurationSeconds: number,
 	FeverStartSeconds: number,
 	-- Workspace.Map 및 필수 자식을 기다리는 최대 시간 (초). 항목마다 따로 기다리지 않습니다.
 	MapLoadTimeoutSeconds: number,
@@ -18,7 +20,7 @@ export type MatchConstants = {
 	PrepOverlaySeconds: number,
 	-- Ready 큐 표시 시간 (초)
 	PrepReadySeconds: number,
-	-- GO! 큐 표시 시간 (초). 종료 직후 7분 타이머가 시작됩니다.
+	-- GO! 큐 표시 시간 (초). 종료 직후 일반 모드 타이머가 시작됩니다.
 	PrepGoSeconds: number,
 	-- Go 큐가 보인 뒤 BgmMatch 를 시작하기까지 기다리는 시간 (초).
 	BgmMatchDelayAfterGoSeconds: number,
@@ -111,7 +113,8 @@ Constants.Energy = {
 } :: EnergyConstants
 
 Constants.Match = {
-	DurationSeconds = 420,
+	DurationSeconds = 300,
+	NightDurationSeconds = 420,
 	FeverStartSeconds = 120,
 	MapLoadTimeoutSeconds = 10,
 	PrepOverlaySeconds = 3,
@@ -121,6 +124,13 @@ Constants.Match = {
 	AnimPreloadTimeoutSeconds = 15,
 	EarlySummonPreloadSeconds = 15,
 } :: MatchConstants
+
+function Constants.getMatchDurationSeconds(areaType: string?): number
+	if areaType == "Night" or areaType == "Event" then
+		return Constants.Match.NightDurationSeconds
+	end
+	return Constants.Match.DurationSeconds
+end
 
 function Constants.getMatchPreparationDurationSeconds(): number
 	return Constants.Match.PrepOverlaySeconds

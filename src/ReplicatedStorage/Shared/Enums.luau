@@ -6,7 +6,7 @@
 ]]
 
 export type AttackType = "All" | "Ground" | "Tower"
-export type MoveType = "Base" | "Fix" | "Walk" | "Fly" | "Fire"
+export type MoveType = "Base" | "Fix" | "Walk" | "Fly" | "Fire" | "Collision"
 export type TeamType = "Blue" | "Red"
 export type UnitState = "Idle" | "Moving" | "Attacking" | "Dead" | "Stunned"
 export type BaseTowerType = "MainTower" | "Unit" | "NormalTower"
@@ -77,6 +77,7 @@ Enums.MoveType = {
 	Walk = "Walk" :: MoveType, -- 상대 MainTower 좌표를 향해 지상 이동
 	Fly = "Fly" :: MoveType, -- 경로 무시, Y=5 공중 고도 유지 직선 이동
 	Fire = "Fire" :: MoveType, -- 경로 무시, 목표를 향해 포물선 이동
+	Collision = "Collision" :: MoveType, -- 지상 접근 후 타겟 몸통으로 돌진하고 한 번 충돌한다
 }
 
 -- 팀 타입: Blue(아군), Red(적군)
@@ -274,6 +275,7 @@ local VALID_MOVE_TYPES: { [string]: MoveType } = {
 	Walk = "Walk",
 	Fly = "Fly",
 	Fire = "Fire",
+	Collision = "Collision",
 }
 
 local VALID_TEAM_TYPES: { [string]: TeamType } = {

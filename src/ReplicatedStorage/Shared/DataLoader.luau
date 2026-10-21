@@ -23,6 +23,7 @@ local DATA_INSTANCES = {
 	Grade = "GradeDataSheet",
 	Area = "AreaDataSheet",
 	AreaStage = "AreaStageDataSheet",
+	BossGrade = "BossGradeDataSheet",
 	AreaSummon = "AreaSummonDataSheet",
 	TowerTier = "TowerTierDataSheet",
 	Item = "ItemDataSheet",
@@ -205,7 +206,7 @@ local function parseAttackType(value: string, rowId: string): Enums.AttackType
 end
 
 local function parseMoveType(value: string, rowId: string): Enums.MoveType
-	return requireParsedEnum(Enums.parseMoveType(value), `[DataLoader] Invalid MoveType in row '{rowId}': {value} (expected Base | Fix | Walk | Fly | Fire)`) :: Enums.MoveType
+	return requireParsedEnum(Enums.parseMoveType(value), `[DataLoader] Invalid MoveType in row '{rowId}': {value} (expected Base | Fix | Walk | Fly | Fire | Collision)`) :: Enums.MoveType
 end
 
 local function parseRangeType(value: string, rowId: string): Enums.RangeType
@@ -933,6 +934,9 @@ export type AreaStageEntry = {
 	SummonUnits: { number },
 	RedStartEnergy: number,
 	ControlAbility: number,
+	-- 0 이면 이 스테이지에는 보스가 없습니다.
+	BossGrade: number,
+	BossId: number,
 }
 
 local function parseNonNegativeInteger(value: string, fieldName: string, rowId: string): number
@@ -959,6 +963,20 @@ local function parseSemicolonPositiveIntegers(value: string, fieldName: string, 
 	end
 
 	return ids
+end
+
+local function parseOptionalNonNegativeInteger(row: { [string]: string }, fieldName: string, rowId: string): number
+	local value = row[fieldName]
+	if value == nil then
+		return 0
+	end
+
+	local trimmed = trimField(value)
+	if trimmed == "" then
+		return 0
+	end
+
+	return parseNonNegativeInteger(trimmed, fieldName, rowId)
 end
 
 local function parseControlAbility(value: string, rowId: string): number
@@ -1000,10 +1018,57 @@ function DataLoader.loadAreaStageRows(): { [number]: AreaStageEntry }
 			SummonUnits = parseSemicolonPositiveIntegers(requireField(row, "SummonUnits", rowId), "SummonUnits", rowId),
 			RedStartEnergy = parseNonNegativeInteger(requireField(row, "RedStartEnergy", rowId), "RedStartEnergy", rowId),
 			ControlAbility = parseControlAbility(requireField(row, "ControlAbility", rowId), rowId),
+			BossGrade = parseOptionalNonNegativeInteger(row, "BossGrade", rowId),
+			BossId = parseOptionalNonNegativeInteger(row, "BossId", rowId),
 		}
+		if stages[id].BossId > 0 and stages[id].BossGrade < 1 then
+			error(`[DataLoader] BossId '{stages[id].BossId}' in row '{rowId}' requires BossGrade`)
+		end
 	end
 
 	return stages
+end
+
+export type BossGradeEntry = {
+	Id: number,
+	Scale: number,
+	HpRate: number,
+	DamageRate: number,
+	SpeedRate: number,
+	AttackSpeedRate: number,
+	GaugeColor: Color3,
+}
+
+function DataLoader.loadBossGradeRows(): { [number]: BossGradeEntry }
+	local csvContent = getCsvContent(DATA_INSTANCES.BossGrade)
+	local parsedRows = CsvParser.parse(csvContent)
+	local grades: { [number]: BossGradeEntry } = {}
+
+	for _, row in parsedRows do
+		local id = parsePositiveInteger(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		if grades[id] ~= nil then
+			error(`[DataLoader] Duplicate BossGrade Id '{rowId}'`)
+		end
+
+		local parsedColor = RgbColor.parse(requireField(row, "GauageColor", rowId))
+		if parsedColor == nil then
+			error(`[DataLoader] Invalid GauageColor in row '{rowId}': {row.GauageColor} (expected r;g;b)`)
+		end
+		local color = parsedColor :: Color3
+
+		grades[id] = {
+			Id = id,
+			Scale = parsePositiveNumber(requireField(row, "Scale", rowId), "Scale", rowId),
+			HpRate = parsePositiveNumber(requireField(row, "HpRate", rowId), "HpRate", rowId),
+			DamageRate = parsePositiveNumber(requireField(row, "DamageRate", rowId), "DamageRate", rowId),
+			SpeedRate = parsePositiveNumber(requireField(row, "SpeedRate", rowId), "SpeedRate", rowId),
+			AttackSpeedRate = parsePositiveNumber(requireField(row, "AttackSpeedRate", rowId), "AttackSpeedRate", rowId),
+			GaugeColor = color,
+		}
+	end
+
+	return grades
 end
 
 export type AreaSummonEntry = {

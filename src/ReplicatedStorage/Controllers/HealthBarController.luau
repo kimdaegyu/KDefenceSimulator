@@ -22,6 +22,8 @@ local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local ElementStatusVisualData = require(Shared:WaitForChild("Data"):WaitForChild("ElementStatusVisualData"))
 local UnitModelData = require(Shared:WaitForChild("Data"):WaitForChild("UnitModelData"))
 local ElementStatusVisualUtil = require(Shared:WaitForChild("Util"):WaitForChild("ElementStatusVisualUtil"))
+local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
+local BossRules = require(Shared:WaitForChild("Util"):WaitForChild("BossRules"))
 local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 
 local HealthBarController = {}
@@ -220,12 +222,14 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	container.BackgroundTransparency = 1
 	container.Size = UDim2.fromScale(1, 1)
 	container.Parent = billboard
-	if not towerProfile then
+	local isBossUnit = model:GetAttribute("IsBoss") == true
+	if isBossUnit or not towerProfile then
 		container.AnchorPoint = Vector2.new(0.5, 0.5)
 		container.Position = UDim2.fromScale(0.5, 0.5)
 		local gaugeScale = Instance.new("UIScale")
 		gaugeScale.Name = "UnitGaugeScale"
-		gaugeScale.Scale = UNIT_HP_GAUGE_SCALE
+		local baseScale = if towerProfile then 1 else UNIT_HP_GAUGE_SCALE
+		gaugeScale.Scale = if isBossUnit then baseScale * BossRules.GaugeScale else baseScale
 		gaugeScale.Parent = container
 	end
 
@@ -272,9 +276,13 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	backgroundCorner.Parent = barBackground
 
 	local teamType = resolveTeamType(model)
+	local bossColor = model:GetAttribute("BossGaugeColor")
 	local fillFrame = Instance.new("Frame")
 	fillFrame.Name = "Fill"
-	fillFrame.BackgroundColor3 = if teamType ~= nil then getHealthFillColor(teamType) else HP_FILL_COLOR_BLUE
+	fillFrame.BackgroundColor3 = if typeof(bossColor) == "Color3"
+		then bossColor
+		elseif teamType ~= nil then getHealthFillColor(teamType)
+		else HP_FILL_COLOR_BLUE
 	fillFrame.BorderSizePixel = 0
 	fillFrame.Size = UDim2.fromScale(1, 1)
 	fillFrame.Parent = barBackground
@@ -283,7 +291,22 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	fillCorner.CornerRadius = UDim.new(0, 2)
 	fillCorner.Parent = fillFrame
 
-	local alwaysVisible = shouldAlwaysShowGauge(moveType)
+	local alwaysVisible = shouldAlwaysShowGauge(moveType) or isBossUnit
+	if isBossUnit then
+		local bossIcon = Instance.new("ImageLabel")
+		bossIcon.Name = "BossIcon"
+		bossIcon.BackgroundTransparency = 1
+		bossIcon.AnchorPoint = Vector2.new(0.5, 1)
+		bossIcon.Position = UDim2.new(0.5, 0, 0, 4)
+		bossIcon.Size = UDim2.fromOffset(layout.BadgeW, layout.BadgeW)
+		bossIcon.ScaleType = Enum.ScaleType.Fit
+		bossIcon.ZIndex = 5
+		bossIcon.Parent = levelBadge
+		ItemIconUtil.apply(bossIcon, BossRules.IconItemId)
+		if typeof(bossColor) == "Color3" then
+			bossIcon.ImageColor3 = bossColor
+		end
+	end
 	local healthValueLabel = createHealthValueLabel(container)
 	healthValueLabel.Visible = showHealthNumbers
 	healthValueLabel.Position = UDim2.fromOffset(layout.LabelX, layout.LabelY)
@@ -702,8 +725,11 @@ local function updateHealthBar(model: Model, widgets: BarWidgets)
 
 	local ratio = getHealthRatio(healthValue, maxHealthValue)
 	widgets.FillFrame.Size = UDim2.fromScale(ratio, 1)
+	local bossColor = model:GetAttribute("BossGaugeColor")
 	local teamType = resolveTeamType(model)
-	if teamType ~= nil then
+	if typeof(bossColor) == "Color3" then
+		widgets.FillFrame.BackgroundColor3 = bossColor
+	elseif teamType ~= nil then
 		widgets.FillFrame.BackgroundColor3 = getHealthFillColor(teamType)
 	end
 
@@ -923,6 +949,18 @@ local function trackUnitModel(unitModel: Model)
 		unitModel:GetAttributeChangedSignal("TeamType"):Connect(function()
 			if isCurrentWatch() then
 				refreshHealthBar(unitModel)
+			end
+		end)
+
+		unitModel:GetAttributeChangedSignal("IsBoss"):Connect(function()
+			if isCurrentWatch() then
+				rebuildHealthBar(unitModel)
+			end
+		end)
+
+		unitModel:GetAttributeChangedSignal("BossGaugeColor"):Connect(function()
+			if isCurrentWatch() then
+				rebuildHealthBar(unitModel)
 			end
 		end)
 
