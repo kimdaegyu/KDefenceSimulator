@@ -3,20 +3,43 @@
 	LoadingArt
 	역할: 로딩 화면 배경·로고의 Roblox Asset ID.
 
-	업로드 전에는 빈 문자열을 유지합니다. 확인되지 않은 ID를 넣지 마세요.
+	배경은 장소마다 따로 둡니다. 아틀라스에 넣지 않습니다.
+	  - Lobby Place: 76601661743551
+	  - Game Place: 123233057519101
+	로고: 117667257392870. 1024×512 투명 PNG.
 	ID가 비어 있으면 단색 배경과 문구만으로 로딩이 진행됩니다.
-
-	배경: assets/loading/ghost-rush-loading-gumiho-snow-v1.png
-	      1920×1080, 왼쪽 구미호·오른쪽 설녀. 아틀라스에 넣지 않습니다.
-	로고: assets/loading/ghost-rush-logo-v4-foxfire-frost.png
-	      1024×512, 투명 PNG. 아틀라스에 넣지 않습니다.
-
-	Studio에 각 PNG를 따로 업로드한 뒤 발급된 ID만 아래에 적습니다.
 ]]
 
+local StarterPlayer = game:GetService("StarterPlayer")
+
+local Constants = require(script.Parent:WaitForChild("Constants"))
+
 local LoadingArt = {
-	BackgroundImage = "76601661743551",
+	LobbyBackgroundImage = "76601661743551",
+	GameBackgroundImage = "123233057519101",
 	LogoImage = "117667257392870",
 }
+
+function LoadingArt.getBackgroundImageForPlace(placeName: string): string
+	if placeName == "Game" then
+		return LoadingArt.GameBackgroundImage
+	end
+	return LoadingArt.LobbyBackgroundImage
+end
+
+function LoadingArt.getBackgroundImage(): string
+	if game.PlaceId == Constants.PlaceId.Game then
+		return LoadingArt.GameBackgroundImage
+	end
+	if game.PlaceId == Constants.PlaceId.Lobby then
+		return LoadingArt.LobbyBackgroundImage
+	end
+
+	local scripts = StarterPlayer:FindFirstChild("StarterPlayerScripts")
+	if scripts ~= nil and scripts:FindFirstChild("Client") ~= nil then
+		return LoadingArt.GameBackgroundImage
+	end
+	return LoadingArt.LobbyBackgroundImage
+end
 
 return LoadingArt

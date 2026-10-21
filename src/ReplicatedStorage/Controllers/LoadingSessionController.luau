@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Constants = require(Shared:WaitForChild("Constants"))
+local LoadingArt = require(Shared:WaitForChild("LoadingArt"))
 local LoadingDiagnostics = require(Shared:WaitForChild("LoadingDiagnostics"))
 local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
@@ -190,7 +191,7 @@ local function runGame(token: number)
 
 	local state = ReplicatedStorage:WaitForChild(
 		LOADING_STATE_NAME,
-		Constants.Loading.ServerDataTimeoutSeconds + 5
+		Constants.PlayerData.LoadTimeoutSeconds + Constants.Loading.ServerDataTimeoutSeconds + 10
 	)
 	if generation ~= token then
 		return
@@ -205,6 +206,18 @@ local function runGame(token: number)
 		EntryId = if typeof(entryId) == "string" then entryId else "",
 		Elapsed = os.clock() - started,
 	})
+
+	local dataDeadline = os.clock() + Constants.Loading.ServerDataTimeoutSeconds
+	if not waitForAttribute(state, "ServerDataReady", dataDeadline, token) then
+		if generation ~= token then
+			return
+		end
+		local code, message = failureOf(state)
+		showFailure(token, code or "LD-DATA", message or "유저 데이터를 불러오지 못했습니다.", function()
+			LoadingSessionController.beginGame()
+		end, true)
+		return
+	end
 
 	local areaDeadline = os.clock() + Constants.Loading.ServerAreaTimeoutSeconds
 	if not waitForAttribute(state, "ServerAreaReady", areaDeadline, token) then
@@ -410,14 +423,14 @@ function LoadingSessionController.markClientSystemsReady()
 	Players.LocalPlayer:SetAttribute("ClientSystemsReady", true)
 end
 
-function LoadingSessionController.beginTravel(onRestore: () -> ())
+function LoadingSessionController.beginTravel(onRestore: () -> (), destination: string)
 	if not LoadingPolicy.allowNewTravelRequest(travelInProgress) then
 		return false
 	end
 	generation += 1
 	travelInProgress = true
 	restoreTravel = onRestore
-	LoadingPresenter.show(LoadingPolicy.Phase.SavingProgress)
+	LoadingPresenter.show(LoadingPolicy.Phase.SavingProgress, LoadingArt.getBackgroundImageForPlace(destination))
 	LoadingPresenter.prepareTeleportGui()
 	log("SavingProgress")
 	return true
@@ -477,7 +490,7 @@ function LoadingSessionController.requestReturnToLobby()
 	restoreTravel = function()
 		LoadingSessionController.requestReturnToLobby()
 	end
-	LoadingPresenter.show(LoadingPolicy.Phase.Traveling)
+	LoadingPresenter.show(LoadingPolicy.Phase.Traveling, LoadingArt.getBackgroundImageForPlace("Lobby"))
 	LoadingPresenter.prepareTeleportGui()
 	local folder = ReplicatedStorage:FindFirstChild("LobbyTeleportRemotes")
 	local remote = if folder ~= nil then folder:FindFirstChild("RequestReturnToLobby") else nil

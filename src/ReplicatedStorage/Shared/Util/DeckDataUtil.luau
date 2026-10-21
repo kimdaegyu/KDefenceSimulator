@@ -1,10 +1,13 @@
 --!strict
 --[[
 	DeckDataUtil
-	역할: PlayerData.Deck 8슬롯 조회·수정 헬퍼.
+	역할: PlayerData.Deck 의 장착 칸 조회·수정 헬퍼.
+	      사용하는 칸 수는 Constants.Deck.SlotCount 입니다.
+	      UnitSlot6~8 필드는 예전 저장 호환용으로 남아 있고, 로드 때 비워집니다.
 ]]
 
 local Shared = script.Parent.Parent
+local Constants = require(Shared:WaitForChild("Constants"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 
 export type DeckData = PlayerDataSchema.DeckData
@@ -21,7 +24,7 @@ export type DeckDataUtilModule = {
 
 local DeckDataUtil = {}
 
-DeckDataUtil.SLOT_COUNT = 8
+DeckDataUtil.SLOT_COUNT = Constants.Deck.SlotCount
 
 function DeckDataUtil.getSlotUnitId(deck: DeckData, slotIndex: number): number
 	if slotIndex == 1 then

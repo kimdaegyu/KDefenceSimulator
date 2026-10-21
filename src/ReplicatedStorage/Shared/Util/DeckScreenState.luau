@@ -222,8 +222,11 @@ function DeckScreenState.captureSnapshot(data: PlayerData, selectedUnitId: numbe
 		end
 	end
 
-	local deck = data.Deck
-	return `{data.Items.Gold}|{unitId}|{level}|{fragments}|{deck.UnitSlot1},{deck.UnitSlot2},{deck.UnitSlot3},{deck.UnitSlot4},{deck.UnitSlot5},{deck.UnitSlot6},{deck.UnitSlot7},{deck.UnitSlot8}`
+	local deckParts: { string } = {}
+	for slotIndex = 1, DeckDataUtil.SLOT_COUNT do
+		table.insert(deckParts, tostring(DeckDataUtil.getSlotUnitId(data.Deck, slotIndex)))
+	end
+	return `{data.Items.Gold}|{unitId}|{level}|{fragments}|{table.concat(deckParts, ",")}`
 end
 
 return DeckScreenState

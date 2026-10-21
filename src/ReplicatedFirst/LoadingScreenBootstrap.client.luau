@@ -14,9 +14,49 @@ local TeleportService = game:GetService("TeleportService")
 local SCREEN_NAME = "LoadingScreen"
 local LOBBY_PLACE_ID = 98623438739756
 local GAME_PLACE_ID = 71376658886423
+local LOBBY_BACKGROUND_IMAGE = "rbxassetid://76601661743551"
+local GAME_BACKGROUND_IMAGE = "rbxassetid://123233057519101"
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
+
+local function disableAutoLocalize(instance: Instance)
+	if instance:IsA("GuiObject") then
+		instance.AutoLocalize = false
+	end
+end
+
+disableAutoLocalize(playerGui)
+for _, descendant in playerGui:GetDescendants() do
+	disableAutoLocalize(descendant)
+end
+playerGui.DescendantAdded:Connect(disableAutoLocalize)
+
+local function backgroundImage(): string
+	if game.PlaceId == GAME_PLACE_ID then
+		return GAME_BACKGROUND_IMAGE
+	end
+	if game.PlaceId == LOBBY_PLACE_ID then
+		return LOBBY_BACKGROUND_IMAGE
+	end
+	local starterScripts = game:GetService("StarterPlayer"):FindFirstChild("StarterPlayerScripts")
+	if starterScripts ~= nil and starterScripts:FindFirstChild("Client") ~= nil then
+		return GAME_BACKGROUND_IMAGE
+	end
+	return LOBBY_BACKGROUND_IMAGE
+end
+
+local function applyPlaceBackground(root: Instance)
+	local background = root:FindFirstChild("Background")
+	if background == nil then
+		return
+	end
+	local art = background:FindFirstChild("BackgroundArt")
+	if art ~= nil and art:IsA("ImageLabel") then
+		art.Image = backgroundImage()
+		art.ScaleType = Enum.ScaleType.Crop
+	end
+end
 
 local function fallbackText(): string
 	if game.PlaceId == LOBBY_PLACE_ID then
@@ -58,10 +98,12 @@ local function createScreen(): ScreenGui
 	art.BackgroundTransparency = 1
 	art.Size = UDim2.fromScale(1, 1)
 	art.ScaleType = Enum.ScaleType.Crop
+	art.Image = backgroundImage()
 	art.Parent = background
 
 	local sink = Instance.new("TextButton")
 	sink.Name = "InputSink"
+	sink.AutoLocalize = false
 	sink.Size = UDim2.fromScale(1, 1)
 	sink.BackgroundTransparency = 1
 	sink.Text = ""
@@ -73,6 +115,7 @@ local function createScreen(): ScreenGui
 
 	local status = Instance.new("TextLabel")
 	status.Name = "Status"
+	status.AutoLocalize = false
 	status.AnchorPoint = Vector2.new(0.5, 1)
 	status.Position = UDim2.new(0.5, 0, 1, -36)
 	status.Size = UDim2.new(0.8, 0, 0, 32)
@@ -109,6 +152,11 @@ elseif existing ~= nil and existing:IsA("ScreenGui") then
 	prepareScreen(existing)
 elseif existing == nil then
 	createScreen()
+end
+
+local shown = playerGui:FindFirstChild(SCREEN_NAME)
+if shown ~= nil then
+	applyPlaceBackground(shown)
 end
 
 pcall(function()

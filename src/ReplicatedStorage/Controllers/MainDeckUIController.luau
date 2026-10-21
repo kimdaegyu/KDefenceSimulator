@@ -17,6 +17,7 @@ local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
+local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 local UnitTemplateUtil = require(Util:WaitForChild("UnitTemplateUtil"))
 
@@ -28,7 +29,18 @@ local EXP_GAUGE_CONTAINER_NAME = "ExpGaugeContainer"
 local EXP_BACKGROUND_NAME = "ExpBackground"
 local EXP_FILL_NAME = "ExpFill"
 local UNIT_SLOT_CONTAINER_NAME = "UnitSlotContainer"
-local UNIT_SLOT_COUNT = 8
+local UNIT_SLOT_COUNT = DeckDataUtil.SLOT_COUNT
+-- 기존 8칸 트레이(가로 640)에서 슬롯 하나 가로가 약 74였습니다. 칸 수만 줄이고 크기는 유지합니다.
+local SLOT_PIXEL_SIZE = 74
+local SLOT_GAP = 8
+local SIDE_BUTTON_GAP = 8
+-- 양끝 슬롯과 프레임 외곽선 사이 여백.
+local FRAME_SIDE_PADDING = 14
+-- 프리팹 LevelLabel 가로. 게이지는 이 버튼이 줄어든 만큼 왼쪽으로 넓어집니다.
+local TIER_BUTTON_WIDTH = 148
+local TIER_BUTTON_X = 8
+local TIER_GAUGE_GAP = 8
+local TIER_BUTTON_WIDTH_SCALE = 0.6
 local TOWER_TIER_KEY = LocalizationKeys.UI.HUD.TowerTier
 local TOWER_TIER_FALLBACK = "Tower Tier"
 
@@ -80,14 +92,18 @@ local function collectUnitSlots(container: Frame): { UnitSlotRefs }?
 		return a.LayoutOrder < b.LayoutOrder
 	end)
 
-	if #holders ~= UNIT_SLOT_COUNT then
-		warn(`[MainDeckUIController] {UNIT_SLOT_CONTAINER_NAME} Frame 이 {UNIT_SLOT_COUNT}개가 아닙니다. ({#holders})`)
+	if #holders < UNIT_SLOT_COUNT then
+		warn(`[MainDeckUIController] {UNIT_SLOT_CONTAINER_NAME} Frame 이 {UNIT_SLOT_COUNT}개보다 적습니다. ({#holders})`)
 	end
 
 	local slots: { UnitSlotRefs } = {}
 	for index, holder in holders do
 		if index > UNIT_SLOT_COUNT then
-			break
+			holder.Visible = false
+			holder.Active = false
+			holder.Interactable = false
+			holder.Selectable = false
+			continue
 		end
 		holder.LayoutOrder = index
 		local cardFrame = holder:FindFirstChild(UnitTemplateUtil.TEMPLATE_NAME)
@@ -155,6 +171,8 @@ local function resolveMainDeckUI(root: Instance): MainDeckUIRefs?
 	}
 end
 
+local layoutLobbyDeck: (ScreenGui, MainDeckUIRefs) -> ()
+
 local function waitForMainDeckUI(): MainDeckUIRefs?
 	local player = Players.LocalPlayer
 	if player == nil then
@@ -163,33 +181,73 @@ local function waitForMainDeckUI(): MainDeckUIRefs?
 
 	local playerGui = player:WaitForChild("PlayerGui")
 	local screenGui = playerGui:WaitForChild(SCREEN_GUI_NAME, 30)
-	if screenGui == nil then
+	if screenGui == nil or not screenGui:IsA("ScreenGui") then
 		return nil
 	end
 
-	return resolveMainDeckUI(screenGui)
+	local refs = resolveMainDeckUI(screenGui)
+	if refs ~= nil then
+		layoutLobbyDeck(screenGui, refs)
+	end
+	return refs
 end
 
-local function getDeckUnitId(deck: PlayerDataSchema.DeckData, slotIndex: number): number
-	if slotIndex == 1 then
-		return deck.UnitSlot1
-	elseif slotIndex == 2 then
-		return deck.UnitSlot2
-	elseif slotIndex == 3 then
-		return deck.UnitSlot3
-	elseif slotIndex == 4 then
-		return deck.UnitSlot4
-	elseif slotIndex == 5 then
-		return deck.UnitSlot5
-	elseif slotIndex == 6 then
-		return deck.UnitSlot6
-	elseif slotIndex == 7 then
-		return deck.UnitSlot7
-	elseif slotIndex == 8 then
-		return deck.UnitSlot8
+layoutLobbyDeck = function(screen: ScreenGui, refs: MainDeckUIRefs)
+	local panel = refs.ExpGaugeContainer.Parent
+	local firstSlot = refs.UnitSlots[1]
+	if panel == nil or not panel:IsA("GuiObject") or firstSlot == nil then
+		return
 	end
 
-	return 0
+	local container = firstSlot.Frame.Parent
+	if container == nil or not container:IsA("GuiObject") then
+		return
+	end
+
+	local list = container:FindFirstChildOfClass("UIListLayout")
+	if list ~= nil then
+		list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		list.Padding = UDim.new(0, SLOT_GAP)
+	end
+
+	for _, slot in refs.UnitSlots do
+		slot.Frame.Size = UDim2.fromOffset(SLOT_PIXEL_SIZE, SLOT_PIXEL_SIZE)
+	end
+
+	local slotRowWidth = UNIT_SLOT_COUNT * SLOT_PIXEL_SIZE + math.max(UNIT_SLOT_COUNT - 1, 0) * SLOT_GAP
+	local panelWidth = slotRowWidth + FRAME_SIDE_PADDING * 2
+	container.AnchorPoint = Vector2.new(0.5, container.AnchorPoint.Y)
+	container.Position = UDim2.new(0.5, 0, container.Position.Y.Scale, container.Position.Y.Offset)
+	container.Size = UDim2.fromOffset(slotRowWidth, container.Size.Y.Offset)
+	panel.Size = UDim2.fromOffset(panelWidth, panel.Size.Y.Offset)
+
+	local tierWidth = math.floor(TIER_BUTTON_WIDTH * TIER_BUTTON_WIDTH_SCALE + 0.5)
+	local gaugeX = TIER_BUTTON_X + tierWidth + TIER_GAUGE_GAP
+	local tierHost = refs.ExpGaugeContainer:FindFirstChild("LevelLabel")
+	if tierHost ~= nil and tierHost:IsA("GuiObject") then
+		tierHost.Size = UDim2.fromOffset(tierWidth, tierHost.Size.Y.Offset)
+	end
+	local function stretchGauge(name: string)
+		local gauge = refs.ExpGaugeContainer:FindFirstChild(name)
+		if gauge == nil or not gauge:IsA("GuiObject") then
+			return
+		end
+		gauge.Position = UDim2.new(gauge.Position.X.Scale, gaugeX, gauge.Position.Y.Scale, gauge.Position.Y.Offset)
+		gauge.Size = UDim2.new(1, -gaugeX, gauge.Size.Y.Scale, gauge.Size.Y.Offset)
+	end
+	stretchGauge(EXP_BACKGROUND_NAME)
+	stretchGauge("ExpLabel")
+
+	local function placeSideButton(name: string, side: number)
+		local button = screen:FindFirstChild(name)
+		if button == nil or not button:IsA("GuiObject") then
+			return
+		end
+		button.Position = UDim2.new(0.5, side * (panelWidth * 0.5 + SIDE_BUTTON_GAP), button.Position.Y.Scale, button.Position.Y.Offset)
+	end
+
+	placeSideButton("Shift", -1)
+	placeSideButton("Aura", 1)
 end
 
 local function liveLevelLabel(refs: MainDeckUIRefs): TextLabel?
@@ -268,7 +326,7 @@ end
 
 local function applyDeckSection(refs: MainDeckUIRefs, data: PlayerData)
 	for index, slotRefs in refs.UnitSlots do
-		local unitId = getDeckUnitId(data.Deck, index)
+		local unitId = DeckDataUtil.getSlotUnitId(data.Deck, index)
 		applyUnitSlot(slotRefs, unitId, data.Units)
 	end
 end

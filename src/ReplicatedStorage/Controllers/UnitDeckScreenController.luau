@@ -454,12 +454,32 @@ local function renderCollection(data: PlayerData, player: Player)
 	end
 end
 
+-- 소환 에너지로 가중된 레벨 평균을 소수점 넷째 자리에서 반올림합니다. 끝의 0은 생략합니다.
+local function formatDeckAverageLevel(weightedLevelSum: number, energySum: number): string
+	if energySum <= 0 then
+		return "Lv 0"
+	end
+	local milli = math.floor((weightedLevelSum * 2000 + energySum) / (energySum * 2))
+	if milli % 1000 == 0 then
+		return string.format("Lv %d", milli // 1000)
+	end
+	local text = string.format("%d.%03d", milli // 1000, milli % 1000)
+	return "Lv " .. string.gsub(text, "0+$", "")
+end
+
 local function renderDeckSlots(ui: UnitDeckGuiRefs, template: Frame, data: PlayerData)
-	local equippedCount = 0
+	local weightedLevelSum = 0
+	local energySum = 0
 	for slotIndex, slot in ui.DeckSlots do
 		local unitId = DeckDataUtil.getSlotUnitId(data.Deck, slotIndex)
 		if unitId > 0 then
-			equippedCount += 1
+			local level = getRecordLevel(data, unitId)
+			local stats = UnitData.getUnit(unitId)
+			local energy = if stats ~= nil then math.floor(stats.ReqEnergy) else 0
+			if level ~= nil and energy > 0 then
+				weightedLevelSum += level * energy
+				energySum += energy
+			end
 		end
 		local state = deckSlotStates[slotIndex]
 		if state == nil then
@@ -478,7 +498,7 @@ local function renderDeckSlots(ui: UnitDeckGuiRefs, template: Frame, data: Playe
 		local highlighted = if pickUnitId ~= nil then true else unitId > 0 and unitId == selectedUnitId
 		setHostStroke(slot.Stroke, highlighted)
 	end
-	ui.DeckCount.Text = `{equippedCount}/{DeckDataUtil.SLOT_COUNT}`
+	ui.DeckCount.Text = formatDeckAverageLevel(weightedLevelSum, energySum)
 end
 
 local function applyExpandedArt(ui: UnitDeckGuiRefs, unitId: number)

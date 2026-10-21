@@ -344,4 +344,16 @@ function AreaProgress.getLobbyFacingAreaId(playerData: PlayerData?): number?
 	return nil
 end
 
+-- 로비 캐릭터를 세울 일반 지역.
+-- 노란 화살표와 같은 EnteredArea1Stage1 이 없으면 최초 진입이라 nil 이고, Workspace.SpawnLocation 을 씁니다.
+-- 1지역 1스테이지에 한 번이라도 들어간 뒤부터 12지역 10스테이지 클리어 전까지는 진행 중인 지역입니다.
+-- 12지역 10스테이지 클리어 후에는 nil 입니다.
+function AreaProgress.getLobbySpawnAreaId(playerData: PlayerData?): number?
+	if playerData == nil or playerData.Account.EnteredArea1Stage1 ~= true then
+		return nil
+	end
+
+	return AreaProgress.getLobbyFacingAreaId(playerData)
+end
+
 return AreaProgress

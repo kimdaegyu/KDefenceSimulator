@@ -18,6 +18,7 @@ local CombatVFXUtil = require(Util:WaitForChild("CombatVFXUtil"))
 local UnitFlashVFX = require(Util:WaitForChild("UnitFlashVFX"))
 local ElementStatusVisualData = require(Shared:WaitForChild("Data"):WaitForChild("ElementStatusVisualData"))
 local ElementStatusVisualController = require(script.Parent:WaitForChild("ElementStatusVisualController"))
+local SummonVFXUtil = require(Util:WaitForChild("SummonVFXUtil"))
 
 local VFXController = {}
 local remoteConnection: RBXScriptConnection? = nil
@@ -91,13 +92,16 @@ function VFXController.clearCombat()
 	require(script.Parent:WaitForChild("AuraIndicatorController")).clear()
 	ElementStatusVisualController.clear()
 	CombatVFXUtil.clear()
+	SummonVFXUtil.clear()
 end
 
 function VFXController.setQuality(value: Enums.VFXQuality)
 	CombatVFXUtil.setQuality(value)
+	SummonVFXUtil.setQuality(value)
 end
 
 function VFXController.setReduced(enabled: boolean)
+	SummonVFXUtil.setReduced(enabled)
 	CombatVFXUtil.setReducedDecorative(enabled)
 	WorldVFXUtil.setDecorativeMultiplier(if enabled then 0.5 else 1)
 	UnitFlashVFX.setHitFlashEnabled(not enabled)
@@ -106,6 +110,10 @@ end
 local function handleCombatEvent(payload: any)
 	if ended then return end
 	local now = workspace:GetServerTimeNow()
+	if payload.Action == "Summon" then
+		SummonVFXUtil.queue(payload)
+		return
+	end
 	if payload.Action == "Hit" and typeof(payload.TargetId) == "number" then
 		local model = findUnit(payload.TargetId)
 		if model ~= nil then
@@ -149,7 +157,10 @@ end
 local function update(dt: number)
 	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
 	local isEnded = matchState ~= nil and matchState:GetAttribute("MatchPhase") == Enums.MatchPhase.Ended
-	if isEnded and not ended then VFXController.clearCombat() end
+	if isEnded and not ended then
+		SummonVFXUtil.seal()
+		VFXController.clearCombat()
+	end
 	ended = isEnded
 	if ended then return end
 	local now = workspace:GetServerTimeNow()
@@ -204,6 +215,7 @@ local function onWorldVfxEvent(payload: any)
 		for _, event in payload.Events do
 			if typeof(event) == "table" then handleCombatEvent(event) end
 		end
+		SummonVFXUtil.flush()
 		return
 	elseif payload.Action ~= "Play" then
 		return
@@ -233,6 +245,7 @@ function VFXController.init()
 	end
 	if heartbeat ~= nil then return end
 	ElementStatusVisualController.start()
+	SummonVFXUtil.start()
 	heartbeat = RunService.Heartbeat:Connect(update)
 	local remotesFolder = ReplicatedStorage:WaitForChild("CombatRemotes", 30)
 	if remotesFolder == nil then

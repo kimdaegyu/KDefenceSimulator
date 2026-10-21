@@ -19,12 +19,12 @@
 계수는 곱해서 적용한다. 별도 언급 없는 값은 1.00이다. 모두 1차 검증을 위한 가설이다.
 
 - 원거리 HP: 0.80. 접근 전 공격과 아군 뒤에서 공격하는 이점을 반영한다.
-- 원거리 DPS: max(0.65, 0.90 - 0.01 × max(0, Range - 5)). 사거리 5에서 0.90, 15에서 0.80, 17에서 0.78, 30 이상에서 0.65. 원거리 기본 감산과 사거리 감산을 이 계수 하나로 처리한다. 근접은 1.00.
+- 원거리 DPS: max(0.50, 0.75 - 0.01 × max(0, Range - 5)). 사거리 5에서 0.75, 15에서 0.65, 17에서 0.63, 30 이상에서 0.50. 원거리 기본 감산과 사거리 감산을 이 계수 하나로 처리한다. 근접은 1.00.
 - 공중 HP·DPS: 각각 0.85. 지상 전용 공격에 노출되지 않는 이점을 반영한다.
 - 광역 DPS: 0.65. Multi와 TargetMulti(피격 대상 중심 광역)에 동일하게 적용한다. 대상 한 명 기준의 DPS이며 총 피해량은 실제 피격 수에 따라 증가한다. 반경별 추가 보정은 보류한다.
 - 지상 대상 공격 DPS: 1.00.
 - 전체 대상 공격 DPS: 0.95. 대공 대응 가치에 대한 감산이다.
-- 타워 전용 공격 DPS: 1.25. 일반 유닛과 교전할 수 없는 제한을 보상한다.
+- 타워 전용 공격 유닛은 HP를 125% 부여한다. AttackType=Tower의 HP 보정에 1.25를 곱하며, 기존 DPS 1.25 보너스는 제거한다(DPS 계수 1.00). 다른 보정계수와 곱해서 적용한다. 타워 자체(ID 1·2)의 별도 산식에는 적용하지 않는다.
 - 느린 공격 추가 DPS 보너스: 1.00. Damage=DPS×T에서 1회 피해량 증가가 이미 반영된다.
 - 소환 수 추가 보정: 1.00. HP·DPS를 N으로 나누는 것만 적용한다.
 - 이동속도 DPS: max(0.75, 1.00 - 0.03 × max(0, Speed - 3)). 현재 이동 가능한 유닛의 최저 속도 3을 기준으로, 속도 1 증가마다 3%포인트 감산하고 최대 감산은 25%로 제한한다. 빠른 접근·합류·타워 도달의 이점을 반영하는 초기 가정이다.
@@ -32,7 +32,7 @@
 - 기존 반올림된 Damage에 계수를 다시 곱하지 않는다. 기본 산식의 DPS보정에 이동속도 계수를 포함해 원래 입력부터 재계산하고 마지막에 한 번 반올림한다. 반복 계산해도 감산이 누적되지 않는다.
 - 속성·어그로·선딜레이·투사체 속도 추가 보정: 1.00. 실제 게임 효과와 기존 입력값은 유지한다.
 
-현재 107번은 Common·Range 13·Speed 3·Single이다. DPS 총 보정은 0.82×0.85×0.95=0.66215, HP 총 보정은 0.68이다.
+현재 107번은 Common·Range 13·Speed 3·Single이다. DPS 총 보정은 0.67×0.85×0.95=0.541025, HP 총 보정은 0.68이다.
 
 ## 타워 기준
 
@@ -46,50 +46,50 @@
 
 ## 반영 결과
 
-2026-10-09 현재 데이터로 일반 유닛 40종과 타워 2종 전체를 재계산했다. 아래는 개체당 값이며 DPS는 최종 정수 Damage/AttackSpeed이다.
+2026-10-20 전체 재계산 결과에서 2026-10-21 원거리 일반 유닛 16종의 Damage와 DPS를 갱신했다. HP와 타워·근접 유닛의 수치는 유지했다. 수치는 개체당 값이다.
 
 - ID 1 MainTower: Damage 450, HP 18000, DPS 300.
 - ID 2 SubTower: Damage 450, HP 18000, DPS 300.
-- ID 101 01_스켈레톤: Damage 1091, HP 6600, DPS 545.5.
-- ID 102 05_미라: Damage 1971, HP 8000, DPS 788.4.
-- ID 103 02_드라큘라: Damage 3102, HP 22000, DPS 2068.
-- ID 104 07_도플갱어: Damage 990, HP 4800, DPS 660. 에너지 3, 소환 수 1, BattleRole 0.8, Speed 7(계수 0.88), 공격 주기 1.5초 기준.
-- ID 105 09_리치: Damage 1107, HP 4320, DPS 553.5.
-- ID 106 04_무덤 골렘_Tower: Damage 3706, HP 21420, DPS 926.5.
-- ID 107 08_사신: Damage 883, HP 4896, DPS 588.667.
-- ID 108 10_가고일: Damage 1171, HP 8160, DPS 585.5.
-- ID 109 03_늑대인간: Damage 836, HP 7200, DPS 836.
-- ID 110 06_프랑켄슈타인 몬스터: Damage 1138, HP 12600, DPS 569.
-- ID 111 01_스켈레톤_Sand: Damage 776, HP 4000, DPS 388.
-- ID 112 05_미라_Sand: Damage 1298, HP 4320, DPS 519.2.
-- ID 113 Gangsi_Earth: Damage 1358, HP 10080, DPS 679.
-- ID 114 07_도플갱어_3: Damage 330, HP 1600, DPS 220.
-- ID 115 09_리치_Nature: Damage 1268, HP 7392, DPS 634.
-- ID 116 04_무덤 골렘: Damage 2800, HP 15750, DPS 700.
-- ID 117 08_사신_Dark: Damage 1043, HP 4570, DPS 695.333.
-- ID 118 10_가고일_Stone: Damage 1635, HP 8160, DPS 817.5.
-- ID 119 03_늑대인간_Fire: Damage 740, HP 5040, DPS 740.
-- ID 120 06_프랑켄슈타인 몬스터_Lightning: Damage 1638, HP 12600, DPS 819.
-- ID 121 Zombie: Damage 1194, HP 10400, DPS 597.
-- ID 122 Succubus: Damage 602, HP 4032, DPS 602.
-- ID 123 Knight: Damage 1551, HP 21840, DPS 1292.5.
-- ID 124 Banshee: Damage 1098, HP 5440, DPS 549.
-- ID 125 Gumiho: Damage 1682, HP 9856, DPS 1682.
-- ID 126 Gangsi: Damage 1940, HP 18000, DPS 970.
-- ID 127 Ghoul: Damage 1617, HP 12000, DPS 808.5.
-- ID 128 Ifrit: Damage 1076, HP 5376, DPS 538.
-- ID 129 Doll: Damage 728, HP 3200, DPS 485.333.
-- ID 130 Pumpkin: Damage 940, HP 4800, DPS 470.
-- ID 131 Durahan: Damage 808, HP 12000, DPS 808.
-- ID 132 Anubis: Damage 672, HP 11000, DPS 672.
-- ID 133 Oni: Damage 861, HP 9240, DPS 717.5.
-- ID 134 Pirate: Damage 910, HP 5400, DPS 606.667.
-- ID 135 Imp: Damage 261, HP 1440, DPS 174.
-- ID 136 Poltergeist: Damage 1206, HP 4896, DPS 603.
-- ID 137 SnowGirl: Damage 980, HP 6048, DPS 490.
-- ID 138 Onryo: Damage 588, HP 6800, DPS 294.
-- ID 139 Saja: Damage 3065, HP 13200, DPS 3065.
-- ID 140 Horse: Damage 882, HP 11000, DPS 882.
+- ID 101 01_스켈레톤 Bony: Damage 1091, HP 6600, DPS 545.5.
+- ID 102 05_미라 Rami: Damage 1615, HP 8000, DPS 646.
+- ID 103 02_드라큘라 Vlad: Damage 3102, HP 22000, DPS 2068.
+- ID 104 07_도플갱어 Dopp: Damage 660, HP 3200, DPS 440.
+- ID 105 09_리치 Hex: Damage 907, HP 4320, DPS 453.5.
+- ID 106 04_무덤 골렘_Tower Cairn: Damage 2965, HP 26775, DPS 741.25.
+- ID 107 08_사신 Grim: Damage 721, HP 4896, DPS 480.667.
+- ID 108 10_가고일 Goyle: Damage 969, HP 8160, DPS 484.5.
+- ID 109 03_늑대인간 Wolf: Damage 836, HP 7200, DPS 836.
+- ID 110 06_프랑켄슈타인 몬스터 Franken: Damage 1138, HP 12600, DPS 569.
+- ID 111 01_스켈레톤_Sand Sand Bony: Damage 388, HP 2000, DPS 194.
+- ID 112 05_미라_Sand Sand Rami: Damage 707, HP 2880, DPS 282.8.
+- ID 113 Gangsi_Earth  Tie: Damage 1358, HP 10080, DPS 679.
+- ID 114 07_도플갱어_3 Dopp x3: Damage 330, HP 1600, DPS 220.
+- ID 115 09_리치_Nature: Damage 1039, HP 7392, DPS 519.5.
+- ID 116 04_무덤 골렘 Golem: Damage 2800, HP 15750, DPS 700.
+- ID 117 08_사신_Dark Reaper: Damage 852, HP 4570, DPS 568.
+- ID 118 10_가고일_Stone Roc: Damage 1421, HP 8568, DPS 710.5.
+- ID 119 03_늑대인간_Fire Fang: Damage 740, HP 5040, DPS 740.
+- ID 120 06_프랑켄슈타인 몬스터_Lightning Bolt: Damage 1716, HP 13200, DPS 858.
+- ID 121 Zombie Zombi: Damage 1254, HP 10920, DPS 627.
+- ID 122 Succubus Vexa: Damage 493, HP 4032, DPS 493.
+- ID 123 Knight Ferris: Damage 1551, HP 21840, DPS 1292.5.
+- ID 124 Banshee  Keena: Damage 950, HP 5712, DPS 475.
+- ID 125 Gumiho  Nabi: Damage 1093, HP 9856, DPS 1366.25.
+- ID 126 Gangsi  Gangsi: Damage 1600, HP 22500, DPS 800.
+- ID 127 Ghoul  Ghul: Damage 1617, HP 12000, DPS 808.5.
+- ID 128 Ifrit   Nar: Damage 882, HP 5376, DPS 441.
+- ID 129 Doll   Poppet x2: Damage 728, HP 3200, DPS 485.333.
+- ID 130 Pumpkin   Jack: Damage 774, HP 4800, DPS 387.
+- ID 131 Durahan   Kieran: Damage 808, HP 12000, DPS 808.
+- ID 132 Anubis    Anpu: Damage 629, HP 11000, DPS 629.
+- ID 133 Oni   Goro: Damage 861, HP 9240, DPS 717.5.
+- ID 134 Pirate   Flint: Damage 910, HP 5400, DPS 606.667.
+- ID 135 Imp   Jinx x3: Damage 215, HP 1440, DPS 143.333.
+- ID 136 Poltergeist  Polt: Damage 495, HP 4896, DPS 495.
+- ID 137 SnowGirl   Yuki: Damage 845, HP 6336, DPS 422.5.
+- ID 138 Onryo   Urami: Damage 471, HP 8500, DPS 235.5.
+- ID 139 Saja   Dan: Damage 3065, HP 13200, DPS 3065.
+- ID 140 Horse   Ma: Damage 882, HP 11000, DPS 882.
 
 ## 적용 범위와 검증
 
@@ -123,3 +123,8 @@
 
 
 
+
+2026-10-20 변경: 타워 전용 공격의 DPS 25% 보너스를 없애고 HP 25% 보너스로 대체했다. 기존 기록은 당시 적용 이력이며, 현재 규칙과 값은 보정계수·반영 결과 절을 따른다. 다른 유닛도 최신 입력값으로 재계산하고 TXT를 동기화했다.
+
+
+2026-10-21 변경: 원거리 DPS 계수를 max(0.50, 0.75 - 0.01 × max(0, Range - 5))로 조정했다. 최신 입력에서 원거리 일반 유닛 16종의 Damage만 원래 산식으로 재계산하고, 게임용 TXT의 해당 Damage를 동기화했다. HP·타워·근접 공격력·기타 입력과 XLSX 서식을 보존했다. 독립 산식 재계산과 대상 외 셀 보존을 확인했으며 실제 전투 검증은 별도다.

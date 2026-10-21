@@ -782,6 +782,7 @@ local function buildNotice(playerGui: PlayerGui)
 	tierList.FillDirection = Enum.FillDirection.Horizontal
 	tierList.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	tierList.VerticalAlignment = Enum.VerticalAlignment.Center
+	tierList.SortOrder = Enum.SortOrder.LayoutOrder
 	tierList.Padding = UDim.new(0, 8)
 	tierList.Parent = tierRow
 	noticeTierOld = makeLabel(tierRow, "From", UDim2.fromOffset(48, 32), 1)

@@ -1354,7 +1354,7 @@ local function teleportToGame()
 
 	local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
 	local LoadingPolicy = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LoadingPolicy"))
-	if not LoadingSessionController.beginTravel(restoreEntryTravel) then
+	if not LoadingSessionController.beginTravel(restoreEntryTravel, "Game") then
 		return
 	end
 	isTeleporting = true

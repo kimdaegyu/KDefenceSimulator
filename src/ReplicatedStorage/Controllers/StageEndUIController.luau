@@ -36,6 +36,7 @@ local REWARD_TEMPLATE_NAME = "RewardTemplate"
 local MATCH_STATE_NAME = "MatchState"
 local STAGE_CLEAR_REWARD_ATTRIBUTE = "StageClearDailyRewardId"
 local STAGE_CLEAR_AREA_REWARD_ATTRIBUTE = "StageClearAreaRewardIds"
+local STAGE_CLEAR_FIRST_REWARD_ATTRIBUTE = "StageClearFirstRewardIds"
 local STAGE_CLEAR_GOLD_ATTRIBUTE = "StageClearRewardGold"
 local STAGE_CLEAR_PASS_XP_ATTRIBUTE = "StageClearPassXP"
 local STAGE_CLEAR_ORB_GAIN_ATTRIBUTE = "StageClearRewardOrb"
@@ -57,12 +58,16 @@ local COLOR_MINT = Color3.fromRGB(98, 234, 212)
 local COLOR_INK = Color3.fromRGB(33, 28, 48)
 local COLOR_RAISED = Color3.fromRGB(48, 38, 63)
 local COLOR_TEXT = Color3.fromRGB(245, 247, 251)
-local PANEL_DESIGN_WIDTH = 460
 local RESULT_DISPLAY_ORDER = 30
 local REWARD_CELL_WIDTH = 92
 local REWARD_CELL_HEIGHT = 105
 local REWARD_CELL_PADDING = 8
-local REWARD_COLUMNS = 4
+local REWARD_COLUMNS = 5
+local REWARD_FRAME_PADDING = 10
+local PANEL_PADDING = 16
+-- 한 줄 5칸과 보상 영역·패널 여백이 들어가도록 결과 창 너비를 잡습니다.
+local REWARD_ROW_WIDTH = REWARD_CELL_WIDTH * REWARD_COLUMNS + REWARD_CELL_PADDING * (REWARD_COLUMNS - 1)
+local PANEL_DESIGN_WIDTH = REWARD_ROW_WIDTH + REWARD_FRAME_PADDING * 2 + PANEL_PADDING * 2 + 12
 local REWARD_SCROLL_HEIGHT = REWARD_CELL_HEIGHT + 4
 local COLOR_WARNING = Color3.fromRGB(255, 200, 96)
 local ORB_SHORTAGE_LABEL_HEIGHT = 40
@@ -344,10 +349,10 @@ local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 		panelPadding.Parent = mainPanel
 	end
 	if panelPadding:IsA("UIPadding") then
-		panelPadding.PaddingTop = UDim.new(0, 16)
-		panelPadding.PaddingBottom = UDim.new(0, 16)
-		panelPadding.PaddingLeft = UDim.new(0, 16)
-		panelPadding.PaddingRight = UDim.new(0, 16)
+		panelPadding.PaddingTop = UDim.new(0, PANEL_PADDING)
+		panelPadding.PaddingBottom = UDim.new(0, PANEL_PADDING)
+		panelPadding.PaddingLeft = UDim.new(0, PANEL_PADDING)
+		panelPadding.PaddingRight = UDim.new(0, PANEL_PADDING)
 	end
 
 	local panelLayout = mainPanel:FindFirstChild("ResultLayout")
@@ -447,10 +452,10 @@ local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 		rewardPadding.Parent = clearRewardFrame
 	end
 	if rewardPadding:IsA("UIPadding") then
-		rewardPadding.PaddingTop = UDim.new(0, 10)
-		rewardPadding.PaddingBottom = UDim.new(0, 10)
-		rewardPadding.PaddingLeft = UDim.new(0, 10)
-		rewardPadding.PaddingRight = UDim.new(0, 10)
+		rewardPadding.PaddingTop = UDim.new(0, REWARD_FRAME_PADDING)
+		rewardPadding.PaddingBottom = UDim.new(0, REWARD_FRAME_PADDING)
+		rewardPadding.PaddingLeft = UDim.new(0, REWARD_FRAME_PADDING)
+		rewardPadding.PaddingRight = UDim.new(0, REWARD_FRAME_PADDING)
 	end
 	local rewardLayout = clearRewardFrame:FindFirstChild("ResultLayout")
 	if rewardLayout == nil then
@@ -669,7 +674,13 @@ local function layoutResult(refs: StageEndUIRefs)
 	local scale = math.clamp(math.min(widthScale, heightScale), 0.62, 1.15)
 	refs.PanelScale.Scale = scale
 	if shownVictory ~= false then
+		local fitsOneRow = #rewardCells <= REWARD_COLUMNS
 		refs.RewardScroll.Size = UDim2.new(1, 0, 0, REWARD_SCROLL_HEIGHT)
+		refs.RewardScroll.ScrollingEnabled = not fitsOneRow
+		refs.RewardScroll.ScrollBarThickness = if fitsOneRow then 0 else 4
+		if fitsOneRow then
+			refs.RewardScroll.CanvasPosition = Vector2.zero
+		end
 	end
 
 	local buttons = {}
@@ -856,6 +867,7 @@ local function applyClearRewardFrame(isVictory: boolean, player: Player)
 			elseif source == "PassXp" then LocalizationKeys.UI.Result.PassXp
 			elseif source == "DailyReward" then LocalizationKeys.UI.Result.DailyReward
 			elseif source == "StarReward" then LocalizationKeys.UI.Result.StarReward
+			elseif source == "ClearReward" then LocalizationKeys.UI.Result.ClearReward
 			else LocalizationKeys.UI.Result.Reward
 		return Localization.getTextAsync(key, player)
 	end
@@ -889,6 +901,13 @@ local function applyClearRewardFrame(isVictory: boolean, player: Player)
 
 	if typeof(rewardIdValue) == "number" and rewardIdValue > 0 then
 		populateClearReward(math.floor(rewardIdValue), layoutOrder, rewardCaption("DailyReward"))
+		layoutOrder += 1
+	end
+
+	for _, rewardId in AreaReward.parseGrantedRewardIdsAttribute(
+		player:GetAttribute(STAGE_CLEAR_FIRST_REWARD_ATTRIBUTE)
+	) do
+		populateClearReward(rewardId, layoutOrder, rewardCaption("ClearReward"))
 		layoutOrder += 1
 	end
 
@@ -1067,12 +1086,12 @@ local function restoreResultTravel()
 	setResultButtonsLocked(false)
 end
 
-local function beginResultTravel(): boolean
+local function beginResultTravel(destination: string): boolean
 	if isTeleportingToGame or isReturningToLobby then
 		return false
 	end
 	local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
-	if not LoadingSessionController.beginTravel(restoreResultTravel) then
+	if not LoadingSessionController.beginTravel(restoreResultTravel, destination) then
 		return false
 	end
 	setResultButtonsLocked(true)
@@ -1080,7 +1099,7 @@ local function beginResultTravel(): boolean
 end
 
 local function teleportToGame(areaId: number, stage: number)
-	if not beginResultTravel() then
+	if not beginResultTravel("Game") then
 		return
 	end
 
@@ -1110,7 +1129,7 @@ local function teleportToGame(areaId: number, stage: number)
 end
 
 local function teleportToLobby()
-	if not beginResultTravel() then
+	if not beginResultTravel("Lobby") then
 		return
 	end
 
@@ -1279,6 +1298,7 @@ local function bindRewardRefresh(player: Player)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_ORB_SHORTAGE_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_REWARD_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_AREA_REWARD_ATTRIBUTE):Connect(refresh)
+	player:GetAttributeChangedSignal(STAGE_CLEAR_FIRST_REWARD_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(MATCH_EARNED_STARS_ATTRIBUTE):Connect(refresh)
 end
 

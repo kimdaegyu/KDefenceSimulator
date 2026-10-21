@@ -1969,6 +1969,12 @@ local function bindPlayerAttributes(player: Player)
 			rewardOnce()
 		end
 	end))
+	table.insert(connections, player:GetAttributeChangedSignal("StageClearFirstRewardIds"):Connect(function()
+		local rewardIds = player:GetAttribute("StageClearFirstRewardIds")
+		if typeof(rewardIds) == "string" and rewardIds ~= "" then
+			rewardOnce()
+		end
+	end))
 end
 
 local settingsDisconnect: (() -> ())? = nil

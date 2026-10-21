@@ -4,6 +4,7 @@
 	역할: 카드/키보드 소환 시도를 받아 현재 Phase 의 BluePosition 소환을 서버에 요청합니다.
 ]]
 
+local ContextActionService = game:GetService("ContextActionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
@@ -16,6 +17,20 @@ local LoadingInputLock = require(ReplicatedStorage:WaitForChild("Shared"):WaitFo
 local MATCH_STATE_NAME = "MatchState"
 local REMOTE_FOLDER_NAME = "PlacementRemotes"
 local REQUEST_REMOTE_NAME = "RequestPlacement"
+local SUMMON_SLOT_ACTION = "GameSummonSlot"
+
+local SLOT_KEY_TO_INDEX: { [Enum.KeyCode]: number } = {
+	[Enum.KeyCode.One] = 1,
+	[Enum.KeyCode.KeypadOne] = 1,
+	[Enum.KeyCode.Two] = 2,
+	[Enum.KeyCode.KeypadTwo] = 2,
+	[Enum.KeyCode.Three] = 3,
+	[Enum.KeyCode.KeypadThree] = 3,
+	[Enum.KeyCode.Four] = 4,
+	[Enum.KeyCode.KeypadFour] = 4,
+	[Enum.KeyCode.Five] = 5,
+	[Enum.KeyCode.KeypadFive] = 5,
+}
 
 local PlacementController = {}
 
@@ -24,6 +39,7 @@ PlacementController.PreviewPart = nil :: Part?
 
 local requestRemote: RemoteEvent? = nil
 local isInitialized = false
+local nextRequestId = 0
 
 local function getMatchState(): Folder?
 	local value = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
@@ -67,7 +83,9 @@ local function requestSummon(deckIndex: number)
 		return
 	end
 
-	remote:FireServer(unitId, deckIndex)
+	nextRequestId += 1
+	remote:FireServer(unitId, deckIndex, nextRequestId)
+	UIController.noteSummonPressed(deckIndex)
 	UIController.clearSelectedUnit()
 end
 
@@ -87,27 +105,45 @@ local function beginCardInteraction(index: number, _input: InputObject)
 	requestSummon(index)
 end
 
-local function selectKeyboardSlot(index: number)
-	requestSummon(index)
+local function onSummonSlot(_actionName: string, state: Enum.UserInputState, input: InputObject)
+	if state ~= Enum.UserInputState.Begin then
+		return Enum.ContextActionResult.Pass
+	end
+
+	local slotIndex = SLOT_KEY_TO_INDEX[input.KeyCode]
+	if slotIndex == nil or LoadingInputLock.isLocked() or UserInputService:GetFocusedTextBox() ~= nil then
+		return Enum.ContextActionResult.Pass
+	end
+
+	UIController.pressCard(slotIndex, input)
+	return Enum.ContextActionResult.Sink
 end
 
 local function bindInput()
 	UIController.onCardPressed(beginCardInteraction)
+	ContextActionService:BindActionAtPriority(
+		SUMMON_SLOT_ACTION,
+		onSummonSlot,
+		false,
+		Enum.ContextActionPriority.High.Value,
+		Enum.KeyCode.One,
+		Enum.KeyCode.KeypadOne,
+		Enum.KeyCode.Two,
+		Enum.KeyCode.KeypadTwo,
+		Enum.KeyCode.Three,
+		Enum.KeyCode.KeypadThree,
+		Enum.KeyCode.Four,
+		Enum.KeyCode.KeypadFour,
+		Enum.KeyCode.Five,
+		Enum.KeyCode.KeypadFive
+	)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if LoadingInputLock.isLocked() or gameProcessed then
 			return
 		end
 
-		if input.KeyCode == Enum.KeyCode.One then
-			selectKeyboardSlot(1)
-		elseif input.KeyCode == Enum.KeyCode.Two then
-			selectKeyboardSlot(2)
-		elseif input.KeyCode == Enum.KeyCode.Three then
-			selectKeyboardSlot(3)
-		elseif input.KeyCode == Enum.KeyCode.Four then
-			selectKeyboardSlot(4)
-		elseif input.KeyCode == Enum.KeyCode.Q then
+		if input.KeyCode == Enum.KeyCode.Q then
 			if UIController.isMatchInputLocked() then
 				return
 			end

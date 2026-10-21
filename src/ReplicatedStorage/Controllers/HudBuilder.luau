@@ -14,6 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
+local Constants = require(Shared:WaitForChild("Constants"))
 local DesignViewport = require(Shared:WaitForChild("Util"):WaitForChild("DesignViewport"))
 local UnitIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitIconUtil"))
 local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitTemplateUtil"))
@@ -21,7 +22,7 @@ local MintTextStyle = require(Shared:WaitForChild("Util"):WaitForChild("MintText
 local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 local SummonFeedbackData = require(Shared:WaitForChild("Data"):WaitForChild("SummonFeedbackData"))
 
-local CARD_SLOT_COUNT = 4
+local CARD_SLOT_COUNT = Constants.Deck.SlotCount
 local CARD_ASPECT_RATIO = 1
 local ENERGY_SEGMENT_COUNT = 10
 local ENERGY_CHARGE_FILL_TRANSPARENCY = 0.52
@@ -160,6 +161,7 @@ export type BattleHud = {
 	pulseEnergy: () -> (),
 	pulseEnergyLabel: () -> (),
 	pulseSummonCard: (index: number) -> (),
+	playSummonPress: (index: number) -> (),
 	pulseUpgradeButton: () -> (),
 	setSlotSummonable: (index: number, summonable: boolean) -> (),
 	getCardButton: (index: number) -> GuiButton?,
@@ -752,11 +754,14 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	nextSpacer.BackgroundTransparency = 1
 	nextSpacer.ClipsDescendants = false
 	nextSpacer.LayoutOrder = 1
+	nextSpacer.Visible = false
 	nextSpacer.Parent = cardsRow
 
 	local nextCard = createCard("NextCard", nextSpacer, true)
 	nextCard.Button.Active = false
 	nextCard.Button.Interactable = false
+	nextCard.Button.Selectable = false
+	nextCard.Button.Visible = false
 	nextCard.Button.AutoButtonColor = false
 
 	local nextCaption = createShadowText("NextCaption", nextSpacer)
@@ -785,12 +790,27 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	cardsLayout.Parent = cardsColumn
 
 	local cards: { CardWidgets } = {}
+	local cardSlots: { Frame } = {}
 	local cardScales: { UIScale } = {}
 	for index = 1, CARD_SLOT_COUNT do
-		local card = createCard(`Card_{index}`, cardsColumn, false)
-		card.Button.LayoutOrder = index
+		-- 목록은 이 고정 칸만 본다. 버튼의 UIScale 은 옆 칸 위치를 바꾸지 않는다.
+		local slot = Instance.new("Frame")
+		slot.Name = `Slot_{index}`
+		slot.BackgroundTransparency = 1
+		slot.BorderSizePixel = 0
+		slot.ClipsDescendants = false
+		slot.LayoutOrder = index
+		slot.Parent = cardsColumn
+
+		local card = createCard(`Card_{index}`, slot, false)
+		card.Button.AnchorPoint = Vector2.new(0.5, 0.5)
+		card.Button.Position = UDim2.fromScale(0.5, 0.5)
+		card.Button.Size = UDim2.fromScale(1, 1)
+		card.Button.Active = false
+		card.Button.Interactable = false
 		local cardScale = Instance.new("UIScale")
 		cardScale.Parent = card.Button
+		cardSlots[index] = slot
 		cardScales[index] = cardScale
 		table.insert(cards, card)
 	end
@@ -1243,7 +1263,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			local textSize = math.clamp(math.floor(energyHeight * 0.62 + 0.5), 12, 18)
 			local upgradeWidth = math.max(upgradeSize, textSize * 7)
 			local cardsWidth = cardSize * CARD_SLOT_COUNT + buttonGap * (CARD_SLOT_COUNT - 1)
-			local centerWidth = nextSize + buttonGap + cardsWidth
+			local centerWidth = cardsWidth
 			local showUpgrade = upgradeButton.Visible
 			local contentWidth = centerWidth + sideGap + upgradeSize
 			if showUpgrade then
@@ -1293,7 +1313,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		local textSize = bottomSize(fullMetrics.textSize)
 		local upgradeSize = bottomSize(fullMetrics.upgradeSize)
 		local cardsWidth = cardSize * CARD_SLOT_COUNT + buttonGap * (CARD_SLOT_COUNT - 1)
-		local centerWidth = nextSize + buttonGap + cardsWidth
+		local centerWidth = cardsWidth
 		local innerHeight = cardSize + gap + energyHeight
 		local panelWidth = centerWidth + pad * 2
 		local panelHeight = innerHeight + pad * 2
@@ -1315,8 +1335,10 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		setDesignStroke(nextCard.CostBadge, COST_STROKE_THICKNESS)
 		setTextBounds(nextCard.CostLabel, 10, 22)
 		setTextBounds(nextCard.EmptyLabel, 10, 18)
-		for _, card in cards do
-			card.Button.Size = UDim2.fromOffset(cardSize, cardSize)
+		for index, card in cards do
+			local slot = cardSlots[index]
+			slot.Size = UDim2.fromOffset(cardSize, cardSize)
+			card.Button.Size = UDim2.fromScale(1, 1)
 			setDesignStroke(card.CostBadge, COST_STROKE_THICKNESS)
 			setTextBounds(card.CostLabel, 10, 22)
 			setTextBounds(card.EmptyLabel, 10, 18)
@@ -1331,35 +1353,30 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		upgradeCaption.TextSize = textSize
 		upgradeCaption.Visible = showUpgrade
 
-		nextCaption.TextSize = textSize
-		nextCaption.Position = UDim2.new(0.5, 0, 1, -nextSize)
-		nextCaption.Size = UDim2.fromOffset(nextSize + gap, energyHeight)
+		nextCaption.Visible = false
+		nextSpacer.Visible = false
+		nextCard.Button.Visible = false
 
-		local gaugeX = nextSize + buttonGap
-		energyCaptionLabel.AnchorPoint = Vector2.zero
-		energyCaptionLabel.Position = UDim2.fromOffset(0, 0)
-		energyCaptionLabel.Size = UDim2.fromOffset(nextSize, energyHeight)
-		energyCaptionLabel.TextSize = textSize
-		energyCaptionLabel.TextXAlignment = Enum.TextXAlignment.Center
+		energyCaptionLabel.Visible = false
 		energyCurrentLabel.AnchorPoint = Vector2.zero
-		energyCurrentLabel.Position = UDim2.fromOffset(gaugeX, 0)
+		energyCurrentLabel.Position = UDim2.fromOffset(0, 0)
 		energyCurrentLabel.Size = UDim2.fromOffset(cardsWidth, energyHeight)
 		energyCurrentLabel.TextSize = textSize
 		energyCurrentLabel.TextXAlignment = Enum.TextXAlignment.Center
 		energyCurrentLabel.TextYAlignment = Enum.TextYAlignment.Center
 		local track = energyRow:FindFirstChild("Track")
 		if track ~= nil and track:IsA("GuiObject") then
-			track.Position = UDim2.fromOffset(gaugeX, 0)
+			track.Position = UDim2.fromOffset(0, 0)
 			track.Size = UDim2.fromOffset(cardsWidth, energyHeight)
 		end
 		local outline = energyRow:FindFirstChild("Outline")
 		if outline ~= nil and outline:IsA("GuiObject") then
-			outline.Position = UDim2.fromOffset(gaugeX, 0)
+			outline.Position = UDim2.fromOffset(0, 0)
 			outline.Size = UDim2.fromOffset(cardsWidth, energyHeight)
 			setDesignStroke(outline, ENERGY_OUTLINE_THICKNESS)
 		end
 
-		nextSpacer.Size = UDim2.fromOffset(nextSize, cardSize)
+		nextSpacer.Size = UDim2.fromOffset(0, 0)
 		cardsColumn.Size = UDim2.fromOffset(cardsWidth, cardSize)
 		cardsRow.Size = UDim2.fromOffset(centerWidth, cardSize)
 		centerColumn.Size = UDim2.fromOffset(panelWidth, panelHeight)
@@ -1434,6 +1451,8 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local availableButtonPulseScale = SummonFeedbackData.getAvailableButtonPulseScale()
 	local PULSE_GROW_SECONDS = 0.08
 	local PULSE_SETTLE_SECONDS = 0.1
+	local SUMMON_PRESS_SECONDS = 0.1
+	local SUMMON_PRESS_SCALE = 0.8
 	-- 한 칸이 찼을 때 게이지가 그 값보다 0.1칸만 넘었다가 돌아옵니다.
 	local ENERGY_FILL_BUMP = 0.1
 
@@ -1469,11 +1488,39 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		table.clear(tweens)
 	end
 
+	local function slotForScale(scaleObject: UIScale): Frame?
+		for index, cardScale in cardScales do
+			if cardScale == scaleObject then
+				return cardSlots[index]
+			end
+		end
+		return nil
+	end
+
+	local function raiseSlot(scaleObject: UIScale)
+		local slot = slotForScale(scaleObject)
+		if slot ~= nil then
+			slot.ZIndex = 5
+		end
+	end
+
+	local function restoreSlot(scaleObject: UIScale, token: number)
+		if scaleTweenTokens[scaleObject] ~= token then
+			return
+		end
+		scaleObject.Scale = 1
+		local slot = slotForScale(scaleObject)
+		if slot ~= nil then
+			slot.ZIndex = 1
+		end
+	end
+
 	local function pulseScale(scaleObject: UIScale, peak: number)
 		cancelScaleTweens(scaleObject)
 		local token = scaleTweenTokens[scaleObject]
 		local tweens: { Tween } = {}
 		scaleTweens[scaleObject] = tweens
+		raiseSlot(scaleObject)
 		scaleObject.Scale = 1
 		local grow = TweenService:Create(
 			scaleObject,
@@ -1492,9 +1539,50 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 				{ Scale = 1 }
 			)
 			table.insert(tweens, settle)
+			settle.Completed:Connect(function(settleState: Enum.PlaybackState)
+				if settleState ~= Enum.PlaybackState.Completed then
+					return
+				end
+				restoreSlot(scaleObject, token)
+			end)
 			settle:Play()
 		end)
 		grow:Play()
+	end
+
+	local function playSummonPressScale(scaleObject: UIScale)
+		cancelScaleTweens(scaleObject)
+		local token = scaleTweenTokens[scaleObject]
+		local tweens: { Tween } = {}
+		scaleTweens[scaleObject] = tweens
+		raiseSlot(scaleObject)
+		local half = SUMMON_PRESS_SECONDS * 0.5
+		local shrink = TweenService:Create(
+			scaleObject,
+			TweenInfo.new(half, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Scale = SUMMON_PRESS_SCALE }
+		)
+		table.insert(tweens, shrink)
+		shrink.Completed:Connect(function(playbackState: Enum.PlaybackState)
+			if scaleTweenTokens[scaleObject] ~= token or playbackState ~= Enum.PlaybackState.Completed then
+				return
+			end
+
+			local restore = TweenService:Create(
+				scaleObject,
+				TweenInfo.new(half, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Scale = 1 }
+			)
+			table.insert(tweens, restore)
+			restore.Completed:Connect(function(restoreState: Enum.PlaybackState)
+				if restoreState ~= Enum.PlaybackState.Completed then
+					return
+				end
+				restoreSlot(scaleObject, token)
+			end)
+			restore:Play()
+		end)
+		shrink:Play()
 	end
 
 	local function destroySummonMove(slotIndex: number)
@@ -1546,7 +1634,9 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local function refreshInputEnabled()
 		for index, card in cards do
-			card.Button.Active = inputEnabled and slotSummonable[index] == true
+			card.Button.Active = false
+			card.Button.Interactable = false
+			cardSlots[index].Active = inputEnabled and slotSummonable[index] == true
 		end
 
 		upgradeButton.Active = inputEnabled and upgradeAvailable and upgradeAffordable
@@ -1587,8 +1677,8 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	end
 	refreshSelection()
 
-	for index, card in cards do
-		card.Button.InputBegan:Connect(function(input: InputObject)
+	for index, _card in cards do
+		cardSlots[index].InputBegan:Connect(function(input: InputObject)
 			if not inputEnabled then
 				return
 			end
@@ -1602,17 +1692,6 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			local callback = cardPressed
 			if callback ~= nil then
 				callback(index, input)
-			end
-		end)
-
-		card.Button.Activated:Connect(function()
-			if not inputEnabled then
-				return
-			end
-
-			local callback = cardActivated
-			if callback ~= nil then
-				callback(index)
 			end
 		end)
 	end
@@ -1692,7 +1771,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			refreshSelection()
 		end,
 		setDeckCardsVisible = function(isVisible: boolean)
-			nextSpacer.Visible = isVisible
+			nextSpacer.Visible = false
 			cardsColumn.Visible = isVisible
 		end,
 		onCardActivated = function(callback: (number) -> ())
@@ -1832,6 +1911,14 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			end
 
 			pulseScale(cardScale, availableButtonPulseScale)
+		end,
+		playSummonPress = function(index: number)
+			local cardScale: UIScale? = cardScales[index]
+			if cardScale == nil then
+				return
+			end
+
+			playSummonPressScale(cardScale)
 		end,
 		pulseUpgradeButton = function()
 			if not upgradeButton.Visible then

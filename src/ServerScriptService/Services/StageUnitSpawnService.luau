@@ -266,7 +266,7 @@ function StageUnitSpawnService.spawnRedOrder(request: {
 		end,
 	}
 
-	return StageUnitSpawnService.spawnBundle({
+	local result = StageUnitSpawnService.spawnBundle({
 		UnitId = request.UnitId,
 		SummonCount = request.SummonCount,
 		MoveType = request.MoveType,
@@ -277,6 +277,25 @@ function StageUnitSpawnService.spawnRedOrder(request: {
 		Stamp = request.Stamp,
 		Hooks = hooks,
 	})
+	if result.Ok then
+		local notices = {}
+		for _, instanceId in result.SpawnedIds do
+			local unit = UnitManager.getUnit(instanceId)
+			if unit ~= nil then
+				table.insert(notices, {
+					Id = unit.Id,
+					UnitId = unit.UnitType,
+					Position = unit.Position,
+					ElementType = unit.ElementType,
+				})
+			end
+		end
+		local SummonVFXService = require(Services:WaitForChild("SummonVFXService"))
+		pcall(function()
+			SummonVFXService.notify(notices)
+		end)
+	end
+	return result
 end
 
 return StageUnitSpawnService

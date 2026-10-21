@@ -34,6 +34,11 @@ export type UnitConstants = {
 	BluePlayerTowerUnitId: number,
 }
 
+export type DeckConstants = {
+	-- 플레이어가 장착하는 유닛 칸 수. 저장 칸 UnitSlot1부터 이 개수만 사용합니다.
+	SlotCount: number,
+}
+
 export type SoundIds = {
 	BgmMatch: number,
 	UnitHit: number,
@@ -127,6 +132,10 @@ Constants.Unit = {
 	DefaultLevel = 1,
 	BluePlayerTowerUnitId = 2,
 } :: UnitConstants
+
+Constants.Deck = {
+	SlotCount = 5,
+} :: DeckConstants
 
 -- 재생 음원과 행 설정은 SoundDataSheet 가 담당합니다. Ids 는 이전 자리이며 런타임에서 읽지 않습니다.
 Constants.Sound = {

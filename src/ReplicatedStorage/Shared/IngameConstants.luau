@@ -217,7 +217,7 @@ IngameConstants.TowerCollapse = {
 IngameConstants.StudioTest = {
 	Enabled = true,
 	AreaId = 1,
-	Stage = 1,
+	Stage = 2,
 } :: StudioTestConstants
 
 IngameConstants.PlayerCharacter = {

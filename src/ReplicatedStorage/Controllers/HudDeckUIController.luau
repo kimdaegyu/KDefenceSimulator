@@ -1,8 +1,8 @@
 --!strict
 --[[
 	HudDeckUIController (Client)
-	역할: Game Place HudGui 하단 유닛 슬롯(slot1~4, next)에
-	      Shared.ui.UnitTemplate 을 Lobby 유닛·덱 화면과 같은 로직으로 배치합니다.
+	역할: Game Place HudGui 에 손패 슬롯이 있으면 저장된 덱 칸 수만큼
+	      Shared.ui.UnitTemplate 을 배치합니다. Next 슬롯은 사용하지 않습니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -27,14 +27,14 @@ local CONTEXT_NAME = "HudDeckUIController"
 local SCREEN_GUI_NAME = "HudGui"
 local HAND_SLOT_COUNT = IngameDeckUtil.HAND_SLOT_COUNT
 
-local HAND_SLOT_NAME_CANDIDATES: { { string } } = {
-	{ "slot1", "Slot1", "Slot_1" },
-	{ "slot2", "Slot2", "Slot_2" },
-	{ "slot3", "Slot3", "Slot_3" },
-	{ "slot4", "Slot4", "Slot_4" },
-}
-
-local NEXT_SLOT_NAME_CANDIDATES = { "next", "Next", "NEXT" }
+local HAND_SLOT_NAME_CANDIDATES: { { string } } = {}
+for slotIndex = 1, HAND_SLOT_COUNT do
+	HAND_SLOT_NAME_CANDIDATES[slotIndex] = {
+		`slot{slotIndex}`,
+		`Slot{slotIndex}`,
+		`Slot_{slotIndex}`,
+	}
+end
 
 type SlotBinding = {
 	SlotFrame: GuiObject,
@@ -241,11 +241,6 @@ local function refreshSlots()
 		applySlotUnit(slot, unitId, energy)
 	end
 
-	local nextBinding = nextSlot
-	if nextBinding ~= nil then
-		local nextUnitId = readDeckUnitIdAttribute(player, IngameDeckUtil.ATTRIBUTE_NEXT)
-		applySlotUnit(nextBinding, nextUnitId, energy)
-	end
 end
 
 local function hideGeneratedDeckCards()
@@ -347,20 +342,8 @@ function HudDeckUIController.init()
 			})
 		end
 
-		local nextFrame = findNamedGuiObject(hudGui, NEXT_SLOT_NAME_CANDIDATES)
-		if nextFrame == nil then
-			warn(`[{CONTEXT_NAME}] {SCREEN_GUI_NAME} next 을 찾지 못했습니다.`)
-			return
-		end
-
 		handSlots = resolvedHands
-		nextSlot = {
-			SlotFrame = nextFrame,
-			SlotIndex = nil,
-			UnitId = nil,
-			UnitCard = nil,
-			ClickConnection = nil,
-		}
+		nextSlot = nil
 
 		hideGeneratedDeckCards()
 		refreshSlots()
@@ -368,7 +351,6 @@ function HudDeckUIController.init()
 		for index = 1, HAND_SLOT_COUNT do
 			player:GetAttributeChangedSignal(IngameDeckUtil.getHandAttributeName(index)):Connect(refreshSlots)
 		end
-		player:GetAttributeChangedSignal(IngameDeckUtil.ATTRIBUTE_NEXT):Connect(refreshSlots)
 		player:GetAttributeChangedSignal("CurrentEnergy"):Connect(refreshSlots)
 		PlayerDataController.onChanged(function(_data: PlayerData)
 			refreshSlots()

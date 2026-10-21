@@ -45,8 +45,6 @@ UIController.SelectedUnitId = 101
 
 local hud: BattleHud? = nil
 local deckUnitIds: { number? } = {}
-local nextDeckUnitId: number? = nil
-
 type SlotPhase = "Ready" | "Awaiting" | "EmptyWait" | "MovingNext"
 
 local slotPhase: { SlotPhase } = {}
@@ -125,7 +123,6 @@ local function syncDeckFromAttributes(player: Player)
 		deckUnitIds[index] = readDeckUnitIdAttribute(player, IngameDeckUtil.getHandAttributeName(index))
 	end
 
-	nextDeckUnitId = readDeckUnitIdAttribute(player, IngameDeckUtil.ATTRIBUTE_NEXT)
 end
 
 local function bindDeckAttributes(player: Player)
@@ -139,11 +136,6 @@ local function bindDeckAttributes(player: Player)
 		end)
 	end
 
-	player:GetAttributeChangedSignal(IngameDeckUtil.ATTRIBUTE_NEXT):Connect(function()
-		syncDeckFromAttributes(player)
-		tryConfirmSummons(player)
-		refreshCards(player)
-	end)
 end
 
 local function getCurrentEnergy(player: Player): number
@@ -695,22 +687,6 @@ local function removeTransition(slotIndex: number)
 	end
 end
 
-local function displayedNextUnitId(): number?
-	for _, slotIndex in transitionOrder do
-		if slotPhase[slotIndex] == "EmptyWait" then
-			return flyUnitId[slotIndex]
-		end
-	end
-
-	for _, slotIndex in transitionOrder do
-		if slotPhase[slotIndex] == "MovingNext" then
-			return nil
-		end
-	end
-
-	return nextDeckUnitId
-end
-
 resetSummonPresentation = function()
 	table.clear(transitionOrder)
 	for index = 1, DECK_SLOT_COUNT do
@@ -809,7 +785,6 @@ function refreshCards(player: Player)
 		end
 	end
 
-	currentHud.setNextCard(makeCardView(player, displayedNextUnitId(), energy))
 	currentHud.setEnergy(energy, maxEnergy)
 	refreshEnergyUpgrade(player)
 	refreshHudDeckSlots()
@@ -868,44 +843,11 @@ function UIController.isSummonPresentationPlaying(): boolean
 end
 
 function UIController.tryBeginSummon(slotIndex: number): number?
-	if isMatchInputLocked then
-		return nil
-	end
-	if slotIndex < 1 or slotIndex > DECK_SLOT_COUNT or slotPhase[slotIndex] ~= "Ready" then
+	if not UIController.canSummonSlot(slotIndex) then
 		return nil
 	end
 
-	local unitId = deckUnitIds[slotIndex]
-	if unitId == nil then
-		return nil
-	end
-
-	local stats = UnitData.getUnit(unitId)
-	local player = Players.LocalPlayer
-	if stats == nil or getCurrentEnergy(player) < stats.ReqEnergy then
-		return nil
-	end
-
-	slotToken[slotIndex] += 1
-	local token = slotToken[slotIndex]
-	slotPhase[slotIndex] = "Awaiting"
-	awaitingUnitId[slotIndex] = unitId
-	local currentHud = hud
-	if currentHud ~= nil then
-		currentHud.setSlotSummonable(slotIndex, false)
-	end
-
-	task.delay(SummonFeedbackData.getEmptyDuration(), function()
-		if slotToken[slotIndex] ~= token or slotPhase[slotIndex] ~= "Awaiting" then
-			return
-		end
-
-		slotPhase[slotIndex] = "Ready"
-		awaitingUnitId[slotIndex] = nil
-		refreshCards(player)
-	end)
-
-	return unitId
+	return deckUnitIds[slotIndex]
 end
 
 refreshMatchChrome = function(player: Player)
@@ -976,7 +918,7 @@ function UIController.getDeckUnitId(index: number): number?
 end
 
 function UIController.getNextDeckUnitId(): number?
-	return nextDeckUnitId
+	return nil
 end
 
 function UIController.onCardPressed(callback: (index: number, input: InputObject) -> ())
@@ -1213,7 +1155,23 @@ function UIController.clearSelectedUnit()
 	refreshHudDeckSelection(nil)
 end
 
+local SUMMON_PRESS_LOCK_SECONDS = 0.1
+local slotPressLockedUntil: { [number]: number } = {}
+
+function UIController.noteSummonPressed(slotIndex: number)
+	slotPressLockedUntil[slotIndex] = os.clock() + SUMMON_PRESS_LOCK_SECONDS
+	local currentHud = hud
+	if currentHud ~= nil then
+		currentHud.playSummonPress(slotIndex)
+	end
+end
+
 function UIController.pressCard(index: number, input: InputObject)
+	local lockedUntil = slotPressLockedUntil[index]
+	if lockedUntil ~= nil and os.clock() < lockedUntil then
+		return
+	end
+
 	local LoadingInputLock = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LoadingInputLock"))
 	if LoadingInputLock.isLocked() then
 		return

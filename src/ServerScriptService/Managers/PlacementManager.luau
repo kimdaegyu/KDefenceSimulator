@@ -29,6 +29,7 @@ local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 local UnitManager = require(Managers:WaitForChild("UnitManager"))
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local InGameService = require(Services:WaitForChild("InGameService"))
+local SummonVFXService = require(Services:WaitForChild("SummonVFXService"))
 
 export type PlacementRequestResult = {
 	SpawnedUnit: UnitManager.SpawnedUnit,
@@ -42,10 +43,19 @@ PlacementManager.PlacementCount = 0
 
 local REMOTE_FOLDER_NAME = "PlacementRemotes"
 local REQUEST_REMOTE_NAME = "RequestPlacement"
-local REQUEST_COOLDOWN_SECONDS = 0.1
 local SUMMON_HEIGHT = 10
+local SEEN_REQUEST_LIMIT = 64
 
-local lastRequestAt: { [Player]: number } = {}
+type Reservation = {
+	X: number,
+	Z: number,
+	Radius: number,
+	Layer: string,
+}
+
+local seenRequestIds: { [Player]: { [number]: boolean } } = {}
+local seenRequestOrder: { [Player]: { number } } = {}
+local reservations: { Reservation } = {}
 local isInitialized = false
 
 local function ensureRequestRemote(): RemoteEvent
@@ -69,9 +79,51 @@ local function ensureRequestRemote(): RemoteEvent
 	return remote
 end
 
+local function rememberRequest(player: Player, requestId: number): boolean
+	local seen = seenRequestIds[player]
+	local order = seenRequestOrder[player]
+	if seen == nil or order == nil then
+		seen = {}
+		order = {}
+		seenRequestIds[player] = seen
+		seenRequestOrder[player] = order
+	end
+	if seen[requestId] then
+		return false
+	end
+
+	seen[requestId] = true
+	table.insert(order, requestId)
+	while #order > SEEN_REQUEST_LIMIT do
+		local expired = table.remove(order, 1)
+		if expired ~= nil then
+			seen[expired] = nil
+		end
+	end
+	return true
+end
+
+local function occupancyLayer(moveType: Enums.MoveType): string
+	if moveType == Enums.MoveType.Fly then
+		return "Fly"
+	end
+	return "Ground"
+end
+
+local function releaseReservations(batch: { Reservation })
+	for _, reservation in batch do
+		local index = table.find(reservations, reservation)
+		if index ~= nil then
+			table.remove(reservations, index)
+		end
+	end
+end
+
 function PlacementManager.init()
 	PlacementManager.PlacementCount = 0
-	table.clear(lastRequestAt)
+	table.clear(seenRequestIds)
+	table.clear(seenRequestOrder)
+	table.clear(reservations)
 
 	if isInitialized then
 		return
@@ -83,32 +135,35 @@ function PlacementManager.init()
 		player: Player,
 		unitIdValue: unknown,
 		secondValue: unknown,
-		thirdValue: unknown
+		thirdValue: unknown,
+		fourthValue: unknown
 	)
 		if typeof(unitIdValue) ~= "number" or unitIdValue ~= math.floor(unitIdValue) then
 			return
 		end
 
 		local deckIndexValue = secondValue
+		local requestIdValue = thirdValue
 		if typeof(secondValue) == "Vector3" then
 			deckIndexValue = thirdValue
+			requestIdValue = fourthValue
 		end
 		if typeof(deckIndexValue) ~= "number" or deckIndexValue ~= math.floor(deckIndexValue) then
 			return
 		end
-
-		local now = os.clock()
-		local previous = lastRequestAt[player]
-		if previous ~= nil and now - previous < REQUEST_COOLDOWN_SECONDS then
+		if typeof(requestIdValue) ~= "number" or requestIdValue ~= math.floor(requestIdValue) then
 			return
 		end
-		lastRequestAt[player] = now
+		if not rememberRequest(player, requestIdValue) then
+			return
+		end
 
 		PlacementManager.requestPlacement(player, unitIdValue, math.floor(deckIndexValue))
 	end)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
-		lastRequestAt[player] = nil
+		seenRequestIds[player] = nil
+		seenRequestOrder[player] = nil
 	end)
 end
 
@@ -181,7 +236,6 @@ function PlacementManager.requestPlacement(
 
 	local summonCount = math.max(1, math.floor(stats.SummonUnitCount))
 	local spawnedUnits: { UnitManager.SpawnedUnit } = {}
-	local spawnPositions = PlacementGeometryUtil.getSummonPositions(unitId, placementPosition)
 	local resolvedTeamType: Enums.TeamType = teamType or Enums.TeamType.Blue
 	local playerData = PlayerDataService.get(player)
 	local unitLevel = if playerData ~= nil
@@ -190,6 +244,67 @@ function PlacementManager.requestPlacement(
 	local yaw = if resolvedTeamType == Enums.TeamType.Red
 		then IngameConstants.TeamYawDegrees.Red
 		else IngameConstants.TeamYawDegrees.Blue
+	local layer = occupancyLayer(stats.MoveType)
+	local bodyRadius = PlacementGeometryUtil.getBodyRadius(unitId)
+	local circles: { PlacementGeometryUtil.SummonCircle } = {}
+	for _, alive in UnitManager.AliveUnits do
+		if alive.Model == nil or alive.Model.Parent == nil then
+			continue
+		end
+		if occupancyLayer(alive.MoveType) ~= layer then
+			continue
+		end
+		local occupiedRadius = if alive.CollisionRadius > 0
+			then alive.CollisionRadius
+			else PlacementGeometryUtil.getBodyRadius(alive.UnitType)
+		table.insert(circles, {
+			X = alive.Position.X,
+			Z = alive.Position.Z,
+			Radius = occupiedRadius,
+		})
+	end
+	for _, reservation in reservations do
+		if reservation.Layer == layer then
+			table.insert(circles, {
+				X = reservation.X,
+				Z = reservation.Z,
+				Radius = reservation.Radius,
+			})
+		end
+	end
+
+	local function canStand(x: number): boolean
+		if stats.MoveType == Enums.MoveType.Fly then
+			return true
+		end
+		return MovementService.isWalkablePosition(Vector3.new(x, placementPosition.Y, placementPosition.Z))
+	end
+
+	local heldReservations: { Reservation } = {}
+	local spawnPositions: { Vector3 } = {}
+	for _ = 1, summonCount do
+		local x = PlacementGeometryUtil.chooseSummonX(
+			placementPosition.X,
+			placementPosition.Z,
+			bodyRadius,
+			circles,
+			canStand
+		)
+		table.insert(spawnPositions, Vector3.new(x, placementPosition.Y, placementPosition.Z))
+		local reservation: Reservation = {
+			X = x,
+			Z = placementPosition.Z,
+			Radius = bodyRadius,
+			Layer = layer,
+		}
+		table.insert(reservations, reservation)
+		table.insert(heldReservations, reservation)
+		table.insert(circles, {
+			X = x,
+			Z = placementPosition.Z,
+			Radius = bodyRadius,
+		})
+	end
 
 	for spawnIndex = 1, summonCount do
 		PlacementManager.PlacementCount += 1
@@ -224,6 +339,8 @@ function PlacementManager.requestPlacement(
 		table.insert(spawnedUnits, spawnedUnit)
 	end
 
+	releaseReservations(heldReservations)
+
 	if #spawnedUnits ~= summonCount then
 		for _, spawnedUnit in spawnedUnits do
 			UnitManager.RemoveUnit(spawnedUnit.Id)
@@ -232,8 +349,19 @@ function PlacementManager.requestPlacement(
 		return nil
 	end
 
-	DeckManager.consumeHandSlot(player, deckIndex)
 	markFirstUnitSummoned(player)
+	local notices: { SummonVFXService.Notice } = {}
+	for _, spawnedUnit in spawnedUnits do
+		table.insert(notices, {
+			Id = spawnedUnit.Id,
+			UnitId = spawnedUnit.UnitType,
+			Position = spawnedUnit.Position,
+			ElementType = spawnedUnit.ElementType,
+		})
+	end
+	pcall(function()
+		SummonVFXService.notify(notices)
+	end)
 
 	return {
 		SpawnedUnit = spawnedUnits[1],

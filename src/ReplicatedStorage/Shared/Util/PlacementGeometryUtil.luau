@@ -460,6 +460,113 @@ function PlacementGeometryUtil.getSummonGroupOffset(unitId: number, index: numbe
 	return Vector3.new(math.cos(angle) * ringRadius, 0, math.sin(angle) * ringRadius)
 end
 
+-- 플레이어 소환이 기본 SummonPosition 의 월드 X에서 자리를 찾는 범위(stud).
+PlacementGeometryUtil.SummonXRange = 5
+-- 몸체 반지름을 더한 뒤 더하는 최소 간격(stud).
+PlacementGeometryUtil.SummonClearance = 0.5
+-- 빈 구간을 놓치지 않도록 기본 위치에서 이 간격으로도 후보를 만듭니다.
+PlacementGeometryUtil.SummonSearchStep = 0.25
+
+export type SummonCircle = {
+	X: number,
+	Z: number,
+	Radius: number,
+}
+
+function PlacementGeometryUtil.getBodyRadius(unitId: number): number
+	local radius = PlacementGeometryUtil.getUnitRadius(unitId)
+	if radius == nil or radius ~= radius or radius <= 0 then
+		return 1.1
+	end
+	return radius
+end
+
+local function circlesOverlap(x: number, z: number, radius: number, circles: { SummonCircle }): boolean
+	local clearance = PlacementGeometryUtil.SummonClearance
+	for _, circle in circles do
+		local dx = circle.X - x
+		local dz = circle.Z - z
+		local needed = radius + circle.Radius + clearance
+		if dx * dx + dz * dz < needed * needed then
+			return true
+		end
+	end
+	return false
+end
+
+-- 기본 X가 비어 있으면 그 값을 씁니다.
+-- 막혀 있으면 월드 X ±SummonXRange 안에서 가장 가까운 빈 좌표를 고릅니다.
+-- 범위 안에 자리가 없으면 기본 X를 돌려 겹침을 허용합니다.
+function PlacementGeometryUtil.chooseSummonX(
+	originX: number,
+	originZ: number,
+	radius: number,
+	circles: { SummonCircle },
+	canStand: (x: number) -> boolean
+): number
+	local limit = PlacementGeometryUtil.SummonXRange
+	local function fits(x: number): boolean
+		if x < originX - limit - 1e-4 or x > originX + limit + 1e-4 then
+			return false
+		end
+		if circlesOverlap(x, originZ, radius, circles) then
+			return false
+		end
+		return canStand(x)
+	end
+
+	if fits(originX) then
+		return originX
+	end
+
+	local candidates: { number } = {}
+	local seen: { [number]: boolean } = {}
+	local function addCandidate(x: number)
+		local key = math.floor(x * 1000 + 0.5)
+		if seen[key] then
+			return
+		end
+		seen[key] = true
+		table.insert(candidates, x)
+	end
+
+	local step = PlacementGeometryUtil.SummonSearchStep
+	local steps = math.floor(limit / step + 1e-6)
+	for stepIndex = 1, steps do
+		local delta = stepIndex * step
+		addCandidate(originX - delta)
+		addCandidate(originX + delta)
+	end
+
+	for _, circle in circles do
+		local dz = circle.Z - originZ
+		local needed = radius + circle.Radius + PlacementGeometryUtil.SummonClearance
+		local reachSq = needed * needed - dz * dz
+		if reachSq > 0 then
+			local reach = math.sqrt(reachSq)
+			addCandidate(circle.X - reach)
+			addCandidate(circle.X + reach)
+		end
+	end
+
+	table.sort(candidates, function(a: number, b: number)
+		local distanceA = math.abs(a - originX)
+		local distanceB = math.abs(b - originX)
+		if math.abs(distanceA - distanceB) > 1e-4 then
+			return distanceA < distanceB
+		end
+		return a < b
+	end)
+
+	for _, x in candidates do
+		if fits(x) then
+			return x
+		end
+	end
+
+	return originX
+end
+
 function PlacementGeometryUtil.getSummonPositions(unitId: number, center: Vector3): { Vector3 }
 	local unit = UnitData.getUnit(unitId)
 	if unit == nil then

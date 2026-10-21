@@ -8,6 +8,7 @@
 ]]
 
 local Enums = require(script.Parent.Enums)
+local Constants = require(script.Parent.Constants)
 local UnitData = require(script.Parent.Data.UnitData)
 
 export type AuraType = Enums.AuraType
@@ -222,7 +223,7 @@ local PlayerDataSchema = {}
 ]]
 PlayerDataSchema.VERSION = 2
 
-local STARTER_DECK_SLOT_COUNT = 8
+local STARTER_DECK_SLOT_COUNT = Constants.Deck.SlotCount
 
 local function getDefaultStarterUnitIds(): { number }
 	local unitIds: { number } = {}
@@ -265,9 +266,9 @@ function PlayerDataSchema.grantStarterContent(data: PlayerData)
 		UnitSlot3 = slotUnitId(3),
 		UnitSlot4 = slotUnitId(4),
 		UnitSlot5 = slotUnitId(5),
-		UnitSlot6 = slotUnitId(6),
-		UnitSlot7 = slotUnitId(7),
-		UnitSlot8 = slotUnitId(8),
+		UnitSlot6 = 0,
+		UnitSlot7 = 0,
+		UnitSlot8 = 0,
 	}
 
 	if #starterUnitIds > STARTER_DECK_SLOT_COUNT then
@@ -1034,9 +1035,10 @@ local function toDeckData(value: any, defaults: DeckData): DeckData
 		UnitSlot3 = math.max(toInteger(source.UnitSlot3, defaults.UnitSlot3), 0),
 		UnitSlot4 = math.max(toInteger(source.UnitSlot4, defaults.UnitSlot4), 0),
 		UnitSlot5 = math.max(toInteger(source.UnitSlot5, defaults.UnitSlot5), 0),
-		UnitSlot6 = math.max(toInteger(source.UnitSlot6, defaults.UnitSlot6), 0),
-		UnitSlot7 = math.max(toInteger(source.UnitSlot7, defaults.UnitSlot7), 0),
-		UnitSlot8 = math.max(toInteger(source.UnitSlot8, defaults.UnitSlot8), 0),
+		-- 예전 8칸 저장의 6~8은 장착만 해제합니다. 보유 유닛은 건드리지 않고, 빈 칸에 다시 넣지 않습니다.
+		UnitSlot6 = 0,
+		UnitSlot7 = 0,
+		UnitSlot8 = 0,
 	}
 end
 

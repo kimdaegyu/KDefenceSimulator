@@ -26,6 +26,8 @@ local PassService = require(Services:WaitForChild("PassService"))
 PlayerDataService.setApplyDefaultAuraOnLoad(true)
 -- 로드 직후 종료 패스 정산이 빠지지 않도록 PlayerDataService 보다 먼저 콜백을 등록합니다.
 PassService.init()
+-- 데이터 로드 콜백이 첫 유저보다 먼저 등록되어야 스폰이 빠지지 않습니다.
+require(Services:WaitForChild("LobbySpawnService")).init()
 PlayerDataService.init()
 	require(Services:WaitForChild("DialogueCueService")).init("Lobby")
 -- 상품 처리기를 먼저 등록한 뒤 ProcessReceipt 를 지정합니다.

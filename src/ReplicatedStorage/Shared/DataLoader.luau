@@ -927,13 +927,11 @@ export type AreaStageEntry = {
 	AreaId: number,
 	StageId: number,
 	TowerTier: number,
-	UnitLevel: number,
 	RewardGold: number,
 	ReqOrb: number,
 	RedTower: number,
 	SummonUnits: { number },
 	RedStartEnergy: number,
-	EnergyGetSec: number,
 	ControlAbility: number,
 }
 
@@ -996,13 +994,11 @@ function DataLoader.loadAreaStageRows(): { [number]: AreaStageEntry }
 			AreaId = areaId,
 			StageId = stageId,
 			TowerTier = parsePositiveInteger(requireField(row, "TowerTier", rowId), "TowerTier", rowId),
-			UnitLevel = parsePositiveInteger(requireField(row, "UnitLevel", rowId), "UnitLevel", rowId),
 			RewardGold = parseNonNegative(requireField(row, "RewardGold", rowId), "RewardGold", rowId),
 			ReqOrb = parseNonNegative(requireField(row, "ReqOrb", rowId), "ReqOrb", rowId),
 			RedTower = parsePositiveInteger(requireField(row, "RedTower", rowId), "RedTower", rowId),
 			SummonUnits = parseSemicolonPositiveIntegers(requireField(row, "SummonUnits", rowId), "SummonUnits", rowId),
 			RedStartEnergy = parseNonNegativeInteger(requireField(row, "RedStartEnergy", rowId), "RedStartEnergy", rowId),
-			EnergyGetSec = parsePositiveNumber(requireField(row, "EnergyGetSec", rowId), "EnergyGetSec", rowId),
 			ControlAbility = parseControlAbility(requireField(row, "ControlAbility", rowId), rowId),
 		}
 	end

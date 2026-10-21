@@ -16,6 +16,7 @@ local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local RewardData = require(Data:WaitForChild("RewardData"))
 local ItemData = require(Data:WaitForChild("ItemData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
+local DeckDataUtil = require(script.Parent:WaitForChild("DeckDataUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -168,6 +169,22 @@ local function grantUnit(playerData: PlayerData, unitId: number): boolean
 	return true
 end
 
+-- 인게임 보상으로 새로 받은 유닛을 비어 있는 덱 칸에 넣습니다. 이미 장착됐거나 칸이 없으면 두지 않습니다.
+local function equipGrantedUnit(playerData: PlayerData, unitId: number)
+	local stats = UnitData.getUnit(unitId)
+	if stats == nil or stats.MoveType == Enums.MoveType.Base then
+		return
+	end
+	if DeckDataUtil.isUnitInDeck(playerData.Deck, unitId) then
+		return
+	end
+	local slotIndex = DeckDataUtil.findFirstEmptySlot(playerData.Deck)
+	if slotIndex == nil then
+		return
+	end
+	DeckDataUtil.setSlotUnitId(playerData.Deck, slotIndex, unitId)
+end
+
 function RewardGrantUtil.apply(playerData: PlayerData, rewardId: number): boolean
 	local reward = RewardData.getReward(rewardId)
 	if reward == nil then
@@ -180,7 +197,13 @@ function RewardGrantUtil.apply(playerData: PlayerData, rewardId: number): boolea
 	end
 
 	if reward.RewardType == Enums.RewardType.Unit then
-		return grantUnit(playerData, reward.RewardValue)
+		local unitId = math.floor(reward.RewardValue)
+		local alreadyOwned = playerData.Units[PlayerDataSchema.unitKey(unitId)] ~= nil
+		local granted = grantUnit(playerData, unitId)
+		if granted and not alreadyOwned then
+			equipGrantedUnit(playerData, unitId)
+		end
+		return granted
 	end
 
 	warn(`[RewardGrantUtil] 알 수 없는 RewardType({reward.RewardType}) 입니다.`)

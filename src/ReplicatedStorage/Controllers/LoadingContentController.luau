@@ -2,6 +2,7 @@
 --[[
 	LoadingContentController (Client)
 	역할: 이번 플레이의 지역·유닛·전투 효과만 ContentProvider 로 받습니다.
+	에셋 ID 문자열은 이미지로 요청되므로 넘기지 않고, 메시·애니메이션 인스턴스를 넘깁니다.
 	반환값이나 pcall 성공만으로 완료로 보지 않고, 항목별 AssetFetchStatus 를 확인합니다.
 	모델 복제 확인은 이 모듈 밖에서 따로 합니다. 초상화는 모델 준비를 대신하지 않습니다.
 ]]
@@ -27,70 +28,110 @@ local LoadingContentController = {}
 
 local activeGeneration = 0
 
-local function pushAsset(items: { LoadingPolicy.ContentItem }, assetId: string, required: boolean, kind: LoadingPolicy.ContentKind)
-	if assetId == "" or assetId == "rbxassetid://0" then
+type ContentBatch = {
+	Required: { Instance },
+	Optional: { Instance },
+	Temporary: { Instance },
+}
+
+local function hasAssetId(assetId: string): boolean
+	return assetId ~= "" and assetId ~= "rbxassetid://0"
+end
+
+local function queueInstance(list: { Instance }, seen: { [Instance]: boolean }, instance: Instance)
+	if seen[instance] then
 		return
 	end
-	table.insert(items, {
-		Id = assetId,
-		Required = required,
-		Kind = kind,
-	})
+	seen[instance] = true
+	table.insert(list, instance)
 end
 
-local function collectInstance(items: { LoadingPolicy.ContentItem }, instance: Instance, mode: string)
-	local meshRequired = mode ~= "optional"
-	local effectRequired = mode == "unit" or mode == "projectile"
-	local effectKind: LoadingPolicy.ContentKind = if effectRequired then "CombatEffect" else "Sound"
-
-	if instance:IsA("MeshPart") then
-		pushAsset(items, instance.MeshId, meshRequired, "Mesh")
-		pushAsset(items, instance.TextureID, meshRequired, "Texture")
-	elseif instance:IsA("SpecialMesh") then
-		pushAsset(items, instance.MeshId, meshRequired, "Mesh")
-		pushAsset(items, instance.TextureId, meshRequired, "Texture")
-	elseif instance:IsA("Decal") or instance:IsA("Texture") then
-		pushAsset(items, instance.Texture, meshRequired, "Texture")
-	elseif instance:IsA("Shirt") then
-		pushAsset(items, instance.ShirtTemplate, meshRequired, "Texture")
-	elseif instance:IsA("Pants") then
-		pushAsset(items, instance.PantsTemplate, meshRequired, "Texture")
-	elseif instance:IsA("ShirtGraphic") then
-		pushAsset(items, instance.Graphic, meshRequired, "Texture")
-	elseif instance:IsA("SurfaceAppearance") then
-		pushAsset(items, instance.ColorMap, meshRequired, "Texture")
-		pushAsset(items, instance.MetalnessMap, meshRequired, "Texture")
-		pushAsset(items, instance.NormalMap, meshRequired, "Texture")
-		pushAsset(items, instance.RoughnessMap, meshRequired, "Texture")
-	elseif instance:IsA("ParticleEmitter") then
-		pushAsset(items, instance.Texture, effectRequired, effectKind)
-	elseif instance:IsA("Beam") then
-		pushAsset(items, instance.Texture, effectRequired, effectKind)
-	elseif instance:IsA("Trail") then
-		pushAsset(items, instance.Texture, effectRequired, effectKind)
-	elseif instance:IsA("Animation") then
-		pushAsset(items, instance.AnimationId, mode == "unit", "Animation")
-	elseif instance:IsA("Sound") then
-		pushAsset(items, instance.SoundId, false, "Sound")
-	elseif instance:IsA("ImageLabel") then
-		if mode == "area" then
-			pushAsset(items, instance.Image, true, "AreaImage")
-		else
-			pushAsset(items, instance.Image, false, "Portrait")
-		end
-	elseif instance:IsA("ImageButton") then
-		if mode == "area" then
-			pushAsset(items, instance.Image, true, "AreaImage")
-		else
-			pushAsset(items, instance.Image, false, "Portrait")
+-- rbxassetid 문자열은 이미지로 요청되어 메시·애니메이션이 타입 불일치로 실패합니다.
+-- 인스턴스를 넘기면 엔진이 속성 종류에 맞는 타입으로 받습니다.
+local function queueIfHasAsset(
+	batch: ContentBatch,
+	seen: { [Instance]: boolean },
+	instance: Instance,
+	required: boolean,
+	propertyNames: { string }
+)
+	for _, propertyName in propertyNames do
+		local ok, value = pcall(function()
+			return (instance :: any)[propertyName]
+		end)
+		if not ok or type(value) ~= "string" or hasAssetId(value) then
+			local list = if required then batch.Required else batch.Optional
+			queueInstance(list, seen, instance)
+			return
 		end
 	end
 end
 
-local function collectTree(items: { LoadingPolicy.ContentItem }, root: Instance, mode: string)
-	collectInstance(items, root, mode)
+local function animationClipId(animation: Animation): number?
+	local digits = string.match(animation.AnimationId, "(%d+)")
+	if digits == nil then
+		return nil
+	end
+	return tonumber(digits)
+end
+
+local function collectInstance(
+	batch: ContentBatch,
+	seen: { [Instance]: boolean },
+	instance: Instance,
+	mode: string,
+	combatClips: { [number]: boolean }?,
+	queuedClips: { [number]: boolean }?
+)
+	local meshRequired = mode ~= "optional"
+	local effectRequired = mode == "unit" or mode == "projectile"
+
+	if instance:IsA("MeshPart") then
+		queueIfHasAsset(batch, seen, instance, meshRequired, { "MeshId", "TextureID" })
+	elseif instance:IsA("SpecialMesh") then
+		queueIfHasAsset(batch, seen, instance, meshRequired, { "MeshId", "TextureId" })
+	elseif instance:IsA("Decal") or instance:IsA("Texture") then
+		queueIfHasAsset(batch, seen, instance, meshRequired, { "Texture" })
+	elseif instance:IsA("Shirt") then
+		queueIfHasAsset(batch, seen, instance, meshRequired, { "ShirtTemplate" })
+	elseif instance:IsA("Pants") then
+		queueIfHasAsset(batch, seen, instance, meshRequired, { "PantsTemplate" })
+	elseif instance:IsA("ShirtGraphic") then
+		queueIfHasAsset(batch, seen, instance, meshRequired, { "Graphic" })
+	elseif instance:IsA("SurfaceAppearance") then
+		local list = if meshRequired then batch.Required else batch.Optional
+		queueInstance(list, seen, instance)
+	elseif instance:IsA("ParticleEmitter") or instance:IsA("Beam") or instance:IsA("Trail") then
+		queueIfHasAsset(batch, seen, instance, effectRequired, { "Texture" })
+	elseif instance:IsA("Animation") then
+		-- 2510242378 같은 값은 걷기 카탈로그 묶음이라 Animation 으로 받으면 타입 불일치가 납니다.
+		-- 서버가 풀어 둔 Anim_Walk/Anim_Attack 클립만 받습니다.
+		local clipId = animationClipId(instance)
+		if mode ~= "unit" or combatClips == nil or clipId == nil or combatClips[clipId] ~= true then
+			return
+		end
+		queueIfHasAsset(batch, seen, instance, true, { "AnimationId" })
+		if queuedClips ~= nil then
+			queuedClips[clipId] = true
+		end
+	elseif instance:IsA("Sound") then
+		queueIfHasAsset(batch, seen, instance, false, { "SoundId" })
+	elseif instance:IsA("ImageLabel") or instance:IsA("ImageButton") then
+		queueIfHasAsset(batch, seen, instance, mode == "area", { "Image" })
+	end
+end
+
+local function collectTree(
+	batch: ContentBatch,
+	seen: { [Instance]: boolean },
+	root: Instance,
+	mode: string,
+	combatClips: { [number]: boolean }?,
+	queuedClips: { [number]: boolean }?
+)
+	collectInstance(batch, seen, root, mode, combatClips, queuedClips)
 	for _, descendant in root:GetDescendants() do
-		collectInstance(items, descendant, mode)
+		collectInstance(batch, seen, descendant, mode, combatClips, queuedClips)
 	end
 end
 
@@ -106,8 +147,13 @@ local function findAreaRoot(areaFolderName: string): Instance?
 	return placed:FindFirstChild(areaFolderName)
 end
 
-local function collectPlayContent(requiredUnitIds: { number }, areaFolderName: string): { LoadingPolicy.ContentItem }
-	local items: { LoadingPolicy.ContentItem } = {}
+local function collectPlayContent(requiredUnitIds: { number }, areaFolderName: string): ContentBatch
+	local batch: ContentBatch = {
+		Required = {},
+		Optional = {},
+		Temporary = {},
+	}
+	local seen: { [Instance]: boolean } = {}
 	local wanted: { [string]: boolean } = {}
 	for _, unitId in requiredUnitIds do
 		wanted[tostring(unitId)] = true
@@ -115,39 +161,59 @@ local function collectPlayContent(requiredUnitIds: { number }, areaFolderName: s
 
 	local areaRoot = findAreaRoot(areaFolderName)
 	if areaRoot ~= nil then
-		collectTree(items, areaRoot, "area")
+		collectTree(batch, seen, areaRoot, "area")
 	end
 	local placed = Workspace:FindFirstChild("Map")
 	local visuals = if placed ~= nil then placed:FindFirstChild("AreaVisuals") else nil
 	if visuals ~= nil then
 		for _, child in visuals:GetChildren() do
 			if child.Name == "RedTeam_Tower" or child.Name == "BlueTeam_Tower" then
-				collectTree(items, child, "area")
+				collectTree(batch, seen, child, "area")
 			end
 		end
 	end
 
+	local combatClips: { [number]: boolean } = {}
+	local queuedClips: { [number]: boolean } = {}
 	local preload = ReplicatedStorage:FindFirstChild("UnitModelPreload")
 	if preload ~= nil then
 		for _, child in preload:GetChildren() do
 			if wanted[child.Name] then
-				collectTree(items, child, "unit")
+				if child:IsA("Model") then
+					for _, animationId in UnitAnimationUtil.collectModelCombatAnimationIds(child) do
+						if animationId > 0 then
+							combatClips[animationId] = true
+						end
+					end
+				end
+				collectTree(batch, seen, child, "unit", combatClips, queuedClips)
 			end
 		end
 	end
 
 	local projectiles = ReplicatedStorage:FindFirstChild("ProjectileAssets")
 	if projectiles ~= nil then
-		collectTree(items, projectiles, "projectile")
+		collectTree(batch, seen, projectiles, "projectile")
 	end
 
-	for _, animationId in UnitAnimationUtil.collectCombatAnimationIds(requiredUnitIds) do
-		if animationId > 0 then
-			pushAsset(items, `rbxassetid://{animationId}`, true, "Animation")
+	for animationId, needed in combatClips do
+		if needed == true and queuedClips[animationId] ~= true then
+			local animation = Instance.new("Animation")
+			animation.Name = "LoadingCombatAnimation"
+			animation.AnimationId = `rbxassetid://{animationId}`
+			table.insert(batch.Required, animation)
+			table.insert(batch.Temporary, animation)
 		end
 	end
 
-	return LoadingPolicy.dedupeContent(items)
+	return batch
+end
+
+local function destroyTemporary(batch: ContentBatch)
+	for _, instance in batch.Temporary do
+		instance:Destroy()
+	end
+	table.clear(batch.Temporary)
 end
 
 local function waitForStream(areaFolderName: string): (boolean, boolean)
@@ -221,45 +287,84 @@ function LoadingContentController.load(
 		}
 	end
 
-	local items = collectPlayContent(requiredUnitIds, areaFolderName)
+	local batch = collectPlayContent(requiredUnitIds, areaFolderName)
+	local items: { LoadingPolicy.ContentItem } = {}
 	local statuses: { [string]: string } = {}
-	local idList: { string } = {}
-	for _, item in items do
-		table.insert(idList, item.Id)
-	end
+	local knownIds: { [string]: boolean } = {}
 
-	if #idList == 0 then
-		return {
-			Preload = LoadingPolicy.evaluatePreload(items, statuses, false),
-			StreamReady = streamReady,
-			StreamingEnabled = streamingEnabled,
-		}
-	end
+	local function preloadInstances(instances: { Instance }, required: boolean, kind: LoadingPolicy.ContentKind, deadline: number): boolean
+		if #instances == 0 then
+			if required then
+				destroyTemporary(batch)
+			end
+			return true
+		end
+		if generation ~= activeGeneration or os.clock() >= deadline then
+			if required then
+				destroyTemporary(batch)
+			end
+			return false
+		end
 
-	local finished = false
-	task.spawn(function()
-		pcall(function()
-			ContentProvider:PreloadAsync(idList, function(contentId: string, status: Enum.AssetFetchStatus)
-				if generation ~= activeGeneration then
-					return
-				end
-				statuses[contentId] = status.Name
+		local invokeOk = true
+		local finished = false
+		task.spawn(function()
+			local ok = pcall(function()
+				ContentProvider:PreloadAsync(instances, function(contentId: string, status: Enum.AssetFetchStatus)
+					if generation ~= activeGeneration then
+						return
+					end
+					statuses[contentId] = status.Name
+					if knownIds[contentId] then
+						return
+					end
+					knownIds[contentId] = true
+					table.insert(items, {
+						Id = contentId,
+						Required = required,
+						Kind = kind,
+					})
+				end)
 			end)
+			invokeOk = ok
+			finished = true
+			if required then
+				destroyTemporary(batch)
+			end
 		end)
-		finished = true
-	end)
+
+		while not finished and os.clock() < deadline do
+			if generation ~= activeGeneration then
+				break
+			end
+			task.wait(0.05)
+		end
+
+		if not invokeOk then
+			local failureId = if required then "content-instance" else "optional-content"
+			if not knownIds[failureId] then
+				knownIds[failureId] = true
+				table.insert(items, {
+					Id = failureId,
+					Required = required,
+					Kind = kind,
+				})
+				statuses[failureId] = "Failure"
+			end
+		end
+
+		return finished and generation == activeGeneration
+	end
 
 	local deadline = os.clock() + Constants.Loading.ContentTimeoutSeconds
-	while not finished and os.clock() < deadline do
-		if generation ~= activeGeneration then
-			break
-		end
-		task.wait(0.05)
+	local requiredFinished = preloadInstances(batch.Required, true, "Mesh", deadline)
+	if requiredFinished and generation == activeGeneration then
+		preloadInstances(batch.Optional, false, "Sound", deadline)
 	end
 
-	local timedOut = not finished or generation ~= activeGeneration
+	local timedOut = generation == activeGeneration and not requiredFinished
 	return {
-		Preload = LoadingPolicy.evaluatePreload(items, statuses, timedOut and generation == activeGeneration),
+		Preload = LoadingPolicy.evaluatePreload(LoadingPolicy.dedupeContent(items), statuses, timedOut),
 		StreamReady = streamReady,
 		StreamingEnabled = streamingEnabled,
 	}

@@ -372,8 +372,8 @@ local function buildDeckBlock(left: Frame): (TextLabel, TextLabel, { DeckSlotRef
 	local deckCount = label(
 		block,
 		"DeckCount",
-		UDim2.fromOffset(Layout.LEFT_WIDTH - 82, 0),
-		UDim2.fromOffset(80, Layout.DECK_LABEL_HEIGHT),
+		UDim2.fromOffset(Layout.LEFT_WIDTH - 112, 0),
+		UDim2.fromOffset(110, Layout.DECK_LABEL_HEIGHT),
 		Layout.TEXT_SMALL,
 		Enum.TextXAlignment.Right
 	)

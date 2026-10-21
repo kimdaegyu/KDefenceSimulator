@@ -22,7 +22,7 @@ local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
 local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
-local IngameDeckUtil = require(Util:WaitForChild("IngameDeckUtil"))
+local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
 local UnitModelBuilder = require(Util:WaitForChild("UnitModelBuilder"))
@@ -165,6 +165,7 @@ local function ensureMatchState(): Folder
 	folder:SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, false)
 	folder:SetAttribute(UNIT_MODEL_PRELOAD_COUNT_ATTRIBUTE, 0)
 	folder:SetAttribute("LoadingApproved", false)
+	folder:SetAttribute("MatchGeneration", 0)
 	return folder
 end
 
@@ -356,7 +357,7 @@ local function collectMatchPreloadUnitIds(_areaId: number, stageEntry: AreaStage
 			playerData = PlayerDataService.waitFor(player, 2)
 		end
 		if playerData ~= nil then
-			for _, unitId in IngameDeckUtil.extractDeckUnitIds(playerData.Deck) do
+			for _, unitId in DeckDataUtil.getDeckUnitIds(playerData.Deck) do
 				addPreloadUnitId(unitIds, seen, unitId)
 			end
 		end
@@ -416,9 +417,18 @@ local function resolvePlayerEnergyGetSec(): number
 	return fallbackTier.EnergyGetSec
 end
 
+local function resolveStageEnergyGetSec(towerTier: number): number
+	local row = AccountLevelData.getLevel(towerTier)
+	if row == nil then
+		error(`[InGameService] TowerTier '{towerTier}' 의 EnergyGetSec 가 TowerTierDataSheet 에 없습니다.`)
+	end
+
+	return row.EnergyGetSec
+end
+
 local function getUnitLevel(unitId: number, teamType: TeamType): number
 	if teamType == Enums.TeamType.Red then
-		return if currentAreaStageEntry ~= nil then currentAreaStageEntry.UnitLevel else Constants.Unit.DefaultLevel
+		return if currentAreaStageEntry ~= nil then currentAreaStageEntry.TowerTier else Constants.Unit.DefaultLevel
 	end
 	for _, player in Players:GetPlayers() do
 		local data = PlayerDataService.get(player)
@@ -691,22 +701,7 @@ local function towerView(teamType: TeamType): SmartSummonPolicy.TowerView?
 end
 
 local function stageCatalog(stageEntry: AreaStageData.AreaStageEntry): { SmartSummonPolicy.UnitRecord }
-	local records = buildUnitRecords(stageEntry.UnitLevel)
-	local towerRecordsForTier = buildUnitRecords(stageEntry.TowerTier)
-	for _, record in towerRecordsForTier do
-		if record.Id == stageEntry.RedTower then
-			local replaced = false
-			for index, existing in records do
-				if existing.Id == record.Id then
-					records[index] = record
-					replaced = true
-				end
-			end
-			if not replaced then
-				table.insert(records, record)
-			end
-		end
-	end
+	local records = buildUnitRecords(stageEntry.TowerTier)
 	return records
 end
 
@@ -721,7 +716,7 @@ local function startSmartSummon(token: number)
 		Diagnostics = RunService:IsStudio(),
 		Ability = stageEntry.ControlAbility,
 		RedStartEnergy = stageEntry.RedStartEnergy,
-		EnergyGetSec = stageEntry.EnergyGetSec,
+		EnergyGetSec = resolveStageEnergyGetSec(stageEntry.TowerTier),
 		AllowedIds = stageEntry.SummonUnits,
 		Units = records,
 		Seed = math.floor(os.clock() * 1000) % 2147483647 + 1,
@@ -850,6 +845,7 @@ function InGameService.init(areaId: number, stage: number?)
 	state:SetAttribute("RedEnergy", 0)
 	state:SetAttribute("RedEnergyRemainder", 0)
 	state:SetAttribute("SmartSummonBlockReason", "")
+	state:SetAttribute("MatchGeneration", token)
 	-- 입장 준비 화면부터 결과 화면 전까지 단일 전장 카메라를 고정합니다.
 	publishMatchState(false); publishMapActive(true)
 	CostManager.setRegen(false); CombatService.setEnabled(false); DeckManager.initMatchForAllPlayers()
@@ -879,9 +875,9 @@ function InGameService.init(areaId: number, stage: number?)
 			RedTower = stageEntry.RedTower,
 			SummonUnits = stageEntry.SummonUnits,
 			RedStartEnergy = stageEntry.RedStartEnergy,
-			EnergyGetSec = stageEntry.EnergyGetSec,
+			EnergyGetSec = resolveStageEnergyGetSec(stageEntry.TowerTier),
 			ControlAbility = stageEntry.ControlAbility,
-			UnitLevel = stageEntry.UnitLevel,
+			UnitLevel = stageEntry.TowerTier,
 			TowerTier = stageEntry.TowerTier,
 			Units = stageCatalog(stageEntry),
 		})

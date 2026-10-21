@@ -44,22 +44,25 @@ Id,RewardType,RewardId,RewardValue,desc
 1703,Item,"17",100,구슬 3 단계
 1704,Item,"17",200,구슬 4 단계
 1705,Item,"17",300,구슬 5 단계
-1801,Item,"18",1,NormalSummonTicket 1 단계
-1802,Item,"18",3,NormalSummonTicket 2 단계
-1803,Item,"18",5,NormalSummonTicket 3 단계
-1804,Item,"18",10,NormalSummonTicket 4 단계
-1805,Item,"18",20,NormalSummonTicket 5 단계
-1806,Item,"18",30,NormalSummonTicket 6 단계
-1807,Item,"18",40,NormalSummonTicket 7 단계
-1808,Item,"18",50,NormalSummonTicket 8 단계
-1809,Item,"18",70,NormalSummonTicket 9 단계
+1801,Item,"18",10,NormalSummonTicket 1 단계
+1802,Item,"18",20,NormalSummonTicket 2 단계
+1803,Item,"18",30,NormalSummonTicket 3 단계
+1804,Item,"18",40,NormalSummonTicket 4 단계
+1805,Item,"18",50,NormalSummonTicket 5 단계
+1806,Item,"18",60,NormalSummonTicket 6 단계
+1807,Item,"18",70,NormalSummonTicket 7 단계
+1808,Item,"18",80,NormalSummonTicket 8 단계
+1809,Item,"18",90,NormalSummonTicket 9 단계
 1810,Item,"18",100,NormalSummonTicket 10 단계
 1901,Item,"19",1,SpecialSummonTicket 1 단계
 1902,Item,"19",3,SpecialSummonTicket 2 단계
 1903,Item,"19",5,SpecialSummonTicket 3 단계
 1904,Item,"19",10,SpecialSummonTicket 4 단계
 1905,Item,"19",20,SpecialSummonTicket 5 단계
+10102,Unit,"0",102,Unit 102 지급
 10103,Unit,"0",103,Unit 103 지급
+10110,Unit,"0",110,Unit 110 지급
+10112,Unit,"0",112,Unit 112 지급
 10132,Unit,"0",132,Unit 132 지급
 100101,Item,"1",10000,골드상품1
 100102,Item,"1",50000,골드상품2

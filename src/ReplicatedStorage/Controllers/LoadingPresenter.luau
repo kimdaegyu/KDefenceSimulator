@@ -89,6 +89,7 @@ local failureMessage: TextLabel? = nil
 local failureCode: TextLabel? = nil
 local phrase = LoadingPolicy.FallbackText.LobbyPreparing
 local phaseName = LoadingPolicy.Phase.LobbyPreparing
+local backgroundOverride: string? = nil
 local showGeneration = 0
 local fadeStarted = false
 local dotsRunning = false
@@ -351,7 +352,7 @@ local function ensureDots()
 end
 
 local function applyArt(backgroundArt: ImageLabel, logo: ImageLabel)
-	local backgroundUri = assetUri(LoadingArt.BackgroundImage)
+	local backgroundUri = assetUri(backgroundOverride or LoadingArt.getBackgroundImage())
 	local logoUri = assetUri(LoadingArt.LogoImage)
 	backgroundArt.Image = backgroundUri
 	backgroundArt.ScaleType = Enum.ScaleType.Crop
@@ -370,6 +371,7 @@ end
 local function makeButton(name: string, parent: Instance): TextButton
 	local button = Instance.new("TextButton")
 	button.Name = name
+	button.AutoLocalize = false
 	button.Size = UDim2.new(0.5, -8, 0, 40)
 	button.BackgroundColor3 = BUTTON_COLOR
 	button.TextColor3 = TEXT_COLOR
@@ -400,6 +402,7 @@ local function ensureFailure(parent: Instance)
 
 	local message = Instance.new("TextLabel")
 	message.Name = "Message"
+	message.AutoLocalize = false
 	message.BackgroundTransparency = 1
 	message.Position = UDim2.fromOffset(16, 16)
 	message.Size = UDim2.new(1, -32, 0, 72)
@@ -413,6 +416,7 @@ local function ensureFailure(parent: Instance)
 
 	local code = Instance.new("TextLabel")
 	code.Name = "Code"
+	code.AutoLocalize = false
 	code.BackgroundTransparency = 1
 	code.Position = UDim2.fromOffset(16, 96)
 	code.Size = UDim2.new(1, -32, 0, 24)
@@ -507,6 +511,7 @@ local function buildScreen(): ScreenGui
 		created.Parent = current
 		sink = created
 	end
+	sink.AutoLocalize = false
 	sink.Size = UDim2.fromScale(1, 1)
 	sink.BackgroundTransparency = 1
 	sink.Text = ""
@@ -535,6 +540,7 @@ local function buildScreen(): ScreenGui
 		created.Parent = current
 		status = created
 	end
+	status.AutoLocalize = false
 	status.AnchorPoint = Vector2.new(0.5, 1)
 	status.BackgroundTransparency = 1
 	status.Font = Enum.Font.GothamMedium
@@ -566,9 +572,10 @@ local function hideFailure()
 	end
 end
 
-function LoadingPresenter.show(phase: string)
+function LoadingPresenter.show(phase: string, backgroundAssetId: string?)
 	showGeneration += 1
 	fadeStarted = false
+	backgroundOverride = backgroundAssetId
 	local current = buildScreen()
 	current.Enabled = true
 	local background = current:FindFirstChild("Background")

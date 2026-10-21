@@ -21,6 +21,9 @@ export type LayoutTargets = {
 	PortraitPanel: Frame,
 }
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Constants = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Constants"))
+
 local UnitDeckGuiLayout = {}
 
 UnitDeckGuiLayout.DESIGN_WIDTH = 640
@@ -42,8 +45,8 @@ UnitDeckGuiLayout.SORT_WIDTH = 128
 
 UnitDeckGuiLayout.DECK_LABEL_HEIGHT = 16
 UnitDeckGuiLayout.DECK_SLOT_SIZE = 42
-UnitDeckGuiLayout.DECK_SLOT_GAP = 6
-UnitDeckGuiLayout.DECK_SLOT_COUNT = 8
+UnitDeckGuiLayout.DECK_SLOT_GAP = 12
+UnitDeckGuiLayout.DECK_SLOT_COUNT = Constants.Deck.SlotCount
 UnitDeckGuiLayout.DECK_BLOCK_HEIGHT = 62
 
 UnitDeckGuiLayout.COLUMNS = 5
