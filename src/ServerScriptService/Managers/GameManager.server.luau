@@ -10,12 +10,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local StatUtil = require(Util:WaitForChild("StatUtil"))
-local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
+local Constants = require(Shared:WaitForChild("Constants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
@@ -33,6 +33,7 @@ local TeamService = require(Services:WaitForChild("TeamService"))
 local CollisionService = require(Services:WaitForChild("CollisionService"))
 local LobbyTeleportService = require(Services:WaitForChild("LobbyTeleportService"))
 local AreaTeleportService = require(Services:WaitForChild("AreaTeleportService"))
+local LoadingGateService = require(Services:WaitForChild("LoadingGateService"))
 local AuraService = require(Services:WaitForChild("AuraService"))
 local StudioCheatService = require(Services:WaitForChild("StudioCheatService"))
 local ProjectileService = require(Services:WaitForChild("ProjectileService"))
@@ -63,11 +64,14 @@ function GameManager.init()
 	LobbyTeleportService.init()
 	AreaTeleportService.init()
 
-	-- 로비 Play 버튼이 넘긴 AreaId / Stage 를 첫 입장 플레이어 JoinData 에서 읽습니다.
+	-- 로비 Play 버튼이 넘긴 AreaId / Stage 는 요청값입니다. 확정은 열린 저장 데이터 이후입니다.
 	task.spawn(function()
-		local player = Players:GetPlayers()[1]
-		if player == nil then
-			player = Players.PlayerAdded:Wait()
+		local owner = Players:GetPlayers()[1]
+		if owner == nil then
+			owner = Players.PlayerAdded:Wait()
+		end
+		if owner.Parent == nil then
+			return
 		end
 
 		local function readPositiveInt(value: unknown): number?
@@ -78,70 +82,88 @@ function GameManager.init()
 			return math.floor(value)
 		end
 
-		local areaId = 1
-		local stage = 1
+		local requestedAreaId = 1
+		local requestedStage = 1
 		local usedStudioTest = false
 
 		if RunService:IsStudio() and IngameConstants.StudioTest.Enabled then
-			areaId = math.max(1, math.floor(IngameConstants.StudioTest.AreaId))
-			stage = math.max(1, math.floor(IngameConstants.StudioTest.Stage))
+			requestedAreaId = math.max(1, math.floor(IngameConstants.StudioTest.AreaId))
+			requestedStage = math.max(1, math.floor(IngameConstants.StudioTest.Stage))
 			usedStudioTest = true
 		else
-			local joinData = player:GetJoinData()
+			local joinData = owner:GetJoinData()
 			local teleportData = joinData.TeleportData
 			if typeof(teleportData) == "table" then
 				local incoming = teleportData :: { [string]: unknown }
 				local incomingAreaId = readPositiveInt(incoming.AreaId) or readPositiveInt(incoming.StageId)
 				local incomingStage = readPositiveInt(incoming.Stage) or readPositiveInt(incoming.Step)
 				if incomingAreaId ~= nil then
-					areaId = incomingAreaId
+					requestedAreaId = incomingAreaId
 				end
 				if incomingStage ~= nil then
-					stage = incomingStage
+					requestedStage = incomingStage
 				end
 			end
+		end
+
+		local entryToken = LoadingGateService.openEntry(owner, requestedAreaId, requestedStage)
+		LoadingGateService.onApproved(function(approvedEntryId, approvedOwner, areaId, stage, token)
+			if approvedOwner == nil then
+				return
+			end
+			if token ~= entryToken or approvedOwner ~= owner or approvedOwner.Parent == nil then
+				return
+			end
+			if not LoadingPolicy.shouldRecordFirstStageEntry({
+				Approved = true,
+				Failed = LoadingGateService.isFailed(),
+				EntryId = approvedEntryId,
+				CurrentEntryId = LoadingGateService.getEntryId(),
+				OwnerUserId = owner.UserId,
+				PlayerUserId = approvedOwner.UserId,
+				PlayerPresent = true,
+				AreaId = areaId,
+				Stage = stage,
+			}) then
+				return
+			end
+			PlayerDataService.update(owner, function(draft)
+				draft.Account.EnteredArea1Stage1 = true
+			end)
+		end)
+
+		local function confirmAndStart(areaId: number, stage: number): boolean
+			if owner.Parent == nil or not LoadingGateService.confirmEntry(entryToken, owner, areaId, stage) then
+				return false
+			end
+			if areaId ~= requestedAreaId or stage ~= requestedStage then
+				warn(
+					`[GameManager] 입장 불가 Area {requestedAreaId} Stage {requestedStage} 을 `
+						.. `Area {areaId} Stage {stage} 로 보정했습니다.`
+				)
+			end
+			return InGameService.init(areaId, stage, owner, entryToken) == true
 		end
 
 		if usedStudioTest then
-			print(`[GameManager] StudioTest Area {areaId} Stage {stage} 로 매치를 시작합니다.`)
+			print(`[GameManager] StudioTest Area {requestedAreaId} Stage {requestedStage} 로 매치를 시작합니다.`)
+			if not LoadingGateService.markStudioDataReady(entryToken) then
+				return
+			end
+			confirmAndStart(requestedAreaId, requestedStage)
+			return
 		end
 
-		if AreaData.getArea(areaId) == nil then
-			warn(`[GameManager] AreaId({areaId}) 가 AreaDataSheet 에 없어 Area 1 Stage 1 로 보정합니다.`)
-			areaId = 1
-			stage = 1
+		local outcome = PlayerDataService.waitForOpen(owner, Constants.Loading.ServerDataTimeoutSeconds)
+		if not LoadingGateService.completeDataWait(entryToken, owner, outcome) or owner.Parent == nil then
+			return
 		end
-
-		local resolvedAreaId = areaId
-		local resolvedStage = stage
-		if not usedStudioTest then
-			local playerData = PlayerDataService.waitFor(player)
-			resolvedAreaId, resolvedStage = AreaProgress.resolveMatchEntry(playerData, areaId, stage)
-			if resolvedAreaId ~= areaId or resolvedStage ~= stage then
-				warn(
-					`[GameManager] 입장 불가 Area {areaId} Stage {stage} 을 `
-						.. `Area {resolvedAreaId} Stage {resolvedStage} 로 보정했습니다.`
-				)
-			end
+		local playerData = outcome.Data
+		if playerData == nil then
+			return
 		end
-
-		InGameService.init(resolvedAreaId, resolvedStage)
-		if resolvedAreaId == 1 and resolvedStage == 1 then
-			local function markEntered(target: Player)
-				task.spawn(function()
-					if PlayerDataService.waitFor(target, 30) == nil or target.Parent == nil then
-						return
-					end
-					PlayerDataService.update(target, function(draft)
-						draft.Account.EnteredArea1Stage1 = true
-					end)
-				end)
-			end
-			for _, target in Players:GetPlayers() do
-				markEntered(target)
-			end
-			Players.PlayerAdded:Connect(markEntered)
-		end
+		local confirmedAreaId, confirmedStage = AreaProgress.resolveMatchEntry(playerData, requestedAreaId, requestedStage)
+		confirmAndStart(confirmedAreaId, confirmedStage)
 	end)
 end
 

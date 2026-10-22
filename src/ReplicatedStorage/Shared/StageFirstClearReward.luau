@@ -1,7 +1,7 @@
 --!strict
 --[[
 	StageFirstClearReward
-	역할: 일반 지역 스테이지를 처음 클리어할 때 RewardDataSheet 보상을 지급합니다.
+	역할: 지역 마지막 스테이지를 처음 클리어할 때 AreaDataSheet.ClearReward 를 지급합니다.
 	      별 기록이 생기기 전에 호출해야 같은 클리어를 다시 지급하지 않습니다.
 	      유닛 보상은 RewardGrantUtil.apply 가 빈 덱 칸에 장착합니다.
 ]]
@@ -10,29 +10,27 @@ local Shared = script.Parent
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 
+local AreaData = require(Data:WaitForChild("AreaData"))
+local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local RewardData = require(Data:WaitForChild("RewardData"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
--- 지역 Id, 스테이지 번호 -> RewardDataSheet.Id. 표에 없는 스테이지는 없습니다.
-local FIRST_CLEAR_REWARD_IDS: { [number]: { [number]: { number } } } = {
-	[1] = {
-		[1] = { 10102, 10112 },
-		[2] = { 10110 },
-	},
-}
-
 local StageFirstClearReward = {}
 
 function StageFirstClearReward.getRewardIds(areaId: number, stage: number): { number }
-	local stages = FIRST_CLEAR_REWARD_IDS[areaId]
-	local rewardIds = if stages ~= nil then stages[stage] else nil
-	if rewardIds == nil then
+	if stage ~= AreaStageData.getMaxStage(areaId) then
 		return {}
 	end
-	return table.clone(rewardIds)
+
+	local area = AreaData.getArea(areaId)
+	if area == nil or area.ClearReward <= 0 then
+		return {}
+	end
+
+	return { math.floor(area.ClearReward) }
 end
 
 --[[

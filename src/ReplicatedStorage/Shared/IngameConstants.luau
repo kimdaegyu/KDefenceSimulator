@@ -63,6 +63,15 @@ export type VFXConstants = {
 	UnitDestroy: string,
 }
 
+export type BossConstants = {
+	-- 보스 공격 사거리. UnitDataSheet.Range 에 더합니다.
+	AttackRangeBonus: number,
+	-- Single 보스가 광역이 될 때 쓰는 ProjectileDamageRange.
+	AreaDamageRange: number,
+	-- 시트 AggroRadius 가 이 값보다 작으면 이 값으로 올립니다.
+	AggroRadius: number,
+}
+
 export type AreaLightingPreset = {
 	ClockTime: number,
 	Brightness: number,
@@ -213,11 +222,17 @@ IngameConstants.TowerCollapse = {
 	ShakeCycles = 12,
 } :: TowerCollapseConstants
 
+IngameConstants.Boss = {
+	AttackRangeBonus = 5,
+	AreaDamageRange = 4,
+	AggroRadius = 20,
+} :: BossConstants
+
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 1,
-	Stage = 5,
+	AreaId = 6,
+	Stage = 3,
 } :: StudioTestConstants
 
 IngameConstants.PlayerCharacter = {

@@ -1,7 +1,7 @@
 --!strict
 --[[
 	AreaReward
-	역할: 지역 누적 별 획득 보상(AreaDataSheet Reward1~5) 지급·표시 로직을 제공합니다.
+	역할: 지역 누적 별 획득 보상(AreaDataSheet Reward1~3) 지급·표시 로직을 제공합니다.
 	      실제 지급은 서버 AreaRewardService, StageEnd 표시는 StageEndUIController 가 담당합니다.
 ]]
 
@@ -14,7 +14,6 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local RewardData = require(Data:WaitForChild("RewardData"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
-local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -61,19 +60,6 @@ function AreaReward.isEligible(
 	return AreaReward.getEarnedStarCount(playerData, areaId) >= entry.ReqStar
 end
 
-local function grantAchievement(playerData: PlayerData, achievementId: number)
-	if achievementId <= 0 then
-		return
-	end
-
-	local key = tostring(math.floor(achievementId))
-	if playerData.Achievements.ClearIds[key] ~= nil then
-		return
-	end
-
-	playerData.Achievements.ClearIds[key] = TimeUtil.getCurrentUnixTime()
-end
-
 --[[
 	별 획득이 반영된 playerData 기준으로 수령 가능한 지역 누적 별 보상을 지급합니다.
 	지급된 RewardDataSheet.Id 목록을 반환합니다.
@@ -97,7 +83,6 @@ function AreaReward.grantEligibleRewards(playerData: PlayerData, areaId: number)
 		end
 
 		PlayerDataSchema.ClaimReward(playerData, areaKey, rewardIndex)
-		grantAchievement(playerData, entry.AchievementId)
 		table.insert(grantedRewardIds, entry.RewardId)
 	end
 

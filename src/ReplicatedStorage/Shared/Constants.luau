@@ -105,6 +105,8 @@ export type LoadingConstants = {
 	StatusDotIntervalSeconds: number,
 }
 
+local LoadingPolicy = require(script.Parent:WaitForChild("LoadingPolicy"))
+
 local Constants = {}
 
 Constants.Energy = {
@@ -172,7 +174,8 @@ Constants.Loading = {
 	FadeOutSeconds = 0.3,
 	LobbyDataTimeoutSeconds = 30,
 	LobbyHudTimeoutSeconds = 20,
-	ServerDataTimeoutSeconds = 30,
+	-- 문서 열기 재시도 두 패스(첫 개방과 SessionLocked 후 Steal 1회)의 유한 한도입니다.
+	ServerDataTimeoutSeconds = LoadingPolicy.documentOpenBudgetSeconds(),
 	ServerAreaTimeoutSeconds = 40,
 	ReplicationTimeoutSeconds = 30,
 	ContentTimeoutSeconds = 20,

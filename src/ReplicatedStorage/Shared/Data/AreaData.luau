@@ -31,6 +31,8 @@ export type AreaStats = {
 	EntranceAvailableColor: Color3,
 	EntranceClearedColor: Color3,
 	Rewards: { AreaRewardEntry },
+	-- 이 지역 마지막 스테이지를 처음 클리어할 때 지급하는 RewardDataSheet.Id. 0 이면 없습니다.
+	ClearReward: number,
 }
 
 local AreaData = {}

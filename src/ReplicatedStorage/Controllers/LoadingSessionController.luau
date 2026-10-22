@@ -189,25 +189,28 @@ local function runGame(token: number)
 	LoadingPresenter.setPhase(LoadingPolicy.Phase.PreparingArea)
 	log("PreparingArea", { Elapsed = 0 })
 
-	local state = ReplicatedStorage:WaitForChild(
-		LOADING_STATE_NAME,
-		Constants.PlayerData.LoadTimeoutSeconds + Constants.Loading.ServerDataTimeoutSeconds + 10
-	)
+	local dataBudget = Constants.Loading.ServerDataTimeoutSeconds
+	local state = ReplicatedStorage:WaitForChild(LOADING_STATE_NAME, dataBudget)
 	if generation ~= token then
 		return
 	end
 	if state == nil or not state:IsA("Folder") then
-		showFailure(token, "LD-AREA", "지역 준비 정보를 받지 못했습니다.", nil, true)
+		showFailure(token, "LD-DATA", "유저 데이터를 불러오지 못했습니다.", nil, true)
 		return
 	end
 
 	local entryId = state:GetAttribute("EntryId")
+	local requestedAreaId = state:GetAttribute("RequestedAreaId")
+	local requestedStage = state:GetAttribute("RequestedStage")
 	log("Entry", {
 		EntryId = if typeof(entryId) == "string" then entryId else "",
+		RequestedAreaId = if typeof(requestedAreaId) == "number" then requestedAreaId else 0,
+		RequestedStage = if typeof(requestedStage) == "number" then requestedStage else 0,
 		Elapsed = os.clock() - started,
 	})
 
-	local dataDeadline = os.clock() + Constants.Loading.ServerDataTimeoutSeconds
+	-- 입장 폴더가 생긴 뒤의 데이터 대기 한 번입니다. 서버의 문서 열기 한도와 같습니다.
+	local dataDeadline = os.clock() + dataBudget
 	if not waitForAttribute(state, "ServerDataReady", dataDeadline, token) then
 		if generation ~= token then
 			return

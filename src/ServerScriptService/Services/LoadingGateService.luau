@@ -6,6 +6,7 @@
 	클라이언트 준비 신호는 전투를 시작해도 되는지 알릴 뿐입니다.
 	보상, 스테이지 해금, 저장값은 이 신호로 바뀌지 않습니다.
 	데이터 로드 실패를 기본 데이터로 바꾸거나 세션 잠금을 풀지 않습니다.
+	문서 열기는 PlayerDataService 만 담당하고, 이 서비스는 그 결과를 기다립니다.
 
 	대기 정책:
 	인게임 이동은 플레이어 한 명의 솔로 세션입니다.
@@ -38,6 +39,11 @@ local LoadingGateService = {}
 local currentToken = 0
 local entryId = ""
 local ownerUserId = 0
+local ownerPlayer: Player? = nil
+local requestedAreaId = 0
+local requestedStage = 0
+local confirmedAreaId: number? = nil
+local confirmedStage: number? = nil
 local serverDataReady = false
 local serverAreaReady = false
 local unitsReady = false
@@ -48,6 +54,9 @@ local requiredUnitIds: { number } = {}
 local phaseStartedAt = 0
 local remoteBound = false
 local removingBound = false
+local approvedListeners: { (string, Player?, number, number, number) -> () } = {}
+
+local DATA_FAILURE_MESSAGE = "유저 데이터를 불러오지 못했습니다."
 
 local function folder(): Folder
 	local existing = ReplicatedStorage:FindFirstChild(FOLDER_NAME)
@@ -126,7 +135,30 @@ local function tryApprove()
 		state:SetAttribute("MatchPrepStartUnix", now)
 		state:SetAttribute("LoadingApproved", true)
 	end
-	log("Approved", { Result = "ok" })
+	local approvedEntryId = entryId
+	local approvedOwner = ownerPlayer
+	local areaId = confirmedAreaId or 0
+	local stage = confirmedStage or 0
+	local token = currentToken
+	log("Approved", {
+		Result = "ok",
+		RequestedAreaId = requestedAreaId,
+		RequestedStage = requestedStage,
+		AreaId = areaId,
+		Stage = stage,
+	})
+	local listeners = table.clone(approvedListeners)
+	task.spawn(function()
+		if token ~= currentToken or approvedEntryId ~= entryId or failed then
+			return
+		end
+		for _, listener in listeners do
+			if token ~= currentToken or approvedEntryId ~= entryId or failed then
+				return
+			end
+			listener(approvedEntryId, approvedOwner, areaId, stage, token)
+		end
+	end)
 end
 
 local function onClientReady(player: Player, incomingEntry: unknown, _attempt: unknown)
@@ -188,6 +220,21 @@ local function bindRemoving()
 		if player.UserId ~= ownerUserId or approved or failed or currentToken == 0 then
 			return
 		end
+		if not serverDataReady then
+			publish("DataOpenResult", "Left")
+			log("DataOpen", {
+				RequestedAreaId = requestedAreaId,
+				RequestedStage = requestedStage,
+				OpenResult = "Left",
+				Result = "LD-DATA",
+			})
+			LoadingGateService.fail(currentToken, "LD-DATA", DATA_FAILURE_MESSAGE, {
+				RequestedAreaId = requestedAreaId,
+				RequestedStage = requestedStage,
+				OpenResult = "Left",
+			})
+			return
+		end
 		LoadingGateService.fail(currentToken, "LD-TIMEOUT", "매치 오너가 준비 전에 나갔습니다.")
 	end)
 end
@@ -204,10 +251,38 @@ local function readEntryId(player: Player): string
 	return HttpService:GenerateGUID(false)
 end
 
-function LoadingGateService.begin(owner: Player, token: number, areaId: number, stage: number): boolean
-	currentToken = token
+local function entryStillCurrent(token: number, owner: Player): boolean
+	return token == currentToken
+		and owner.UserId == ownerUserId
+		and owner == ownerPlayer
+		and not failed
+		and owner.Parent ~= nil
+end
+
+function LoadingGateService.getEntryId(): string
+	return entryId
+end
+
+function LoadingGateService.isFailed(): boolean
+	return failed
+end
+
+function LoadingGateService.onApproved(callback: (string, Player?, number, number, number) -> ())
+	table.insert(approvedListeners, callback)
+end
+
+-- 지역을 확정하기 전에 입장 식별자와 준비 중 상태만 만듭니다.
+-- 요청 지역은 올리되, 확정 지역은 1지역 1스테이지로 채우지 않습니다.
+function LoadingGateService.openEntry(owner: Player, areaId: number, stage: number): number
+	currentToken += 1
+	local token = currentToken
 	entryId = readEntryId(owner)
 	ownerUserId = owner.UserId
+	ownerPlayer = owner
+	requestedAreaId = areaId
+	requestedStage = stage
+	confirmedAreaId = nil
+	confirmedStage = nil
 	serverDataReady = false
 	serverAreaReady = false
 	unitsReady = false
@@ -224,8 +299,14 @@ function LoadingGateService.begin(owner: Player, token: number, areaId: number, 
 	state:SetAttribute("PlaceId", game.PlaceId)
 	state:SetAttribute("JobId", game.JobId)
 	state:SetAttribute("Build", game.PlaceVersion)
-	state:SetAttribute("AreaId", areaId)
-	state:SetAttribute("Stage", stage)
+	state:SetAttribute("RequestedAreaId", areaId)
+	state:SetAttribute("RequestedStage", stage)
+	state:SetAttribute("AreaId", 0)
+	state:SetAttribute("Stage", 0)
+	state:SetAttribute("ConfirmedAreaId", 0)
+	state:SetAttribute("ConfirmedStage", 0)
+	state:SetAttribute("DataOpenResult", "Pending")
+	state:SetAttribute("DataWaitSeconds", 0)
 	state:SetAttribute("Approved", false)
 	state:SetAttribute("FailureCode", "")
 	state:SetAttribute("FailureMessage", "")
@@ -239,25 +320,110 @@ function LoadingGateService.begin(owner: Player, token: number, areaId: number, 
 		match:SetAttribute("LoadingApproved", false)
 	end
 	setPhase("ServerData")
+	log("EntryOpened", {
+		RequestedAreaId = areaId,
+		RequestedStage = stage,
+		OpenResult = "Pending",
+		Result = "pending",
+	})
+	return token
+end
 
-	local data = PlayerDataService.get(owner)
-	if data == nil then
-		data = PlayerDataService.waitFor(owner, Constants.Loading.ServerDataTimeoutSeconds)
-	end
-	if token ~= currentToken then
+function LoadingGateService.completeDataWait(
+	token: number,
+	owner: Player,
+	outcome: PlayerDataService.DataOpenResult
+): boolean
+	if token ~= currentToken or owner.UserId ~= ownerUserId then
 		return false
 	end
-	if data == nil or owner.Parent == nil then
-		LoadingGateService.fail(token, "LD-DATA", "유저 데이터를 불러오지 못했습니다.")
+
+	publish("DataOpenResult", outcome.Status)
+	publish("DataWaitSeconds", outcome.Elapsed)
+	local failureCode = LoadingPolicy.dataFailureCode(outcome.Status, outcome.Data ~= nil)
+	log("DataOpen", {
+		RequestedAreaId = requestedAreaId,
+		RequestedStage = requestedStage,
+		OpenResult = outcome.Status,
+		OpenReason = outcome.Reason,
+		Elapsed = outcome.Elapsed,
+		Result = failureCode or "ok",
+	})
+
+	local canContinue = LoadingPolicy.canContinueEntry(entryId, entryId, failed, owner.Parent ~= nil)
+	if not canContinue or failureCode ~= nil or outcome.Data == nil then
+		if not failed then
+			LoadingGateService.fail(token, "LD-DATA", DATA_FAILURE_MESSAGE, {
+				RequestedAreaId = requestedAreaId,
+				RequestedStage = requestedStage,
+				OpenResult = outcome.Status,
+				OpenReason = outcome.Reason,
+				Elapsed = outcome.Elapsed,
+			})
+		end
 		return false
 	end
 
 	serverDataReady = true
 	publish("ServerDataReady", true)
+	log("ServerDataReady", {
+		Result = "ok",
+		RequestedAreaId = requestedAreaId,
+		RequestedStage = requestedStage,
+		OpenResult = outcome.Status,
+		Elapsed = outcome.Elapsed,
+	})
+	return true
+end
+
+-- Studio 테스트 입장은 저장 문서 없이 요청 지역을 확정합니다. 라이브 입장에서는 쓰지 않습니다.
+function LoadingGateService.markStudioDataReady(token: number): boolean
+	if token ~= currentToken or failed then
+		return false
+	end
+	serverDataReady = true
+	publish("DataOpenResult", "StudioTest")
+	publish("DataWaitSeconds", 0)
+	publish("ServerDataReady", true)
+	log("DataOpen", {
+		RequestedAreaId = requestedAreaId,
+		RequestedStage = requestedStage,
+		OpenResult = "StudioTest",
+		Elapsed = 0,
+		Result = "ok",
+	})
+	return true
+end
+
+function LoadingGateService.confirmEntry(token: number, owner: Player, areaId: number, stage: number): boolean
+	if not entryStillCurrent(token, owner) or not serverDataReady or confirmedAreaId ~= nil then
+		return false
+	end
+
+	confirmedAreaId = areaId
+	confirmedStage = stage
+	publish("AreaId", areaId)
+	publish("Stage", stage)
+	publish("ConfirmedAreaId", areaId)
+	publish("ConfirmedStage", stage)
 	local assetAreaId = AreaData.getAssetAreaId(areaId)
 	publish("AreaFolderName", `Area{assetAreaId}`)
-	log("ServerDataReady", { Result = "ok", AreaId = areaId, Stage = stage })
+	log("EntryConfirmed", {
+		RequestedAreaId = requestedAreaId,
+		RequestedStage = requestedStage,
+		AreaId = areaId,
+		Stage = stage,
+		OpenResult = folder():GetAttribute("DataOpenResult"),
+		Result = "ok",
+	})
 	return true
+end
+
+function LoadingGateService.attachMatch(token: number, owner: Player): boolean
+	if not entryStillCurrent(token, owner) or not serverDataReady then
+		return false
+	end
+	return confirmedAreaId ~= nil and confirmedStage ~= nil
 end
 
 function LoadingGateService.setRequiredUnits(token: number, unitIds: { number })
@@ -303,7 +469,7 @@ function LoadingGateService.markUnitsReady(token: number, publishedCount: number
 	tryApprove()
 end
 
-function LoadingGateService.fail(token: number, code: string, message: string)
+function LoadingGateService.fail(token: number, code: string, message: string, extra: { [string]: any }?)
 	if token ~= currentToken or failed or approved then
 		return
 	end
@@ -311,7 +477,22 @@ function LoadingGateService.fail(token: number, code: string, message: string)
 	publish("FailureCode", code)
 	publish("FailureMessage", message)
 	publish("Phase", "Failed")
-	log("Failed", { Result = code, Detail = message })
+	local fields: { [string]: any } = {
+		Result = code,
+		Detail = message,
+		RequestedAreaId = requestedAreaId,
+		RequestedStage = requestedStage,
+	}
+	if extra ~= nil then
+		for key, value in extra do
+			fields[key] = value
+		end
+	end
+	if confirmedAreaId ~= nil and confirmedStage ~= nil then
+		fields.AreaId = confirmedAreaId
+		fields.Stage = confirmedStage
+	end
+	log("Failed", fields)
 end
 
 function LoadingGateService.waitUntilApproved(token: number): boolean

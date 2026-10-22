@@ -17,6 +17,7 @@ local Shared = script.Parent
 local Data = Shared:WaitForChild("Data")
 
 local Enums = require(Shared:WaitForChild("Enums"))
+local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
@@ -218,21 +219,25 @@ function AreaProgress.getDefaultEntry(): (number, number)
 	return firstAreaId, 1
 end
 
+-- 열린 문서의 PlayerData 만 받습니다. nil 은 미준비이므로 호출하지 않습니다.
 function AreaProgress.resolveMatchEntry(
-	playerData: PlayerData?,
+	playerData: PlayerData,
 	requestedAreaId: number,
 	requestedStage: number
 ): (number, number)
-	if AreaProgress.canEnter(playerData, requestedAreaId, requestedStage) then
-		return requestedAreaId, requestedStage
-	end
+	assert(typeof(playerData) == "table", "resolveMatchEntry는 열린 PlayerData가 필요합니다.")
 
-	local highestStage = AreaProgress.getHighestEnterableStage(playerData, requestedAreaId)
-	if highestStage ~= nil then
-		return requestedAreaId, highestStage
-	end
-
-	return AreaProgress.getDefaultEntry()
+	local canEnter = AreaProgress.canEnter(playerData, requestedAreaId, requestedStage)
+	local highestStage = if canEnter then nil else AreaProgress.getHighestEnterableStage(playerData, requestedAreaId)
+	local defaultAreaId, defaultStage = AreaProgress.getDefaultEntry()
+	return LoadingPolicy.resolveConfirmedEntry(
+		requestedAreaId,
+		requestedStage,
+		canEnter,
+		highestStage,
+		defaultAreaId,
+		defaultStage
+	)
 end
 
 local function getFollowingAreaId(areaId: number): number?

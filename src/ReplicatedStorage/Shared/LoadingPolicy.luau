@@ -257,4 +257,98 @@ function LoadingPolicy.streamingBlocksStart(streamingEnabled: boolean, streamRea
 	return streamingEnabled and not streamReady
 end
 
+-- DocumentService Retry 와 같습니다. 시도 사이 대기는 initialWait * 2^(실패 횟수) 입니다.
+LoadingPolicy.DocumentOpenAttempts = 5
+LoadingPolicy.DocumentOpenInitialWaitSeconds = 1
+-- PlayerDataService 는 한 번 열고, SessionLockedError 일 때만 Steal 후 한 번 더 엽니다.
+LoadingPolicy.DocumentOpenPasses = 2
+-- UpdateAsync 호출 시간에 더하는 여유입니다. 재시도 대기만으로는 요청 시간이 빠집니다.
+LoadingPolicy.DocumentOpenRequestAllowanceSeconds = 6
+
+export type FirstEntryClaim = {
+	Approved: boolean,
+	Failed: boolean,
+	EntryId: string,
+	CurrentEntryId: string,
+	OwnerUserId: number,
+	PlayerUserId: number,
+	PlayerPresent: boolean,
+	AreaId: number,
+	Stage: number,
+}
+
+function LoadingPolicy.documentOpenBackoffSeconds(attempts: number, initialWaitSeconds: number): number
+	local total = 0
+	for index = 1, attempts - 1 do
+		total += initialWaitSeconds * (2 ^ (index - 1))
+	end
+	return total
+end
+
+-- 문서 열기 두 패스의 재시도와 요청 여유를 합친 유한 시간입니다. 무한 대기가 아닙니다.
+function LoadingPolicy.documentOpenBudgetSeconds(): number
+	local backoff = LoadingPolicy.documentOpenBackoffSeconds(
+		LoadingPolicy.DocumentOpenAttempts,
+		LoadingPolicy.DocumentOpenInitialWaitSeconds
+	)
+	local perPass = backoff
+		+ LoadingPolicy.DocumentOpenAttempts * LoadingPolicy.DocumentOpenRequestAllowanceSeconds
+	return perPass * LoadingPolicy.DocumentOpenPasses
+end
+
+function LoadingPolicy.openFinishedInTime(finishedAt: number?, deadline: number): boolean
+	return finishedAt ~= nil and finishedAt <= deadline
+end
+
+-- 열린 문서에 데이터가 있을 때만 입장 판정으로 넘어갑니다.
+function LoadingPolicy.canAdmitOpenedData(status: string, hasData: boolean): boolean
+	return status == "Opened" and hasData
+end
+
+function LoadingPolicy.dataFailureCode(status: string, hasData: boolean): string?
+	if LoadingPolicy.canAdmitOpenedData(status, hasData) then
+		return nil
+	end
+	return "LD-DATA"
+end
+
+-- 실패한 입장 식별자는 늦게 데이터가 도착해도 다시 진행하지 않습니다.
+function LoadingPolicy.canContinueEntry(
+	entryId: string,
+	currentEntryId: string,
+	failed: boolean,
+	playerPresent: boolean
+): boolean
+	return playerPresent and not failed and entryId ~= "" and entryId == currentEntryId
+end
+
+-- 이미 열린 PlayerData 로만 호출합니다. 데이터 미준비는 이 함수 밖에서 LD-DATA 입니다.
+function LoadingPolicy.resolveConfirmedEntry(
+	requestedAreaId: number,
+	requestedStage: number,
+	canEnter: boolean,
+	highestEnterableStage: number?,
+	defaultAreaId: number,
+	defaultStage: number
+): (number, number)
+	if canEnter then
+		return requestedAreaId, requestedStage
+	end
+	if highestEnterableStage ~= nil then
+		return requestedAreaId, highestEnterableStage
+	end
+	return defaultAreaId, defaultStage
+end
+
+function LoadingPolicy.shouldRecordFirstStageEntry(claim: FirstEntryClaim): boolean
+	return claim.Approved
+		and not claim.Failed
+		and claim.PlayerPresent
+		and claim.EntryId ~= ""
+		and claim.EntryId == claim.CurrentEntryId
+		and claim.OwnerUserId == claim.PlayerUserId
+		and claim.AreaId == 1
+		and claim.Stage == 1
+end
+
 return LoadingPolicy

@@ -1620,8 +1620,10 @@ local function applyResultLayout(refs: GachaRefs, availW: number, availH: number
 	for _, card in resultCards(refs.ResultList) do
 		local portraitFrame = card:FindFirstChild("Portrait")
 		if portraitFrame ~= nil and portraitFrame:IsA("GuiObject") then
-			portraitFrame.Position = UDim2.fromOffset(side, side)
-			portraitFrame.Size = UDim2.new(1, -side * 2, 0, portrait)
+			-- 조각 마스크는 정사각 알파입니다. 가로로 넓은 칸에 맞추면 스마트폰에서 조각이 눌립니다.
+			portraitFrame.AnchorPoint = Vector2.new(0.5, 0)
+			portraitFrame.Position = UDim2.new(0.5, 0, 0, side)
+			portraitFrame.Size = UDim2.fromOffset(portrait, portrait)
 		end
 		local badge = card:FindFirstChild("FragmentBadge", true)
 		if badge ~= nil and badge:IsA("GuiObject") then

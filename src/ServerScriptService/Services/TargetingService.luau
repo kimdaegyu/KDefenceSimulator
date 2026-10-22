@@ -20,8 +20,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
+local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local UnitData = require(Data:WaitForChild("UnitData"))
+local BossRules = require(Util:WaitForChild("BossRules"))
 
 export type TargetCandidate = {
 	UnitId: number,
@@ -46,6 +48,7 @@ export type TargetingUnit = {
 	-- 타워 Cylinder 등. 어그로는 중심거리가 아닌 표면 거리 기준.
 	CollisionRadius: number?,
 	IsLanded: boolean?,
+	BossElementImmune: boolean?,
 }
 
 local TargetingService = {}
@@ -99,6 +102,14 @@ function TargetingService.canTarget(attackType: Enums.AttackType, candidate: Tar
 	end
 
 	return true
+end
+
+local function attackTypeFor(unit: TargetingUnit, sheetAttackType: Enums.AttackType): Enums.AttackType
+	if unit.BossElementImmune == true then
+		return BossRules.attackType(sheetAttackType) :: Enums.AttackType
+	end
+
+	return sheetAttackType
 end
 
 local function distanceSquaredXZ(a: Vector3, b: Vector3): number
@@ -182,7 +193,7 @@ function TargetingService.tryAcquireTarget(unit: TargetingUnit, targetId: number
 	end
 
 	local candidate = unitIndex[targetId]
-	if candidate == nil or not isAliveEnemy(unit, candidate, stats.AttackType) then
+	if candidate == nil or not isAliveEnemy(unit, candidate, attackTypeFor(unit, stats.AttackType)) then
 		return false
 	end
 
@@ -210,7 +221,7 @@ function TargetingService.acquireNearestObjectiveNow(unit: TargetingUnit): numbe
 			continue
 		end
 
-		if not isAliveEnemy(unit, candidate, stats.AttackType) then
+		if not isAliveEnemy(unit, candidate, attackTypeFor(unit, stats.AttackType)) then
 			continue
 		end
 
@@ -303,7 +314,7 @@ function TargetingService.findNearestInSight(attacker: TargetingUnit, aggroRadiu
 		return nil
 	end
 
-	local attackType: Enums.AttackType = stats.AttackType
+	local attackType: Enums.AttackType = attackTypeFor(attacker, stats.AttackType)
 	local bestId: number? = nil
 	local bestSurfaceDist = aggroRadius
 
@@ -348,7 +359,7 @@ local function isTargetStillValid(attacker: TargetingUnit, targetId: number, agg
 		return false
 	end
 
-	if not isAliveEnemy(attacker, target, stats.AttackType) then
+	if not isAliveEnemy(attacker, target, attackTypeFor(attacker, stats.AttackType)) then
 		return false
 	end
 
@@ -386,7 +397,9 @@ function TargetingService.tick(units: { TargetingUnit }, deltaTime: number)
 			continue
 		end
 
-		local aggroRadius = stats.AggroRadius
+		local aggroRadius = if unit.BossElementImmune == true
+			then BossRules.aggroRadius(stats.AggroRadius)
+			else stats.AggroRadius
 		local lockedId: number? = lockedTargets[unit.Id]
 		local objectiveId = objectiveTargets[unit.Id]
 
@@ -403,7 +416,7 @@ function TargetingService.tick(units: { TargetingUnit }, deltaTime: number)
 			end
 
 			local objective = unitIndex[objectiveId]
-			if objective ~= nil and isAliveEnemy(unit, objective, stats.AttackType) then
+			if objective ~= nil and isAliveEnemy(unit, objective, attackTypeFor(unit, stats.AttackType)) then
 				unit.TargetId = objectiveId
 				continue
 			end

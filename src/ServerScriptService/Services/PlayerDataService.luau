@@ -44,6 +44,24 @@ local DocumentService = require(DocumentServiceModule)
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
+export type DataOpenStatus = "Opened" | "Failed" | "Timeout" | "Left"
+
+export type DataOpenResult = {
+	Status: DataOpenStatus,
+	Data: PlayerData?,
+	Reason: string,
+	Elapsed: number,
+}
+
+type OpenRecordStatus = "Pending" | "Opened" | "Failed" | "Left"
+
+type OpenRecord = {
+	Status: OpenRecordStatus,
+	Reason: string,
+	StartedAt: number,
+	FinishedAt: number?,
+}
+
 type Document = DocumentService.Document<PlayerData>
 
 type Session = {
@@ -65,6 +83,7 @@ local PlayerDataService = {}
 
 local documentStore: DocumentService.DocumentStore<PlayerData>? = nil
 local sessions: { [Player]: Session } = {}
+local openRecords: { [Player]: OpenRecord } = {}
 -- 문서를 여는 동안에는 sessions 에 아직 들어가지 않으므로, 같은 유저를 두 번 여는 것을
 -- 막기 위해 별도로 표시해 둡니다. Document:Open 은 이미 열린 문서에 대해 에러를 냅니다.
 local openingPlayers: { [Player]: boolean } = {}
@@ -203,6 +222,73 @@ function PlayerDataService.waitFor(player: Player, timeoutSeconds: number?): Pla
 	end
 
 	return PlayerDataService.get(player)
+end
+
+local function finishOpenRecord(player: Player, status: OpenRecordStatus, reason: string)
+	local record = openRecords[player]
+	if record == nil then
+		openRecords[player] = {
+			Status = status,
+			Reason = reason,
+			StartedAt = os.clock(),
+			FinishedAt = os.clock(),
+		}
+		return
+	end
+	if record.Status ~= "Pending" then
+		return
+	end
+	record.Status = status
+	record.Reason = reason
+	record.FinishedAt = os.clock()
+end
+
+local function openResult(
+	status: DataOpenStatus,
+	data: PlayerData?,
+	reason: string,
+	startedAt: number
+): DataOpenResult
+	return {
+		Status = status,
+		Data = data,
+		Reason = reason,
+		Elapsed = math.max(0, os.clock() - startedAt),
+	}
+end
+
+--[[
+	문서 열기가 끝나거나 제한 시간에 닿을 때까지 기다립니다.
+	Opened 는 세션에 올라간 데이터입니다. 기본 데이터 테이블도 Opened 입니다.
+	Failed, Timeout, Left 는 데이터가 없는 상태이며 신규 계정이 아닙니다.
+	이 함수는 문서를 열거나 세션 잠금을 회수하지 않습니다.
+]]
+function PlayerDataService.waitForOpen(player: Player, timeoutSeconds: number): DataOpenResult
+	local startedAt = os.clock()
+	local deadline = startedAt + timeoutSeconds
+
+	while true do
+		local record = openRecords[player]
+		if record ~= nil and record.Status == "Failed" then
+			return openResult("Failed", nil, record.Reason, startedAt)
+		end
+		if record ~= nil and record.Status == "Left" then
+			return openResult("Left", nil, "Left", startedAt)
+		end
+		if record ~= nil and record.Status == "Opened" and record.FinishedAt ~= nil and record.FinishedAt <= deadline then
+			local data = PlayerDataService.get(player)
+			if data ~= nil then
+				return openResult("Opened", data, "", startedAt)
+			end
+		end
+		if player.Parent == nil then
+			return openResult("Left", nil, "Left", startedAt)
+		end
+		if os.clock() >= deadline then
+			return openResult("Timeout", nil, "Timeout", startedAt)
+		end
+		task.wait()
+	end
 end
 
 --[[
@@ -423,8 +509,11 @@ local function openDocument(player: Player): (Document?, string?)
 	-- 새로 추가한 필드가 기본값으로 채워진 뒤 첫 저장에 함께 기록됩니다.
 	local result = document:OpenAndUpdate(PlayerDataSchema.reconcile)
 
-	-- 세션 잠금은 10분이면 만료됩니다. OpenAndUpdate 의 재시도(약 16초)까지 실패했다면
-	-- 이전 서버가 비정상 종료된 것으로 보고 잠금을 회수합니다.
+	-- 세션 잠금은 10분이면 만료됩니다. OpenAndUpdate 의 재시도(약 15초 + 요청 시간)까지
+	-- 실패하면 Steal 후 한 번만 다시 엽니다. 입장 준비는 이 결과를 기다릴 뿐, Steal 을
+	-- 더 일찍 또는 더 여러 번 호출하지 않습니다.
+	-- 이 재시도가 끝난 SessionLockedError 는 이전 서버가 아직 저장 중인지, 비정상 종료됐는지
+	-- 구분하지 못합니다. 그 구분은 데이터 미준비 판정과 별개로 둡니다.
 	if not result.success and result.reason == "SessionLockedError" then
 		document:Steal()
 		result = document:OpenAndUpdate(PlayerDataSchema.reconcile)
@@ -443,10 +532,17 @@ local function onPlayerAdded(player: Player)
 	end
 
 	openingPlayers[player] = true
+	openRecords[player] = {
+		Status = "Pending",
+		Reason = "",
+		StartedAt = os.clock(),
+		FinishedAt = nil,
+	}
 	local document, reason = openDocument(player)
 	openingPlayers[player] = nil
 
 	if document == nil then
+		finishOpenRecord(player, "Failed", reason or "")
 		warn(`[PlayerDataService] {player.Name} 데이터 로드 실패: {reason}`)
 		player:Kick("데이터를 불러오지 못했습니다. 잠시 후 다시 접속해 주세요.")
 		return
@@ -454,6 +550,7 @@ local function onPlayerAdded(player: Player)
 
 	if player.Parent == nil then
 		-- 로드 도중 나간 경우입니다. 잠금을 그대로 두면 다음 접속이 막히므로 바로 닫습니다.
+		finishOpenRecord(player, "Left", "Left")
 		document:Close()
 		return
 	end
@@ -467,6 +564,7 @@ local function onPlayerAdded(player: Player)
 		Saving = false,
 		SettingsRevision = 0,
 	}
+	finishOpenRecord(player, "Opened", "")
 
 	applyDefaultAura(player)
 
@@ -485,6 +583,11 @@ function PlayerDataService.onLoaded(callback: (Player) -> ())
 end
 
 local function onPlayerRemoving(player: Player)
+	local record = openRecords[player]
+	if record ~= nil and record.Status == "Pending" then
+		finishOpenRecord(player, "Left", "Left")
+	end
+
 	local session = sessions[player]
 	if session == nil then
 		return

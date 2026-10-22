@@ -96,6 +96,8 @@ Item.SpecialSummonTicket.Name,Special Summon Ticket,Item display name,,특수 �
 Tower.Basic.Name,Basic Tower,Tower display name,,기본 타워
 Tutorial.DeployUnit.PointerKeyboardHint,PC: {key},First summon pointer keyboard hint,,PC: {key}
 Tutorial.DeployUnit.PointerText,Select this unit!,First summon pointer,,이 유닛을 눌러봐!
+UI.AreaEntry.AreaClearGrant,Granted on the first clear of the area's last stage,Area entry clear reward condition,,지역 마지막 스테이지를 처음 클리어하면 지급
+UI.AreaEntry.AreaClearReward,Area Clear Reward,Area entry area clear reward title,,지역 클리어 보상
 UI.AreaEntry.AutoGrant,Granted automatically on clear after the condition is met,Area entry reward notice,,조건 달성 후 클리어 시 자동 지급
 UI.AreaEntry.Condition1,Clear the stage,Area entry star condition 1,,스테이지를 클리어하세요
 UI.AreaEntry.Condition2,Clear without the tower taking damage,Area entry star condition 2,,타워에 데미지 없이 클리어

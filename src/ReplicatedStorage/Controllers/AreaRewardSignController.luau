@@ -1,8 +1,10 @@
 --!strict
 --[[
 	AreaRewardSignController (Client)
-	역할: 이 유저가 지역 별 보상의 첫 유닛을 수령했으면
+	역할: 이 유저가 AreaDataSheet.ClearReward 를 획득했으면
 	      Workspace.Areas.AreaN.Reward 를 이 클라이언트에서만 제거합니다.
+	      획득 기록은 그 지역 마지막 스테이지 클리어입니다.
+	      ClearReward 가 없는 지역은 기존처럼 별 보상의 첫 유닛 수령 때만 제거합니다.
 	      다른 유저의 표지판은 그대로입니다.
 ]]
 
@@ -15,6 +17,7 @@ local Data = Shared:WaitForChild("Data")
 
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaReward = require(Shared:WaitForChild("AreaReward"))
+local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 
@@ -80,13 +83,17 @@ local function removeClaimedReward(folder: Instance, playerData: PlayerDataSchem
 		return
 	end
 
-	local rewardIndex = AreaReward.getFirstUnitReward(areaId)
-	if rewardIndex == nil then
-		return
-	end
-
+	local area = AreaData.getArea(areaId)
 	local areaKey = PlayerDataSchema.areaKey(areaId)
-	if not PlayerDataSchema.IsRewardClaimed(playerData, areaKey, rewardIndex) then
+	local obtained = false
+	if area ~= nil and area.ClearReward > 0 then
+		local maxStage = AreaStageData.getMaxStage(areaId)
+		obtained = maxStage > 0 and PlayerDataSchema.IsStageCleared(playerData, areaKey, maxStage)
+	else
+		local rewardIndex = AreaReward.getFirstUnitReward(areaId)
+		obtained = rewardIndex ~= nil and PlayerDataSchema.IsRewardClaimed(playerData, areaKey, rewardIndex)
+	end
+	if not obtained then
 		return
 	end
 

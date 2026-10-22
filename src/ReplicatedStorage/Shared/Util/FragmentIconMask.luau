@@ -216,10 +216,15 @@ local function maskLabel(icon: ImageLabel): ImageLabel
 	created.Active = false
 	created.BackgroundTransparency = 1
 	created.BorderSizePixel = 0
-	created.AnchorPoint = Vector2.zero
-	created.Position = UDim2.fromScale(0, 0)
+	created.AnchorPoint = Vector2.new(0.5, 0.5)
+	created.Position = UDim2.fromScale(0.5, 0.5)
 	created.Size = UDim2.fromScale(1, 1)
-	created.ScaleType = Enum.ScaleType.Stretch
+	created.ScaleType = Enum.ScaleType.Fit
+	local aspect = Instance.new("UIAspectRatioConstraint")
+	aspect.AspectRatio = 1
+	aspect.AspectType = Enum.AspectType.FitWithinMaxSize
+	aspect.DominantAxis = Enum.DominantAxis.Width
+	aspect.Parent = created
 	created.ZIndex = icon.ZIndex + 4
 	local corner = Instance.new("UICorner")
 	local iconCorner = icon:FindFirstChildOfClass("UICorner")
@@ -250,13 +255,21 @@ function FragmentIconMask.apply(icon: ImageLabel, coverColor: Color3, outlineCol
 	end
 
 	local mask = maskLabel(icon)
-	mask.AnchorPoint = Vector2.zero
-	mask.Position = UDim2.fromScale(0, 0)
+	mask.AnchorPoint = Vector2.new(0.5, 0.5)
+	mask.Position = UDim2.fromScale(0.5, 0.5)
 	mask.Size = UDim2.fromScale(1, 1)
 	mask.ZIndex = icon.ZIndex + 4
 	mask.ImageRectOffset = Vector2.zero
 	mask.ImageRectSize = Vector2.zero
-	mask.ScaleType = Enum.ScaleType.Stretch
+	mask.ScaleType = Enum.ScaleType.Fit
+	local aspect = mask:FindFirstChildOfClass("UIAspectRatioConstraint")
+	if aspect == nil then
+		aspect = Instance.new("UIAspectRatioConstraint")
+		aspect.Parent = mask
+	end
+	aspect.AspectRatio = 1
+	aspect.AspectType = Enum.AspectType.FitWithinMaxSize
+	aspect.DominantAxis = Enum.DominantAxis.Width
 	mask.ImageColor3 = Color3.new(1, 1, 1)
 	mask.ImageTransparency = 0
 	mask.BackgroundTransparency = 1

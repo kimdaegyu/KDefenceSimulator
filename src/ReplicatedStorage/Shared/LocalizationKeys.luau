@@ -259,6 +259,8 @@ local LocalizationKeys = {
 		},
 		UI = {
 			AreaEntry = {
+				AreaClearGrant = "UI.AreaEntry.AreaClearGrant",
+				AreaClearReward = "UI.AreaEntry.AreaClearReward",
 				AutoGrant = "UI.AreaEntry.AutoGrant",
 				Condition1 = "UI.AreaEntry.Condition1",
 				Condition2 = "UI.AreaEntry.Condition2",

@@ -5,7 +5,7 @@
 	      BossId 가 0보다 크면 보스 슬롯을 앞에 두고, 이어서 SummonUnits 를 정의 순서대로 둡니다.
 	      보스와 같은 UnitId 가 일반 목록에 있어도 합치지 않습니다.
 	      일반 목록 안의 같은 UnitId 만 처음 나온 순서를 유지해 하나 남깁니다.
-	      SummonUnits 는 로더가 이미 나눈 배열만 사용합니다.
+	      SummonUnits 는 유닛 Id 배열입니다. 레벨은 호출하는 쪽이 빼고 넘깁니다.
 ]]
 
 export type EnemySlot = {

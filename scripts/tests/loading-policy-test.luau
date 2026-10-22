@@ -101,6 +101,66 @@ check(code == "LD-SAVE" and message == "데이터 저장에 실패했습니다."
 check(LoadingPolicy.streamingBlocksStart(true, false), "streaming timeout blocks start")
 check(not LoadingPolicy.streamingBlocksStart(false, false), "streaming off does not block")
 
+local budget = LoadingPolicy.documentOpenBudgetSeconds()
+check(budget == 90, "document open budget is two finite passes")
+check(budget > 30, "budget outlasts the old 30 second data wait")
+check(budget < 600, "budget does not wait out the 10 minute lock")
+check(LoadingPolicy.documentOpenBackoffSeconds(5, 1) == 15, "five attempts back off for 15 seconds")
+
+local deadline = budget
+check(LoadingPolicy.openFinishedInTime(31, deadline), "data ready after 30 seconds is still inside the budget")
+check(not LoadingPolicy.openFinishedInTime(budget + 1, deadline), "data after the budget is not admitted")
+check(not LoadingPolicy.openFinishedInTime(nil, deadline), "an unfinished open is not admitted")
+
+check(LoadingPolicy.canAdmitOpenedData("Opened", true), "an opened document can be judged")
+check(not LoadingPolicy.canAdmitOpenedData("Opened", false), "an open without data is not ready")
+check(LoadingPolicy.dataFailureCode("Timeout", false) == "LD-DATA", "timeout is LD-DATA")
+check(LoadingPolicy.dataFailureCode("Failed", false) == "LD-DATA", "explicit open failure is LD-DATA")
+check(LoadingPolicy.dataFailureCode("Left", false) == "LD-DATA", "leaving during data wait is LD-DATA")
+check(LoadingPolicy.dataFailureCode("Pending", false) == "LD-DATA", "pending data is not a new account")
+check(LoadingPolicy.dataFailureCode("Opened", true) == nil, "opened data has no data-failure code")
+
+check(not LoadingPolicy.canContinueEntry("entry-a", "entry-a", true, true), "a failed entry does not resume when data arrives late")
+check(not LoadingPolicy.canContinueEntry("entry-old", "entry-a", false, true), "a stale entry does not resume")
+check(not LoadingPolicy.canContinueEntry("entry-a", "entry-a", false, false), "a departed player does not resume")
+check(LoadingPolicy.canContinueEntry("entry-a", "entry-a", false, true), "the current entry can continue")
+
+local confirmedArea, confirmedStage = LoadingPolicy.resolveConfirmedEntry(6, 3, true, nil, 1, 1)
+check(confirmedArea == 6 and confirmedStage == 3, "an allowed area 6 stage 3 stays unchanged")
+confirmedArea, confirmedStage = LoadingPolicy.resolveConfirmedEntry(6, 3, false, 2, 1, 1)
+check(confirmedArea == 6 and confirmedStage == 2, "a locked stage stays inside the open area")
+confirmedArea, confirmedStage = LoadingPolicy.resolveConfirmedEntry(6, 3, false, nil, 1, 1)
+check(confirmedArea == 1 and confirmedStage == 1, "a loaded profile whose area is locked uses the default entry")
+
+local firstEntry = {
+	Approved = true,
+	Failed = false,
+	EntryId = "entry-a",
+	CurrentEntryId = "entry-a",
+	OwnerUserId = 10,
+	PlayerUserId = 10,
+	PlayerPresent = true,
+	AreaId = 1,
+	Stage = 1,
+}
+check(LoadingPolicy.shouldRecordFirstStageEntry(firstEntry), "an approved area 1 stage 1 records the first entry")
+firstEntry.Approved = false
+check(not LoadingPolicy.shouldRecordFirstStageEntry(firstEntry), "a failed init before approval does not record")
+firstEntry.Approved = true
+firstEntry.AreaId = 6
+firstEntry.Stage = 3
+check(not LoadingPolicy.shouldRecordFirstStageEntry(firstEntry), "an approved area 6 stage 3 does not record the first-entry flag")
+firstEntry.AreaId = 1
+firstEntry.Stage = 1
+firstEntry.Failed = true
+check(not LoadingPolicy.shouldRecordFirstStageEntry(firstEntry), "a failed entry does not record")
+firstEntry.Failed = false
+firstEntry.PlayerPresent = false
+check(not LoadingPolicy.shouldRecordFirstStageEntry(firstEntry), "a departed owner does not record")
+firstEntry.PlayerPresent = true
+firstEntry.EntryId = "entry-old"
+check(not LoadingPolicy.shouldRecordFirstStageEntry(firstEntry), "a late entry id does not record")
+
 if failures > 0 then
 	print(`LoadingPolicy tests failed: {failures} failed, {passed} passed`)
 	return

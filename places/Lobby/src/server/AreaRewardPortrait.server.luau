@@ -1,8 +1,9 @@
 --!strict
 --[[
 	AreaRewardPortrait (Server)
-	역할: Workspace.Areas.AreaN 의 별 보상 중 첫 유닛을
-	      AreaN.Reward.SurfaceGui.Frame.ImageLabel 에 유닛 포트레이트를 꽉 차게 넣습니다.
+	역할: AreaType 이 Normal 인 지역의 AreaDataSheet.ClearReward 유닛을
+	      AreaN.Reward.SurfaceGui.Frame.ImageLabel 에 유닛 포트레이트로 넣습니다.
+	      나이트 등 다른 지역은 기존처럼 별 보상 중 첫 유닛만 넣습니다.
 	      유닛 보상이 없으면 표지판 이미지는 바꾸지 않습니다.
 	      진입 창이 여는 AreaDataSheet.Id 는 AreaBase.Value 를 쓰고, 없으면 폴더 번호입니다.
 ]]
@@ -16,7 +17,9 @@ local Util = Shared:WaitForChild("Util")
 
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaReward = require(Shared:WaitForChild("AreaReward"))
+local Enums = require(Shared:WaitForChild("Enums"))
 local GradeData = require(Data:WaitForChild("GradeData"))
+local RewardData = require(Data:WaitForChild("RewardData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local UnitPortraitUtil = require(Util:WaitForChild("UnitPortraitUtil"))
 
@@ -85,6 +88,29 @@ local function gradeColor(unitId: number): Color3?
 	return grade.Color
 end
 
+local function clearRewardUnitId(areaId: number): number?
+	local area = AreaData.getArea(areaId)
+	if area == nil or area.AreaType ~= Enums.AreaType.Normal then
+		return nil
+	end
+	if area.ClearReward <= 0 then
+		warn(`[AreaRewardPortrait] Area {areaId} ClearReward 가 없습니다.`)
+		return nil
+	end
+
+	local reward = RewardData.getReward(area.ClearReward)
+	if reward == nil then
+		warn(`[AreaRewardPortrait] Area {areaId} ClearReward {area.ClearReward} 를 RewardDataSheet 에서 찾지 못했습니다.`)
+		return nil
+	end
+	if reward.RewardType ~= Enums.RewardType.Unit or reward.RewardValue <= 0 then
+		warn(`[AreaRewardPortrait] Area {areaId} ClearReward {area.ClearReward} 는 유닛 보상이 아닙니다.`)
+		return nil
+	end
+
+	return math.floor(reward.RewardValue)
+end
+
 local function fillPortrait(image: ImageLabel, unitId: number): boolean
 	if not UnitPortraitUtil.apply(image, unitId) then
 		return false
@@ -111,7 +137,10 @@ local function applyAreaPortrait(folder: Instance)
 		return
 	end
 
-	local _, unitId = AreaReward.getFirstUnitReward(areaId)
+	local area = AreaData.getArea(areaId)
+	local unitId = if area ~= nil and area.AreaType == Enums.AreaType.Normal
+		then clearRewardUnitId(areaId)
+		else select(2, AreaReward.getFirstUnitReward(areaId))
 	if unitId == nil then
 		return
 	end
@@ -126,7 +155,7 @@ local function applyAreaPortrait(folder: Instance)
 	end
 
 	if not fillPortrait(image, unitId) then
-		warn(`[AreaRewardPortrait] Area {areaId} 유닛 {unitId} 초상화를 적용하지 못했습니다.`)
+		warn(`[AreaRewardPortrait] Area {areaId} 유닛 {unitId} 포트레이트를 적용하지 못했습니다.`)
 	end
 
 	local stroke = image:WaitForChild("UIStroke", WAIT_SECONDS)

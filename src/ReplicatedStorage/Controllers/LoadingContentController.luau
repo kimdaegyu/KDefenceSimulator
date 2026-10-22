@@ -28,14 +28,33 @@ local LoadingContentController = {}
 
 local activeGeneration = 0
 
+type SavedAsset = {
+	Instance: Instance,
+	Property: string,
+	Value: string,
+}
+
 type ContentBatch = {
 	Required: { Instance },
 	Optional: { Instance },
 	Temporary: { Instance },
+	SavedAssets: { SavedAsset },
 }
 
 local function hasAssetId(assetId: string): boolean
 	return assetId ~= "" and assetId ~= "rbxassetid://0"
+end
+
+-- 기본 얼굴 rbxasset://textures/face.png 은 프리로드에서 rbxassetid://2013975 로 바뀝니다.
+-- 그 번호는 받아오기에 실패하고, 실패 하나가 전투 입장 전체를 막습니다.
+-- 프리로드 동안만 비우고, 끝난 뒤 되돌려 얼굴은 남기고 입장만 막지 않습니다.
+local LEGACY_FACE_ASSET_ID = "2013975"
+
+local function isLegacyFaceAsset(assetId: string): boolean
+	if string.find(assetId, "textures/face.png", 1, true) ~= nil then
+		return true
+	end
+	return string.match(assetId, "(%d+)%s*$") == LEGACY_FACE_ASSET_ID
 end
 
 local function queueInstance(list: { Instance }, seen: { [Instance]: boolean }, instance: Instance)
@@ -55,16 +74,48 @@ local function queueIfHasAsset(
 	required: boolean,
 	propertyNames: { string }
 )
+	local sawLoadable = false
 	for _, propertyName in propertyNames do
 		local ok, value = pcall(function()
 			return (instance :: any)[propertyName]
 		end)
-		if not ok or type(value) ~= "string" or hasAssetId(value) then
+		if not ok or type(value) ~= "string" then
 			local list = if required then batch.Required else batch.Optional
 			queueInstance(list, seen, instance)
 			return
 		end
+		if isLegacyFaceAsset(value) then
+			table.insert(batch.SavedAssets, {
+				Instance = instance,
+				Property = propertyName,
+				Value = value,
+			})
+			pcall(function()
+				(instance :: any)[propertyName] = ""
+			end)
+			continue
+		end
+		if hasAssetId(value) then
+			sawLoadable = true
+		end
 	end
+	if not sawLoadable then
+		return
+	end
+
+	local list = if required then batch.Required else batch.Optional
+	queueInstance(list, seen, instance)
+end
+
+local function restoreSavedAssets(batch: ContentBatch)
+	for _, saved in batch.SavedAssets do
+		if saved.Instance.Parent ~= nil then
+			pcall(function()
+				(saved.Instance :: any)[saved.Property] = saved.Value
+			end)
+		end
+	end
+	table.clear(batch.SavedAssets)
 end
 
 local function animationClipId(animation: Animation): number?
@@ -152,6 +203,7 @@ local function collectPlayContent(requiredUnitIds: { number }, areaFolderName: s
 		Required = {},
 		Optional = {},
 		Temporary = {},
+		SavedAssets = {},
 	}
 	local seen: { [Instance]: boolean } = {}
 	local wanted: { [string]: boolean } = {}
@@ -363,6 +415,7 @@ function LoadingContentController.load(
 	end
 
 	local timedOut = generation == activeGeneration and not requiredFinished
+	restoreSavedAssets(batch)
 	return {
 		Preload = LoadingPolicy.evaluatePreload(LoadingPolicy.dedupeContent(items), statuses, timedOut),
 		StreamReady = streamReady,

@@ -6,18 +6,21 @@
 	      모델 크기는 UnitModelDataSheet.Scale 에 등급 Scale 을 곱합니다.
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+
 local BossRules = {}
 
 BossRules.HealthThreshold = 0.9
 BossRules.SpawnDelaySeconds = 2
 BossRules.CalloutStepSeconds = 1
-BossRules.SummonXOffset = 10
+BossRules.SummonXOffset = 12
 -- 일반 유닛 HP 게이지 대비 배수입니다.
 BossRules.GaugeScale = 2
 -- ItemDataSheet 프리미엄 왕관.
 BossRules.IconItemId = 10062
--- Single 보스가 광역으로 바뀔 때 쓰는 반경.
-BossRules.AreaDamageRange = 4
 
 function BossRules.shouldArm(areaType: string, bossId: number): boolean
 	return areaType == "Normal" and bossId > 0
@@ -66,20 +69,68 @@ function BossRules.shouldSpawn(elapsed: number): boolean
 	return elapsed >= BossRules.SpawnDelaySeconds
 end
 
--- Single 보스는 사거리에 따라 광역이 됩니다. 이미 광역인 타입은 시트 값을 유지합니다.
--- 두 번째 값이 nil 이면 ProjectileDamageRange 를 바꾸지 않습니다.
-function BossRules.areaDamage(damageType: string, rangeType: string): (string, number?)
-	if damageType ~= "Single" then
+-- Single 보스는 사거리에 따라 광역이 됩니다.
+-- 광역 반경이 AreaDamageRange 보다 작으면 그 값으로 올립니다. 더 크면 그대로 둡니다.
+-- 두 번째 값이 nil 이면 반경을 바꾸지 않습니다.
+function BossRules.areaRadius(radius: number): number
+	local minimum = IngameConstants.Boss.AreaDamageRange
+	if radius < minimum then
+		return minimum
+	end
+
+	return radius
+end
+
+function BossRules.areaDamage(damageType: string, rangeType: string, radius: number): (string, number?)
+	if damageType == "Single" then
+		if rangeType == "Melee" then
+			return "TargetMulti", BossRules.areaRadius(radius)
+		end
+		if rangeType == "Ranged" then
+			return "Multi", BossRules.areaRadius(radius)
+		end
+
 		return damageType, nil
 	end
-	if rangeType == "Melee" then
-		return "TargetMulti", BossRules.AreaDamageRange
-	end
-	if rangeType == "Ranged" then
-		return "Multi", BossRules.AreaDamageRange
+
+	if damageType == "Multi" or damageType == "TargetMulti" then
+		return damageType, BossRules.areaRadius(radius)
 	end
 
 	return damageType, nil
+end
+
+-- 보스도 일반 소환과 같이 SummonUnitCount 마리입니다. 0 이하는 1마리로 봅니다.
+function BossRules.summonCount(sheetCount: number): number
+	if sheetCount ~= sheetCount or sheetCount < 1 then
+		return 1
+	end
+
+	return math.floor(sheetCount)
+end
+
+-- Ground 보스는 공중을 포함한 모든 대상을 공격합니다. All 과 Tower 는 시트 값 그대로입니다.
+function BossRules.attackType(sheetAttackType: string): string
+	if sheetAttackType == "Ground" then
+		return "All"
+	end
+
+	return sheetAttackType
+end
+
+-- 보스 공격 사거리. 시트 Range 에 IngameConstants.Boss.AttackRangeBonus 를 더합니다.
+function BossRules.attackRange(sheetRange: number): number
+	return sheetRange + IngameConstants.Boss.AttackRangeBonus
+end
+
+-- 보스 시야. 시트 AggroRadius 가 최소값보다 작으면 최소값으로 올립니다.
+function BossRules.aggroRadius(sheetRadius: number): number
+	local minimum = IngameConstants.Boss.AggroRadius
+	if sheetRadius < minimum then
+		return minimum
+	end
+
+	return sheetRadius
 end
 
 function BossRules.applyRates(

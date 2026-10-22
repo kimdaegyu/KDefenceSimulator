@@ -776,7 +776,6 @@ end
 export type AreaRewardEntry = {
 	ReqStar: number,
 	RewardId: number,
-	AchievementId: number,
 }
 
 -- AreaDataSheet.Distance. 빈 칸은 0, 음수는 데이터 오류로 보고 0으로 맞춥니다.
@@ -856,6 +855,8 @@ function DataLoader.loadAreaRows(): { [number]: {
 	EntranceAvailableColor: Color3,
 	EntranceClearedColor: Color3,
 	Rewards: { AreaRewardEntry },
+	-- 이 지역 마지막 스테이지를 처음 클리어할 때 지급하는 RewardDataSheet.Id. 0 이면 없습니다.
+	ClearReward: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Area)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -866,15 +867,13 @@ function DataLoader.loadAreaRows(): { [number]: {
 		local rowId = tostring(id)
 		local rewards: { AreaRewardEntry } = {}
 
-		for rewardIndex = 1, 5 do
+		for rewardIndex = 1, 3 do
 			local reqStarField = `Reward{rewardIndex}ReqStar`
 			local rewardField = `Reward{rewardIndex}`
-			local achievementField = `Reward{rewardIndex}Achievement`
 
 			table.insert(rewards, {
 				ReqStar = parseNonNegative(requireField(row, reqStarField, rowId), reqStarField, rowId),
 				RewardId = parseNonNegative(requireField(row, rewardField, rowId), rewardField, rowId),
-				AchievementId = parseNonNegative(requireField(row, achievementField, rowId), achievementField, rowId),
 			})
 		end
 
@@ -917,11 +916,17 @@ function DataLoader.loadAreaRows(): { [number]: {
 				AreaEntranceStyle.DefaultClearedColor
 			),
 			Rewards = rewards,
+			ClearReward = parseNonNegative(requireField(row, "ClearReward", rowId), "ClearReward", rowId),
 		}
 	end
 
 	return areas
 end
+
+export type SummonUnitEntry = {
+	UnitId: number,
+	Level: number,
+}
 
 export type AreaStageEntry = {
 	Id: number,
@@ -931,12 +936,15 @@ export type AreaStageEntry = {
 	RewardGold: number,
 	ReqOrb: number,
 	RedTower: number,
-	SummonUnits: { number },
+	-- 등장 순서. 소환 레벨은 여기의 Level 이고 TowerTier 를 쓰지 않습니다.
+	SummonUnits: { SummonUnitEntry },
 	RedStartEnergy: number,
 	ControlAbility: number,
 	-- 0 이면 이 스테이지에는 보스가 없습니다.
 	BossGrade: number,
 	BossId: number,
+	-- Red 에너지 1 획득 시간에 곱합니다. Blue 에는 적용하지 않습니다. 1 이면 기존 EnergyGetSec 그대로입니다.
+	EnergyGetRate: number,
 }
 
 local function parseNonNegativeInteger(value: string, fieldName: string, rowId: string): number
@@ -948,21 +956,42 @@ local function parseNonNegativeInteger(value: string, fieldName: string, rowId: 
 	return numberValue
 end
 
--- SummonUnits: "101;102;103"
-local function parseSemicolonPositiveIntegers(value: string, fieldName: string, rowId: string): { number }
-	local ids: { number } = {}
-	for token in string.gmatch(value, "[^;]+") do
+-- SummonUnits: "(101:1);(111:1);(102:2)". 빈 칸은 소환 유닛이 없는 스테이지입니다.
+local function parseSummonUnits(value: string, rowId: string): { SummonUnitEntry }
+	local entries: { SummonUnitEntry } = {}
+	local seen: { [number]: boolean } = {}
+	local trimmedValue = trimField(value)
+	if trimmedValue == "" then
+		return entries
+	end
+
+	for token in string.gmatch(trimmedValue, "[^;]+") do
 		local trimmed = trimField(token)
 		if trimmed ~= "" then
-			table.insert(ids, parsePositiveInteger(trimmed, fieldName, rowId))
+			local unitText, levelText = string.match(trimmed, "^%((%d+):(%d+)%)$")
+			if unitText == nil or levelText == nil then
+				error(
+					`[DataLoader] Invalid SummonUnits in row '{rowId}': {value} (expected (UnitId:Level);(UnitId:Level))`
+				)
+			end
+			local unitId = parsePositiveInteger(unitText, "SummonUnits", rowId)
+			local level = parsePositiveInteger(levelText, "SummonUnits", rowId)
+			if seen[unitId] then
+				error(`[DataLoader] Duplicate SummonUnits UnitId '{unitId}' in row '{rowId}'`)
+			end
+			seen[unitId] = true
+			table.insert(entries, {
+				UnitId = unitId,
+				Level = level,
+			})
 		end
 	end
 
-	if #ids < 1 then
-		error(`[DataLoader] Invalid {fieldName} in row '{rowId}': {value} (expected UnitId list separated by ';')`)
+	if #entries < 1 then
+		error(`[DataLoader] Invalid SummonUnits in row '{rowId}': {value} (expected (UnitId:Level);(UnitId:Level))`)
 	end
 
-	return ids
+	return entries
 end
 
 local function parseOptionalNonNegativeInteger(row: { [string]: string }, fieldName: string, rowId: string): number
@@ -1015,11 +1044,12 @@ function DataLoader.loadAreaStageRows(): { [number]: AreaStageEntry }
 			RewardGold = parseNonNegative(requireField(row, "RewardGold", rowId), "RewardGold", rowId),
 			ReqOrb = parseNonNegative(requireField(row, "ReqOrb", rowId), "ReqOrb", rowId),
 			RedTower = parsePositiveInteger(requireField(row, "RedTower", rowId), "RedTower", rowId),
-			SummonUnits = parseSemicolonPositiveIntegers(requireField(row, "SummonUnits", rowId), "SummonUnits", rowId),
+			SummonUnits = parseSummonUnits(row.SummonUnits or "", rowId),
 			RedStartEnergy = parseNonNegativeInteger(requireField(row, "RedStartEnergy", rowId), "RedStartEnergy", rowId),
 			ControlAbility = parseControlAbility(requireField(row, "ControlAbility", rowId), rowId),
 			BossGrade = parseOptionalNonNegativeInteger(row, "BossGrade", rowId),
 			BossId = parseOptionalNonNegativeInteger(row, "BossId", rowId),
+			EnergyGetRate = parsePositiveNumber(requireField(row, "EnergyGetRate", rowId), "EnergyGetRate", rowId),
 		}
 		if stages[id].BossId > 0 and stages[id].BossGrade < 1 then
 			error(`[DataLoader] BossId '{stages[id].BossId}' in row '{rowId}' requires BossGrade`)

@@ -2,7 +2,7 @@
 --[[
 	AreaStageData
 	역할: 지역·스테이지별 Tower Tier / 클리어 골드 / 입장 구슬 / Red 타워·소환 유닛·시작 에너지 / 보스 Config. AreaStageDataSheet.xlsx에서 로드합니다.
-	      Red 유닛 레벨은 TowerTier, 에너지 충전 시간은 TowerTierDataSheet.EnergyGetSec 를 사용합니다.
+	      소환 유닛 레벨은 SummonUnits 의 (UnitId:Level) 입니다. Red 타워 레벨은 TowerTier 입니다. Blue 에너지 충전 시간은 TowerTierDataSheet.EnergyGetSec 이고, Red 에너지 충전 시간은 그 시간에 EnergyGetRate 를 곱합니다.
 ]]
 
 local Shared = script.Parent.Parent
@@ -44,6 +44,23 @@ function AreaStageData.getStage(areaId: number, stageId: number): AreaStageEntry
 	end
 
 	return areaStages[stageId]
+end
+
+function AreaStageData.getSummonUnitIds(entry: AreaStageEntry): { number }
+	local ids = table.create(#entry.SummonUnits)
+	for index, summon in entry.SummonUnits do
+		ids[index] = summon.UnitId
+	end
+	return ids
+end
+
+function AreaStageData.getSummonLevel(entry: AreaStageEntry, unitId: number): number?
+	for _, summon in entry.SummonUnits do
+		if summon.UnitId == unitId then
+			return summon.Level
+		end
+	end
+	return nil
 end
 
 return AreaStageData

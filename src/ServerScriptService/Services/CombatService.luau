@@ -220,6 +220,22 @@ local function isInAttackRange(
 	return surfaceDist <= (range + (leeway or 0))
 end
 
+local function attackRangeOf(unit: UnitManager.SpawnedUnit, sheetRange: number): number
+	if unit.BossElementImmune == true then
+		return BossRules.attackRange(sheetRange)
+	end
+
+	return sheetRange
+end
+
+local function aggroRadiusOf(unit: UnitManager.SpawnedUnit, sheetRadius: number): number
+	if unit.BossElementImmune == true then
+		return BossRules.aggroRadius(sheetRadius)
+	end
+
+	return sheetRadius
+end
+
 -- 이동 후 충돌체 안으로 들어갔으면 바깥으로 밀어냅니다.
 local function clampOutsideCollision(position: Vector3, target: UnitManager.SpawnedUnit): Vector3
 	local stopAt = target.CollisionRadius + COLLISION_STANDOFF
@@ -720,13 +736,21 @@ local function stepAttack(
 		then
 			local strikeStats = stats
 			if attacker.BossElementImmune == true then
-				local damageType, splashRange = BossRules.areaDamage(stats.DamageType, stats.RangeType)
+				local sheetRadius = if stats.DamageType == Enums.DamageType.Multi and stats.RangeType == Enums.RangeType.Melee
+					then stats.Range
+					else stats.ProjectileDamageRange
+				local damageType, splashRange = BossRules.areaDamage(stats.DamageType, stats.RangeType, sheetRadius)
+				local copy = table.clone(stats)
+				copy.DamageType = damageType :: Enums.DamageType
 				if splashRange ~= nil then
-					local copy = table.clone(stats)
-					copy.DamageType = damageType :: Enums.DamageType
-					copy.ProjectileDamageRange = splashRange
-					strikeStats = copy
+					if copy.DamageType == Enums.DamageType.Multi and copy.RangeType == Enums.RangeType.Melee then
+						copy.Range = splashRange
+					else
+						copy.ProjectileDamageRange = splashRange
+					end
 				end
+				copy.AttackType = BossRules.attackType(stats.AttackType) :: Enums.AttackType
+				strikeStats = copy
 			end
 			if strikeStats.RangeType == Enums.RangeType.Melee then
 				applyMeleeDamage(attacker, strikeStats, target)
@@ -739,7 +763,7 @@ local function stepAttack(
 	if attacker.AttackElapsed >= cycleDuration then
 		attacker.AttackElapsed = 0
 		attacker.DamageAppliedThisSwing = false
-		if target ~= nil and isValidLivingTarget(target) and isInAttackRange(attacker.Position, target, stats.Range, 0) then
+		if target ~= nil and isValidLivingTarget(target) and isInAttackRange(attacker.Position, target, attackRangeOf(attacker, stats.Range), 0) then
 			attacker.AttackTargetId = target.Id
 			UnitManager.replayAttackAnimation(attacker)
 			return true
@@ -904,9 +928,14 @@ local function detonateCollision(unit: UnitManager.SpawnedUnit, target: UnitMana
 	end
 	dive.Detonated = true
 
-	local radius = stats.ProjectileDamageRange
+	local radius = if unit.BossElementImmune == true
+		then BossRules.areaRadius(stats.ProjectileDamageRange)
+		else stats.ProjectileDamageRange
 	local center = target.Position
-	collectHostileInRadius(center, radius, unit.TeamType, stats.AttackType, splashBuffer)
+	local attackType = if unit.BossElementImmune == true
+		then BossRules.attackType(stats.AttackType) :: Enums.AttackType
+		else stats.AttackType
+	collectHostileInRadius(center, radius, unit.TeamType, attackType, splashBuffer)
 	local victims: { UnitManager.SpawnedUnit } = {}
 	local seen: { [number]: boolean } = {}
 	for _, victim in splashBuffer do
@@ -1039,7 +1068,7 @@ local function stepCollision(
 		target = nil
 	end
 	if target == nil and MovementService.hasReachedLaneEnd(unit.Id) then
-		local acquiredId = TargetingService.acquireNearestNow(unit :: any, stats.AggroRadius)
+		local acquiredId = TargetingService.acquireNearestNow(unit :: any, aggroRadiusOf(unit, stats.AggroRadius))
 		if acquiredId == nil then
 			acquiredId = TargetingService.acquireNearestObjectiveNow(unit :: any)
 		end
@@ -1153,6 +1182,7 @@ local function stepUnit(
 	end
 
 	local moveType = unit.MoveType or stats.MoveType
+	local attackRange = attackRangeOf(unit, stats.Range)
 	if moveType == Enums.MoveType.Collision then
 		stepCollision(unit, stats, deltaTime, occupants)
 		return
@@ -1186,7 +1216,7 @@ local function stepUnit(
 
 	-- 레인 끝(Node_B1 등)에 도착했는데 타겟이 없으면 즉시 MainTower 등 포착
 	if target == nil and MovementService.hasReachedLaneEnd(unit.Id) then
-		local acquiredId = TargetingService.acquireNearestNow(unit :: any, stats.AggroRadius)
+		local acquiredId = TargetingService.acquireNearestNow(unit :: any, aggroRadiusOf(unit, stats.AggroRadius))
 		if acquiredId == nil then
 			-- 마지막 Node에서 시야 안 적이 없으면 가장 가까운 적 타워를 최종 목표로 추적
 			acquiredId = TargetingService.acquireNearestObjectiveNow(unit :: any)
@@ -1217,15 +1247,15 @@ local function stepUnit(
 
 	local inAttackRange = false
 	if target ~= nil then
-		inAttackRange = isInAttackRange(unit.Position, target, stats.Range, 0)
+		inAttackRange = isInAttackRange(unit.Position, target, attackRange, 0)
 	end
 
 	-- 사거리 안 적은 즉시 공격합니다.
 	if target == nil or not inAttackRange then
-		local nearestId = TargetingService.findNearestInSight(unit :: any, stats.Range)
+		local nearestId = TargetingService.findNearestInSight(unit :: any, attackRange)
 		if nearestId ~= nil then
 			local nearest = UnitManager.getUnit(nearestId)
-			if nearest ~= nil and isInAttackRange(unit.Position, nearest, stats.Range, 0) then
+			if nearest ~= nil and isInAttackRange(unit.Position, nearest, attackRange, 0) then
 				if TargetingService.tryAcquireTarget(unit :: any, nearestId) then
 					target = nearest
 					inAttackRange = true
@@ -1281,7 +1311,7 @@ local function stepUnit(
 				unit.Position,
 				target.Position,
 				target.CollisionRadius,
-				stats.Range,
+				attackRange,
 				occupants,
 				requireWalkable,
 				deltaTime
