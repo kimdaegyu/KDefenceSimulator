@@ -785,7 +785,7 @@ function spawnBoss(token: number, prepared: { PreparedBoss })
 			Position = placed,
 			MoveType = stats.MoveType,
 			TeamType = Enums.TeamType.Red,
-			Level = 1,
+			Level = getTowerLevel(Enums.TeamType.Red),
 			Model = model,
 			HealthOverride = hp,
 			DamageOverride = damage,

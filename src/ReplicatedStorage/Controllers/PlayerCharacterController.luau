@@ -28,7 +28,9 @@ local TEXTURE_WISP = "rbxasset://textures/particles/fire_main.dds"
 
 local player = Players.LocalPlayer
 local isInitialized = false
-local isMatchActive = false
+-- Game Place 입장 직후 MatchPhase 가 Ended 인 동안에도 몸을 숨깁니다.
+local isMatchActive = true
+local matchHasStarted = false
 local activeCharacter: Model? = nil
 local descendantConnection: RBXScriptConnection? = nil
 local phaseMoveToken = 0
@@ -66,11 +68,16 @@ end
 local function readInGame(): boolean
 	local matchState = getMatchState()
 	if matchState == nil then
-		return false
+		return true
 	end
 
 	local phase = matchState:GetAttribute("MatchPhase")
-	return phase == "Preparation" or phase == "Playing"
+	if phase == Enums.MatchPhase.Preparation or phase == Enums.MatchPhase.Playing then
+		matchHasStarted = true
+		return true
+	end
+	-- 매치가 끝나기 전에는 Ended 여도 인게임 시작으로 보고 숨깁니다.
+	return not matchHasStarted
 end
 
 local function markPlasmaInstance(instance: Instance)

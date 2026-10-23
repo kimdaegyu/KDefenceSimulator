@@ -244,7 +244,7 @@ IngameConstants.StudioTest = {
 
 IngameConstants.PlayerCharacter = {
 	BodyTransparency = 0.99,
-	OutlineTransparency = 0.85,
+	OutlineTransparency = 0.425,
 } :: PlayerCharacterConstants
 
 IngameConstants.Combat = {
