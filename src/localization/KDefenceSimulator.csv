@@ -96,6 +96,11 @@ Item.SpecialSummonTicket.Name,Special Summon Ticket,Item display name,,특수 �
 Tower.Basic.Name,Basic Tower,Tower display name,,기본 타워
 Tutorial.DeployUnit.PointerKeyboardHint,PC: {key},First summon pointer keyboard hint,,PC: {key}
 Tutorial.DeployUnit.PointerText,Select this unit!,First summon pointer,,이 유닛을 눌러봐!
+UI.AreaEntry.AreaBoss,Area Boss,Area entry boss reward panel title. Separate from Area Clear Reward so other screens keep that phrase,,지역 보스
+UI.AreaEntry.AreaBossGrantClaimed,First-clear reward claimed.,Area boss panel after this area and mode first-clear reward is claimed,,최초 클리어 보상 획득 완료
+UI.AreaEntry.AreaBossGrantFragment,Obtain {count} fragments of this unit on your first clear of the area's final stage.,Area boss fragment preview when the unit is already owned and count is not 1,,지역 마지막 스테이지 최초 클리어 시 이 유닛의 조각 {count}개를 획득합니다.
+UI.AreaEntry.AreaBossGrantFragmentOne,Obtain {count} fragment of this unit on your first clear of the area's final stage.,Area boss fragment preview when the unit is already owned and count is 1,,지역 마지막 스테이지 최초 클리어 시 이 유닛의 조각 {count}개를 획득합니다.
+UI.AreaEntry.AreaBossGrantUnit,Obtain this unit on your first clear of the area's final stage.,Area boss unit preview when the unit is not owned,,지역 마지막 스테이지 최초 클리어 시 이 유닛을 획득합니다.
 UI.AreaEntry.AreaClearGrant,Granted on the first clear of the area's last stage,Area entry clear reward condition,,지역 마지막 스테이지를 처음 클리어하면 지급
 UI.AreaEntry.AreaClearReward,Area Clear Reward,Area entry area clear reward title,,지역 클리어 보상
 UI.AreaEntry.AutoGrant,Granted automatically on clear after the condition is met,Area entry reward notice,,조건 달성 후 클리어 시 자동 지급
@@ -110,6 +115,7 @@ UI.AreaEntry.EarnedStars,Earned Stars,Area entry cumulative star label,,누적 �
 UI.AreaEntry.Enter,Enter,Area entry play button,,입장
 UI.AreaEntry.Selected,Selected,Area entry selected stage label,,선택
 UI.AreaEntry.Stage,Stage,Area entry stage cell label,,스테이지
+UI.AreaEntry.StageEnemies,Stage {stage} · Enemies,Selected stage enemy panel title,,스테이지{stage} · 출현 유닛
 UI.AreaEntry.StarReward,Area Star Rewards,Area entry star reward label,,지역 별 보상
 UI.Aura.Activate,Activate,Aura type unlock label,,활성화
 UI.Aura.Change,Change Aura,Apply the previewed aura,,오오라 변경
@@ -143,10 +149,17 @@ UI.Deck.All,All,Deck info attack target all,,전체
 UI.Deck.AttackSpeed,Attack Speed,Deck info attack speed stat,,Attack Speed
 UI.Deck.AttackStyle,Attack Style,Deck info how damage is applied,,공격 방식
 UI.Deck.AttackTarget,Attack Target,Deck info attack target stat,,공격 대상
+UI.Deck.AutoEquipped,{name} was added to your deck.,Shown once when a newly acquired unit fills an empty deck slot,,{name} 유닛을 덱에 장착했습니다.
 UI.Deck.Building,Building,Deck info building unit type,,건물
 UI.Deck.Buy,Buy,Deck level up button buy label,,Buy
 UI.Deck.CollisionDamage,Collision,Deck damage application collision,,충돌
 UI.Deck.CollisionDamageHelp,Collision: Charges once and damages enemies around the target.,Deck collision damage help,,충돌 피해: 대상에게 돌진해 한 번 충돌하고 주변 적에게도 같은 피해를 줍니다.
+UI.Deck.CombatTraitAirDetail,Deals extra damage to air units. Prefers ranged enemies other than fixed structures such as towers and switches to one that enters detection range while moving.,Detail for Collision air damage and ranged priority,,공중 대상에게 추가 피해를 줍니다. 타워 등 고정형 유닛을 제외한 원거리 적을 우선 추적하고 이동 중 근접 대상을 보고 있어도 탐지 범위에 그 적이 들어오면 타겟을 바꿉니다.
+UI.Deck.CombatTraitAirShort,Air damage +{percent}% · Ranged priority,Short combat trait for Collision units. percent comes from the shared balance constant,,대공 피해 +{percent}% · 원거리 우선
+UI.Deck.CombatTraitTowerDetail,Takes less damage from ranged units other than fixed structures such as towers.,Detail for the Tower attack-type damage reduction,,타워 등 고정형 유닛을 제외한 원거리 유닛에게 받는 피해가 줄어듭니다.
+UI.Deck.CombatTraitTowerShort,Mobile ranged damage −{percent}%,Short combat trait for AttackType Tower units. percent comes from the shared balance constant,,이동형 원거리 피해 −{percent}%
+UI.Deck.CycleConfirm,OK,Confirms the first card-cycle guide,,확인
+UI.Deck.CycleGuide,A used card is replaced by the Next card. The used card can be used again when its turn comes back.,Shown once the first time a battle starts with 5 or more equipped units,,사용한 카드는 Next 카드로 바뀌어요. 사용한 카드도 순서가 돌아오면 다시 사용할 수 있어요.
 UI.Deck.Damage,Damage,Deck info damage stat,,Damage
 UI.Deck.DamageArea,Area,Deck damage application area,,범위
 UI.Deck.DamageAreaHelp,Area attack: Damages multiple targets in the area.,Deck damage type Multi help,,범위 공격: 범위 내 여러 대상에게 피해를 줍니다.
@@ -156,6 +169,7 @@ UI.Deck.DamageSingleHelp,Single attack: Damages one target.,Deck damage type Sin
 UI.Deck.DamageTargetArea,Target Area,Deck damage application around the struck target,,대상 범위
 UI.Deck.DamageTargetAreaHelp,Target area attack: Also damages enemies around the struck target.,Deck damage type TargetMulti help,,대상 중심 범위 공격: 공격한 대상을 중심으로 주변 적에게도 피해를 줍니다.
 UI.Deck.ElementInfo,Element Info,Deck element info button. Opens the element info popup,,속성 정보
+UI.Deck.EntryShort,Equip {required} unit types to enter battle. You have {equipped} equipped.,Blocks battle entry until the required number of units is equipped,,유닛을 {required}종 장착해야 전투에 입장할 수 있어요. 현재 {equipped}종 장착 중입니다.
 UI.Deck.Equip,Equip,Deck equip button,,장착
 UI.Deck.EquippedDeck,Equipped Deck,Deck equipped slot header,,장착 덱
 UI.Deck.FilterAll,All,Deck list filter,,전체
@@ -165,6 +179,7 @@ UI.Deck.Fragments,Fragments,Deck owned fragment label,,조각
 UI.Deck.FragmentsReady,Fragments ready,Shown when owned fragments meet the next level requirement from existing level-up data,,조각 충족
 UI.Deck.Grade,Grade,Deck info grade title,,Grade
 UI.Deck.Ground,Ground,Deck info attack target ground,,지상
+UI.Deck.HandLocked,Get a new unit to use this card.,Locked hand slot when fewer than 4 units are equipped,,새 유닛을 획득하면 사용할 수 있어요.
 UI.Deck.Hp,HP,Deck info hp stat,,Hp
 UI.Deck.LevelUp,LevelUP,Deck level up button label,,LevelUP
 UI.Deck.LevelUpReady,Level up ready,Shown only when existing level-up conditions including gold are met,,레벨업 가능
@@ -173,6 +188,8 @@ UI.Deck.MaxReached,Max level,Unit deck card and detail when the unit cannot leve
 UI.Deck.MaxShort,MAX,Unit deck card footer when the unit is at max level. Keep very short,,MAX
 UI.Deck.Melee,Melee,Deck info melee range type,,근접
 UI.Deck.MoveSpeed,Move Speed {speed},Deck info movement speed. speed is UnitDataSheet.Speed,,이동속도 {speed}
+UI.Deck.NextLocked,Cards start cycling from 5 unit types.,Locked Next slot when fewer than 5 units are equipped,,유닛 5종부터 카드가 순환해요.
+UI.Deck.OpenDeck,Deck,Opens the deck editor from the entry warning,,덱 설정
 UI.Deck.PickCancel,Cancel,Unit deck equip button while choosing a slot to replace,,취소
 UI.Deck.PickSlot,Choose a slot to replace,Unit deck header while the deck is full and a slot must be chosen,,교체할 슬롯을 선택하세요
 UI.Deck.PortraitFailed,Image unavailable,Deck portrait load failure,,이미지를 표시할 수 없습니다

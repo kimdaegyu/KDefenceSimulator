@@ -30,8 +30,9 @@ local EXP_BACKGROUND_NAME = "ExpBackground"
 local EXP_FILL_NAME = "ExpFill"
 local UNIT_SLOT_CONTAINER_NAME = "UnitSlotContainer"
 local UNIT_SLOT_COUNT = DeckDataUtil.SLOT_COUNT
--- 기존 8칸 트레이(가로 640)에서 슬롯 하나 가로가 약 74였습니다. 칸 수만 줄이고 크기는 유지합니다.
+-- 8칸이 화면 너비를 넘지 않도록 74 이하로 맞춥니다.
 local SLOT_PIXEL_SIZE = 74
+local SLOT_MIN_SIZE = 28
 local SLOT_GAP = 8
 local SIDE_BUTTON_GAP = 8
 -- 양끝 슬롯과 프레임 외곽선 사이 여백.
@@ -188,6 +189,9 @@ local function waitForMainDeckUI(): MainDeckUIRefs?
 	local refs = resolveMainDeckUI(screenGui)
 	if refs ~= nil then
 		layoutLobbyDeck(screenGui, refs)
+		screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			layoutLobbyDeck(screenGui, refs)
+		end)
 	end
 	return refs
 end
@@ -210,11 +214,20 @@ layoutLobbyDeck = function(screen: ScreenGui, refs: MainDeckUIRefs)
 		list.Padding = UDim.new(0, SLOT_GAP)
 	end
 
+	local viewportX = screen.AbsoluteSize.X
+	if viewportX < 8 then
+		local camera = workspace.CurrentCamera
+		viewportX = if camera ~= nil then camera.ViewportSize.X else 640
+	end
+	local available = math.max(160, viewportX - FRAME_SIDE_PADDING * 2 - 16)
+	local gaps = math.max(UNIT_SLOT_COUNT - 1, 0) * SLOT_GAP
+	local slotSize = math.clamp(math.floor((available - gaps) / UNIT_SLOT_COUNT), SLOT_MIN_SIZE, SLOT_PIXEL_SIZE)
+
 	for _, slot in refs.UnitSlots do
-		slot.Frame.Size = UDim2.fromOffset(SLOT_PIXEL_SIZE, SLOT_PIXEL_SIZE)
+		slot.Frame.Size = UDim2.fromOffset(slotSize, slotSize)
 	end
 
-	local slotRowWidth = UNIT_SLOT_COUNT * SLOT_PIXEL_SIZE + math.max(UNIT_SLOT_COUNT - 1, 0) * SLOT_GAP
+	local slotRowWidth = UNIT_SLOT_COUNT * slotSize + gaps
 	local panelWidth = slotRowWidth + FRAME_SIDE_PADDING * 2
 	container.AnchorPoint = Vector2.new(0.5, container.AnchorPoint.Y)
 	container.Position = UDim2.new(0.5, 0, container.Position.Y.Scale, container.Position.Y.Offset)

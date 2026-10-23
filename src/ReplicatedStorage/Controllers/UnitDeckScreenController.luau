@@ -19,6 +19,7 @@ local Util = Shared:WaitForChild("Util")
 
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
@@ -106,6 +107,10 @@ local actionSnapshot = ""
 local isInitialized = false
 local lastLayoutReport = ""
 local damageHelpOpen = false
+local helpKind: "Damage" | "Attack"? = nil
+local helpAnchor: GuiObject? = nil
+local placeDamageHelp: (UnitDeckGuiRefs, number?) -> ()
+local syncAttackTypeButton: (UnitDeckGuiRefs) -> ()
 local portraitExpanded = false
 local portraitTween: Tween? = nil
 local portraitIconTween: Tween? = nil
@@ -343,9 +348,20 @@ local function applyCardOwnership(card: UnitCardRefs, level: number?)
 	end
 end
 
+local SLOT_OUTLINE_SCALE = 0.7
+
 local function setHostStroke(stroke: UIStroke, selected: boolean)
 	stroke.Color = if selected then MINT_COLOR else COLOR.CardIdleStroke
-	stroke.Thickness = if selected then 2 else 1
+	stroke.Thickness = (if selected then 2 else 1) * SLOT_OUTLINE_SCALE
+end
+
+local function thinDeckSlotCardStroke(card: UnitCardRefs)
+	local stroke = card.Stroke
+	if stroke == nil then
+		return
+	end
+	stroke.Thickness *= SLOT_OUTLINE_SCALE
+	card.DefaultStrokeThickness *= SLOT_OUTLINE_SCALE
 end
 
 local function createUnitCard(host: Frame, template: Frame, unitId: number, level: number): UnitCardRefs?
@@ -488,7 +504,11 @@ local function renderDeckSlots(ui: UnitDeckGuiRefs, template: Frame, data: Playe
 		end
 		if state.UnitId ~= unitId or state.UnitCard == nil or state.UnitCard.Frame.Parent == nil then
 			UnitTemplateUtil.clearSlot(slot.SlotHost)
-			state.UnitCard = if unitId > 0 then createUnitCard(slot.SlotHost, template, unitId, 1) else nil
+			local unitCard = if unitId > 0 then createUnitCard(slot.SlotHost, template, unitId, 1) else nil
+			if unitCard ~= nil then
+				thinDeckSlotCardStroke(unitCard)
+			end
+			state.UnitCard = unitCard
 			state.UnitId = unitId
 		end
 		local unitCard = state.UnitCard
@@ -606,9 +626,11 @@ end
 
 local function closeDamageHelp(ui: UnitDeckGuiRefs)
 	damageHelpOpen = false
-	ui.DamageHelpCatcher.Visible = false
+	helpKind = nil
+	helpAnchor = nil
 	ui.DamageHelp.Visible = false
 	ui.DamageHelpLabel.Text = ""
+	ui.DamageHelpCatcher.Visible = false
 end
 
 local function cancelPortraitTween()
@@ -655,6 +677,7 @@ local function finishPortraitTween(ui: UnitDeckGuiRefs, token: number)
 	end
 	ui.PortraitExpanded.Visible = false
 	placeExpandButton(ui, ui.PortraitPanel)
+	syncAttackTypeButton(ui)
 end
 
 local function tweenPortrait(ui: UnitDeckGuiRefs, expanded: boolean)
@@ -679,6 +702,7 @@ local function tweenPortrait(ui: UnitDeckGuiRefs, expanded: boolean)
 			ui.PortraitExpanded.Visible = false
 			placeExpandButton(ui, ui.PortraitPanel)
 		end
+		syncAttackTypeButton(ui)
 		return
 	end
 	local token = portraitTweenToken
@@ -696,6 +720,7 @@ local function tweenPortrait(ui: UnitDeckGuiRefs, expanded: boolean)
 		end
 		finishPortraitTween(ui, token)
 	end)
+	syncAttackTypeButton(ui)
 	sizeTween:Play()
 	iconTween:Play()
 end
@@ -716,15 +741,15 @@ end
 
 afterLayout = syncExpandedPortrait
 
-local function placeDamageHelp(ui: UnitDeckGuiRefs, attempt: number?)
-	local anchor = ui.DamageTypeButton
+placeDamageHelp = function(ui: UnitDeckGuiRefs, attempt: number?)
+	local anchor = helpAnchor or ui.DamageTypeButton
 	local bubble = ui.DamageHelp
 	local screen = ui.ScreenGui
-	if anchor.Parent == nil then
+	if anchor.Parent == nil or not anchor.Visible then
 		return
 	end
 	local screenSize = screen.AbsoluteSize
-	local bubbleWidth = math.min(220, math.max(120, screenSize.X - 16))
+	local bubbleWidth = math.min(260, math.max(140, screenSize.X - 16))
 	bubble.Size = UDim2.fromOffset(bubbleWidth, 0)
 	ui.DamageHelpLabel.Size = UDim2.fromOffset(math.max(80, bubbleWidth - 16), 0)
 	local bubbleHeight = math.max(bubble.AbsoluteSize.Y, ui.DamageHelpLabel.TextBounds.Y + 16)
@@ -749,14 +774,11 @@ local function placeDamageHelp(ui: UnitDeckGuiRefs, attempt: number?)
 	bubble.Position = UDim2.fromOffset(x, y)
 end
 
-local function openDamageHelp(ui: UnitDeckGuiRefs, player: Player, stats: UnitData.UnitStats)
-	local copy = if stats.MoveType == Enums.MoveType.Collision then collisionStyleCopy() else damageStyleCopy(stats.DamageType)
-	if copy == nil then
-		closeDamageHelp(ui)
-		return
-	end
-	damageHelpOpen = true
-	ui.DamageHelpLabel.Text = deckText(copy.HelpKey, player, copy.HelpFallback)
+local function percentText(percent: number): string
+	return tostring(math.floor(percent))
+end
+
+local function showHelp(ui: UnitDeckGuiRefs)
 	ui.DamageHelpCatcher.Visible = true
 	ui.DamageHelp.Visible = true
 	task.defer(function()
@@ -764,6 +786,63 @@ local function openDamageHelp(ui: UnitDeckGuiRefs, player: Player, stats: UnitDa
 			placeDamageHelp(ui)
 		end
 	end)
+end
+
+local function airTraitText(player: Player): string
+	local keys = LocalizationKeys.UI.Deck
+	local args = { percent = percentText(IngameConstants.Combat.CollisionVsAirDamageBonusPercent) }
+	local short = deckText(keys.CombatTraitAirShort, player, `Air damage +{args.percent}% · Ranged priority`, args)
+	local detail = deckText(
+		keys.CombatTraitAirDetail,
+		player,
+		"Deals extra damage to air units. Prefers ranged enemies other than fixed structures such as towers and switches to one that enters detection range while moving."
+	)
+	return `{short}\n{detail}`
+end
+
+local function towerTraitText(player: Player): string
+	local keys = LocalizationKeys.UI.Deck
+	local args = { percent = percentText(IngameConstants.Combat.TowerAttackerVsMobileRangedDamageReductionPercent) }
+	local short = deckText(keys.CombatTraitTowerShort, player, `Mobile ranged damage -{args.percent}%`, args)
+	local detail = deckText(
+		keys.CombatTraitTowerDetail,
+		player,
+		"Takes less damage from ranged units other than fixed structures such as towers."
+	)
+	return `{short}\n{detail}`
+end
+
+local function openDamageHelp(ui: UnitDeckGuiRefs, player: Player, stats: UnitData.UnitStats)
+	if portraitExpanded then
+		closeDamageHelp(ui)
+		return
+	end
+	local copy = if stats.MoveType == Enums.MoveType.Collision then collisionStyleCopy() else damageStyleCopy(stats.DamageType)
+	if copy == nil then
+		closeDamageHelp(ui)
+		return
+	end
+	local text = deckText(copy.HelpKey, player, copy.HelpFallback)
+	if stats.MoveType == Enums.MoveType.Collision then
+		text = `{text}\n\n{airTraitText(player)}`
+	end
+	damageHelpOpen = true
+	helpKind = "Damage"
+	helpAnchor = ui.DamageTypeButton
+	ui.DamageHelpLabel.Text = text
+	showHelp(ui)
+end
+
+local function openAttackTypeHelp(ui: UnitDeckGuiRefs, player: Player, stats: UnitData.UnitStats)
+	if portraitExpanded or stats.AttackType ~= Enums.AttackType.Tower then
+		closeDamageHelp(ui)
+		return
+	end
+	damageHelpOpen = true
+	helpKind = "Attack"
+	helpAnchor = ui.AttackTypeButton
+	ui.DamageHelpLabel.Text = towerTraitText(player)
+	showHelp(ui)
 end
 
 local function renderCombatInfo(ui: UnitDeckGuiRefs, stats: UnitData.UnitStats?, player: Player)
@@ -795,21 +874,88 @@ local function renderDamageType(ui: UnitDeckGuiRefs, stats: UnitData.UnitStats?,
 	if stats == nil then
 		ui.DamageTypeButton.Visible = false
 		ui.DamageTypeLabel.Text = ""
-		closeDamageHelp(ui)
+		if helpKind == "Damage" then
+			closeDamageHelp(ui)
+		end
 		return
 	end
 	local copy = if stats.MoveType == Enums.MoveType.Collision then collisionStyleCopy() else damageStyleCopy(stats.DamageType)
 	if copy == nil then
 		ui.DamageTypeButton.Visible = false
 		ui.DamageTypeLabel.Text = ""
-		closeDamageHelp(ui)
+		if helpKind == "Damage" then
+			closeDamageHelp(ui)
+		end
 		return
 	end
 	ui.DamageTypeButton.Visible = true
 	ui.DamageTypeLabel.Text = deckText(copy.NameKey, player, copy.NameFallback)
-	if damageHelpOpen then
+	if helpKind == "Damage" then
 		openDamageHelp(ui, player, stats)
 	end
+end
+
+local function placeAttackTypeInfo(ui: UnitDeckGuiRefs, attempt: number?)
+	local button = ui.AttackTypeButton
+	local value = ui.StatCells[5].Value
+	if not button.Visible then
+		return
+	end
+	local textWidth = value.TextBounds.X
+	if textWidth < 1 and (attempt or 0) < 3 then
+		task.defer(function()
+			if refs == ui and button.Visible then
+				placeAttackTypeInfo(ui, (attempt or 0) + 1)
+			end
+		end)
+		return
+	end
+	local textLeft = UnitDeckGuiLayout.STAT_ROW_HEIGHT
+	local cell = value.Parent
+	local cellWidth = if cell ~= nil then cell.AbsoluteSize.X else 0
+	local cellHeight = if cell ~= nil then cell.AbsoluteSize.Y else UnitDeckGuiLayout.STAT_ROW_HEIGHT
+	local hit = button.AbsoluteSize.X
+	if hit < 1 then
+		hit = UnitDeckGuiLayout.STAT_ROW_HEIGHT
+	end
+	local x = textLeft + textWidth + 2
+	local maxX = math.max(0, cellWidth - hit - 2)
+	button.Position = UDim2.fromOffset(math.min(x, maxX), math.max(0, math.floor((cellHeight - hit) / 2)))
+	if helpKind == "Attack" then
+		placeDamageHelp(ui)
+	end
+end
+
+local function renderAttackType(ui: UnitDeckGuiRefs, stats: UnitData.UnitStats?, player: Player)
+	local value = ui.StatCells[5].Value
+	local textLeft = UnitDeckGuiLayout.STAT_ROW_HEIGHT
+	local show = stats ~= nil and stats.AttackType == Enums.AttackType.Tower and not portraitExpanded
+	ui.AttackTypeButton.Visible = show
+	ui.AttackTypeButton.Active = show
+	local reserved = if show then ui.AttackTypeButton.Size.X.Offset + 4 else 4
+	value.Size = UDim2.new(1, -(textLeft + reserved), 1, 0)
+	if not show then
+		if helpKind == "Attack" then
+			closeDamageHelp(ui)
+		end
+		return
+	end
+	placeAttackTypeInfo(ui)
+	if helpKind == "Attack" and stats ~= nil then
+		openAttackTypeHelp(ui, player, stats)
+	end
+end
+
+syncAttackTypeButton = function(ui: UnitDeckGuiRefs)
+	local player = Players.LocalPlayer
+	local unitId = selectedUnitId
+	local stats = if unitId ~= nil then UnitData.getUnit(unitId) else nil
+	if player == nil then
+		ui.AttackTypeButton.Visible = false
+		ui.AttackTypeButton.Active = false
+		return
+	end
+	renderAttackType(ui, stats, player)
 end
 
 local function clearDetail(ui: UnitDeckGuiRefs)
@@ -834,6 +980,8 @@ local function clearDetail(ui: UnitDeckGuiRefs)
 	ui.SummonLabel.Text = ""
 	ui.DamageTypeButton.Visible = false
 	ui.DamageTypeLabel.Text = ""
+	ui.AttackTypeButton.Visible = false
+	ui.AttackTypeButton.Active = false
 	closeDamageHelp(ui)
 	syncExpandedChrome(ui)
 end
@@ -1004,6 +1152,7 @@ local function renderDetail(ui: UnitDeckGuiRefs, data: PlayerData, player: Playe
 	renderStats(ui, stats, unitId, statLevel, player, level ~= nil)
 	renderCombatInfo(ui, stats, player)
 	renderDamageType(ui, stats, player)
+	renderAttackType(ui, stats, player)
 	renderButtons(ui, data, unitId, player)
 	syncExpandedChrome(ui)
 end
@@ -1243,17 +1392,36 @@ local function bindControls(ui: UnitDeckGuiRefs)
 	ui.EquipButton.Activated:Connect(onEquip)
 	ui.ElementInfoButton.Activated:Connect(onElementInfo)
 	ui.DamageTypeButton.Activated:Connect(function()
+		if portraitExpanded then
+			return
+		end
 		local player = Players.LocalPlayer
 		local unitId = selectedUnitId
 		local stats = if unitId ~= nil then UnitData.getUnit(unitId) else nil
 		if player == nil or stats == nil then
 			return
 		end
-		if damageHelpOpen then
+		if helpKind == "Damage" then
 			closeDamageHelp(ui)
 			return
 		end
 		openDamageHelp(ui, player, stats)
+	end)
+	ui.AttackTypeButton.Activated:Connect(function()
+		if portraitExpanded then
+			return
+		end
+		local player = Players.LocalPlayer
+		local unitId = selectedUnitId
+		local stats = if unitId ~= nil then UnitData.getUnit(unitId) else nil
+		if player == nil or stats == nil then
+			return
+		end
+		if helpKind == "Attack" then
+			closeDamageHelp(ui)
+			return
+		end
+		openAttackTypeHelp(ui, player, stats)
 	end)
 	ui.DamageHelpCatcher.Activated:Connect(function()
 		closeDamageHelp(ui)

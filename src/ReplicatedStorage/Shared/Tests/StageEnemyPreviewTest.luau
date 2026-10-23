@@ -49,6 +49,22 @@ function StageEnemyPreviewTest.run()
 	local missing = StageEnemyPreview.build(nil)
 	check(#missing == 0, "missing stage has no slots")
 
+	local eightPlusBoss = StageEnemyPreview.build({
+		BossId = 999,
+		SummonUnits = { 1, 2, 3, 4, 5, 6, 7, 8 },
+	})
+	check(#eightPlusBoss == 9 and eightPlusBoss[1].UnitId == 999 and eightPlusBoss[1].IsBoss, "eight normals plus a different boss stay nine slots")
+	check(eightPlusBoss[9].UnitId == 8 and not eightPlusBoss[9].IsBoss, "the last normal is not dropped or merged")
+
+	local eightPlusSameBoss = StageEnemyPreview.build({
+		BossId = 1,
+		SummonUnits = { 1, 2, 3, 4, 5, 6, 7, 8 },
+	})
+	check(
+		#eightPlusSameBoss == 9 and eightPlusSameBoss[1].IsBoss and not eightPlusSameBoss[2].IsBoss and eightPlusSameBoss[2].UnitId == 1,
+		"a boss that shares a normal unit id still uses its own slot"
+	)
+
 	if #failures > 0 then
 		error(table.concat(failures, "\n"))
 	end

@@ -253,6 +253,37 @@ local function executeSummon(unitId: number, decision: SmartSummonPolicy.Decisio
 	publish()
 end
 
+local function bundleReady(now: number): boolean
+	if plan == nil or energyState == nil then
+		return false
+	end
+	local saveReady = plan.Kind == "Save" and plan.TargetCost ~= nil and energyState.Energy >= plan.TargetCost
+	if plan.NextIndex <= 1 and not saveReady then
+		return false
+	end
+	local order = plan.Orders[plan.NextIndex]
+	if order == nil then
+		return false
+	end
+	local role = rolesById[order.UnitId]
+	if role == nil or energyState.Energy < role.ReqEnergy then
+		return false
+	end
+	if lastSummonAt >= 0 and now - lastSummonAt < SmartSummonConfig.BundleInterval then
+		return false
+	end
+	return true
+end
+
+local function lethalThreat(snapshot: SmartSummonPolicy.Snapshot): boolean
+	if snapshot.RedTowerAttackers > 0 then
+		return true
+	end
+	return snapshot.DefenseEnemyCount > 0
+		and snapshot.DefenseEnemyEta <= SmartSummonConfig.EmergencyEtaSeconds
+		and snapshot.RedTowerHpRatio <= SmartSummonConfig.EmergencyTowerHpRatio
+end
+
 function SmartSummonService.step(now: number)
 	local current = context
 	if not running or current == nil or energyState == nil then
@@ -283,10 +314,32 @@ function SmartSummonService.step(now: number)
 	if abilityProfile == nil then
 		return
 	end
-	if snapshot.RedTowerAttackers > previousAttackers then
+	if snapshot.RedTowerAttackers > previousAttackers or lethalThreat(snapshot) then
 		dirty = true
 	end
 	previousAttackers = snapshot.RedTowerAttackers
+	if not dirty and bundleReady(now) and plan ~= nil then
+		local order = plan.Orders[plan.NextIndex]
+		if order ~= nil then
+			executeSummon(order.UnitId, {
+				State = stateName,
+				StateEnteredAt = stateEnteredAt,
+				Action = "Summon",
+				UnitId = order.UnitId,
+				Reason = "bundle",
+				Plan = plan,
+				PlanCancelled = nil,
+				AdvancePlan = true,
+				Seed = seed,
+				ThreatClearSince = threatClearSince,
+				LastDefendExitAt = lastDefendExitAt,
+				SavePurpose = plan.Purpose,
+				SaveTargetCost = plan.TargetCost,
+				SaveDeadline = plan.Deadline,
+			}, now)
+			return
+		end
+	end
 	if not dirty and now < nextDecisionAt then
 		return
 	end
@@ -321,6 +374,11 @@ function SmartSummonService.step(now: number)
 	})
 	lastDecisionMs = snapshotMs + math.max(0, (os.clock() - started) * 1000)
 	decisionCount += 1
+	if lastDecisionMs > SmartSummonConfig.DecisionBudgetMs and plan ~= nil and decision.Reason ~= "defend" then
+		lastReason = "budget"
+		trace(`budget ms={lastDecisionMs} kept={plan.Kind}`)
+		return
+	end
 	seed = decision.Seed
 	stateName = decision.State
 	stateEnteredAt = decision.StateEnteredAt
@@ -334,7 +392,7 @@ function SmartSummonService.step(now: number)
 		plan = decision.Plan
 		lastReason = decision.Reason
 		if decision.Reason == "save" or decision.Reason == "waiting-for-energy" or decision.Reason == "no-legal-candidate" then
-			trace(`{decision.Reason} energy={energyState.Energy} state={decision.State}`)
+			trace(`{decision.Reason} energy={energyState.Energy}/{SmartSummonConfig.RedMaxEnergy} target={decision.SaveTargetCost} deadline={decision.SaveDeadline} state={decision.State}`)
 		end
 		return
 	end
@@ -358,6 +416,7 @@ function SmartSummonService.start(nextContext: SmartSummonContext)
 	context = nextContext
 	activeToken = nextContext.MatchToken
 	running = true
+	print(`[SmartSummon] mode={SmartSummonConfig.Mode} ability={nextContext.Ability} redMax={SmartSummonConfig.RedMaxEnergy}`)
 	resetMatch(nextContext, nextContext.now())
 	publish()
 

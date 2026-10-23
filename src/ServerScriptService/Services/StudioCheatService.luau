@@ -16,6 +16,7 @@ local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
+local DeckRules = require(Util:WaitForChild("DeckRules"))
 local Orb = require(Shared:WaitForChild("Orb"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
@@ -283,6 +284,7 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 					TotalFragments = 0,
 					RemainingFragments = 0,
 				}
+				DeckRules.tryAutoEquip(data, unitId)
 				grantedCount += 1
 			end
 		end)

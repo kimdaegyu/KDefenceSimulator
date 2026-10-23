@@ -82,6 +82,7 @@ export type UnitDeckGuiRefs = {
 	SummonLabel: TextLabel,
 	DamageTypeButton: TextButton,
 	DamageTypeLabel: TextLabel,
+	AttackTypeButton: TextButton,
 	DamageHelpCatcher: TextButton,
 	DamageHelp: Frame,
 	DamageHelpLabel: TextLabel,
@@ -399,7 +400,7 @@ local function buildDeckBlock(left: Frame): (TextLabel, TextLabel, { DeckSlotRef
 		slotButton.Text = ""
 		slotButton.Selectable = false
 		corner(slotButton, 6)
-		local slotStroke = outline(slotButton, COLOR.CardIdleStroke, 1)
+		local slotStroke = outline(slotButton, COLOR.CardIdleStroke, 0.7)
 		slotButton.Parent = slotRow
 		local host = frame(
 			slotButton,
@@ -748,7 +749,35 @@ local function buildDamageBadge(cell: Frame): (TextButton, TextLabel)
 	return hit, caption
 end
 
-local function buildStats(right: Frame): ( { StatCellRefs }, ImageLabel, TextLabel, Frame, TextLabel, TextButton, TextLabel)
+local ATTACK_INFO_ICON = 12
+local ATTACK_INFO_HIT = 22
+
+local function buildAttackTypeInfo(cell: Frame): TextButton
+	local hit = button(
+		cell,
+		"AttackTypeInfo",
+		UDim2.fromOffset(0, 0),
+		UDim2.fromOffset(ATTACK_INFO_HIT, ATTACK_INFO_HIT),
+		PANEL_INNER_COLOR
+	)
+	hit.BackgroundTransparency = 1
+	hit.Text = ""
+	hit.Visible = false
+	hit.Active = false
+	hit.ZIndex = 4
+	local glyph = icon(
+		hit,
+		"Info",
+		UDim2.fromOffset(math.floor((ATTACK_INFO_HIT - ATTACK_INFO_ICON) / 2), math.floor((ATTACK_INFO_HIT - ATTACK_INFO_ICON) / 2)),
+		ATTACK_INFO_ICON,
+		ITEM_ID_INFO
+	)
+	glyph.Active = false
+	glyph.ZIndex = 4
+	return hit
+end
+
+local function buildStats(right: Frame): ( { StatCellRefs }, ImageLabel, TextLabel, Frame, TextLabel, TextButton, TextLabel, TextButton)
 	local grid = frame(
 		right,
 		"Stats",
@@ -786,6 +815,7 @@ local function buildStats(right: Frame): ( { StatCellRefs }, ImageLabel, TextLab
 	local summonLabel: TextLabel
 	local damageButton: TextButton
 	local damageLabel: TextLabel
+	local attackTypeButton: TextButton
 	for rowIndex, height in rowHeights do
 		local row = frame(grid, `Row_{rowIndex}`, UDim2.fromOffset(0, 0), UDim2.fromOffset(Layout.RIGHT_WIDTH, height))
 		row.LayoutOrder = rowIndex
@@ -812,6 +842,9 @@ local function buildStats(right: Frame): ( { StatCellRefs }, ImageLabel, TextLab
 				table.insert(cells, { Icon = statIcon, Value = value })
 			elseif index == 2 then
 				table.insert(cells, { Icon = statIcon, Value = value })
+			elseif index == 5 then
+				attackTypeButton = buildAttackTypeInfo(cell)
+				table.insert(cells, { Icon = statIcon, Value = value })
 			elseif index == 7 then
 				moveIcon = statIcon
 				moveLabel = value
@@ -824,10 +857,17 @@ local function buildStats(right: Frame): ( { StatCellRefs }, ImageLabel, TextLab
 			end
 		end
 	end
-	if moveIcon == nil or moveLabel == nil or summonCell == nil or summonLabel == nil or damageButton == nil or damageLabel == nil then
+	if moveIcon == nil
+		or moveLabel == nil
+		or summonCell == nil
+		or summonLabel == nil
+		or damageButton == nil
+		or damageLabel == nil
+		or attackTypeButton == nil
+	then
 		error("Unit deck stat row is incomplete")
 	end
-	return cells, moveIcon, moveLabel, summonCell, summonLabel, damageButton, damageLabel
+	return cells, moveIcon, moveLabel, summonCell, summonLabel, damageButton, damageLabel, attackTypeButton
 end
 
 local function buildDamageHelp(screenGui: ScreenGui): (TextButton, Frame, TextLabel)
@@ -1045,7 +1085,7 @@ function UnitDeckGuiBuilder.build(playerGui: PlayerGui): UnitDeckGuiRefs
 		buildExpandedPortrait(body)
 	local elementIcon, elementName, elementInfoButton, fragmentIcon, fragmentFill, fragmentCount =
 		buildDetailMetaRow(right)
-	local statCells, moveSpeedIcon, moveSpeedLabel, summonCell, summonLabel, damageTypeButton, damageTypeLabel =
+	local statCells, moveSpeedIcon, moveSpeedLabel, summonCell, summonLabel, damageTypeButton, damageTypeLabel, attackTypeButton =
 		buildStats(right)
 	local levelUp, levelUpLabel, levelUpPrice, equip = buildButtons(right)
 	local damageHelpCatcher, damageHelp, damageHelpLabel = buildDamageHelp(gui)
@@ -1099,6 +1139,7 @@ function UnitDeckGuiBuilder.build(playerGui: PlayerGui): UnitDeckGuiRefs
 		SummonLabel = summonLabel,
 		DamageTypeButton = damageTypeButton,
 		DamageTypeLabel = damageTypeLabel,
+		AttackTypeButton = attackTypeButton,
 		DamageHelpCatcher = damageHelpCatcher,
 		DamageHelp = damageHelp,
 		DamageHelpLabel = damageHelpLabel,

@@ -28,8 +28,6 @@ local SLOT_KEY_TO_INDEX: { [Enum.KeyCode]: number } = {
 	[Enum.KeyCode.KeypadThree] = 3,
 	[Enum.KeyCode.Four] = 4,
 	[Enum.KeyCode.KeypadFour] = 4,
-	[Enum.KeyCode.Five] = 5,
-	[Enum.KeyCode.KeypadFive] = 5,
 }
 
 local PlacementController = {}
@@ -133,9 +131,7 @@ local function bindInput()
 		Enum.KeyCode.Three,
 		Enum.KeyCode.KeypadThree,
 		Enum.KeyCode.Four,
-		Enum.KeyCode.KeypadFour,
-		Enum.KeyCode.Five,
-		Enum.KeyCode.KeypadFive
+		Enum.KeyCode.KeypadFour
 	)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)

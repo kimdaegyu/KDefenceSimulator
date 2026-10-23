@@ -107,6 +107,13 @@ export type ProjectileConstants = {
 	TrailMaxLength: number,
 }
 
+export type CombatBalanceConstants = {
+	-- Collision 이 공중 대상에게 주는 추가 피해. 30 은 30% 이며 계산할 때 100 으로 나눕니다.
+	CollisionVsAirDamageBonusPercent: number,
+	-- AttackType.Tower 가 비Base 원거리 공격에게 받는 피해 감소. 위 보너스와 따로 조정합니다.
+	TowerAttackerVsMobileRangedDamageReductionPercent: number,
+}
+
 local IngameConstants = {}
 
 IngameConstants.Energy = {
@@ -231,14 +238,19 @@ IngameConstants.Boss = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 6,
-	Stage = 3,
+	AreaId = 1,
+	Stage = 1,
 } :: StudioTestConstants
 
 IngameConstants.PlayerCharacter = {
 	BodyTransparency = 0.99,
 	OutlineTransparency = 0.85,
 } :: PlayerCharacterConstants
+
+IngameConstants.Combat = {
+	CollisionVsAirDamageBonusPercent = 30,
+	TowerAttackerVsMobileRangedDamageReductionPercent = 30,
+} :: CombatBalanceConstants
 
 IngameConstants.Projectile = {
 	FallbackSpeed = 20,

@@ -16,7 +16,7 @@ local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local RewardData = require(Data:WaitForChild("RewardData"))
 local ItemData = require(Data:WaitForChild("ItemData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
-local DeckDataUtil = require(script.Parent:WaitForChild("DeckDataUtil"))
+local DeckRules = require(script.Parent:WaitForChild("DeckRules"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -32,6 +32,17 @@ export type GrantEntry = {
 }
 
 local RewardGrantUtil = {}
+
+-- 유닛 보상 1회 수량입니다. 이미 보유한 경우에는 같은 수가 해당 유닛 조각으로 바뀝니다.
+local UNIT_REWARD_AMOUNT = 1
+
+function RewardGrantUtil.unitRewardAmount(): number
+	return UNIT_REWARD_AMOUNT
+end
+
+function RewardGrantUtil.duplicateUnitFragmentAmount(): number
+	return UNIT_REWARD_AMOUNT
+end
 
 local function clampItemCount(itemId: number, count: number): number
 	local item = ItemData.getItem(itemId)
@@ -169,20 +180,9 @@ local function grantUnit(playerData: PlayerData, unitId: number): boolean
 	return true
 end
 
--- 인게임 보상으로 새로 받은 유닛을 비어 있는 덱 칸에 넣습니다. 이미 장착됐거나 칸이 없으면 두지 않습니다.
+-- 처음 받은 장착 가능 유닛을 가장 작은 빈 칸에 넣습니다. 이미 장착됐거나 칸이 없으면 덱을 두지 않습니다.
 local function equipGrantedUnit(playerData: PlayerData, unitId: number)
-	local stats = UnitData.getUnit(unitId)
-	if stats == nil or stats.MoveType == Enums.MoveType.Base then
-		return
-	end
-	if DeckDataUtil.isUnitInDeck(playerData.Deck, unitId) then
-		return
-	end
-	local slotIndex = DeckDataUtil.findFirstEmptySlot(playerData.Deck)
-	if slotIndex == nil then
-		return
-	end
-	DeckDataUtil.setSlotUnitId(playerData.Deck, slotIndex, unitId)
+	DeckRules.tryAutoEquip(playerData, unitId)
 end
 
 function RewardGrantUtil.apply(playerData: PlayerData, rewardId: number): boolean
@@ -252,7 +252,7 @@ end
 
 --[[
 	RewardDataSheet 보상을 times 회 지급하고 실제 반영량을 out 에 모읍니다.
-	이미 보유한 유닛(같은 묶음에서 먼저 지급된 유닛 포함)은 같은 유닛 조각 1개로 바꿉니다.
+	이미 보유한 유닛(같은 묶음에서 먼저 지급된 유닛 포함)은 duplicateUnitFragmentAmount 만큼의 조각으로 바꿉니다.
 	canGrant 로 먼저 확인한 보상만 넘기세요.
 ]]
 function RewardGrantUtil.grantWithResult(
@@ -279,13 +279,16 @@ function RewardGrantUtil.grantWithResult(
 
 	if reward.RewardType == Enums.RewardType.Unit then
 		local unitId = math.floor(reward.RewardValue)
+		local unitAmount = RewardGrantUtil.unitRewardAmount()
+		local fragmentAmount = RewardGrantUtil.duplicateUnitFragmentAmount()
 		for _ = 1, count do
 			if playerData.Units[PlayerDataSchema.unitKey(unitId)] == nil then
 				grantUnit(playerData, unitId)
-				pushEntry(out, source, "Unit", unitId, 1, true)
+				equipGrantedUnit(playerData, unitId)
+				pushEntry(out, source, "Unit", unitId, unitAmount, true)
 			else
-				addUnitFragments(playerData, unitId, 1)
-				pushEntry(out, source, "Fragment", unitId, 1, false)
+				addUnitFragments(playerData, unitId, fragmentAmount)
+				pushEntry(out, source, "Fragment", unitId, fragmentAmount, false)
 			end
 		end
 	end

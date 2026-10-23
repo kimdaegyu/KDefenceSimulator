@@ -9,6 +9,7 @@
 	  - 이동 경로를 가로막는 적 유닛은 시야 주기와 무관하게 즉시 잠금
 	  - 타겟은 사망 / 시야 이탈 / Stunned 전까지 유지 (Flipping 방지)
 	  - Stunned 시 타겟 리셋
+	  - Collision 은 시야 안 비Base 원거리 적을 우선하고, 이동 중 그 대상이 생기면 바꿉니다.
 
 	AttackType:
 	  - All: 모두 가능
@@ -24,6 +25,7 @@ local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local BossRules = require(Util:WaitForChild("BossRules"))
+local CombatBalance = require(Util:WaitForChild("CombatBalance"))
 
 export type TargetCandidate = {
 	UnitId: number,
@@ -93,11 +95,7 @@ function TargetingService.canTarget(attackType: Enums.AttackType, candidate: Tar
 		return candidate.MoveType == Enums.MoveType.Base or candidate.MoveType == Enums.MoveType.Fix
 	end
 
-	if candidate.MoveType == Enums.MoveType.Fly then
-		return false
-	end
-
-	if candidate.IsAirborne == true then
+	if CombatBalance.isAirUnit(candidate.MoveType, candidate.IsAirborne == true) then
 		return false
 	end
 
@@ -307,11 +305,30 @@ isAliveEnemy = function(
 end
 
 -- 시야(AggroRadius) 내 가장 가까운 적 Id. 없으면 nil.
--- 거리는 대상 CollisionRadius 바깥 표면 기준 (Node_B1 옆 MainTower 어그로용).
-function TargetingService.findNearestInSight(attacker: TargetingUnit, aggroRadius: number): number?
+-- Collision 은 그 범위의 비Base 원거리 적을 우선합니다. 동률은 기존처럼 나중에 본 대상을 고릅니다.
+local function attackerMoveType(attacker: TargetingUnit): Enums.MoveType?
+	if attacker.MoveType ~= nil then
+		return attacker.MoveType
+	end
 	local stats = UnitData.getUnit(attacker.UnitType)
 	if stats == nil then
 		return nil
+	end
+	return stats.MoveType
+end
+
+local function candidateRangeType(candidate: TargetingUnit): Enums.RangeType?
+	local stats = UnitData.getUnit(candidate.UnitType)
+	if stats == nil then
+		return nil
+	end
+	return stats.RangeType
+end
+
+local function scanSight(attacker: TargetingUnit, aggroRadius: number, priorityOnly: boolean): (number?, number)
+	local stats = UnitData.getUnit(attacker.UnitType)
+	if stats == nil then
+		return nil, aggroRadius
 	end
 
 	local attackType: Enums.AttackType = attackTypeFor(attacker, stats.AttackType)
@@ -335,8 +352,12 @@ function TargetingService.findNearestInSight(attacker: TargetingUnit, aggroRadiu
 					continue
 				end
 
-				local surfaceDist =
-					surfaceDistanceXZ(attacker.Position, candidate.Position, candidate.CollisionRadius)
+				local moveType: Enums.MoveType = candidate.MoveType or Enums.MoveType.Walk
+				if priorityOnly and not CombatBalance.isCollisionPriorityTarget(moveType, candidateRangeType(candidate)) then
+					continue
+				end
+
+				local surfaceDist = surfaceDistanceXZ(attacker.Position, candidate.Position, candidate.CollisionRadius)
 				if surfaceDist <= bestSurfaceDist then
 					bestSurfaceDist = surfaceDist
 					bestId = candidateId
@@ -345,7 +366,15 @@ function TargetingService.findNearestInSight(attacker: TargetingUnit, aggroRadiu
 		end
 	end
 
-	return bestId
+	return bestId, bestSurfaceDist
+end
+
+function TargetingService.findNearestInSight(attacker: TargetingUnit, aggroRadius: number): number?
+	local nearestAny = scanSight(attacker, aggroRadius, false)
+	local nearestPriority = if attackerMoveType(attacker) == Enums.MoveType.Collision
+		then scanSight(attacker, aggroRadius, true)
+		else nil
+	return CombatBalance.preferPriorityId(attackerMoveType(attacker), nearestPriority, nearestAny)
 end
 
 local function isTargetStillValid(attacker: TargetingUnit, targetId: number, aggroRadius: number): boolean
@@ -428,8 +457,24 @@ function TargetingService.tick(units: { TargetingUnit }, deltaTime: number)
 		end
 
 		-- 잠금 유지: 유효하면 재탐색하지 않음 (Flipping 방지)
+		-- Collision 만, 우선이 아닌 대상을 추적 중일 때 시야 안 원거리 적으로 한 번 바꿉니다.
 		if lockedId ~= nil then
 			if isTargetStillValid(unit, lockedId, aggroRadius) then
+				local moveType = attackerMoveType(unit)
+				if moveType == Enums.MoveType.Collision then
+					local locked = unitIndex[lockedId]
+					local lockedMove = if locked ~= nil then locked.MoveType or Enums.MoveType.Walk else nil
+					local lockedRange = if locked ~= nil then candidateRangeType(locked) else nil
+					local currentIsPriority = CombatBalance.isCollisionPriorityTarget(lockedMove, lockedRange)
+					local priorityId = if currentIsPriority then nil else scanSight(unit, aggroRadius, true)
+					local nextId = CombatBalance.nextCollisionTarget(lockedId, currentIsPriority, true, priorityId)
+					if nextId ~= nil and nextId ~= lockedId then
+						lockedTargets[unit.Id] = nextId
+						objectiveTargets[unit.Id] = nil
+						unit.TargetId = nextId
+						continue
+					end
+				end
 				unit.TargetId = lockedId
 				continue
 			end

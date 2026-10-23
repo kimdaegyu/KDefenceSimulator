@@ -1,40 +1,29 @@
 --!strict
 --[[
 	IngameDeckUtil
-	역할: 인게임 하단 덱을 저장된 장착 순서 그대로 둡니다.
-	      소환해도 칸의 유닛은 바뀌지 않고, Next 나 대기열로 순환하지 않습니다.
+	역할: 전투 시작 때 검증한 덱으로 손패 4칸과 Next 대기열을 만듭니다.
+	      4종 이하는 소환해도 같은 칸에 남고, 5종 이상은 대기열을 순서대로 돌립니다.
 ]]
 
 local Shared = script.Parent.Parent
 local Constants = require(Shared:WaitForChild("Constants"))
-local DeckDataUtil = require(script.Parent:WaitForChild("DeckDataUtil"))
+local DeckRules = require(script.Parent:WaitForChild("DeckRules"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 
-export type DeckData = PlayerDataSchema.DeckData
-
-export type DeckState = {
-	HandSlots: { number },
-}
+export type PlayerData = PlayerDataSchema.PlayerData
+export type DeckState = DeckRules.MatchDeck
 
 local IngameDeckUtil = {}
 
-IngameDeckUtil.HAND_SLOT_COUNT = Constants.Deck.SlotCount
--- 예전 Next 속성을 지울 때 쓰는 이름입니다. 새 경기는 이 속성을 채우지 않습니다.
+IngameDeckUtil.HAND_SLOT_COUNT = Constants.Deck.HandSlotCount
 IngameDeckUtil.ATTRIBUTE_NEXT = "DeckNext"
 
 function IngameDeckUtil.getHandAttributeName(slotIndex: number): string
 	return `DeckHand{slotIndex}`
 end
 
-function IngameDeckUtil.createMatchState(deck: DeckData): DeckState
-	local handSlots: { number } = {}
-	for slotIndex = 1, IngameDeckUtil.HAND_SLOT_COUNT do
-		handSlots[slotIndex] = math.max(DeckDataUtil.getSlotUnitId(deck, slotIndex), 0)
-	end
-
-	return {
-		HandSlots = handSlots,
-	}
+function IngameDeckUtil.createMatchState(playerData: PlayerData): DeckState
+	return DeckRules.buildMatchDeck(DeckRules.collectBattleUnits(playerData))
 end
 
 return IngameDeckUtil

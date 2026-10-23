@@ -17,13 +17,15 @@ local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Constants = require(Shared:WaitForChild("Constants"))
 local DesignViewport = require(Shared:WaitForChild("Util"):WaitForChild("DesignViewport"))
 local UnitIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitIconUtil"))
+local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
+local UIIconIds = require(Shared:WaitForChild("Util"):WaitForChild("UIIconIds"))
 local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitTemplateUtil"))
 local MintTextStyle = require(Shared:WaitForChild("Util"):WaitForChild("MintTextStyle"))
 local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 local BossRules = require(Shared:WaitForChild("Util"):WaitForChild("BossRules"))
 local SummonFeedbackData = require(Shared:WaitForChild("Data"):WaitForChild("SummonFeedbackData"))
 
-local CARD_SLOT_COUNT = Constants.Deck.SlotCount
+local CARD_SLOT_COUNT = Constants.Deck.HandSlotCount
 local CARD_ASPECT_RATIO = 1
 local ENERGY_SEGMENT_COUNT = 10
 local ENERGY_CHARGE_FILL_TRANSPARENCY = 0.52
@@ -137,6 +139,7 @@ export type CardWidgets = {
 	CostBadge: Frame,
 	CostLabel: TextLabel,
 	EmptyLabel: TextLabel,
+	LockIcon: ImageLabel,
 	UnitCard: UnitTemplateUtil.UnitCardRefs?,
 }
 
@@ -152,6 +155,8 @@ export type BattleHud = {
 	setEnergy: (current: number, maxEnergy: number) -> (),
 	setCard: (index: number, card: CardView?) -> (),
 	setNextCard: (card: CardView?) -> (),
+	setSlotLocked: (index: number, locked: boolean, caption: string) -> (),
+	setNextLocked: (locked: boolean, caption: string) -> (),
 	setSelectedIndex: (index: number?) -> (),
 	setDeckCardsVisible: (boolean) -> (),
 	onCardActivated: ((index: number) -> ()) -> (),
@@ -307,8 +312,23 @@ local function createCard(name: string, parent: Instance, isPreview: boolean): C
 	emptyLabel.Text = ""
 	emptyLabel.TextColor3 = COLOR.TextMuted
 	emptyLabel.TextXAlignment = Enum.TextXAlignment.Center
+	emptyLabel.TextWrapped = true
 	emptyLabel.Visible = false
 	applyTextSize(emptyLabel, 10, 18)
+
+	local lockIcon = Instance.new("ImageLabel")
+	lockIcon.Name = "LockIcon"
+	lockIcon.Active = false
+	lockIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+	lockIcon.BackgroundTransparency = 1
+	lockIcon.BorderSizePixel = 0
+	lockIcon.Position = UDim2.fromScale(0.5, 0.38)
+	lockIcon.Size = UDim2.fromScale(0.42, 0.42)
+	lockIcon.ScaleType = Enum.ScaleType.Fit
+	lockIcon.Visible = false
+	lockIcon.ZIndex = 5
+	lockIcon.Parent = button
+	ItemIconUtil.apply(lockIcon, UIIconIds.Lock)
 
 	button:SetAttribute("SelectionStroke", true)
 	selectionStroke.Name = "SelectionStroke"
@@ -319,6 +339,7 @@ local function createCard(name: string, parent: Instance, isPreview: boolean): C
 		CostBadge = costBadge,
 		CostLabel = costLabel,
 		EmptyLabel = emptyLabel,
+		LockIcon = lockIcon,
 		UnitCard = nil,
 	}
 end
@@ -327,6 +348,7 @@ local function applyLegacyCardView(widgets: CardWidgets, card: CardView?, emptyT
 	local hasUnit = card ~= nil and card.UnitId ~= nil
 	widgets.EmptyLabel.Visible = not hasUnit and emptyText ~= ""
 	widgets.EmptyLabel.Text = if hasUnit then "" else emptyText
+	widgets.LockIcon.Visible = false
 	widgets.CostBadge.Visible = hasUnit
 	widgets.Portrait.Visible = true
 	widgets.Button.BackgroundTransparency = 0.05
@@ -370,6 +392,7 @@ local function applyCardView(widgets: CardWidgets, card: CardView?, emptyText: s
 
 	UnitTemplateUtil.clearSlot(widgets.Button)
 	widgets.UnitCard = nil
+	widgets.LockIcon.Visible = false
 
 	if unitTemplate == nil then
 		applyLegacyCardView(widgets, card, emptyText)
@@ -820,8 +843,8 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local energySection, energyRow, energyFill, energyChargeFill, energyCaptionLabel, energyCurrentLabel =
 		createEnergyBar(centerColumn)
-	energySection.AnchorPoint = Vector2.new(0, 1)
-	energySection.Position = UDim2.new(0, 0, 1, 0)
+		energySection.AnchorPoint = Vector2.new(0.5, 1)
+		energySection.Position = UDim2.new(0.5, 0, 1, 0)
 
 	local auraColumn = Instance.new("Frame")
 	auraColumn.Name = "AuraColumn"
@@ -1369,6 +1392,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	end
 
 	-- 카드는 정사각형 비율을 유지하고, 하단 그룹은 안전 영역 바로 위에 둡니다.
+	local deckCardsVisible = true
 	local function layoutTray()
 		local viewport = getViewportSize()
 		local baseScale = math.clamp(DesignViewport.getScale(viewport), 0.72, 1.2)
@@ -1390,7 +1414,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			local textSize = math.clamp(math.floor(energyHeight * 0.62 + 0.5), 12, 18)
 			local upgradeWidth = math.max(upgradeSize, textSize * 7)
 			local cardsWidth = cardSize * CARD_SLOT_COUNT + buttonGap * (CARD_SLOT_COUNT - 1)
-			local centerWidth = cardsWidth
+			local centerWidth = nextSize + buttonGap + cardsWidth
 			local showUpgrade = upgradeButton.Visible
 			local contentWidth = centerWidth + sideGap + upgradeSize
 			if showUpgrade then
@@ -1440,7 +1464,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		local textSize = bottomSize(fullMetrics.textSize)
 		local upgradeSize = bottomSize(fullMetrics.upgradeSize)
 		local cardsWidth = cardSize * CARD_SLOT_COUNT + buttonGap * (CARD_SLOT_COUNT - 1)
-		local centerWidth = cardsWidth
+		local centerWidth = nextSize + buttonGap + cardsWidth
 		local innerHeight = cardSize + gap + energyHeight
 		local panelWidth = centerWidth + pad * 2
 		local panelHeight = innerHeight + pad * 2
@@ -1480,30 +1504,35 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		upgradeCaption.TextSize = textSize
 		upgradeCaption.Visible = showUpgrade
 
-		nextCaption.Visible = false
-		nextSpacer.Visible = false
-		nextCard.Button.Visible = false
+		nextCard.Button.Visible = deckCardsVisible
+		nextCaption.Visible = deckCardsVisible
+		nextCaption.Size = UDim2.fromOffset(nextSize + 8, math.max(14, cardSize - nextSize))
+		nextCaption.Position = UDim2.new(0.5, 0, 0, math.max(14, cardSize - nextSize))
+		nextSpacer.Visible = deckCardsVisible
+		nextSpacer.Size = UDim2.fromOffset(nextSize, cardSize)
 
 		energyCaptionLabel.Visible = false
-		energyCurrentLabel.AnchorPoint = Vector2.zero
-		energyCurrentLabel.Position = UDim2.fromOffset(0, 0)
-		energyCurrentLabel.Size = UDim2.fromOffset(cardsWidth, energyHeight)
+		energyCurrentLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+		energyCurrentLabel.Position = UDim2.fromScale(0.5, 0.5)
+		energyCurrentLabel.Size = UDim2.fromScale(1, 1)
 		energyCurrentLabel.TextSize = textSize
 		energyCurrentLabel.TextXAlignment = Enum.TextXAlignment.Center
 		energyCurrentLabel.TextYAlignment = Enum.TextYAlignment.Center
 		local track = energyRow:FindFirstChild("Track")
 		if track ~= nil and track:IsA("GuiObject") then
-			track.Position = UDim2.fromOffset(0, 0)
-			track.Size = UDim2.fromOffset(cardsWidth, energyHeight)
+			track.AnchorPoint = Vector2.new(0.5, 0.5)
+			track.Position = UDim2.fromScale(0.5, 0.5)
+			track.Size = UDim2.fromScale(1, 1)
 		end
 		local outline = energyRow:FindFirstChild("Outline")
 		if outline ~= nil and outline:IsA("GuiObject") then
-			outline.Position = UDim2.fromOffset(0, 0)
-			outline.Size = UDim2.fromOffset(cardsWidth, energyHeight)
+			outline.AnchorPoint = Vector2.new(0.5, 0.5)
+			outline.Position = UDim2.fromScale(0.5, 0.5)
+			outline.Size = UDim2.fromScale(1, 1)
 			setDesignStroke(outline, ENERGY_OUTLINE_THICKNESS)
 		end
 
-		nextSpacer.Size = UDim2.fromOffset(0, 0)
+		nextSpacer.Size = UDim2.fromOffset(nextSize, cardSize)
 		cardsColumn.Size = UDim2.fromOffset(cardsWidth, cardSize)
 		cardsRow.Size = UDim2.fromOffset(centerWidth, cardSize)
 		centerColumn.Size = UDim2.fromOffset(panelWidth, panelHeight)
@@ -1893,12 +1922,52 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			applyCardView(nextCard, card, "", unitTemplate)
 			refreshSelection()
 		end,
+		setSlotLocked = function(index: number, locked: boolean, caption: string)
+			local widgets = cards[index]
+			if widgets == nil then
+				return
+			end
+			widgets.LockIcon.Visible = locked
+			widgets.LockIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+			widgets.LockIcon.Position = UDim2.fromScale(0.5, 0.5)
+			if not locked then
+				return
+			end
+			UnitTemplateUtil.clearSlot(widgets.Button)
+			widgets.UnitCard = nil
+			widgets.Portrait.Visible = false
+			widgets.CostBadge.Visible = false
+			widgets.EmptyLabel.Visible = false
+			widgets.EmptyLabel.Text = ""
+			widgets.Button.BackgroundColor3 = COLOR.CardEmpty
+			widgets.Button.BackgroundTransparency = 0.05
+		end,
+		setNextLocked = function(locked: boolean, caption: string)
+			nextCard.LockIcon.Visible = locked
+			if not locked then
+				return
+			end
+			UnitTemplateUtil.clearSlot(nextCard.Button)
+			nextCard.UnitCard = nil
+			nextCard.Portrait.Visible = false
+			nextCard.CostBadge.Visible = false
+			nextCard.EmptyLabel.Visible = caption ~= ""
+			nextCard.EmptyLabel.Text = caption
+			nextCard.EmptyLabel.AnchorPoint = Vector2.new(0.5, 1)
+			nextCard.EmptyLabel.Position = UDim2.new(0.5, 0, 1, -2)
+			nextCard.EmptyLabel.Size = UDim2.new(1, -6, 0.46, 0)
+			nextCard.Button.BackgroundColor3 = COLOR.CardEmpty
+			nextCard.Button.BackgroundTransparency = 0.05
+		end,
 		setSelectedIndex = function(index: number?)
 			selectedIndex = index
 			refreshSelection()
 		end,
 		setDeckCardsVisible = function(isVisible: boolean)
-			nextSpacer.Visible = false
+			deckCardsVisible = isVisible
+			nextSpacer.Visible = isVisible
+			nextCard.Button.Visible = isVisible
+			nextCaption.Visible = isVisible
 			cardsColumn.Visible = isVisible
 		end,
 		onCardActivated = function(callback: (number) -> ())

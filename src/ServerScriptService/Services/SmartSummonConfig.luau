@@ -32,12 +32,15 @@ export type AbilityFeatures = {
 local SmartSummonConfig = {}
 
 SmartSummonConfig.Mode = "Smart" :: SummonMode
-SmartSummonConfig.RedMaxEnergy = 10
+SmartSummonConfig.RedMaxEnergy = 30
 SmartSummonConfig.SchedulerInterval = 0.25
 SmartSummonConfig.MinSummonGap = 0.5
+SmartSummonConfig.BundleInterval = 0.2
+SmartSummonConfig.ForecastHorizon = 8
+SmartSummonConfig.DecisionBudgetMs = 8
 SmartSummonConfig.MaxRedAliveUnits = 40
 SmartSummonConfig.MaxCandidateOrders = 32
-SmartSummonConfig.MaxPendingPlanOrders = 3
+SmartSummonConfig.MaxPendingPlanOrders = 6
 SmartSummonConfig.SnapshotHistorySeconds = 4
 SmartSummonConfig.FailedCandidateRetrySeconds = 2
 SmartSummonConfig.EnableFinalMinuteDefenseBias = true
@@ -70,10 +73,10 @@ local PROFILES: { AbilityProfile } = {
 	{ Ability = 4, DecisionInterval = 1.25, ReactionDelay = 1.25, ExploreChance = 0.28, PlanLength = 2, ReserveEnergy = 0 },
 	{ Ability = 5, DecisionInterval = 1.0, ReactionDelay = 1.0, ExploreChance = 0.22, PlanLength = 2, ReserveEnergy = 0 },
 	{ Ability = 6, DecisionInterval = 1.0, ReactionDelay = 0.75, ExploreChance = 0.16, PlanLength = 2, ReserveEnergy = 2 },
-	{ Ability = 7, DecisionInterval = 0.75, ReactionDelay = 0.75, ExploreChance = 0.12, PlanLength = 3, ReserveEnergy = 3 },
-	{ Ability = 8, DecisionInterval = 0.75, ReactionDelay = 0.5, ExploreChance = 0.08, PlanLength = 3, ReserveEnergy = 3 },
-	{ Ability = 9, DecisionInterval = 0.5, ReactionDelay = 0.5, ExploreChance = 0.05, PlanLength = 3, ReserveEnergy = 3 },
-	{ Ability = 10, DecisionInterval = 0.5, ReactionDelay = 0.25, ExploreChance = 0.02, PlanLength = 3, ReserveEnergy = 3 },
+	{ Ability = 7, DecisionInterval = 0.75, ReactionDelay = 0.75, ExploreChance = 0.12, PlanLength = 4, ReserveEnergy = 3 },
+	{ Ability = 8, DecisionInterval = 0.75, ReactionDelay = 0.5, ExploreChance = 0.08, PlanLength = 4, ReserveEnergy = 3 },
+	{ Ability = 9, DecisionInterval = 0.5, ReactionDelay = 0.5, ExploreChance = 0.05, PlanLength = 5, ReserveEnergy = 3 },
+	{ Ability = 10, DecisionInterval = 0.5, ReactionDelay = 0.25, ExploreChance = 0, PlanLength = 6, ReserveEnergy = 3 },
 }
 
 -- 현재 10종의 주 역할. 새 유닛은 자동 분류를 사용합니다.
@@ -85,9 +88,6 @@ local PRIMARY_ROLE_OVERRIDES: { [number]: string } = {
 	[105] = "RangedDamage",
 	[106] = "Siege",
 	[107] = "FireSupport",
-	[108] = "Siege",
-	[109] = "StationaryDefense",
-	[110] = "Siege",
 }
 
 function SmartSummonConfig.getProfile(ability: number): AbilityProfile?

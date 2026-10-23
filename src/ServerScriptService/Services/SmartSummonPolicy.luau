@@ -386,8 +386,12 @@ local function profileFromUnit(unit: UnitRecord, hpPercentile: number, hpPerEner
 	local count = math.max(1, math.floor(unit.SummonUnitCount))
 	local cycle = attackCycle(unit.AttackSpeed)
 	local singleDps = unit.Damage / cycle
-	local orderHp = unit.Hp * count
 	local orderDps = singleDps * count
+	if unit.MoveType == "Collision" then
+		singleDps = unit.Damage
+		orderDps = unit.Damage * count
+	end
+	local orderHp = unit.Hp * count
 	local hpPerEnergy = if unit.ReqEnergy > 0 then orderHp / unit.ReqEnergy else 0
 	local dpsPerEnergy = if unit.ReqEnergy > 0 then orderDps / unit.ReqEnergy else 0
 	local tags: { [string]: boolean } = {}
@@ -965,6 +969,9 @@ local function orderDelay(previous: UnitRoleProfile?, current: UnitRoleProfile, 
 	if previous == nil then
 		return 0
 	end
+	if previous.Id == current.Id then
+		return SmartSummonConfig.MinSummonGap
+	end
 	if not SmartSummonConfig.getFeatures(ability).SpacingAndElement then
 		return SmartSummonConfig.DefaultFormationDelay
 	end
@@ -1071,6 +1078,19 @@ function SmartSummonPolicy.buildPlan(
 			table.insert(chosen, best)
 		end
 	end
+	if ability >= 9 and #chosen > 0 then
+		local repeatUnit = chosen[#chosen]
+		while #chosen < length do
+			local projected = 0
+			for _, unit in chosen do
+				projected += unit.ReqEnergy
+			end
+			if projected + repeatUnit.ReqEnergy > SmartSummonConfig.RedMaxEnergy then
+				break
+			end
+			table.insert(chosen, repeatUnit)
+		end
+	end
 
 	local travelHorizon = horizon or SmartSummonConfig.MaxFormationHorizon
 	local orders: { PlanOrder } = {}
@@ -1099,7 +1119,7 @@ function SmartSummonPolicy.buildPlan(
 		LeaderInstanceId = nil,
 		LeaderUnitId = if leader ~= nil and leader.PrimaryRole == "Frontline" then leader.Id else nil,
 		Purpose = kind,
-		TargetCost = byId[orders[1].UnitId].ReqEnergy,
+		TargetCost = planCost(orders, byId),
 		Deadline = nil,
 	}
 end
@@ -1338,12 +1358,18 @@ local function scoreCandidate(
 	if finalMinute and defend then
 		objectiveWeight = 40
 	end
-	local diversityWeight = if defend or emergency then 0 else 5
+	local diversityWeight = if defend or emergency or ability >= 10 then 0 else 5
+	local forecast = 0
+	if ability >= 7 and candidate.CanAttackTower and snapshot.BlueHp > 0 then
+		local horizon = SmartSummonConfig.ForecastHorizon
+		forecast = math.clamp((candidate.OrderDPS * horizon) / snapshot.BlueHp, 0, 1)
+	end
 	return counterWeight * counterScore(candidate, snapshot, features, advantage, lightDark)
 		+ formationWeight * formationScore(candidate, allowed, snapshot)
 		+ 15 * efficiency
 		+ objectiveWeight * objective
 		+ 10 * timing
+		+ 8 * forecast
 		+ diversityWeight * diversityScore(candidate.Id, recent)
 		- 25 * exposureScore(candidate, snapshot)
 		- 20 * overcommit
@@ -1440,7 +1466,9 @@ local function withSave(plan: Plan, energy: number, now: number, energyGetSec: n
 	plan.Kind = "Save"
 	plan.Purpose = purpose
 	plan.TargetCost = target
-	plan.Deadline = now + math.min(SmartSummonConfig.SaveDeadlineCap, missing * energyGetSec + 2)
+	if plan.Deadline == nil then
+		plan.Deadline = now + math.min(SmartSummonConfig.SaveDeadlineCap, missing * energyGetSec + 2)
+	end
 	return plan
 end
 
@@ -1541,11 +1569,12 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 				local compared = 0
 				local bestFollow = -math.huge
 				for _, follow in followUps do
-					if follow.Id ~= unit.Id and unit.ReqEnergy + follow.ReqEnergy <= SmartSummonConfig.RedMaxEnergy then
+					if (input.Ability >= 9 or follow.Id ~= unit.Id) and unit.ReqEnergy + follow.ReqEnergy <= SmartSummonConfig.RedMaxEnergy then
 						local followScore = scoreCandidate(follow, legal, snapshot, stateName, input.Ability, math.max(0, input.Energy - unit.ReqEnergy), reserve, relax, input.RecentOrders, nil, emergency, advantage, lightDark, finalMinute)
 						bestFollow = math.max(bestFollow, followScore)
 						compared += 1
-						if compared >= 2 then
+						local followLimit = if input.Ability >= 10 then 8 else 2
+						if compared >= followLimit then
 							break
 						end
 					end
@@ -1691,7 +1720,14 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 	if pushPlan ~= nil and pushPlan.Orders[pushPlan.NextIndex] ~= nil then
 		local nextProfile = byId[pushPlan.Orders[pushPlan.NextIndex].UnitId]
 		if nextProfile ~= nil then
-			local missing = math.max(0, nextProfile.ReqEnergy - input.Energy)
+			local remainingCost = 0
+			for index = pushPlan.NextIndex, #pushPlan.Orders do
+				local profile = byId[pushPlan.Orders[index].UnitId]
+				if profile ~= nil then
+					remainingCost += profile.ReqEnergy
+				end
+			end
+			local missing = math.max(0, remainingCost - input.Energy)
 			local comboAllowed = features.ComboSave and #pushPlan.Orders >= 2 and planCost(pushPlan.Orders, byId) <= SmartSummonConfig.RedMaxEnergy
 			if missing > 0 and input.Energy >= SmartSummonConfig.RedMaxEnergy then
 				return makeDecision("Observe", input.Now, "Wait", nil, "plan-impossible", nil, "plan-impossible", false, seed, nil, defendExit, input)
@@ -1700,7 +1736,9 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 				return makeDecision("Observe", input.Now, "Wait", nil, "waiting-for-energy", nil, cancelled, false, seed, nil, defendExit, input)
 			end
 			if missing > 0 and comboAllowed and input.Energy < SmartSummonConfig.RedMaxEnergy then
-				pushPlan.TargetCost = nextProfile.ReqEnergy
+				if pushPlan.Kind ~= "Save" or pushPlan.TargetCost == nil then
+					pushPlan.TargetCost = remainingCost
+				end
 				pushPlan = withSave(pushPlan, input.Energy, input.Now, input.EnergyGetSec, "combo")
 				local stateEntered = if input.State == "Save" then input.StateEnteredAt else input.Now
 				return makeDecision("Save", stateEntered, "Wait", nil, "save", pushPlan, cancelled, false, seed, nil, defendExit, input)

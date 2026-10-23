@@ -212,25 +212,33 @@ function PlacementManager.requestPlacement(
 	deckIndex: number,
 	teamType: Enums.TeamType?
 ): PlacementRequestResult?
-	if not DeckManager.validateHandUnit(player, deckIndex, unitId) then
+	if not DeckManager.beginHandSummon(player, deckIndex, unitId) then
 		return nil
 	end
 
+	local function finish(success: boolean)
+		DeckManager.finishHandSummon(player, deckIndex, success)
+	end
+
 	if not PlacementManager.canPlace(player, unitId) then
+		finish(false)
 		return nil
 	end
 
 	local placementPosition = getBlueSummonPosition()
 	if placementPosition == nil or not PlacementGeometryUtil.isFinitePosition(placementPosition) then
+		finish(false)
 		return nil
 	end
 
 	local stats = UnitData.getUnit(unitId)
 	if stats == nil then
+		finish(false)
 		return nil
 	end
 
 	if not CostManager.trySpend(player, stats.ReqEnergy) then
+		finish(false)
 		return nil
 	end
 
@@ -346,8 +354,11 @@ function PlacementManager.requestPlacement(
 			UnitManager.RemoveUnit(spawnedUnit.Id)
 		end
 		CostManager.addEnergy(player, stats.ReqEnergy)
+		finish(false)
 		return nil
 	end
+
+	finish(true)
 
 	markFirstUnitSummoned(player)
 	local notices: { SummonVFXService.Notice } = {}

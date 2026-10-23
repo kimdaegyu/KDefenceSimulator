@@ -323,6 +323,8 @@ local function nameStroke(label: TextLabel): UIStroke
 	return stroke
 end
 
+local PORTRAIT_STROKE_THICKNESS = 7.2 * 0.7
+
 local function portraitStroke(image: ImageLabel): UIStroke
 	local existing = image:FindFirstChild("PortraitStroke")
 	if existing ~= nil and existing:IsA("UIStroke") then
@@ -332,7 +334,7 @@ local function portraitStroke(image: ImageLabel): UIStroke
 	stroke.Name = "PortraitStroke"
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.LineJoinMode = Enum.LineJoinMode.Round
-	stroke.Thickness = 7.2
+	stroke.Thickness = PORTRAIT_STROKE_THICKNESS
 	stroke.Parent = image
 	return stroke
 end
@@ -747,7 +749,7 @@ local function playUnit(current: Stage, entry: RevealUnit, index: number, total:
 	current.PortraitScale.Scale = 0.08
 	local border = portraitStroke(current.Portrait)
 	border.Color = color
-	border.Thickness = 7.2
+	border.Thickness = PORTRAIT_STROKE_THICKNESS
 	border.Transparency = 1
 	if named and not waitForPortrait(current.Portrait, token) then
 		return false

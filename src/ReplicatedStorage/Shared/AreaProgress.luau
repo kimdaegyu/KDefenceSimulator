@@ -110,6 +110,18 @@ function AreaProgress.isNormalArea(areaId: number): boolean
 	return area ~= nil and area.AreaType == Enums.AreaType.Normal
 end
 
+-- 별 기록이 생기기 전에 호출합니다. 일반 지역 마지막 스테이지의 첫 클리어인지 봅니다.
+function AreaProgress.isFirstNormalAreaFinaleClear(playerData: PlayerData?, areaId: number, stage: number): boolean
+	if not AreaProgress.isNormalArea(areaId) then
+		return false
+	end
+	local maxStage = AreaStageData.getMaxStage(areaId)
+	if maxStage < 1 or stage ~= maxStage then
+		return false
+	end
+	return not AreaProgress.isStageCleared(playerData, areaId, stage)
+end
+
 function AreaProgress.isNightArea(areaId: number): boolean
 	local area = AreaData.getArea(areaId)
 	return area ~= nil and area.AreaType == Enums.AreaType.Night

@@ -15,6 +15,7 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local LoadingArt = require(Shared:WaitForChild("LoadingArt"))
 local LoadingDiagnostics = require(Shared:WaitForChild("LoadingDiagnostics"))
 local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
+local DeckRules = require(Shared:WaitForChild("Util"):WaitForChild("DeckRules"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local LoadingContentController = require(Controllers:WaitForChild("LoadingContentController"))
 local LoadingPresenter = require(Controllers:WaitForChild("LoadingPresenter"))
@@ -116,6 +117,19 @@ local function showFailure(
 	canReturnLobby: boolean
 )
 	if generation ~= token then
+		return
+	end
+	local required, equipped = DeckRules.readEntryBlock(if code == "LD-DECK" then message else "")
+	if code == "LD-DECK" and required ~= nil and equipped ~= nil then
+		log("Failed", {
+			Result = code,
+			Detail = message,
+		})
+		LoadingPresenter.dismiss()
+		local DeckEntryPrompt = require(Controllers:WaitForChild("DeckEntryPrompt"))
+		DeckEntryPrompt.show(required, equipped, function()
+			LoadingSessionController.requestReturnToLobby()
+		end)
 		return
 	end
 	log("Failed", {

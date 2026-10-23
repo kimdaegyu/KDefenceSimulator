@@ -37,8 +37,10 @@ export type UnitConstants = {
 }
 
 export type DeckConstants = {
-	-- 플레이어가 장착하는 유닛 칸 수. 저장 칸 UnitSlot1부터 이 개수만 사용합니다.
+	-- 플레이어가 장착하는 유닛 칸 수. 저장 칸 UnitSlot1부터 이 개수까지 사용합니다.
 	SlotCount: number,
+	-- 인게임 손패 칸 수. 나머지는 Next 대기열입니다.
+	HandSlotCount: number,
 }
 
 export type SoundIds = {
@@ -146,7 +148,8 @@ Constants.Unit = {
 } :: UnitConstants
 
 Constants.Deck = {
-	SlotCount = 5,
+	SlotCount = 8,
+	HandSlotCount = 4,
 } :: DeckConstants
 
 -- 재생 음원과 행 설정은 SoundDataSheet 가 담당합니다. Ids 는 이전 자리이며 런타임에서 읽지 않습니다.

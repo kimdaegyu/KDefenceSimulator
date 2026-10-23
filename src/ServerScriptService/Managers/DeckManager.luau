@@ -1,8 +1,9 @@
 --!strict
 --[[
 	DeckManager
-	역할: 매치별 플레이어 인게임 덱을 저장된 5칸 순서 그대로 Player Attribute 에 올립니다.
-	      소환 후에도 칸의 유닛은 유지됩니다.
+	역할: 매치 시작 때 검증한 덱을 손패 4칸과 Next 로 고정합니다.
+	      전투 중 덱이 바뀌어도 이 손패와 대기열은 바꾸지 않습니다.
+	      소환이 성공한 뒤에만 5종 이상 대기열을 돌립니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -13,30 +14,38 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameDeckUtil = require(Util:WaitForChild("IngameDeckUtil"))
+local DeckRules = require(Util:WaitForChild("DeckRules"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 
 type DeckState = IngameDeckUtil.DeckState
 
+type RuntimeState = {
+	Deck: DeckState,
+	Busy: { [number]: boolean },
+}
+
 local DeckManager = {}
 
-local playerStates: { [Player]: DeckState } = {}
+local playerStates: { [Player]: RuntimeState } = {}
 local isInitialized = false
 
 local function publishState(player: Player, state: DeckState)
 	for slotIndex = 1, IngameDeckUtil.HAND_SLOT_COUNT do
-		player:SetAttribute(IngameDeckUtil.getHandAttributeName(slotIndex), state.HandSlots[slotIndex])
+		player:SetAttribute(IngameDeckUtil.getHandAttributeName(slotIndex), state.Hand[slotIndex] or 0)
 	end
-
-	player:SetAttribute(IngameDeckUtil.ATTRIBUTE_NEXT, nil)
+	for slotIndex = IngameDeckUtil.HAND_SLOT_COUNT + 1, DeckRules.MAX_EQUIPPED do
+		player:SetAttribute(IngameDeckUtil.getHandAttributeName(slotIndex), nil)
+	end
+	local nextUnitId = state.NextUnitId
+	player:SetAttribute(IngameDeckUtil.ATTRIBUTE_NEXT, if nextUnitId > 0 then nextUnitId else nil)
 end
 
 local function clearPublishedState(player: Player)
-	for slotIndex = 1, IngameDeckUtil.HAND_SLOT_COUNT do
-		player:SetAttribute(IngameDeckUtil.getHandAttributeName(slotIndex), 0)
+	for slotIndex = 1, DeckRules.MAX_EQUIPPED do
+		player:SetAttribute(IngameDeckUtil.getHandAttributeName(slotIndex), nil)
 	end
-
 	player:SetAttribute(IngameDeckUtil.ATTRIBUTE_NEXT, nil)
 end
 
@@ -56,8 +65,11 @@ function DeckManager.initMatchForPlayer(player: Player)
 		return
 	end
 
-	local state = IngameDeckUtil.createMatchState(playerData.Deck)
-	playerStates[player] = state
+	local state = IngameDeckUtil.createMatchState(playerData)
+	playerStates[player] = {
+		Deck = state,
+		Busy = {},
+	}
 	publishState(player, state)
 end
 
@@ -81,21 +93,44 @@ function DeckManager.cleanupPlayer(player: Player)
 end
 
 function DeckManager.getHandUnitId(player: Player, slotIndex: number): number?
-	local state = playerStates[player]
-	if state == nil then
+	local runtime = playerStates[player]
+	if runtime == nil then
 		return nil
 	end
-
-	return state.HandSlots[slotIndex]
+	return runtime.Deck.Hand[slotIndex]
 end
 
 function DeckManager.validateHandUnit(player: Player, slotIndex: number, unitId: number): boolean
 	if slotIndex < 1 or slotIndex > IngameDeckUtil.HAND_SLOT_COUNT then
 		return false
 	end
-
 	local handUnitId = DeckManager.getHandUnitId(player, slotIndex)
 	return handUnitId ~= nil and handUnitId > 0 and handUnitId == unitId
+end
+
+-- 같은 손패 칸의 중복 요청은 첫 처리가 끝나기 전에 거절합니다. 실패하면 카드를 돌리지 않습니다.
+function DeckManager.beginHandSummon(player: Player, slotIndex: number, unitId: number): boolean
+	if not DeckManager.validateHandUnit(player, slotIndex, unitId) then
+		return false
+	end
+	local runtime = playerStates[player]
+	if runtime == nil or runtime.Busy[slotIndex] == true then
+		return false
+	end
+	runtime.Busy[slotIndex] = true
+	return true
+end
+
+function DeckManager.finishHandSummon(player: Player, slotIndex: number, success: boolean)
+	local runtime = playerStates[player]
+	if runtime == nil then
+		return
+	end
+	if success then
+		DeckRules.commitSummon(runtime.Deck, slotIndex)
+		publishState(player, runtime.Deck)
+	end
+	runtime.Busy[slotIndex] = false
 end
 
 function DeckManager.init()

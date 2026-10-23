@@ -34,6 +34,7 @@ local HEAD_OFFSET = Vector3.new(0, 3, 0)
 local UNIT_HP_GAUGE_SCALE = 0.7
 local LARGE_UNIT_SCALE_THRESHOLD = 1.2
 local LARGE_UNIT_HP_HEIGHT_SCALE = 1.2
+local BOSS_HP_HEIGHT_SCALE = 2
 local HP_FILL_COLOR_RED = ColorConstants.HealthBar.FillRed
 local HP_FILL_COLOR_BLUE = ColorConstants.HealthBar.FillBlue
 
@@ -440,7 +441,10 @@ local function measureUprightOffsetY(model: Model): number
 	end
 
 	if readSheetScale(model) >= LARGE_UNIT_SCALE_THRESHOLD then
-		return offsetY * LARGE_UNIT_HP_HEIGHT_SCALE
+		offsetY *= LARGE_UNIT_HP_HEIGHT_SCALE
+	end
+	if model:GetAttribute("IsBoss") == true then
+		offsetY *= BOSS_HP_HEIGHT_SCALE
 	end
 
 	return offsetY

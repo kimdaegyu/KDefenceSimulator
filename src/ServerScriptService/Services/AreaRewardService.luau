@@ -9,6 +9,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AreaReward = require(Shared:WaitForChild("AreaReward"))
+local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local RewardFlyLedger = require(Shared:WaitForChild("RewardFlyLedger"))
@@ -19,6 +20,7 @@ local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 
 local STAGE_CLEAR_AREA_REWARD_ATTRIBUTE = "StageClearAreaRewardIds"
 local STAGE_CLEAR_FIRST_REWARD_ATTRIBUTE = "StageClearFirstRewardIds"
+local STAGE_CLEAR_LOBBY_ONLY_ATTRIBUTE = "StageClearLobbyOnly"
 
 local AreaRewardService = {}
 
@@ -31,11 +33,14 @@ function AreaRewardService.grantAfterStageClear(
 	local areaKey = PlayerDataSchema.areaKey(areaId)
 	local grantedRewardIds: { number } = {}
 	local firstClearRewardIds: { number } = {}
+	local lobbyOnly = false
 	player:SetAttribute(STAGE_CLEAR_FIRST_REWARD_ATTRIBUTE, "")
+	player:SetAttribute(STAGE_CLEAR_LOBBY_ONLY_ATTRIBUTE, false)
 
 	local updated = PlayerDataService.update(player, function(data)
 		local goldBefore, orbBefore = RewardFlyLedger.capture(data)
 		-- 별 기록 전에 판단해야 이번 클리어를 최초로 봅니다.
+		lobbyOnly = AreaProgress.isFirstNormalAreaFinaleClear(data, areaId, stage)
 		firstClearRewardIds = StageFirstClearReward.grant(data, areaId, stage)
 		AreaStageStars.grantEarnedStars(data, areaKey, stage, earnedStars)
 		grantedRewardIds = AreaReward.grantEligibleRewards(data, areaId)
@@ -52,6 +57,8 @@ function AreaRewardService.grantAfterStageClear(
 		warn(`[AreaRewardService] {player.Name} 지역 별 보상 지급을 건너뜁니다. 데이터가 로드되지 않았습니다.`)
 		return {}
 	end
+
+	player:SetAttribute(STAGE_CLEAR_LOBBY_ONLY_ATTRIBUTE, lobbyOnly)
 
 	if #grantedRewardIds > 0 then
 		print(

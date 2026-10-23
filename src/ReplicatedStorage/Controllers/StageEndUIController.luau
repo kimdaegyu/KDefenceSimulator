@@ -37,6 +37,7 @@ local MATCH_STATE_NAME = "MatchState"
 local STAGE_CLEAR_REWARD_ATTRIBUTE = "StageClearDailyRewardId"
 local STAGE_CLEAR_AREA_REWARD_ATTRIBUTE = "StageClearAreaRewardIds"
 local STAGE_CLEAR_FIRST_REWARD_ATTRIBUTE = "StageClearFirstRewardIds"
+local STAGE_CLEAR_LOBBY_ONLY_ATTRIBUTE = "StageClearLobbyOnly"
 local STAGE_CLEAR_GOLD_ATTRIBUTE = "StageClearRewardGold"
 local STAGE_CLEAR_PASS_XP_ATTRIBUTE = "StageClearPassXP"
 local STAGE_CLEAR_ORB_GAIN_ATTRIBUTE = "StageClearRewardOrb"
@@ -1098,7 +1099,22 @@ local function beginResultTravel(destination: string): boolean
 	return true
 end
 
+local teleportToLobby: () -> ()
+
 local function teleportToGame(areaId: number, stage: number)
+	local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
+	local DeckRules = require(Shared:WaitForChild("Util"):WaitForChild("DeckRules"))
+	local deckData = PlayerDataController.get()
+	if deckData == nil or not DeckRules.canEnter(deckData) then
+		SoundManager.playSfx("UIError")
+		if deckData ~= nil then
+			local DeckEntryPrompt = require(Controllers:WaitForChild("DeckEntryPrompt"))
+			DeckEntryPrompt.show(DeckRules.requiredEquipCount(deckData), DeckRules.equippedCount(deckData), function()
+				teleportToLobby()
+			end)
+		end
+		return
+	end
 	if not beginResultTravel("Game") then
 		return
 	end
@@ -1128,7 +1144,7 @@ local function teleportToGame(areaId: number, stage: number)
 	end)
 end
 
-local function teleportToLobby()
+teleportToLobby = function()
 	if not beginResultTravel("Lobby") then
 		return
 	end
@@ -1177,17 +1193,18 @@ local function populateButtons(isVictory: boolean, player: Player)
 
 	local playAgainText = Localization.getTextAsync(LocalizationKeys.UI.Result.PlayAgain, player)
 	local confirmText = Localization.getTextAsync(LocalizationKeys.UI.Result.Confirm, player)
+	local lobbyOnly = isVictory and player:GetAttribute(STAGE_CLEAR_LOBBY_ONLY_ATTRIBUTE) == true
 	local layoutOrder = 1
 
 	createResultButton(refs, "PlayAgain", playAgainText, COLOR_PURPLE, layoutOrder, function()
 		teleportToGame(areaId, stage)
-	end, true)
+	end, not lobbyOnly)
 	layoutOrder += 1
 
 	if isVictory then
 		local nextAreaId, nextStage = AreaProgress.getNextSameModeAreaStage(areaId, stage)
 		local playNextText = Localization.getTextAsync(LocalizationKeys.UI.Result.PlayNext, player)
-		local hasNext = nextAreaId ~= nil and nextStage ~= nil
+		local hasNext = nextAreaId ~= nil and nextStage ~= nil and not lobbyOnly
 		createResultButton(refs, "PlayNext", playNextText, COLOR_PURPLE, layoutOrder, function()
 			if nextAreaId ~= nil and nextStage ~= nil then
 				teleportToGame(nextAreaId, nextStage)
@@ -1300,6 +1317,13 @@ local function bindRewardRefresh(player: Player)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_AREA_REWARD_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_FIRST_REWARD_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(MATCH_EARNED_STARS_ATTRIBUTE):Connect(refresh)
+	player:GetAttributeChangedSignal(STAGE_CLEAR_LOBBY_ONLY_ATTRIBUTE):Connect(function()
+		local refs = uiRefs
+		if refs == nil or not refs.ScreenGui.Enabled or shownVictory ~= true then
+			return
+		end
+		populateButtons(true, player)
+	end)
 end
 
 function StageEndUIController.init()
@@ -1316,8 +1340,16 @@ function StageEndUIController.init()
 				gameTeleportRemote = requestRemote
 				requestRemote.OnClientEvent:Connect(function(err: unknown)
 					local message = if typeof(err) == "string" then err else "LD-TELEPORT|인게임 Place 이동에 실패했습니다."
+					local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
+					local DeckEntryPrompt = require(Controllers:WaitForChild("DeckEntryPrompt"))
+					if DeckEntryPrompt.showFromMessage(message, function()
+						teleportToLobby()
+					end) then
+						LoadingSessionController.cancelTravel()
+						return
+					end
 					warn(`[StageEndUIController] 인게임 Place 이동에 실패했습니다: {message}`)
-					require(Controllers:WaitForChild("LoadingSessionController")).failTravel(message)
+					LoadingSessionController.failTravel(message)
 				end)
 			else
 				warn(`[StageEndUIController] {TELEPORT_REQUEST_REMOTE_NAME} RemoteEvent 를 찾지 못했습니다.`)

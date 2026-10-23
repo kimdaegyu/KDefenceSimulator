@@ -47,6 +47,10 @@ export type AccountData = {
 	-- 로비에서 상승 알림을 끝까지 보여 준 타워 티어. 0 이면 아직 기준이 없습니다.
 	-- 재화·유닛·티어를 바꾸지 않는 표시 기록입니다.
 	AcknowledgedTowerTier: number,
+	-- 장착 5종 이상 전투의 카드 순환 안내를 확인했는지. 확인 전까지만 보여 줍니다.
+	SeenCardCycleGuide: boolean,
+	-- 자동 장착 안내를 아직 보여 주지 않은 유닛. 확인하면 비웁니다.
+	PendingAutoEquipUnitIds: { number },
 }
 
 export type ItemsData = {
@@ -276,6 +280,12 @@ function PlayerDataSchema.grantStarterContent(data: PlayerData)
 			`[PlayerDataSchema] Default 유닛이 {#starterUnitIds}종이라 덱 슬롯 {STARTER_DECK_SLOT_COUNT}개에 다 넣지 못했습니다.`
 		)
 	end
+
+	local notices: { number } = {}
+	for slotIndex = 1, math.min(#starterUnitIds, STARTER_DECK_SLOT_COUNT) do
+		table.insert(notices, starterUnitIds[slotIndex])
+	end
+	data.Account.PendingAutoEquipUnitIds = notices
 end
 
 function PlayerDataSchema.unitKey(unitId: number): string
@@ -572,6 +582,8 @@ function PlayerDataSchema.createDefault(): PlayerData
 			EnteredArea1Stage1 = false,
 			FirstUnitSummoned = false,
 			AcknowledgedTowerTier = 0,
+			SeenCardCycleGuide = false,
+			PendingAutoEquipUnitIds = {},
 		},
 		Items = {
 			Gold = 0,
@@ -1024,6 +1036,29 @@ local function toRewardFlyState(value: any): RewardFlyState
 	}
 end
 
+local function toPendingAutoEquipUnitIds(value: any): { number }
+	local pending: { number } = {}
+	local seen: { [number]: boolean } = {}
+	if typeof(value) ~= "table" then
+		return pending
+	end
+	for _, entry in ipairs(value) do
+		if typeof(entry) ~= "number" then
+			continue
+		end
+		local unitId = math.floor(entry)
+		if unitId <= 0 or seen[unitId] == true then
+			continue
+		end
+		seen[unitId] = true
+		table.insert(pending, unitId)
+		if #pending >= 8 then
+			break
+		end
+	end
+	return pending
+end
+
 local function toDeckData(value: any, defaults: DeckData): DeckData
 	local source = toTable(value)
 
@@ -1035,10 +1070,9 @@ local function toDeckData(value: any, defaults: DeckData): DeckData
 		UnitSlot3 = math.max(toInteger(source.UnitSlot3, defaults.UnitSlot3), 0),
 		UnitSlot4 = math.max(toInteger(source.UnitSlot4, defaults.UnitSlot4), 0),
 		UnitSlot5 = math.max(toInteger(source.UnitSlot5, defaults.UnitSlot5), 0),
-		-- 예전 8칸 저장의 6~8은 장착만 해제합니다. 보유 유닛은 건드리지 않고, 빈 칸에 다시 넣지 않습니다.
-		UnitSlot6 = 0,
-		UnitSlot7 = 0,
-		UnitSlot8 = 0,
+		UnitSlot6 = math.max(toInteger(source.UnitSlot6, defaults.UnitSlot6), 0),
+		UnitSlot7 = math.max(toInteger(source.UnitSlot7, defaults.UnitSlot7), 0),
+		UnitSlot8 = math.max(toInteger(source.UnitSlot8, defaults.UnitSlot8), 0),
 	}
 end
 
@@ -1087,6 +1121,8 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 				toInteger(account.AcknowledgedTowerTier, defaults.Account.AcknowledgedTowerTier),
 				0
 			),
+			SeenCardCycleGuide = account.SeenCardCycleGuide == true,
+			PendingAutoEquipUnitIds = toPendingAutoEquipUnitIds(account.PendingAutoEquipUnitIds),
 		},
 		Items = {
 			Gold = math.max(toInteger(items.Gold, defaults.Items.Gold), 0),

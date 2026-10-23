@@ -19,6 +19,7 @@ local UnitData = require(Data:WaitForChild("UnitData"))
 local UnitLevelData = require(Data:WaitForChild("UnitLevelData"))
 local GradeData = require(Data:WaitForChild("GradeData"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
+local DeckRules = require(Util:WaitForChild("DeckRules"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -29,6 +30,8 @@ local REMOTE_FOLDER_NAME = "DeckRemotes"
 local PURCHASE_OR_LEVEL_UP_REMOTE_NAME = "PurchaseOrLevelUpUnit"
 local ASSIGN_DECK_UNIT_REMOTE_NAME = "AssignDeckUnit"
 local REMOVE_DECK_UNIT_REMOTE_NAME = "RemoveDeckUnit"
+local ACK_AUTO_EQUIP_REMOTE_NAME = "AckAutoEquip"
+local ACK_CARD_CYCLE_REMOTE_NAME = "AckCardCycleGuide"
 local REQUEST_COOLDOWN_SECONDS = 0.15
 
 local DEFAULT_UNIT_RECORD = {
@@ -159,6 +162,7 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 				TotalFragments = DEFAULT_UNIT_RECORD.TotalFragments,
 				RemainingFragments = DEFAULT_UNIT_RECORD.RemainingFragments,
 			}
+			DeckRules.tryAutoEquip(draft, unitId)
 			purchased = true
 		end)
 
@@ -234,15 +238,22 @@ local function tryAssignDeckUnit(player: Player, unitIdValue: unknown, slotIndex
 		return false
 	end
 
+	local assigned = false
 	local updated = PlayerDataService.update(player, function(draft)
-		if draft.Units[unitKey] == nil then
+		if draft.Units[unitKey] == nil or not DeckRules.isEquippable(unitId :: number) then
+			return
+		end
+
+		local occupied = DeckDataUtil.findSlotByUnitId(draft.Deck, unitId :: number)
+		if occupied ~= nil and occupied ~= slotIndex then
 			return
 		end
 
 		DeckDataUtil.setSlotUnitId(draft.Deck, slotIndex :: number, unitId :: number)
+		assigned = true
 	end)
 
-	return updated ~= nil
+	return updated ~= nil and assigned
 end
 
 local function tryRemoveDeckUnit(player: Player, unitIdValue: unknown): boolean
@@ -306,6 +317,22 @@ local function initRequestHandling()
 		end
 
 		tryRemoveDeckUnit(player, unitIdValue)
+	end)
+
+	ensureRemoteEvent(ACK_AUTO_EQUIP_REMOTE_NAME).OnServerEvent:Connect(function(player: Player, unitIdValue: unknown)
+		local unitId = parseUnitId(unitIdValue)
+		if unitId == nil then
+			return
+		end
+		PlayerDataService.update(player, function(draft)
+			DeckRules.acknowledgeAutoEquip(draft, unitId)
+		end)
+	end)
+
+	ensureRemoteEvent(ACK_CARD_CYCLE_REMOTE_NAME).OnServerEvent:Connect(function(player: Player)
+		PlayerDataService.update(player, function(draft)
+			draft.Account.SeenCardCycleGuide = true
+		end)
 	end)
 
 	Players.PlayerRemoving:Connect(function(player: Player)

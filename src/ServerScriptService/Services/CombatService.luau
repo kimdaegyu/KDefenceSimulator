@@ -35,6 +35,7 @@ local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
 local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
 local CollisionRules = require(Util:WaitForChild("CollisionRules"))
+local CombatBalance = require(Util:WaitForChild("CombatBalance"))
 local BossRules = require(Util:WaitForChild("BossRules"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
@@ -270,6 +271,9 @@ type DamageRequest = {
 	Facing: Vector3?,
 	AttackerTeam: Enums.TeamType?,
 	SoundToken: string?,
+	-- 공격자가 투사체 비행 중 사라져도 직접 피해 보정에 씁니다.
+	AttackerMoveType: Enums.MoveType?,
+	AttackerRangeType: Enums.RangeType?,
 }
 
 local dealDamageToUnit: (DamageRequest) -> ()
@@ -413,8 +417,27 @@ dealDamageToUnit = function(request: DamageRequest)
 	-- STEP 2 속성 상성은 Direct 에만 한 번 적용합니다.
 	local attackerElement = if attacker ~= nil then attacker.ElementType else request.ElementType
 	local directDamage = request.Amount
-	if canTrigger then
+	if CombatBalance.appliesToDamageKind(request.DamageKind) then
 		directDamage *= ElementService.GetElementDamageMultiplier(attackerElement, target.ElementType)
+		local attackerMove = if attacker ~= nil then attacker.MoveType else request.AttackerMoveType
+		local attackerRange = request.AttackerRangeType
+		if attacker ~= nil then
+			local attackerStats = UnitData.getUnit(attacker.UnitType)
+			if attackerStats ~= nil then
+				attackerRange = attackerStats.RangeType
+				if attackerMove == nil then
+					attackerMove = attackerStats.MoveType
+				end
+			end
+		end
+		local targetStats = UnitData.getUnit(target.UnitType)
+		directDamage = CombatBalance.applyDirectDamage(directDamage, {
+			AttackerMoveType = attackerMove,
+			AttackerRangeType = attackerRange,
+			TargetMoveType = target.MoveType,
+			TargetIsAirborne = target.IsAirborne == true,
+			TargetAttackType = if targetStats ~= nil then targetStats.AttackType else nil,
+		})
 	end
 
 	local rawDamage = CombatService.calculateDamage(directDamage, nil)
@@ -653,9 +676,11 @@ function CombatService.applyProjectileImpact(impact: ProjectileService.ImpactCon
 				DamageKind = "Direct",
 				Origin = impact.OwnerPosition,
 				Facing = nil,
-				AttackerTeam = impact.OwnerTeam,
-				SoundToken = impact.InstanceId,
-			})
+			AttackerTeam = impact.OwnerTeam,
+			SoundToken = impact.InstanceId,
+			AttackerMoveType = impact.OwnerMoveType,
+			AttackerRangeType = impact.OwnerRangeType,
+		})
 		end
 		return
 	end
@@ -683,9 +708,11 @@ function CombatService.applyProjectileImpact(impact: ProjectileService.ImpactCon
 		DamageKind = "Direct",
 		Origin = impact.OwnerPosition,
 		Facing = nil,
-		AttackerTeam = impact.OwnerTeam,
-		SoundToken = impact.InstanceId,
-	})
+			AttackerTeam = impact.OwnerTeam,
+			SoundToken = impact.InstanceId,
+			AttackerMoveType = impact.OwnerMoveType,
+			AttackerRangeType = impact.OwnerRangeType,
+		})
 end
 
 local function isValidLivingTarget(target: UnitManager.SpawnedUnit?): boolean

@@ -3,7 +3,6 @@
 	DeckDataUtil
 	역할: PlayerData.Deck 의 장착 칸 조회·수정 헬퍼.
 	      사용하는 칸 수는 Constants.Deck.SlotCount 입니다.
-	      UnitSlot6~8 필드는 예전 저장 호환용으로 남아 있고, 로드 때 비워집니다.
 ]]
 
 local Shared = script.Parent.Parent

@@ -15,7 +15,7 @@ local StarterPlayer = game:GetService("StarterPlayer")
 local Constants = require(script.Parent:WaitForChild("Constants"))
 
 local LoadingArt = {
-	LobbyBackgroundImage = "123306631958082",
+	LobbyBackgroundImage = "138683463612608",
 	GameBackgroundImage = "123233057519101",
 	LogoImage = "117667257392870",
 }

@@ -18,6 +18,7 @@ local LoadingDiagnostics = require(Shared:WaitForChild("LoadingDiagnostics"))
 local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
+local DeckRules = require(Shared:WaitForChild("Util"):WaitForChild("DeckRules"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -162,6 +163,10 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 	if not AreaProgress.canEnter(playerData, areaId, stage) then
 		teleportingPlayers[player] = nil
 		return false, LoadingPolicy.formatError("LD-AREA", `Area {areaId} Stage {stage} 은 아직 입장할 수 없습니다.`)
+	end
+	if not DeckRules.canEnter(playerData) then
+		teleportingPlayers[player] = nil
+		return false, DeckRules.entryBlockToken(DeckRules.requiredEquipCount(playerData), DeckRules.equippedCount(playerData))
 	end
 
 	-- 이동 직전 확정 저장으로 로비 세션 잠금 충돌과 데이터 유실을 줄입니다.

@@ -186,10 +186,10 @@ check(single.Ok, "a one-unit roster is valid")
 check(single.Warnings[1] == "no-anti-air", "missing anti-air warns and still runs")
 check(not validate({}).Ok, "empty roster fails validation")
 check(not validate({ 999 }).Ok, "unknown unit fails validation")
-local tooExpensive = validate({ 201 }, { Unit = unit(201, 11, 1, 5, 1, 10, 1, "Ground", "Walk", 3, "Melee", "Single", 0, "None") })
+local tooExpensive = validate({ 201 }, { Unit = unit(201, 31, 1, 5, 1, 10, 1, "Ground", "Walk", 3, "Melee", "Single", 0, "None") })
 check(not tooExpensive.Ok, "cost above the red cap fails validation")
 check(not validate({ 101 }, { EnergyGetSec = 0 / 0 }).Ok, "non-finite energy interval fails")
-check(not validate({ 101 }, { RedStartEnergy = 11 }).Ok, "start energy above the cap fails")
+check(not validate({ 101 }, { RedStartEnergy = 31 }).Ok, "start energy above the cap fails")
 check(not validate({ 101 }, { ControlAbility = 11 }).Ok, "control ability outside 1-10 fails")
 local many = {}
 for _ = 1, 33 do
@@ -366,9 +366,13 @@ check(banned.UnitId ~= 101, "a failed candidate is skipped until its retry time"
 for ability = 1, 10 do
 	local profile = SmartSummonConfig.getProfile(ability)
 	local features = SmartSummonConfig.getFeatures(ability)
-	check(profile ~= nil and profile.ReserveEnergy <= 3 and profile.PlanLength <= 3, `ability {ability} stays inside the shared economy`)
+	check(profile ~= nil and profile.ReserveEnergy <= 3 and profile.PlanLength <= 6, `ability {ability} stays inside the shared economy`)
 	local result = decide({ Ability = ability, Energy = 10, Allowed = allowedOf(101), Now = 5, Seed = 3 })
-	check(result.Action == "Summon" and result.UnitId == 101, `ability {ability} can summon an affordable legal unit`)
+	if ability >= 9 then
+		check(result.Action == "Wait" and result.Reason == "save" and result.SaveTargetCost ~= nil and result.SaveTargetCost > 10, `ability {ability} saves for the full repeat plan`)
+	else
+		check(result.Action == "Summon" and result.UnitId == 101, `ability {ability} can summon an affordable legal unit`)
+	end
 	check(role(101).Damage == 5 and role(101).Hp == 120 and role(101).ReqEnergy == 3, `ability {ability} does not change unit stats or cost`)
 	if ability >= 9 then
 		check(features.Lookahead, `ability {ability} enables limited lookahead`)
@@ -388,6 +392,50 @@ local high = decide({
 	Seed = 99,
 })
 check(high.UnitId == 102 or high.UnitId == 107, "lookahead does not revive an illegal air answer")
+
+check(SmartSummonConfig.RedMaxEnergy == 30, "red energy cap is 30")
+local repeated = SmartSummonPolicy.buildPlan(allowedOf(101), 10, "BuildPush", nil)
+check(repeated ~= nil and #repeated.Orders >= 2 and repeated.Orders[1].UnitId == 101 and repeated.Orders[2].UnitId == 101, "ability 10 can repeat the same unit")
+check(repeated ~= nil and repeated.TargetCost == role(101).ReqEnergy * #repeated.Orders, "a repeat plan stores the full order cost")
+
+local quietSave = decide({
+	Ability = 4,
+	Energy = 4,
+	Allowed = allowedOf(103, 105),
+	Now = 10,
+	Seed = 1,
+})
+check(quietSave.Action == "Wait" and quietSave.Reason == "save" and quietSave.SaveTargetCost == role(103).ReqEnergy + role(105).ReqEnergy, "an affordable next unit still waits for the full plan when the tower is safe")
+local firstDeadline = quietSave.SaveDeadline
+local heldSave = decide({
+	Ability = 4,
+	Energy = 4,
+	Allowed = allowedOf(103, 105),
+	Now = 12,
+	Seed = 1,
+	State = "Save",
+	StateEnteredAt = 10,
+	Plan = quietSave.Plan,
+})
+check(heldSave.Reason == "save" and heldSave.SaveDeadline == firstDeadline, "a save deadline stays fixed while the plan is held")
+
+local rush = emptySnapshot(10)
+rush.DefenseEnemyCount = 2
+rush.DefenseEnemyEta = 1
+rush.RedTowerHpRatio = 0.2
+rush.ThreatGroundDps = 20
+rush.AttackerGroundDps = 20
+local rushed = decide({
+	Ability = 4,
+	Energy = 4,
+	Allowed = allowedOf(103, 105),
+	Live = rush,
+	Observed = rush,
+	Now = 10,
+	Seed = 1,
+	Plan = quietSave.Plan,
+})
+check(rushed.Action == "Summon" and rushed.Reason == "defend" and rushed.Reason ~= "save", "the same roster stops saving when the tower would be lost first")
 
 -- Spawn rollback
 local function bundle(failAt: number?, tokenFlip: boolean?): (StageUnitSpawnService.SpawnResult, { [number]: number })
@@ -535,6 +583,24 @@ clock.Playing = false
 clock.Now = 30
 SmartSummonService.step(30)
 check(SmartSummonService.getDebugState().Running == false, "stop is idempotent")
+
+local bundleClock = { Playing = true, Token = 9, Now = 20 }
+local bundleSummons = 0
+local bundleContext = serviceContext(9, bundleClock, function()
+	bundleSummons += 1
+	return { Ok = true, SpawnedIds = { bundleSummons }, Failure = nil }
+end)
+bundleContext.Ability = 10
+bundleContext.RedStartEnergy = 30
+SmartSummonService.start(bundleContext)
+SmartSummonService.step(20)
+local afterFirst = SmartSummonService.getDebugState()
+check(bundleSummons == 1 and afterFirst.DecisionCount == 1, "ability 10 starts a repeat plan with one decision")
+bundleClock.Now = 20.25
+SmartSummonService.step(20.25)
+local afterBundle = SmartSummonService.getDebugState()
+check(bundleSummons == 2 and afterBundle.DecisionCount == 1 and afterBundle.SummonCount == 2, "the next repeat order runs inside the decision interval")
+SmartSummonService.stop(9)
 
 local prep = { Playing = false, Token = 2, Now = 0 }
 SmartSummonService.start(serviceContext(2, prep, function()

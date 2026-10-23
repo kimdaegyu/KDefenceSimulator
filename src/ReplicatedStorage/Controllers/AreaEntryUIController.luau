@@ -38,6 +38,8 @@ local PlayerDataController = require(Controllers:WaitForChild("PlayerDataControl
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local BossRules = require(Util:WaitForChild("BossRules"))
+local DeckRules = require(Util:WaitForChild("DeckRules"))
+local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local StageEnemyPreview = require(Util:WaitForChild("StageEnemyPreview"))
 local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
@@ -70,11 +72,16 @@ local BOSS_STROKE_COLOR = Color3.fromRGB(255, 176, 64)
 local DESIGN_ENEMY_SLOTS = 5
 local MAX_NORMAL_ENEMIES = 4
 local ENEMY_ICON_MAX = 32
-local NORMAL_ENEMY_ICON_MAX = 48
 local NORMAL_STAGE_COLUMNS = 3
 local BOSS_ICON_SCALE = 1.2
 local ENEMY_ROW_NAME = "EnemyRow"
 local STAGE_ROW_LAYOUT_NAME = "StageRowLayout"
+local STAGE_COLUMN_NAME = "StageColumn"
+local ENEMY_PANEL_NAME = "StageEnemyPanel"
+local ENEMY_GRID_NAME = "EnemyGrid"
+local MAX_STAGE_ENEMIES = 8
+local ENEMY_COLUMNS = 4
+local ENEMY_ROWS = 2
 local CLEAR_REWARD_NAME = "AreaClearReward"
 local CLEAR_FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Bold)
 local CLEAR_FONT_BLACK = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.ExtraBold)
@@ -175,6 +182,7 @@ local cellActivatedConnections: { RBXScriptConnection } = {}
 local modeBound = false
 local layoutEntry: (AreaEntryUIRefs) -> ()
 local layoutFitGeneration = 0
+local entryLayoutCompact = false
 local dailyResetThread: thread? = nil
 local warnedEnemyKeys: { [string]: boolean } = {}
 
@@ -846,7 +854,7 @@ local function ensureAreaClearReward(host: Instance): Frame
 	local title = ensureClearLabel(panel, "Title", 1)
 	title.TextXAlignment = Enum.TextXAlignment.Center
 
-	local iconHost = panel:FindFirstChild("IconHost")
+	local iconHost = panel:FindFirstChild("IconHost", true)
 	if iconHost == nil or not iconHost:IsA("Frame") then
 		local createdHost = Instance.new("Frame")
 		createdHost.Name = "IconHost"
@@ -857,7 +865,7 @@ local function ensureAreaClearReward(host: Instance): Frame
 	iconHost.BackgroundColor3 = Color3.fromRGB(22, 18, 32)
 	iconHost.BackgroundTransparency = 0
 	iconHost.BorderSizePixel = 0
-	iconHost.ClipsDescendants = true
+	iconHost.ClipsDescendants = false
 	iconHost.Active = false
 	local iconCorner = iconHost:FindFirstChildOfClass("UICorner")
 	if iconCorner == nil then
@@ -870,8 +878,9 @@ local function ensureAreaClearReward(host: Instance): Frame
 		iconStroke = Instance.new("UIStroke")
 		iconStroke.Parent = iconHost
 	end
-	iconStroke.Thickness = 2
+	iconStroke.Thickness = 2.5
 	iconStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	iconStroke.Color = BOSS_STROKE_COLOR
 
 	local icon = iconHost:FindFirstChild("Icon", true)
 	if icon == nil or not icon:IsA("ImageLabel") then
@@ -899,11 +908,130 @@ local function ensureAreaClearReward(host: Instance): Frame
 	count.Size = UDim2.fromOffset(64, 18)
 	count.BackgroundTransparency = 1
 	count.TextXAlignment = Enum.TextXAlignment.Right
-	count.ZIndex = 3
+	count.ZIndex = 5
 	count.Active = false
 
-	ensureClearLabel(panel, "RewardName", 3)
-	local grant = ensureClearLabel(panel, "GrantNote", 4)
+	local fragmentBadge = iconHost:FindFirstChild("FragmentBadge")
+	if fragmentBadge == nil or not fragmentBadge:IsA("ImageLabel") then
+		local createdBadge = Instance.new("ImageLabel")
+		createdBadge.Name = "FragmentBadge"
+		createdBadge.BackgroundTransparency = 1
+		createdBadge.BorderSizePixel = 0
+		createdBadge.AnchorPoint = Vector2.new(1, 1)
+		createdBadge.Position = UDim2.new(1, -4, 1, -2)
+		createdBadge.Size = UDim2.fromOffset(18, 18)
+		createdBadge.ScaleType = Enum.ScaleType.Fit
+		createdBadge.Visible = false
+		createdBadge.ZIndex = 4
+		createdBadge.Active = false
+		createdBadge.Interactable = false
+		createdBadge.Parent = iconHost
+		fragmentBadge = createdBadge
+		applyItemIcon(fragmentBadge, UIIconIds.UnitShardBadge, "AreaBossFragment")
+	end
+
+	local crown = iconHost:FindFirstChild("Crown")
+	if crown == nil or not crown:IsA("ImageLabel") then
+		local createdCrown = Instance.new("ImageLabel")
+		createdCrown.Name = "Crown"
+		createdCrown.BackgroundTransparency = 1
+		createdCrown.BorderSizePixel = 0
+		createdCrown.AnchorPoint = Vector2.new(0.5, 1)
+		createdCrown.Position = UDim2.new(0.5, 0, 0, 2)
+		createdCrown.Size = UDim2.fromOffset(18, 18)
+		createdCrown.ScaleType = Enum.ScaleType.Fit
+		createdCrown.Visible = false
+		createdCrown.ZIndex = 6
+		createdCrown.Active = false
+		createdCrown.Interactable = false
+		createdCrown.Parent = iconHost
+		crown = createdCrown
+		applyItemIcon(crown, BossRules.IconItemId, "AreaBossCrown")
+	end
+
+	local rewardBody = panel:FindFirstChild("RewardBody")
+	if rewardBody == nil or not rewardBody:IsA("Frame") then
+		local createdBody = Instance.new("Frame")
+		createdBody.Name = "RewardBody"
+		createdBody.BackgroundTransparency = 1
+		createdBody.BorderSizePixel = 0
+		createdBody.Parent = panel
+		rewardBody = createdBody
+	end
+	rewardBody.LayoutOrder = 2
+	rewardBody.BackgroundTransparency = 1
+	rewardBody.ClipsDescendants = false
+	local bodyPadding = rewardBody:FindFirstChild("RewardBodyPadding")
+	if bodyPadding == nil or not bodyPadding:IsA("UIPadding") then
+		local createdPadding = Instance.new("UIPadding")
+		createdPadding.Name = "RewardBodyPadding"
+		createdPadding.Parent = rewardBody
+		bodyPadding = createdPadding
+	end
+	bodyPadding.PaddingTop = UDim.new(0, 0)
+	bodyPadding.PaddingBottom = UDim.new(0, 0)
+	bodyPadding.PaddingLeft = UDim.new(0, 0)
+	bodyPadding.PaddingRight = UDim.new(0, 0)
+	local bodyList = rewardBody:FindFirstChild("RewardBodyLayout")
+	if bodyList == nil or not bodyList:IsA("UIListLayout") then
+		local createdList = Instance.new("UIListLayout")
+		createdList.Name = "RewardBodyLayout"
+		createdList.Parent = rewardBody
+		bodyList = createdList
+	end
+	bodyList.FillDirection = Enum.FillDirection.Horizontal
+	bodyList.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	bodyList.VerticalAlignment = Enum.VerticalAlignment.Center
+	bodyList.SortOrder = Enum.SortOrder.LayoutOrder
+	bodyList.Padding = UDim.new(0, 10)
+	bodyList.Wraps = false
+
+	iconHost.Parent = rewardBody
+	iconHost.LayoutOrder = 1
+
+	local textColumn = rewardBody:FindFirstChild("TextColumn")
+	if textColumn == nil or not textColumn:IsA("Frame") then
+		local createdColumn = Instance.new("Frame")
+		createdColumn.Name = "TextColumn"
+		createdColumn.BackgroundTransparency = 1
+		createdColumn.BorderSizePixel = 0
+		createdColumn.Parent = rewardBody
+		textColumn = createdColumn
+	end
+	textColumn.LayoutOrder = 2
+	textColumn.BackgroundTransparency = 1
+	local textList = textColumn:FindFirstChild("TextColumnLayout")
+	if textList == nil or not textList:IsA("UIListLayout") then
+		local createdList = Instance.new("UIListLayout")
+		createdList.Name = "TextColumnLayout"
+		createdList.Parent = textColumn
+		textList = createdList
+	end
+	textList.FillDirection = Enum.FillDirection.Vertical
+	textList.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	textList.VerticalAlignment = Enum.VerticalAlignment.Center
+	textList.SortOrder = Enum.SortOrder.LayoutOrder
+	textList.Padding = UDim.new(0, 4)
+	textList.Wraps = false
+
+	local rewardName = panel:FindFirstChild("RewardName", true)
+	if rewardName == nil or not rewardName:IsA("TextLabel") then
+		rewardName = ensureClearLabel(textColumn, "RewardName", 1)
+	end
+	rewardName.Parent = textColumn
+	rewardName.LayoutOrder = 1
+	rewardName.TextXAlignment = Enum.TextXAlignment.Left
+	rewardName.TextTruncate = Enum.TextTruncate.AtEnd
+	rewardName.TextWrapped = false
+
+	local grant = panel:FindFirstChild("GrantNote", true)
+	if grant == nil or not grant:IsA("TextLabel") then
+		grant = ensureClearLabel(textColumn, "GrantNote", 2)
+	end
+	grant.Parent = textColumn
+	grant.LayoutOrder = 2
+	grant.TextXAlignment = Enum.TextXAlignment.Left
+	grant.TextTruncate = Enum.TextTruncate.None
 	grant.TextWrapped = true
 	return panel
 end
@@ -982,8 +1110,8 @@ local function applyClearRewardIcon(icon: ImageLabel, stroke: UIStroke?, rewardI
 		icon.ScaleType = Enum.ScaleType.Crop
 		icon.ImageTransparency = if applied then 0 else 1
 		if stroke ~= nil then
-			local gradeColor = UnitTemplateUtil.getUnitGradeColor(unitId)
-			stroke.Color = if gradeColor ~= nil then gradeColor else COLOR_PURPLE
+			stroke.Color = BOSS_STROKE_COLOR
+			stroke.Thickness = 2.5
 		end
 		return
 	end
@@ -1007,11 +1135,85 @@ local function clearRewardText(rewardId: number, player: Player): (string, strin
 	if reward.RewardType == Enums.RewardType.Unit then
 		local unitId = math.floor(reward.RewardValue)
 		local name = UnitData.getLocalizedName(unitId, player) or ""
-		return name, "x1"
+		return name, `x{RewardGrantUtil.unitRewardAmount()}`
 	end
 
 	warn(`[AreaEntryUIController] RewardDataSheet.Id({rewardId}) RewardType 을 표시할 수 없습니다.`)
 	return "", ""
+end
+
+local function bossGrantHeight(compact: boolean): number
+	return if compact then 52 else 48
+end
+
+local function panelCrownMetrics(iconSize: number): (number, number)
+	local crownSize = math.clamp(math.floor(iconSize * 0.34), 12, 28)
+	local lift = math.max(0, crownSize - 2)
+	return crownSize, lift
+end
+
+local function syncAreaBossCrown(iconHost: GuiObject, showCrown: boolean)
+	local iconSide = math.max(1, iconHost.Size.X.Offset)
+	local crownSize, crownLift = panelCrownMetrics(iconSide)
+	local crown = iconHost:FindFirstChild("Crown")
+	if crown ~= nil and crown:IsA("ImageLabel") then
+		crown.Visible = showCrown
+		crown.AnchorPoint = Vector2.new(0.5, 1)
+		crown.Position = UDim2.new(0.5, 0, 0, 2)
+		crown.Size = UDim2.fromOffset(crownSize, crownSize)
+		crown.ZIndex = 6
+	end
+	local rewardBody = iconHost.Parent
+	local bodyPadding = if rewardBody ~= nil then rewardBody:FindFirstChild("RewardBodyPadding") else nil
+	if bodyPadding ~= nil and bodyPadding:IsA("UIPadding") then
+		bodyPadding.PaddingTop = UDim.new(0, if showCrown then crownLift else 0)
+	end
+	if showCrown then
+		local stroke = iconHost:FindFirstChildOfClass("UIStroke")
+		if stroke ~= nil then
+			stroke.Color = BOSS_STROKE_COLOR
+			stroke.Thickness = 2.5
+		end
+	end
+end
+
+local function placeClearRewardCount(count: TextLabel, badge: ImageLabel?, showFragmentBadge: boolean)
+	local badgeWidth = if badge ~= nil then badge.Size.X.Offset else 0
+	if showFragmentBadge and badgeWidth > 0 then
+		count.Position = UDim2.new(1, -(4 + badgeWidth), 1, -2)
+		count.Size = UDim2.fromOffset(math.max(28, 64 - badgeWidth), 18)
+	else
+		count.Position = UDim2.new(1, -4, 1, -2)
+		count.Size = UDim2.fromOffset(64, 18)
+	end
+end
+
+local function areaBossGrantText(
+	player: Player,
+	rewardType: string?,
+	claimed: boolean,
+	ownershipKnown: boolean,
+	owned: boolean,
+	fragmentAmount: number
+): string
+	local keys = LocalizationKeys.UI.AreaEntry
+	if claimed then
+		return Localization.getTextAsync(keys.AreaBossGrantClaimed, player)
+	end
+	if rewardType == Enums.RewardType.Unit then
+		if not ownershipKnown then
+			return ""
+		end
+		if owned then
+			local key = if fragmentAmount == 1 then keys.AreaBossGrantFragmentOne else keys.AreaBossGrantFragment
+			return Localization.getTextAsync(key, player, { count = fragmentAmount })
+		end
+		return Localization.getTextAsync(keys.AreaBossGrantUnit, player)
+	end
+	if rewardType == Enums.RewardType.Item then
+		return Localization.getTextAsync(keys.AreaClearGrant, player)
+	end
+	return ""
 end
 
 local function refreshAreaClearReward()
@@ -1036,19 +1238,18 @@ local function refreshAreaClearReward()
 	local player = Players.LocalPlayer
 	local area = AreaData.getArea(areaId)
 	local title = panel:FindFirstChild("Title")
-	local rewardName = panel:FindFirstChild("RewardName")
-	local grantNote = panel:FindFirstChild("GrantNote")
-	local iconHost = panel:FindFirstChild("IconHost")
+	local rewardName = panel:FindFirstChild("RewardName", true)
+	local grantNote = panel:FindFirstChild("GrantNote", true)
+	local iconHost = panel:FindFirstChild("IconHost", true)
 	if title ~= nil and title:IsA("TextLabel") and player ~= nil then
-		title.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.AreaClearReward, player)
-	end
-	if grantNote ~= nil and grantNote:IsA("TextLabel") and player ~= nil then
-		grantNote.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.AreaClearGrant, player)
+		title.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.AreaBoss, player)
 	end
 
 	local rewardId = if area ~= nil then area.ClearReward else 0
+	local reward = if rewardId > 0 then RewardData.getReward(rewardId) else nil
 	local icon = if iconHost ~= nil then iconHost:FindFirstChild("Icon", true) else nil
 	local count = if iconHost ~= nil then iconHost:FindFirstChild("Count") else nil
+	local fragmentBadge = if iconHost ~= nil then iconHost:FindFirstChild("FragmentBadge") else nil
 	local stroke = if iconHost ~= nil then iconHost:FindFirstChildOfClass("UIStroke") else nil
 	if icon ~= nil and icon:IsA("ImageLabel") then
 		if rewardId > 0 then
@@ -1059,32 +1260,61 @@ local function refreshAreaClearReward()
 		end
 	end
 
-	local nameText = ""
-	local countText = ""
-	if rewardId > 0 and player ~= nil then
-		nameText, countText = clearRewardText(rewardId, player)
-	end
-	if rewardName ~= nil and rewardName:IsA("TextLabel") then
-		rewardName.Text = nameText
-	end
-	if count ~= nil and count:IsA("TextLabel") then
-		count.Text = countText
-		count.Visible = countText ~= ""
-		styleClearText(count, 14, false)
-	end
-
+	-- 수령 기록은 현재 지역 Id 키입니다. 일반 Area_1 과 나이트 Area_101 은 서로 완료로 보지 않습니다.
 	local playerData = PlayerDataController.get()
 	local maxStage = AreaStageData.getMaxStage(areaId)
 	local claimed = rewardId > 0
 		and maxStage > 0
 		and playerData ~= nil
 		and PlayerDataSchema.IsStageCleared(playerData, PlayerDataSchema.areaKey(areaId), maxStage)
+	local ownershipKnown = playerData ~= nil
+	local owned = false
+	local showFragmentBadge = false
+	local fragmentAmount = RewardGrantUtil.duplicateUnitFragmentAmount()
+	local nameText = ""
+	local countText = ""
+	if reward ~= nil and player ~= nil then
+		nameText, countText = clearRewardText(rewardId, player)
+		if reward.RewardType == Enums.RewardType.Unit then
+			if claimed or not ownershipKnown then
+				if not claimed then
+					countText = ""
+				end
+			else
+				local unitId = math.floor(reward.RewardValue)
+				owned = DeckRules.ownsUnit(playerData :: PlayerData, unitId)
+				if owned then
+					countText = `x{fragmentAmount}`
+					showFragmentBadge = true
+				end
+			end
+		end
+	end
+	if rewardName ~= nil and rewardName:IsA("TextLabel") then
+		rewardName.Text = nameText
+	end
+	if fragmentBadge ~= nil and fragmentBadge:IsA("ImageLabel") then
+		fragmentBadge.Visible = showFragmentBadge
+	end
+	if count ~= nil and count:IsA("TextLabel") then
+		count.Text = countText
+		count.Visible = countText ~= ""
+		styleClearText(count, 14, false)
+		placeClearRewardCount(count, if fragmentBadge ~= nil and fragmentBadge:IsA("ImageLabel") then fragmentBadge else nil, showFragmentBadge)
+	end
+	if grantNote ~= nil and grantNote:IsA("TextLabel") and player ~= nil then
+		local rewardType = if reward ~= nil then reward.RewardType else nil
+		grantNote.Text = areaBossGrantText(player, rewardType, claimed, ownershipKnown, owned, fragmentAmount)
+	end
+
 	if iconHost ~= nil and iconHost:IsA("GuiObject") then
 		setClaimOverlay(iconHost, claimed)
+		local showCrown = reward ~= nil and reward.RewardType == Enums.RewardType.Unit
+		syncAreaBossCrown(iconHost, showCrown)
 	end
 end
 
-local function layoutAreaClearReward(panel: Frame, clearWidth: number, stageHeight: number, compact: boolean)
+local function layoutAreaClearReward(panel: Frame, clearWidth: number, panelHeight: number, compact: boolean)
 	local pad = 10
 	local padding = panel:FindFirstChildOfClass("UIPadding")
 	if padding ~= nil then
@@ -1096,31 +1326,55 @@ local function layoutAreaClearReward(panel: Frame, clearWidth: number, stageHeig
 	end
 
 	local titleHeight = if compact then 20 else 24
-	local nameHeight = if compact then 20 else 22
-	local grantHeight = if compact then 34 else 38
-	local textGap = 6
+	local nameHeight = if compact then 18 else 22
+	local grantHeight = bossGrantHeight(compact)
 	local title = panel:FindFirstChild("Title")
 	if title ~= nil and title:IsA("TextLabel") then
 		title.Size = UDim2.new(1, 0, 0, titleHeight)
 		styleClearText(title, if compact then 15 else 18, true)
 	end
-	local rewardName = panel:FindFirstChild("RewardName")
-	if rewardName ~= nil and rewardName:IsA("TextLabel") then
-		rewardName.Size = UDim2.new(1, 0, 0, nameHeight)
-		styleClearText(rewardName, if compact then 15 else 18, true)
-	end
-	local grant = panel:FindFirstChild("GrantNote")
-	if grant ~= nil and grant:IsA("TextLabel") then
-		grant.Size = UDim2.new(1, 0, 0, grantHeight)
-		styleClearText(grant, if compact then 13 else 15, true)
-	end
 
 	local innerWidth = math.max(1, clearWidth - (pad * 2))
-	local innerHeight = stageHeight - (pad * 2) - titleHeight - nameHeight - grantHeight - (textGap * 3)
-	local side = math.max(1, math.min(innerWidth, innerHeight))
-	local iconHost = panel:FindFirstChild("IconHost")
+	local bodyHeight = math.max(1, panelHeight - (pad * 2) - titleHeight - 6)
+	local portraitCap = if compact then 64 else 76
+	local iconSide = math.clamp(bodyHeight, 36, portraitCap)
+	local _, crownLift = panelCrownMetrics(iconSide)
+	if iconSide + crownLift > bodyHeight then
+		iconSide = math.max(36, bodyHeight - crownLift)
+	end
+	local textWidth = math.max(40, innerWidth - iconSide - 10)
+	local rewardBody = panel:FindFirstChild("RewardBody")
+	if rewardBody ~= nil and rewardBody:IsA("GuiObject") then
+		rewardBody.Size = UDim2.fromOffset(innerWidth, bodyHeight)
+	end
+	local iconHost = panel:FindFirstChild("IconHost", true)
 	if iconHost ~= nil and iconHost:IsA("GuiObject") then
-		iconHost.Size = UDim2.fromOffset(side, side)
+		iconHost.Size = UDim2.fromOffset(iconSide, iconSide)
+	end
+	local textColumn = if rewardBody ~= nil then rewardBody:FindFirstChild("TextColumn") else nil
+	if textColumn ~= nil and textColumn:IsA("GuiObject") then
+		textColumn.Size = UDim2.fromOffset(textWidth, math.max(iconSide, nameHeight + grantHeight + 4))
+	end
+	local rewardName = panel:FindFirstChild("RewardName", true)
+	if rewardName ~= nil and rewardName:IsA("TextLabel") then
+		rewardName.Size = UDim2.fromOffset(textWidth, nameHeight)
+		styleClearText(rewardName, if compact then 15 else 18, false)
+		rewardName.TextXAlignment = Enum.TextXAlignment.Left
+		rewardName.TextTruncate = Enum.TextTruncate.AtEnd
+	end
+	local grant = panel:FindFirstChild("GrantNote", true)
+	if grant ~= nil and grant:IsA("TextLabel") then
+		grant.Size = UDim2.fromOffset(textWidth, grantHeight)
+		styleClearText(grant, if compact then 13 else 15, true)
+		grant.TextXAlignment = Enum.TextXAlignment.Left
+		grant.TextYAlignment = Enum.TextYAlignment.Top
+	end
+
+	local fragmentBadge = if iconHost ~= nil then iconHost:FindFirstChild("FragmentBadge") else nil
+	if fragmentBadge ~= nil and fragmentBadge:IsA("ImageLabel") then
+		local badgeSize = math.clamp(math.floor(iconSide * 0.34), 14, 24)
+		fragmentBadge.Size = UDim2.fromOffset(badgeSize, badgeSize)
+		fragmentBadge.Position = UDim2.new(1, -4, 1, -2)
 	end
 
 	refreshAreaClearReward()
@@ -1129,7 +1383,7 @@ local function layoutAreaClearReward(panel: Frame, clearWidth: number, stageHeig
 		local overlay = iconHost:FindFirstChild("ClaimedOverlay")
 		local check = if overlay ~= nil then overlay:FindFirstChild("Check") else nil
 		if check ~= nil and check:IsA("GuiObject") then
-			local checkSize = math.clamp(math.floor(side * 0.38), 16, 36)
+			local checkSize = math.clamp(math.floor(iconSide * 0.38), 16, 36)
 			check.Size = UDim2.fromOffset(checkSize, checkSize)
 		end
 	end
@@ -1354,7 +1608,18 @@ local function applyCellEnemies(frame: Frame, areaId: number, stage: number)
 		return
 	end
 
+	if isNormalLayout(areaId) then
+		local existing = body:FindFirstChild(ENEMY_ROW_NAME)
+		if existing ~= nil and existing:IsA("Frame") then
+			clearEnemySlots(existing)
+			existing.Visible = false
+			existing.Size = UDim2.fromOffset(0, 0)
+		end
+		return
+	end
+
 	local row = ensureEnemyRow(body)
+	row.Visible = true
 	clearEnemySlots(row)
 
 	local entry = AreaStageData.getStage(areaId, stage)
@@ -1453,6 +1718,362 @@ local function layoutEnemyRow(row: Frame, iconSize: number, iconGap: number, row
 			end
 		end
 	end
+end
+
+local function ensureStageColumn(stageHost: Instance, grid: Frame): Frame
+	local column = stageHost:FindFirstChild(STAGE_COLUMN_NAME)
+	if column == nil or not column:IsA("Frame") then
+		local created = Instance.new("Frame")
+		created.Name = STAGE_COLUMN_NAME
+		created.BackgroundTransparency = 1
+		created.BorderSizePixel = 0
+		created.Parent = stageHost
+		column = created
+	end
+	column.LayoutOrder = 1
+	column.ClipsDescendants = false
+	column.AutomaticSize = Enum.AutomaticSize.None
+	local list = column:FindFirstChild("StageColumnLayout")
+	if list == nil or not list:IsA("UIListLayout") then
+		local created = Instance.new("UIListLayout")
+		created.Name = "StageColumnLayout"
+		created.Parent = column
+		list = created
+	end
+	list.FillDirection = Enum.FillDirection.Vertical
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	list.VerticalAlignment = Enum.VerticalAlignment.Top
+	list.VerticalFlex = Enum.UIFlexAlignment.None
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Wraps = false
+	if grid.Parent ~= column then
+		grid.Parent = column
+	end
+	grid.LayoutOrder = 1
+	local strayReward = stageHost:FindFirstChild(CLEAR_REWARD_NAME)
+	if strayReward ~= nil and strayReward.Parent ~= column then
+		strayReward.Parent = column
+	end
+	return column
+end
+
+local function ensureEnemyPanel(stageHost: Instance): Frame
+	local panel = stageHost:FindFirstChild(ENEMY_PANEL_NAME)
+	if panel == nil or not panel:IsA("Frame") then
+		local created = Instance.new("Frame")
+		created.Name = ENEMY_PANEL_NAME
+		created.BorderSizePixel = 0
+		created.Parent = stageHost
+		panel = created
+	end
+	panel.LayoutOrder = 2
+	panel.BackgroundColor3 = COLOR_INK
+	panel.BackgroundTransparency = 0.08
+	panel.BorderSizePixel = 0
+	panel.ClipsDescendants = false
+	panel.AutomaticSize = Enum.AutomaticSize.None
+	panel.Active = false
+
+	local corner = panel:FindFirstChildOfClass("UICorner")
+	if corner == nil then
+		corner = Instance.new("UICorner")
+		corner.Parent = panel
+	end
+	corner.CornerRadius = UDim.new(0, 14)
+
+	local stroke = panel:FindFirstChild("PanelStroke")
+	if stroke == nil or not stroke:IsA("UIStroke") then
+		local createdStroke = Instance.new("UIStroke")
+		createdStroke.Name = "PanelStroke"
+		createdStroke.Parent = panel
+		stroke = createdStroke
+	end
+	stroke.Color = COLOR_PURPLE
+	stroke.Thickness = 1.5
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+
+	local padding = panel:FindFirstChildOfClass("UIPadding")
+	if padding == nil then
+		padding = Instance.new("UIPadding")
+		padding.Parent = panel
+	end
+
+	local list = panel:FindFirstChild("EnemyPanelLayout")
+	if list == nil or not list:IsA("UIListLayout") then
+		local createdList = Instance.new("UIListLayout")
+		createdList.Name = "EnemyPanelLayout"
+		createdList.Parent = panel
+		list = createdList
+	end
+	list.FillDirection = Enum.FillDirection.Vertical
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	list.VerticalAlignment = Enum.VerticalAlignment.Top
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Wraps = false
+
+	local title = panel:FindFirstChild("Title")
+	if title == nil or not title:IsA("TextLabel") then
+		title = ensureClearLabel(panel, "Title", 1)
+	end
+	title.LayoutOrder = 1
+	title.TextXAlignment = Enum.TextXAlignment.Center
+	title.TextTruncate = Enum.TextTruncate.AtEnd
+	title.TextWrapped = false
+
+	local grid = panel:FindFirstChild(ENEMY_GRID_NAME)
+	if grid == nil or not grid:IsA("Frame") then
+		local createdGrid = Instance.new("Frame")
+		createdGrid.Name = ENEMY_GRID_NAME
+		createdGrid.BackgroundTransparency = 1
+		createdGrid.BorderSizePixel = 0
+		createdGrid.Parent = panel
+		grid = createdGrid
+	end
+	grid.LayoutOrder = 2
+	grid.BackgroundTransparency = 1
+	grid.ClipsDescendants = false
+	grid.AutomaticSize = Enum.AutomaticSize.None
+	setEnemyPassive(grid)
+	local staleGrid = grid:FindFirstChildOfClass("UIGridLayout")
+	if staleGrid ~= nil then
+		staleGrid:Destroy()
+	end
+	local gridLayout = grid:FindFirstChild("EnemyGridLayout")
+	if gridLayout == nil or not gridLayout:IsA("UIListLayout") then
+		local createdLayout = Instance.new("UIListLayout")
+		createdLayout.Name = "EnemyGridLayout"
+		createdLayout.Parent = grid
+		gridLayout = createdLayout
+	end
+	gridLayout.FillDirection = Enum.FillDirection.Vertical
+	gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	gridLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	gridLayout.Wraps = false
+	return panel
+end
+
+local function stageHostOf(grid: Frame): Instance?
+	local parent = grid.Parent
+	if parent ~= nil and parent.Name == STAGE_COLUMN_NAME then
+		return parent.Parent
+	end
+	return parent
+end
+
+local function collectStageEnemies(areaId: number, stage: number): { StageEnemyPreview.EnemySlot }
+	local entry = AreaStageData.getStage(areaId, stage)
+	if entry == nil then
+		warnEnemyOnce(
+			`stage-{areaId}-{stage}`,
+			`[AreaEntryUIController] 지역 {areaId} 스테이지 {stage} 데이터를 찾지 못했습니다.`
+		)
+		return {}
+	end
+
+	local slots = StageEnemyPreview.build({
+		BossId = entry.BossId,
+		SummonUnits = AreaStageData.getSummonUnitIds(entry),
+	})
+	if #slots > MAX_STAGE_ENEMIES then
+		local omitted = table.create(#slots - MAX_STAGE_ENEMIES)
+		for index = MAX_STAGE_ENEMIES + 1, #slots do
+			local slot = slots[index]
+			omitted[index - MAX_STAGE_ENEMIES] = `{if slot.IsBoss then "Boss" else "Normal"}:{slot.UnitId}`
+		end
+		warnEnemyOnce(
+			`panel-overflow-{areaId}-{stage}`,
+			`[AreaEntryUIController] 지역 {areaId} 스테이지 {stage} 출현 슬롯이 {#slots}개라 8칸을 넘습니다. 보스와 일반 유닛을 합치지 않았고, 넘친 슬롯은 그리지 않습니다: {table.concat(omitted, ", ")}. BossId={entry.BossId}, SummonUnits={formatSummonUnits(entry.SummonUnits)}`
+		)
+	end
+	return slots
+end
+
+local function layoutEnemyPanel(panel: Frame, compact: boolean)
+	local width = panel.Size.X.Offset
+	local height = panel.Size.Y.Offset
+	if width < 2 or height < 2 then
+		return
+	end
+
+	local pad = if compact then 8 else 10
+	local padding = panel:FindFirstChildOfClass("UIPadding")
+	if padding ~= nil then
+		local padDim = UDim.new(0, pad)
+		padding.PaddingTop = padDim
+		padding.PaddingBottom = padDim
+		padding.PaddingLeft = padDim
+		padding.PaddingRight = padDim
+	end
+	local titleHeight = if compact then 22 else 26
+	local titleGap = 6
+	local title = panel:FindFirstChild("Title")
+	if title ~= nil and title:IsA("TextLabel") then
+		title.Size = UDim2.new(1, 0, 0, titleHeight)
+		styleClearText(title, if compact then 15 else 18, false)
+		title.TextXAlignment = Enum.TextXAlignment.Center
+		title.TextTruncate = Enum.TextTruncate.AtEnd
+	end
+	local list = panel:FindFirstChild("EnemyPanelLayout")
+	if list ~= nil and list:IsA("UIListLayout") then
+		list.Padding = UDim.new(0, titleGap)
+		list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		list.VerticalAlignment = Enum.VerticalAlignment.Top
+	end
+
+	local grid = panel:FindFirstChild(ENEMY_GRID_NAME)
+	if grid == nil or not grid:IsA("Frame") then
+		return
+	end
+	local gridWidth = math.max(1, width - (pad * 2))
+	local gridHeight = math.max(1, height - (pad * 2) - titleHeight - titleGap)
+	local gap = if compact then 6 else 8
+	local icon = math.max(1, math.floor((gridWidth - (gap * (ENEMY_COLUMNS - 1))) / ENEMY_COLUMNS))
+	local function gridBudget(iconSize: number): number
+		local _, rowLift = panelCrownMetrics(iconSize)
+		return (ENEMY_ROWS * (iconSize + rowLift)) + (gap * (ENEMY_ROWS - 1))
+	end
+	while icon > 1 and gridBudget(icon) > gridHeight do
+		icon -= 1
+	end
+	icon = math.max(1, icon)
+	local crownSize, crownLift = panelCrownMetrics(icon)
+	local cellHeight = icon + crownLift
+
+	local slots: { Frame } = {}
+	local function collectSlot(child: Instance)
+		if child:IsA("Frame") and (string.sub(child.Name, 1, 5) == "Boss_" or string.sub(child.Name, 1, 5) == "Unit_") then
+			table.insert(slots, child)
+		end
+	end
+	for _, child in grid:GetChildren() do
+		collectSlot(child)
+		if child.Name == "EnemyLine" then
+			for _, nested in child:GetChildren() do
+				collectSlot(nested)
+			end
+		end
+	end
+	table.sort(slots, function(a, b)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	for _, slot in slots do
+		slot.Parent = grid
+	end
+	for _, child in grid:GetChildren() do
+		if child.Name == "EnemyLine" then
+			child:Destroy()
+		end
+	end
+
+	local usedRows = if #slots == 0 then 0 else math.ceil(#slots / ENEMY_COLUMNS)
+	local gridLayout = grid:FindFirstChild("EnemyGridLayout")
+	if gridLayout ~= nil and gridLayout:IsA("UIListLayout") then
+		gridLayout.Padding = UDim.new(0, gap)
+		gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		gridLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	end
+	grid.Size = UDim2.fromOffset(gridWidth, if usedRows == 0 then 0 else (usedRows * cellHeight) + (gap * (usedRows - 1)))
+	if usedRows == 0 then
+		return
+	end
+
+	for rowIndex = 1, usedRows do
+		local row = Instance.new("Frame")
+		row.Name = "EnemyLine"
+		row.BackgroundTransparency = 1
+		row.BorderSizePixel = 0
+		row.LayoutOrder = rowIndex
+		row.Size = UDim2.fromOffset(gridWidth, cellHeight)
+		row.Parent = grid
+		local rowList = Instance.new("UIListLayout")
+		rowList.FillDirection = Enum.FillDirection.Horizontal
+		rowList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		rowList.VerticalAlignment = Enum.VerticalAlignment.Center
+		rowList.SortOrder = Enum.SortOrder.LayoutOrder
+		rowList.Padding = UDim.new(0, gap)
+		rowList.Parent = row
+
+		for column = 1, ENEMY_COLUMNS do
+			local slot = slots[(rowIndex - 1) * ENEMY_COLUMNS + column]
+			if slot == nil then
+				break
+			end
+			slot.Parent = row
+			slot.Size = UDim2.fromOffset(icon, cellHeight)
+			local portrait = slot:FindFirstChild("Portrait")
+			if portrait ~= nil and portrait:IsA("ImageLabel") then
+				portrait.AnchorPoint = Vector2.new(0.5, 1)
+				portrait.Position = UDim2.new(0.5, 0, 1, 0)
+				portrait.Size = UDim2.fromOffset(icon, icon)
+				local corner = portrait:FindFirstChildOfClass("UICorner")
+				if corner ~= nil then
+					corner.CornerRadius = UDim.new(0, math.max(4, math.floor(icon * 0.16)))
+				end
+				local portraitStroke = portrait:FindFirstChild("PortraitStroke")
+				if portraitStroke ~= nil and portraitStroke:IsA("UIStroke") then
+					local isBoss = string.sub(slot.Name, 1, 5) == "Boss_"
+					portraitStroke.Thickness = if isBoss then 2.5 else 1.5
+				end
+			end
+			local crown = slot:FindFirstChild("Crown")
+			if crown ~= nil and crown:IsA("ImageLabel") then
+				crown.AnchorPoint = Vector2.new(0.5, 1)
+				crown.Position = UDim2.new(0.5, 0, 0, crownLift + 2)
+				crown.Size = UDim2.fromOffset(crownSize, crownSize)
+			end
+		end
+	end
+end
+
+local function refreshStageEnemies()
+	local refs = uiRefs
+	local areaId = currentAreaId
+	if refs == nil then
+		return
+	end
+	local host = stageHostOf(refs.StageGrid)
+	if host == nil then
+		return
+	end
+
+	local panel = ensureEnemyPanel(host)
+	local showPanel = isNormalLayout(areaId)
+	panel.Visible = showPanel
+	local grid = panel:FindFirstChild(ENEMY_GRID_NAME)
+	if grid == nil or not grid:IsA("Frame") then
+		return
+	end
+	clearEnemySlots(grid)
+	local title = panel:FindFirstChild("Title")
+	if not showPanel then
+		if title ~= nil and title:IsA("TextLabel") then
+			title.Text = ""
+		end
+		return
+	end
+
+	local player = Players.LocalPlayer
+	local stage = selectedStage
+	if areaId == nil or stage <= 0 or player == nil then
+		if title ~= nil and title:IsA("TextLabel") then
+			title.Text = ""
+		end
+		return
+	end
+
+	if title ~= nil and title:IsA("TextLabel") then
+		title.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.StageEnemies, player, {
+			stage = stage,
+		})
+	end
+
+	local slots = collectStageEnemies(areaId, stage)
+	local shownCount = math.min(#slots, MAX_STAGE_ENEMIES)
+	for index = 1, shownCount do
+		createEnemySlot(grid, areaId, stage, slots[index], index)
+	end
+	layoutEnemyPanel(panel, entryLayoutCompact)
 end
 
 local function applyCellStars(cell: StageCellRefs, areaId: number, playerData: PlayerData?)
@@ -1842,6 +2463,7 @@ local function bindCellInput(cell: StageCellRefs)
 		applyTitle(refs, currentAreaId, player)
 		applyConditionState(refs, currentAreaId, playerData)
 		applyPlayButtonState(refs, currentAreaId, playerData)
+		refreshStageEnemies()
 	end
 
 	table.insert(
@@ -1938,6 +2560,7 @@ local function buildCells(refs: AreaEntryUIRefs, areaId: number, player: Player,
 	applyConditionState(refs, areaId, playerData)
 	applyModeTabs(refs, areaId, playerData)
 	applyPlayButtonState(refs, areaId, playerData)
+	refreshStageEnemies()
 end
 
 local function refreshOpenArea()
@@ -1967,6 +2590,7 @@ local function refreshOpenArea()
 	refreshDailyRewards()
 	refreshAreaRewards()
 	refreshAreaClearReward()
+	refreshStageEnemies()
 end
 
 local function applyOpenArea(areaId: number)
@@ -2033,6 +2657,17 @@ local function teleportToGame()
 
 	local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
 	local LoadingPolicy = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LoadingPolicy"))
+	local deckData = PlayerDataController.get()
+	if deckData == nil or not DeckRules.canEnter(deckData) then
+		SoundManager.playSfx("UIError")
+		if deckData ~= nil then
+			local DeckEntryPrompt = require(Controllers:WaitForChild("DeckEntryPrompt"))
+			DeckEntryPrompt.show(DeckRules.requiredEquipCount(deckData), DeckRules.equippedCount(deckData), function()
+				GuiController.showUnitDeck()
+			end)
+		end
+		return
+	end
 	if not LoadingSessionController.beginTravel(restoreEntryTravel, "Game") then
 		return
 	end
@@ -2186,6 +2821,7 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 
 	local innerWidth = math.max(160, panelWidth - (pad * 2))
 	local normalLayout = isNormalLayout(currentAreaId)
+	entryLayoutCompact = compact
 	local stageCount = math.max(1, #refs.Cells)
 	if normalLayout and stageCount ~= NORMAL_STAGE_COLUMNS and currentAreaId ~= nil then
 		warnEnemyOnce(
@@ -2196,27 +2832,40 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 	local cellGap = if normalLayout then (if compact then 8 else 10) else (if compact then 6 else 8)
 	local stageColumns = if normalLayout then stageCount else 5
 	local stageRows = if normalLayout then 1 else 2
-	local clearWidth = if normalLayout then math.clamp(math.floor(innerWidth * 0.22), 156, 220) else 0
-	local stageGap = if normalLayout then cellGap else 0
-	local stageAreaWidth = math.max(stageColumns, innerWidth - clearWidth - stageGap)
-	local cellWidth = math.floor((stageAreaWidth - (cellGap * (stageColumns - 1))) / stageColumns)
-	local bodyPadTop = if normalLayout then 10 else 4
-	local bodyPadBottom = if normalLayout then 14 else 16
-	local bodyPadX = if normalLayout then 10 else 4
-	local listGap = if normalLayout then 6 else 4
+	local middleGap = if normalLayout then (if compact then 8 else 10) else 0
+	local enemyWidth = 0
+	if normalLayout then
+		enemyWidth = math.clamp(math.floor(innerWidth * 0.42), 220, 420)
+		if innerWidth - enemyWidth - middleGap < 240 then
+			enemyWidth = math.max(160, math.floor((innerWidth - middleGap) * 0.4))
+		end
+	end
+	local leftWidth = if normalLayout then math.max(stageColumns, innerWidth - enemyWidth - middleGap) else innerWidth
+	local cellWidth = math.floor((leftWidth - (cellGap * (stageColumns - 1))) / stageColumns)
+	local bodyPadTop = if normalLayout then (if compact then 8 else 10) else 4
+	local bodyPadBottom = if normalLayout then (if compact then 8 else 10) else 16
+	local bodyPadX = if normalLayout then 8 else 4
+	local listGap = if normalLayout then 4 else 4
 	local nameHeight = if normalLayout then (if compact then 22 else 26) else (if compact then 16 else 18)
-	local nameTextSize = if normalLayout then (if compact then 16 else 20) else (if compact then 12 else 15)
+	local nameTextSize = if normalLayout then (if compact then 16 else 18) else (if compact then 12 else 15)
 	local iconGap = 6
-	local iconMax = if normalLayout then NORMAL_ENEMY_ICON_MAX else ENEMY_ICON_MAX
-	local iconSize = enemyIconSize(cellWidth, bodyPadX, iconGap, DESIGN_ENEMY_SLOTS, iconMax)
-	local _, _, crownLift = enemyCrownMetrics(bossIconSize(iconSize))
-	local enemyRowHeight = bossIconSize(iconSize) + crownLift
-	local starSize = if normalLayout
-		then math.clamp(math.floor(nameTextSize * 0.95), 14, 26)
-		else math.clamp(math.floor((cellWidth - 16) / STAR_COUNT), 10, 18)
-	local contentHeight = bodyPadTop + bodyPadBottom + nameHeight + listGap + starSize + listGap + enemyRowHeight
+	local iconSize = 1
+	local enemyRowHeight = 0
+	if not normalLayout then
+		iconSize = enemyIconSize(cellWidth, bodyPadX, iconGap, DESIGN_ENEMY_SLOTS, ENEMY_ICON_MAX)
+		local _, _, crownLift = enemyCrownMetrics(bossIconSize(iconSize))
+		enemyRowHeight = bossIconSize(iconSize) + crownLift
+	end
+	local starGap = 2
+	local starCap = if normalLayout then (if compact then 16 else 18) else 18
+	local starBudget = math.max(STAR_COUNT, cellWidth - (bodyPadX * 2) - (starGap * (STAR_COUNT - 1)))
+	local starSize = math.clamp(math.floor(starBudget / STAR_COUNT), 10, starCap)
+	local contentHeight = bodyPadTop + bodyPadBottom + nameHeight + listGap + starSize
+	if not normalLayout then
+		contentHeight += listGap + enemyRowHeight
+	end
 	local cellHeight = if normalLayout
-		then contentHeight
+		then math.max(if compact then 64 else 72, contentHeight)
 		else math.max(math.clamp(math.floor(cellWidth * 96 / 180), if compact then 58 else 72, 100), contentHeight)
 	local grid = refs.StageGrid:FindFirstChildOfClass("UIGridLayout")
 	if grid ~= nil then
@@ -2225,9 +2874,12 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 		grid.CellSize = UDim2.fromOffset(cellWidth, cellHeight)
 	end
 	local stageHeight = (stageRows * cellHeight) + ((stageRows - 1) * cellGap)
-	local clearChrome = (if compact then 20 else 24) + (if compact then 20 else 22) + (if compact then 34 else 38) + 20 + 18
-	local clearIconSide = if compact then 72 else 96
-	local clearRowHeight = if normalLayout then math.max(stageHeight, clearChrome + clearIconSide) else stageHeight
+	local bossTitleHeight = if compact then 20 else 24
+	local bossIconSide = if compact then 64 else 76
+	local _, bossCrownLift = panelCrownMetrics(bossIconSide)
+	local bossTextHeight = (if compact then 18 else 22) + 4 + bossGrantHeight(compact)
+	local bossHeight = 20 + bossTitleHeight + 6 + math.max(bossIconSide, bossTextHeight) + bossCrownLift
+	local middleHeight = if normalLayout then stageHeight + middleGap + bossHeight else stageHeight
 	for _, child in refs.StageGrid:GetChildren() do
 		if child:IsA("Frame") then
 			local body = child:FindFirstChild("Body")
@@ -2250,6 +2902,11 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 			local stars = child:FindFirstChild("StarsContainer", true)
 			if stars ~= nil and stars:IsA("GuiObject") then
 				stars.Size = UDim2.new(1, 0, 0, starSize)
+				local starLayout = stars:FindFirstChildOfClass("UIListLayout")
+				if starLayout ~= nil then
+					starLayout.Padding = UDim.new(0, starGap)
+					starLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+				end
 				for _, star in stars:GetChildren() do
 					if star:IsA("ImageLabel") then
 						star.Size = UDim2.fromOffset(starSize, starSize)
@@ -2258,16 +2915,18 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 			end
 			local stageName = child:FindFirstChild("StageName", true)
 			if stageName ~= nil and stageName:IsA("TextLabel") then
-				stageName.Size = UDim2.new(1, 0, 0, nameHeight)
+				local nameInset = if normalLayout then 22 else 0
+				stageName.Size = UDim2.new(1, -nameInset, 0, nameHeight)
 				stageName.TextScaled = false
 				stageName.TextWrapped = false
+				stageName.TextTruncate = Enum.TextTruncate.AtEnd
 				stageName.TextSize = nameTextSize
 			end
 			local lockIcon = child:FindFirstChild("LockIcon")
 			if lockIcon ~= nil and lockIcon:IsA("ImageLabel") then
 				if normalLayout then
-					lockIcon.Size = UDim2.fromOffset(24, 24)
-					lockIcon.Position = UDim2.new(1, -12, 0, 12)
+					lockIcon.Size = UDim2.fromOffset(20, 20)
+					lockIcon.Position = UDim2.new(1, -8, 0, 8)
 				else
 					lockIcon.Size = UDim2.fromOffset(18, 18)
 					lockIcon.Position = UDim2.new(1, -8, 0, 8)
@@ -2275,28 +2934,34 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 			end
 			local enemyRow = child:FindFirstChild(ENEMY_ROW_NAME, true)
 			if enemyRow ~= nil and enemyRow:IsA("Frame") then
-				local slotCount = countEnemySlots(enemyRow)
-				local rowIconSize = if slotCount > DESIGN_ENEMY_SLOTS
-					then enemyIconSize(cellWidth, bodyPadX, iconGap, slotCount, iconMax)
-					else iconSize
-				layoutEnemyRow(enemyRow, rowIconSize, iconGap, enemyRowHeight)
+				if normalLayout then
+					enemyRow.Visible = false
+					enemyRow.Size = UDim2.fromOffset(0, 0)
+				else
+					enemyRow.Visible = true
+					local slotCount = countEnemySlots(enemyRow)
+					local rowIconSize = if slotCount > DESIGN_ENEMY_SLOTS
+						then enemyIconSize(cellWidth, bodyPadX, iconGap, slotCount, ENEMY_ICON_MAX)
+						else iconSize
+					layoutEnemyRow(enemyRow, rowIconSize, iconGap, enemyRowHeight)
+				end
 			end
 		end
 	end
 	refs.StageGrid.LayoutOrder = 1
 	refs.StageGrid.AutomaticSize = Enum.AutomaticSize.None
 	refs.StageGrid.ClipsDescendants = false
-	refs.StageGrid.Size = UDim2.fromOffset(stageAreaWidth, stageHeight)
-	local stageHost = refs.StageGrid.Parent
-	if stageHost ~= nil and stageHost:IsA("GuiObject") then
-		stageHost.ClipsDescendants = false
-		stageHost.AutomaticSize = Enum.AutomaticSize.None
-		stageHost.Size = UDim2.new(1, 0, 0, clearRowHeight)
-		local rowLayout = stageHost:FindFirstChild(STAGE_ROW_LAYOUT_NAME)
+	refs.StageGrid.Size = UDim2.fromOffset(leftWidth, stageHeight)
+	local scrollHost = stageHostOf(refs.StageGrid)
+	if scrollHost ~= nil and scrollHost:IsA("GuiObject") then
+		scrollHost.ClipsDescendants = false
+		scrollHost.AutomaticSize = Enum.AutomaticSize.None
+		scrollHost.Size = UDim2.new(1, 0, 0, middleHeight)
+		local rowLayout = scrollHost:FindFirstChild(STAGE_ROW_LAYOUT_NAME)
 		if rowLayout == nil or not rowLayout:IsA("UIListLayout") then
 			local createdLayout = Instance.new("UIListLayout")
 			createdLayout.Name = STAGE_ROW_LAYOUT_NAME
-			createdLayout.Parent = stageHost
+			createdLayout.Parent = scrollHost
 			rowLayout = createdLayout
 		end
 		if rowLayout ~= nil and rowLayout:IsA("UIListLayout") then
@@ -2305,21 +2970,35 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 			rowLayout.VerticalAlignment = Enum.VerticalAlignment.Top
 			rowLayout.VerticalFlex = Enum.UIFlexAlignment.None
 			rowLayout.SortOrder = Enum.SortOrder.LayoutOrder
-			rowLayout.Padding = UDim.new(0, stageGap)
+			rowLayout.Padding = UDim.new(0, middleGap)
 			rowLayout.Wraps = false
 		end
-		local clearPanel = ensureAreaClearReward(stageHost)
+		local stageColumn = ensureStageColumn(scrollHost, refs.StageGrid)
+		stageColumn.Size = UDim2.fromOffset(leftWidth, middleHeight)
+		local columnLayout = stageColumn:FindFirstChild("StageColumnLayout")
+		if columnLayout ~= nil and columnLayout:IsA("UIListLayout") then
+			columnLayout.Padding = UDim.new(0, middleGap)
+		end
+		local clearPanel = ensureAreaClearReward(stageColumn)
 		clearPanel.Visible = normalLayout
 		clearPanel.LayoutOrder = 2
 		clearPanel.AutomaticSize = Enum.AutomaticSize.None
-		clearPanel.Size = UDim2.fromOffset(clearWidth, clearRowHeight)
-		layoutAreaClearReward(clearPanel, clearWidth, clearRowHeight, compact)
-		if stageHost:IsA("ScrollingFrame") then
-			local scrolling = stageHost :: ScrollingFrame
+		clearPanel.Size = if normalLayout then UDim2.fromOffset(leftWidth, bossHeight) else UDim2.fromOffset(0, 0)
+		if normalLayout then
+			layoutAreaClearReward(clearPanel, leftWidth, bossHeight, compact)
+		end
+		local enemyPanel = ensureEnemyPanel(scrollHost)
+		enemyPanel.Visible = normalLayout
+		enemyPanel.Size = if normalLayout then UDim2.fromOffset(enemyWidth, middleHeight) else UDim2.fromOffset(0, 0)
+		if normalLayout then
+			layoutEnemyPanel(enemyPanel, compact)
+		end
+		if scrollHost:IsA("ScrollingFrame") then
+			local scrolling = scrollHost :: ScrollingFrame
 			scrolling.ScrollingEnabled = false
 			scrolling.ScrollBarThickness = 0
 			scrolling.AutomaticCanvasSize = Enum.AutomaticSize.None
-			scrolling.CanvasSize = UDim2.fromOffset(0, clearRowHeight)
+			scrolling.CanvasSize = UDim2.fromOffset(0, middleHeight)
 		end
 	end
 
@@ -2564,6 +3243,13 @@ function AreaEntryUIController.init()
 				requestRemote.OnClientEvent:Connect(function(err: unknown)
 					local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
 					local message = if typeof(err) == "string" then err else "LD-TELEPORT|인게임 Place 이동에 실패했습니다."
+					local DeckEntryPrompt = require(Controllers:WaitForChild("DeckEntryPrompt"))
+					if DeckEntryPrompt.showFromMessage(message, function()
+						GuiController.showUnitDeck()
+					end) then
+						LoadingSessionController.cancelTravel()
+						return
+					end
 					warn(`[AreaEntryUIController] 인게임 Place 이동에 실패했습니다: {message}`)
 					LoadingSessionController.failTravel(message)
 				end)

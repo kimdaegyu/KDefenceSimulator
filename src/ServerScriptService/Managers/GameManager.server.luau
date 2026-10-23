@@ -13,6 +13,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
 local StatUtil = require(Util:WaitForChild("StatUtil"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
+local DeckRules = require(Util:WaitForChild("DeckRules"))
 local Constants = require(Shared:WaitForChild("Constants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
@@ -48,6 +49,7 @@ function GameManager.init()
 	PlayerDataService.init()
 	require(Services:WaitForChild("DialogueCueService")).init("Game")
 	require(Services:WaitForChild("SettingsService")).init()
+	require(Services:WaitForChild("DeckService")).init()
 	StudioCheatService.init()
 	FreeOrbService.init()
 	CollisionService.init()
@@ -160,6 +162,14 @@ function GameManager.init()
 		end
 		local playerData = outcome.Data
 		if playerData == nil then
+			return
+		end
+		if not DeckRules.canEnter(playerData) then
+			LoadingGateService.fail(
+				entryToken,
+				DeckRules.ENTRY_BLOCK_CODE,
+				DeckRules.entryBlockToken(DeckRules.requiredEquipCount(playerData), DeckRules.equippedCount(playerData))
+			)
 			return
 		end
 		local confirmedAreaId, confirmedStage = AreaProgress.resolveMatchEntry(playerData, requestedAreaId, requestedStage)

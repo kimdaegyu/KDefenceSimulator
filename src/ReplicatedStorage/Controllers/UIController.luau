@@ -48,6 +48,10 @@ UIController.SelectedUnitId = 101
 
 local hud: BattleHud? = nil
 local deckUnitIds: { number? } = {}
+local nextUnitId: number? = nil
+local guideMoveArmed = false
+local guideEntryId: string? = nil
+local cycleGuide: Frame? = nil
 type SlotPhase = "Ready" | "Awaiting" | "EmptyWait" | "MovingNext"
 
 local slotPhase: { SlotPhase } = {}
@@ -83,6 +87,7 @@ local refreshCards: (player: Player) -> ()
 local refreshMatchChrome: (player: Player) -> ()
 local tryConfirmSummons: (player: Player) -> ()
 local resetSummonPresentation: () -> ()
+local beginSlotReplacement: (player: Player, slotIndex: number, arrivedUnitId: number) -> ()
 local upgradeRequestLevel: number? = nil
 local upgradeDismissed = false
 local seenUpgradeLevel: number? = nil
@@ -122,10 +127,24 @@ local function readDeckUnitIdAttribute(player: Player, attributeName: string): n
 end
 
 local function syncDeckFromAttributes(player: Player)
+	local previous = table.clone(deckUnitIds)
 	for index = 1, DECK_SLOT_COUNT do
 		deckUnitIds[index] = readDeckUnitIdAttribute(player, IngameDeckUtil.getHandAttributeName(index))
 	end
+	nextUnitId = readDeckUnitIdAttribute(player, IngameDeckUtil.ATTRIBUTE_NEXT)
 
+	if not guideMoveArmed then
+		return
+	end
+	for index = 1, DECK_SLOT_COUNT do
+		local arrived = deckUnitIds[index]
+		local before = previous[index]
+		if before ~= nil and arrived ~= nil and before ~= arrived then
+			guideMoveArmed = false
+			beginSlotReplacement(player, index, arrived)
+			return
+		end
+	end
 end
 
 local function bindDeckAttributes(player: Player)
@@ -138,7 +157,10 @@ local function bindDeckAttributes(player: Player)
 			refreshCards(player)
 		end)
 	end
-
+	player:GetAttributeChangedSignal(IngameDeckUtil.ATTRIBUTE_NEXT):Connect(function()
+		syncDeckFromAttributes(player)
+		refreshCards(player)
+	end)
 end
 
 local function getCurrentEnergy(player: Player): number
@@ -709,7 +731,7 @@ resetSummonPresentation = function()
 	end
 end
 
-local function beginSlotReplacement(player: Player, slotIndex: number, arrivedUnitId: number)
+beginSlotReplacement = function(player: Player, slotIndex: number, arrivedUnitId: number)
 	local currentHud = hud
 	if currentHud == nil then
 		return
@@ -759,6 +781,104 @@ tryConfirmSummons = function(player: Player)
 	end
 end
 
+local function hideCycleGuide()
+	if cycleGuide ~= nil then
+		cycleGuide.Visible = false
+	end
+end
+
+local function ensureCycleGuide(player: Player): Frame
+	local existing = cycleGuide
+	if existing ~= nil then
+		return existing
+	end
+
+	local playerGui = player:WaitForChild("PlayerGui")
+	local screen = Instance.new("ScreenGui")
+	screen.Name = "CardCycleGuide"
+	screen.ResetOnSpawn = false
+	screen.DisplayOrder = 40
+	screen.IgnoreGuiInset = true
+	screen.Parent = playerGui
+
+	local panel = Instance.new("Frame")
+	panel.Name = "Panel"
+	panel.AnchorPoint = Vector2.new(0.5, 0)
+	panel.Position = UDim2.new(0.5, 0, 0, 16)
+	panel.Size = UDim2.new(0.86, 0, 0, 108)
+	panel.BackgroundColor3 = Color3.fromRGB(28, 22, 42)
+	panel.BackgroundTransparency = 0.08
+	panel.BorderSizePixel = 0
+	panel.Parent = screen
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = panel
+	local sizeLimit = Instance.new("UISizeConstraint")
+	sizeLimit.MaxSize = Vector2.new(560, 140)
+	sizeLimit.Parent = panel
+
+	local body = Instance.new("TextLabel")
+	body.Name = "Body"
+	body.BackgroundTransparency = 1
+	body.Position = UDim2.fromOffset(16, 10)
+	body.Size = UDim2.new(1, -32, 0, 52)
+	body.Font = Enum.Font.GothamMedium
+	body.TextSize = 16
+	body.TextWrapped = true
+	body.TextColor3 = Color3.fromRGB(245, 247, 251)
+	body.TextXAlignment = Enum.TextXAlignment.Center
+	body.TextYAlignment = Enum.TextYAlignment.Center
+	body.Text = Localization.getText(LocalizationKeys.UI.Deck.CycleGuide, player)
+	body.Parent = panel
+
+	local confirm = Instance.new("TextButton")
+	confirm.Name = "Confirm"
+	confirm.AnchorPoint = Vector2.new(0.5, 1)
+	confirm.Position = UDim2.new(0.5, 0, 1, -10)
+	confirm.Size = UDim2.fromOffset(120, 32)
+	confirm.BackgroundColor3 = Color3.fromRGB(98, 234, 212)
+	confirm.BorderSizePixel = 0
+	confirm.Font = Enum.Font.GothamBold
+	confirm.TextSize = 16
+	confirm.TextColor3 = Color3.fromRGB(20, 16, 32)
+	confirm.Text = Localization.getText(LocalizationKeys.UI.Deck.CycleConfirm, player)
+	confirm.Parent = panel
+	local confirmCorner = Instance.new("UICorner")
+	confirmCorner.CornerRadius = UDim.new(0, 8)
+	confirmCorner.Parent = confirm
+	confirm.Activated:Connect(function()
+		hideCycleGuide()
+		local folder = ReplicatedStorage:FindFirstChild("DeckRemotes")
+		local remote = if folder ~= nil then folder:FindFirstChild("AckCardCycleGuide") else nil
+		if remote ~= nil and remote:IsA("RemoteEvent") then
+			remote:FireServer()
+		end
+	end)
+
+	cycleGuide = panel
+	return panel
+end
+
+local function refreshCycleGuide(player: Player)
+	local data = PlayerDataController.get()
+	if data ~= nil and data.Account.SeenCardCycleGuide == true then
+		hideCycleGuide()
+		return
+	end
+	if nextUnitId == nil or not isMatchActive() then
+		return
+	end
+	local matchState = getMatchState()
+	local entryId = if matchState ~= nil then matchState:GetAttribute("EntryId") else nil
+	if typeof(entryId) ~= "string" or entryId == "" or guideEntryId == entryId then
+		return
+	end
+	guideEntryId = entryId
+	guideMoveArmed = true
+	local panel = ensureCycleGuide(player)
+	panel.Visible = true
+end
+
 function refreshCards(player: Player)
 	local currentHud = hud
 	if currentHud == nil then
@@ -768,17 +888,27 @@ function refreshCards(player: Player)
 	local energy = getCurrentEnergy(player)
 	local maxEnergy = readMaxEnergy(player)
 	UnitTemplateUtil.syncEnergy(energy, maxEnergy)
+	local handLocked = Localization.getText(LocalizationKeys.UI.Deck.HandLocked, player)
+	local nextLocked = Localization.getText(LocalizationKeys.UI.Deck.NextLocked, player)
 	for index = 1, DECK_SLOT_COUNT do
 		local phase = slotPhase[index]
 		if phase == "EmptyWait" or phase == "MovingNext" then
 			currentHud.setCard(index, nil)
+			currentHud.setSlotLocked(index, false, "")
+			currentHud.setSlotSummonable(index, false)
+			slotWasAvailable[index] = false
+		elseif deckUnitIds[index] == nil then
+			currentHud.setCard(index, nil)
+			currentHud.setSlotLocked(index, true, handLocked)
 			currentHud.setSlotSummonable(index, false)
 			slotWasAvailable[index] = false
 		elseif phase == "Awaiting" then
+			currentHud.setSlotLocked(index, false, "")
 			currentHud.setCard(index, makeCardView(player, awaitingUnitId[index], energy))
 			currentHud.setSlotSummonable(index, false)
 			slotWasAvailable[index] = false
 		else
+			currentHud.setSlotLocked(index, false, "")
 			local view = makeCardView(player, deckUnitIds[index], energy)
 			local available = view ~= nil and view.Affordable
 			currentHud.setCard(index, view)
@@ -790,6 +920,14 @@ function refreshCards(player: Player)
 			end
 		end
 	end
+	if nextUnitId == nil then
+		currentHud.setNextCard(nil)
+		currentHud.setNextLocked(true, nextLocked)
+	else
+		currentHud.setNextLocked(false, "")
+		currentHud.setNextCard(makeCardView(player, nextUnitId, energy))
+	end
+	refreshCycleGuide(player)
 
 	currentHud.setEnergy(energy, maxEnergy)
 	refreshEnergyUpgrade(player)
@@ -924,7 +1062,7 @@ function UIController.getDeckUnitId(index: number): number?
 end
 
 function UIController.getNextDeckUnitId(): number?
-	return nil
+	return nextUnitId
 end
 
 function UIController.onCardPressed(callback: (index: number, input: InputObject) -> ())
@@ -1078,6 +1216,7 @@ function UIController.init()
 				restoreMatchHudChrome(player)
 				kickoffGeneration += 1
 				hideKickoffUi()
+				refreshCards(player)
 			elseif hasShownMatchHud then
 				lockMatchInput()
 				beginMatchResultSequence(player)

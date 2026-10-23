@@ -8,11 +8,11 @@
 
 ## 준비된 데이터
 
-- 1001: Unit1001.Name / Fire Elemental / 불 엘리멘탈 / Common / Fire. Damage 926, Hp 800.
-- 1002: Unit1002.Name / Water Elemental / 물 엘리멘탈 / Common / Water. Damage 463, Hp 1600.
-- 1003: Unit1003.Name / Lightning Elemental / 번개 엘리멘탈 / Common / Lightning. Damage 463, Hp 1600.
-- 1004: Unit1004.Name / Nature Elemental / 자연 엘리멘탈 / Rare / Nature. Damage 486, Hp 1680.
-- 1005: Unit1005.Name / Earth Elemental / 대지 엘리멘탈 / Rare / Earth. Damage 486, Hp 1680.
+- 1001: Unit1001.Name / Fire Elemental / 불 엘리멘탈 / Common / Fire. Damage 1853, Hp 400.
+- 1002: Unit1002.Name / Water Elemental / 물 엘리멘탈 / Common / Water. Damage 926, Hp 800.
+- 1003: Unit1003.Name / Lightning Elemental / 번개 엘리멘탈 / Common / Lightning. Damage 926, Hp 800.
+- 1004: Unit1004.Name / Nature Elemental / 자연 엘리멘탈 / Rare / Nature. Damage 973, Hp 840.
+- 1005: Unit1005.Name / Earth Elemental / 대지 엘리멘탈 / Rare / Earth. Damage 973, Hp 840.
 - 공통: MoveType=Collision, RangeType=Melee, DamageType=TargetMulti, ProjectileDamageRange=6, AttackType=All, ReqEnergy=2, SummonUnitCount=1, Speed=25, Range=5, AggroRadius=10.
 - AttackSpeed=1은 기존 스키마·UI의 0 나눗셈 등을 피하기 위한 호환 값이다. Collision의 실제 충돌 시점/피해량/공격 횟수는 이 값으로 결정하지 않는다. AttackIdleTime=0 유지.
 - 기존 입력은 MoveType=Walk, RangeType=Collision이었다. Collision은 이동 타입에만 추가하며 RangeType에 추가하지 않는다. TargetMulti는 현재 로더가 요구하는 Melee를 사용한다.
@@ -27,7 +27,7 @@
 - HP = round(2000 × ReqEnergy × BattleRole / SummonUnitCount × AbilityValue/100).
 - 소환 비용 2·광역 반경 6 기준으로 재계산했다. 기존 산식에는 반경별 추가 보정이 없어 광역 반경 확대에 따른 별도 피해 보정은 적용하지 않는다.
 - 전체 공격 0.95, 광역 0.65를 반영한다. Collision은 원거리 또는 Fly로 취급하지 않는다. 충돌 직전 부유 연출만으로 공중 스탯 보정을 추가하지 않는다.
-- Fire의 BattleRole=0.2, 나머지는 0.4라는 기존 입력을 유지했다. Fire는 피해가 높고 HP가 낮다. 속성 추가 보정은 기존 방침처럼 1.00.
+- 2026-10-23 입력에 따라 Fire의 BattleRole=0.1, 나머지는 0.2를 적용했다. Fire는 피해가 높고 HP가 낮다. 속성 추가 보정은 기존 방침처럼 1.00.
 - 1초분 피해는 반복 공격 유닛과의 강함 동등성을 의미하지 않는다. 일회성 광역 피해와 속성 적용의 가치를 Studio에서 검증한 뒤 Damage를 조정한다. AttackSpeed를 바꿔도 충돌 피해를 자동으로 다시 계산하지 않는다.
 
 ## 동작 요구사항

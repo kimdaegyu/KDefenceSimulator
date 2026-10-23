@@ -1,8 +1,8 @@
 --!strict
 --[[
 	HudDeckUIController (Client)
-	역할: Game Place HudGui 에 손패 슬롯이 있으면 저장된 덱 칸 수만큼
-	      Shared.ui.UnitTemplate 을 배치합니다. Next 슬롯은 사용하지 않습니다.
+	역할: Game Place HudGui 에 손패 프레임이 있으면 그 프레임에 손패를 맞춥니다.
+	      실제 전투 카드와 Next 는 HudBuilder 가 그립니다. 이 경로는 프리팹 슬롯이 있을 때만 동작합니다.
 ]]
 
 local Players = game:GetService("Players")

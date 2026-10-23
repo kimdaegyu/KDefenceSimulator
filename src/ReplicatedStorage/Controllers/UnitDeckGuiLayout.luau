@@ -44,10 +44,18 @@ UnitDeckGuiLayout.FILTER_WIDTH = 80
 UnitDeckGuiLayout.SORT_WIDTH = 128
 
 UnitDeckGuiLayout.DECK_LABEL_HEIGHT = 16
-UnitDeckGuiLayout.DECK_SLOT_SIZE = 42
-UnitDeckGuiLayout.DECK_SLOT_GAP = 12
+-- 8칸이 왼쪽 열 안에서 끝나도록 간격과 칸 크기를 나눕니다.
+UnitDeckGuiLayout.DECK_SLOT_GAP = 6
 UnitDeckGuiLayout.DECK_SLOT_COUNT = Constants.Deck.SlotCount
-UnitDeckGuiLayout.DECK_BLOCK_HEIGHT = 62
+UnitDeckGuiLayout.DECK_ROW_INSET = 4
+UnitDeckGuiLayout.DECK_SLOT_SIZE = math.floor(
+	(
+		UnitDeckGuiLayout.LEFT_WIDTH
+		- UnitDeckGuiLayout.DECK_ROW_INSET * 2
+		- UnitDeckGuiLayout.DECK_SLOT_GAP * math.max(UnitDeckGuiLayout.DECK_SLOT_COUNT - 1, 0)
+	) / UnitDeckGuiLayout.DECK_SLOT_COUNT
+)
+UnitDeckGuiLayout.DECK_BLOCK_HEIGHT = UnitDeckGuiLayout.DECK_LABEL_HEIGHT + UnitDeckGuiLayout.DECK_SLOT_SIZE + 6
 
 UnitDeckGuiLayout.COLUMNS = 5
 UnitDeckGuiLayout.CARD_WIDTH = 70

@@ -20,6 +20,7 @@ local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local GradeData = require(Data:WaitForChild("GradeData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
+local DeckRules = require(Util:WaitForChild("DeckRules"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 export type GachaRewardKind = "Unit" | "Fragment"
@@ -260,12 +261,16 @@ end
 
 local function grantPlanned(data: PlayerData, unitId: number, kind: GachaRewardKind): number
 	local key = PlayerDataSchema.unitKey(unitId)
+	local isNewUnit = data.Units[key] == nil
 	if kind == "Unit" then
 		data.Units[key] = {
 			Level = UnitData.getStartLevel(unitId),
 			TotalFragments = 0,
 			RemainingFragments = 0,
 		}
+		if isNewUnit then
+			DeckRules.tryAutoEquip(data, unitId)
+		end
 		return 0
 	end
 
@@ -276,6 +281,7 @@ local function grantPlanned(data: PlayerData, unitId: number, kind: GachaRewardK
 			TotalFragments = 1,
 			RemainingFragments = 1,
 		}
+		DeckRules.tryAutoEquip(data, unitId)
 		return 1
 	end
 
