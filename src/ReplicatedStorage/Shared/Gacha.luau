@@ -349,6 +349,8 @@ function Gacha.tryPull(data: PlayerData, itemId: number, count: number, random01
 		entry.RemainingFragments = grantPlanned(data, entry.UnitId, entry.Kind)
 	end
 
+	data.Account.FirstGachaSummoned = true
+
 	return {
 		Success = true,
 		Reason = "",

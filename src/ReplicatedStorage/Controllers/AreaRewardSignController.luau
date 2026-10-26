@@ -1,10 +1,9 @@
 --!strict
 --[[
 	AreaRewardSignController (Client)
-	역할: 이 유저가 AreaDataSheet.ClearReward 를 획득했으면
+	역할: 일반 지역 마지막 스테이지의 FirstClearReward 를 획득했으면
 	      Workspace.Areas.AreaN.Reward 를 이 클라이언트에서만 제거합니다.
-	      획득 기록은 그 지역 마지막 스테이지 클리어입니다.
-	      ClearReward 가 없는 지역은 기존처럼 별 보상의 첫 유닛 수령 때만 제거합니다.
+	      그 보상이 없는 지역은 별 보상의 첫 유닛 수령 때만 제거합니다.
 	      다른 유저의 표지판은 그대로입니다.
 ]]
 
@@ -85,10 +84,12 @@ local function removeClaimedReward(folder: Instance, playerData: PlayerDataSchem
 
 	local area = AreaData.getArea(areaId)
 	local areaKey = PlayerDataSchema.areaKey(areaId)
+	local maxStage = AreaStageData.getMaxStage(areaId)
+	local finale = if maxStage > 0 then AreaStageData.getStage(areaId, maxStage) else nil
+	local finaleReward = if finale ~= nil then finale.FirstClearReward else 0
 	local obtained = false
-	if area ~= nil and area.ClearReward > 0 then
-		local maxStage = AreaStageData.getMaxStage(areaId)
-		obtained = maxStage > 0 and PlayerDataSchema.IsStageCleared(playerData, areaKey, maxStage)
+	if area ~= nil and area.AreaType == "Normal" and finaleReward > 0 then
+		obtained = PlayerDataSchema.IsStageCleared(playerData, areaKey, maxStage)
 	else
 		local rewardIndex = AreaReward.getFirstUnitReward(areaId)
 		obtained = rewardIndex ~= nil and PlayerDataSchema.IsRewardClaimed(playerData, areaKey, rewardIndex)

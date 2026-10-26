@@ -1,29 +1,31 @@
 --!strict
 --[[
 	DeckNoticeController (Client)
-	역할: 새로 얻은 유닛이 빈 덱 칸에 장착되면 유닛 이름과 함께 안내합니다.
+	역할: 새로 얻은 유닛이 빈 덱 칸에 장착되면 확인만 보내고, 안내 문구는 띄우지 않습니다.
 ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Shared = ReplicatedStorage:WaitForChild("Shared")
+-- local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
-local Data = Shared:WaitForChild("Data")
+-- local Data = Shared:WaitForChild("Data")
 
-local Localization = require(Shared:WaitForChild("Localization"))
-local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
+-- 자동 장착 안내 문구는 잠시 띄우지 않습니다. 다시 켤 때는 Shared, Data, 아래 require, 표시 함수, showText 호출의 주석을 해제합니다.
+-- local Localization = require(Shared:WaitForChild("Localization"))
+-- local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
-local UnitData = require(Data:WaitForChild("UnitData"))
+-- local UnitData = require(Data:WaitForChild("UnitData"))
 
 local DeckNoticeController = {}
 
 local shown: { [number]: boolean } = {}
 local isInitialized = false
-local label: TextLabel? = nil
-local noticeQueue: { string } = {}
-local isPlayingNotice = false
+-- local label: TextLabel? = nil
+-- local noticeQueue: { string } = {}
+-- local isPlayingNotice = false
 
+--[[ 자동 장착 안내 문구. 다시 켤 때는 이 블록 주석을 해제합니다.
 local function ensureLabel(): TextLabel
 	local existing = label
 	if existing ~= nil then
@@ -89,6 +91,7 @@ local function showText(text: string)
 	table.insert(noticeQueue, text)
 	playNextNotice()
 end
+]]
 
 local function acknowledge(unitId: number)
 	local folder = ReplicatedStorage:FindFirstChild("DeckRemotes")
@@ -112,8 +115,8 @@ local function refresh()
 			continue
 		end
 		shown[unitId] = true
-		local name = UnitData.getLocalizedName(unitId, player) or tostring(unitId)
-		showText(Localization.getText(LocalizationKeys.UI.Deck.AutoEquipped, player, { name = name }))
+		-- local name = UnitData.getLocalizedName(unitId, player) or tostring(unitId)
+		-- showText(Localization.getText(LocalizationKeys.UI.Deck.AutoEquipped, player, { name = name }))
 		acknowledge(unitId)
 	end
 	for unitId in shown do

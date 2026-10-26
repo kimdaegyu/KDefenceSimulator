@@ -7,13 +7,12 @@
 
 local Shared = script.Parent
 local Data = Shared:WaitForChild("Data")
-local Util = Shared:WaitForChild("Util")
 
 local AreaData = require(Data:WaitForChild("AreaData"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local RewardData = require(Data:WaitForChild("RewardData"))
-local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
+local RewardRevealLedger = require(Shared:WaitForChild("RewardRevealLedger"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -78,7 +77,7 @@ function AreaReward.grantEligibleRewards(playerData: PlayerData, areaId: number)
 			continue
 		end
 
-		if not RewardGrantUtil.apply(playerData, entry.RewardId) then
+		if not RewardRevealLedger.grantReward(playerData, entry.RewardId, "AreaStar") then
 			continue
 		end
 

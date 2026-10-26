@@ -47,4 +47,12 @@ function StageEnemyPreview.build(source: StageEnemySource?): { EnemySlot }
 	return slots
 end
 
+-- 8칸 이하는 4열, 그보다 많으면 5열입니다. 행 크기는 호출하는 쪽이 같은 정사각형으로 맞춥니다.
+function StageEnemyPreview.columnCount(slotCount: number): number
+	if slotCount > 8 then
+		return 5
+	end
+	return 4
+end
+
 return StageEnemyPreview

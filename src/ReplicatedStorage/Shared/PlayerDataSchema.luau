@@ -44,6 +44,8 @@ export type AccountData = {
 	EnteredArea1Stage1: boolean,
 	-- 일반 매치에서 유닛 소환에 한 번이라도 성공했는지. 첫 소환 안내는 이 전에만 나옵니다.
 	FirstUnitSummoned: boolean,
+	-- 로비 가차를 한 번이라도 성공했는지. HUD 가차 화살표는 이 전에만 나옵니다.
+	FirstGachaSummoned: boolean,
 	-- 로비에서 상승 알림을 끝까지 보여 준 타워 티어. 0 이면 아직 기준이 없습니다.
 	-- 재화·유닛·티어를 바꾸지 않는 표시 기록입니다.
 	AcknowledgedTowerTier: number,
@@ -173,6 +175,22 @@ export type RewardFlyState = {
 	SeenIds: { string },
 }
 
+-- Game Place에서 유닛 보상 지급이 끝난 뒤, Lobby에서 소환 연출로 보여줄 한 줄입니다.
+-- 지급은 이미 Units에 반영되어 있고, 이 기록은 연출 대기열일 뿐입니다.
+export type RewardRevealEntry = {
+	Id: string,
+	UnitId: number,
+	-- "Unit" | "Fragment"
+	Kind: string,
+	-- 지급 당시 확정 수량. 신규 유닛은 1, 중복은 전환된 조각 수입니다.
+	Amount: number,
+	IsNew: boolean,
+}
+
+export type RewardRevealState = {
+	Pending: { RewardRevealEntry },
+}
+
 export type SettingsData = {
 	BGMVolume: number,
 	SFXVolume: number,
@@ -210,6 +228,7 @@ export type PlayerData = {
 	Pass: PassState,
 	Shop: ShopState,
 	RewardFly: RewardFlyState,
+	RewardReveal: RewardRevealState,
 	Settings: SettingsData,
 	Deck: DeckData,
 	Dialogue: DialogueState,
@@ -226,6 +245,7 @@ local PlayerDataSchema = {}
 	변환 함수를 함께 추가하세요.
 ]]
 PlayerDataSchema.VERSION = 2
+PlayerDataSchema.MAX_REWARD_REVEAL = 128
 
 local STARTER_DECK_SLOT_COUNT = Constants.Deck.SlotCount
 
@@ -581,6 +601,7 @@ function PlayerDataSchema.createDefault(): PlayerData
 			LastStageClearMatchId = "",
 			EnteredArea1Stage1 = false,
 			FirstUnitSummoned = false,
+			FirstGachaSummoned = false,
 			AcknowledgedTowerTier = 0,
 			SeenCardCycleGuide = false,
 			PendingAutoEquipUnitIds = {},
@@ -613,6 +634,9 @@ function PlayerDataSchema.createDefault(): PlayerData
 		RewardFly = {
 			Pending = {},
 			SeenIds = {},
+		},
+		RewardReveal = {
+			Pending = {},
 		},
 		Settings = PlayerDataSchema.defaultSettings(),
 		Dialogue = {
@@ -990,6 +1014,42 @@ local function legacyFirstUnitSummoned(value: any): boolean
 	return (deployUnit :: any).ActionDone == true
 end
 
+local function unitIdFromKey(key: any): number?
+	if typeof(key) ~= "string" or string.sub(key, 1, #UNIT_KEY_PREFIX) ~= UNIT_KEY_PREFIX then
+		return nil
+	end
+
+	local unitId = tonumber(string.sub(key, #UNIT_KEY_PREFIX + 1))
+	if unitId == nil or unitId ~= math.floor(unitId) or unitId <= 0 then
+		return nil
+	end
+
+	return unitId
+end
+
+-- 필드가 없는 예전 저장은 가차로만 얻는 유닛을 가지고 있으면 이미 소환한 것으로 봅니다.
+local function legacyFirstGachaSummoned(accountValue: any, unitsValue: any): boolean
+	if accountValue == true then
+		return true
+	end
+	if accountValue == false then
+		return false
+	end
+
+	for key in toTable(unitsValue) do
+		local unitId = unitIdFromKey(key)
+		if unitId == nil then
+			continue
+		end
+		local unit = UnitData.getUnit(unitId)
+		if unit ~= nil and unit.UnitAcquisitionType == Enums.UnitAcquisitionType.Gacha then
+			return true
+		end
+	end
+
+	return false
+end
+
 local MAX_REWARD_FLY_PENDING = 8
 local MAX_REWARD_FLY_SEEN = 32
 
@@ -1033,6 +1093,47 @@ local function toRewardFlyState(value: any): RewardFlyState
 	return {
 		Pending = pending,
 		SeenIds = seenIds,
+	}
+end
+
+local function toRewardRevealEntry(value: any): RewardRevealEntry?
+	if typeof(value) ~= "table" or not isNonEmptyString(value.Id) then
+		return nil
+	end
+	local kind = value.Kind
+	if kind ~= "Unit" and kind ~= "Fragment" then
+		return nil
+	end
+	local unitId = toInteger(value.UnitId, 0)
+	local amount = toInteger(value.Amount, 0)
+	if unitId <= 0 or amount <= 0 then
+		return nil
+	end
+	return {
+		Id = value.Id,
+		UnitId = unitId,
+		Kind = kind,
+		Amount = amount,
+		IsNew = kind == "Unit",
+	}
+end
+
+local function toRewardRevealState(value: any): RewardRevealState
+	local source = toTable(value)
+	local pending: { RewardRevealEntry } = {}
+	local seen: { [string]: boolean } = {}
+	for _, entry in ipairs(toTable(source.Pending)) do
+		local parsed = toRewardRevealEntry(entry)
+		if parsed ~= nil and seen[parsed.Id] ~= true then
+			seen[parsed.Id] = true
+			table.insert(pending, parsed)
+		end
+	end
+	while #pending > PlayerDataSchema.MAX_REWARD_REVEAL do
+		table.remove(pending, 1)
+	end
+	return {
+		Pending = pending,
 	}
 end
 
@@ -1117,6 +1218,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 				else defaults.Account.LastStageClearMatchId,
 			EnteredArea1Stage1 = account.EnteredArea1Stage1 == true or legacyEnteredArea1Stage1(source.Tutorial),
 			FirstUnitSummoned = account.FirstUnitSummoned == true or legacyFirstUnitSummoned(source.Tutorial),
+			FirstGachaSummoned = legacyFirstGachaSummoned(account.FirstGachaSummoned, source.Units),
 			AcknowledgedTowerTier = math.max(
 				toInteger(account.AcknowledgedTowerTier, defaults.Account.AcknowledgedTowerTier),
 				0
@@ -1157,6 +1259,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 		Pass = toPassState(pass),
 		Shop = toShopState(source.Shop),
 		RewardFly = toRewardFlyState(source.RewardFly),
+		RewardReveal = toRewardRevealState(source.RewardReveal),
 		Dialogue = toDialogueState(source.Dialogue),
 		Settings = {
 			BGMVolume = math.clamp(toNumber(settings.BGMVolume, defaults.Settings.BGMVolume), 0, 1),

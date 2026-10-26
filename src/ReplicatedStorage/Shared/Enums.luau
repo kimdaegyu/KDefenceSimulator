@@ -15,7 +15,7 @@ export type RangeType = "Melee" | "Ranged"
 export type DamageType = "Single" | "Multi" | "TargetMulti"
 export type Grade = "Common" | "Rare" | "Epic" | "Legendary" | "Champion"
 export type MatchPhase = "Preparation" | "Playing" | "Ended"
-export type AreaType = "Normal" | "Event" | "Night"
+export type AreaType = "Normal" | "Event" | "Night" | "Element"
 export type UnitAcquisitionType = "Default" | "StageReward" | "GoldPurchase" | "RobuxPurchase" | "Gacha"
 export type GachaCondition = "Never" | "Always" | "OwnedOnly"
 export type RewardType = "Item" | "Unit"
@@ -60,6 +60,7 @@ export type SoundKey =
 	| "GachaRain"
 	| "GachaBurst"
 	| "GachaPortrait"
+	| "TowerTierUp"
 
 local Enums = {}
 
@@ -137,11 +138,12 @@ Enums.Grade = {
 	Champion = "Champion" :: Grade,
 }
 
--- 지역 타입: 일반 / 이벤트 / 나이트
+-- 지역 타입: 일반 / 이벤트 / 나이트 / 속성 던전
 Enums.AreaType = {
 	Normal = "Normal" :: AreaType,
 	Event = "Event" :: AreaType,
 	Night = "Night" :: AreaType,
+	Element = "Element" :: AreaType,
 }
 
 -- 유닛 획득 타입
@@ -261,6 +263,7 @@ Enums.SoundKey = {
 	GachaRain = "GachaRain" :: SoundKey,
 	GachaBurst = "GachaBurst" :: SoundKey,
 	GachaPortrait = "GachaPortrait" :: SoundKey,
+	TowerTierUp = "TowerTierUp" :: SoundKey,
 }
 
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
@@ -325,6 +328,7 @@ local VALID_AREA_TYPES: { [string]: AreaType } = {
 	Normal = "Normal",
 	Event = "Event",
 	Night = "Night",
+	Element = "Element",
 }
 
 local VALID_UNIT_ACQUISITION_TYPES: { [string]: UnitAcquisitionType } = {
@@ -418,6 +422,7 @@ local VALID_SOUND_KEYS: { [string]: SoundKey } = {
 	GachaRain = "GachaRain",
 	GachaBurst = "GachaBurst",
 	GachaPortrait = "GachaPortrait",
+	TowerTierUp = "TowerTierUp",
 }
 
 function Enums.parseAttackType(value: string): AttackType?

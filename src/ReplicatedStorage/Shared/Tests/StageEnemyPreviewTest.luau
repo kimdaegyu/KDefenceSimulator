@@ -65,6 +65,10 @@ function StageEnemyPreviewTest.run()
 		"a boss that shares a normal unit id still uses its own slot"
 	)
 
+	check(StageEnemyPreview.columnCount(0) == 4, "empty grid keeps the 4 column mockup")
+	check(StageEnemyPreview.columnCount(8) == 4, "eight slots stay 4 columns")
+	check(StageEnemyPreview.columnCount(9) == 5, "nine slots use 5 columns")
+
 	if #failures > 0 then
 		error(table.concat(failures, "\n"))
 	end

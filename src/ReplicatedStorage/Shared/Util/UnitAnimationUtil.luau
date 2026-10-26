@@ -48,6 +48,9 @@ local desiredState: { [Model]: Enums.UnitState } = {}
 local preloadedAnimationIds: { [number]: boolean } = {}
 local lastAttackSwing: { [Model]: number } = {}
 local attackHoldActive: { [Model]: boolean } = {}
+local warmedTracks: { [Model]: { [string]: AnimationTrack } } = {}
+local warmPending: { [Model]: { [string]: boolean } } = {}
+local attackStoppedConnections: { [Model]: RBXScriptConnection } = {}
 local TRACK_READY_TIMEOUT_SECONDS = 1.5
 local COMBAT_ANIMATION_ATTRIBUTES = { "Anim_Walk", "Anim_Attack" }
 local DEFAULT_ATTACK_DURATION = 0.7
@@ -337,12 +340,27 @@ function UnitAnimationUtil.stopUnitAnimation(unitModel: Model)
 	nextEnsureAt[unitModel] = nil
 	attackHoldActive[unitModel] = nil
 	lastAttackSwing[unitModel] = nil
+	warmPending[unitModel] = nil
+	local stopped = attackStoppedConnections[unitModel]
+	attackStoppedConnections[unitModel] = nil
+	if stopped ~= nil then
+		stopped:Disconnect()
+	end
 
 	local track = activeTracks[unitModel]
 	activeTracks[unitModel] = nil
 	activeTrackStates[unitModel] = nil
 	if track ~= nil then
 		track:Stop()
+	end
+
+	local warmed = warmedTracks[unitModel]
+	warmedTracks[unitModel] = nil
+	if warmed ~= nil then
+		for _, warmedTrack in warmed do
+			warmedTrack:Stop(0)
+			warmedTrack:Destroy()
+		end
 	end
 end
 
@@ -355,7 +373,7 @@ local function stopActiveTrackOnly(unitModel: Model)
 	end
 end
 
-local function loadAnimationTrack(unitModel: Model, animationId: number, attributeName: string): AnimationTrack?
+local function loadAnimationTrack(unitModel: Model, animationId: number, attributeName: string, waitForLength: boolean?): AnimationTrack?
 	local animator = getAnimator(unitModel)
 	if animator == nil then
 		return nil
@@ -372,15 +390,34 @@ local function loadAnimationTrack(unitModel: Model, animationId: number, attribu
 	end
 
 	local track = loadedTrack :: AnimationTrack
-	local loaded = waitForTrackLength(track, TRACK_READY_TIMEOUT_SECONDS)
+	if waitForLength ~= false then
+		local loaded = waitForTrackLength(track, TRACK_READY_TIMEOUT_SECONDS)
+		if not loaded then
+			track:Stop(0)
+			track:Destroy()
+			return nil
+		end
+	end
 
-	if unitModel.Parent == nil or not loaded then
+	if unitModel.Parent == nil then
 		track:Stop(0)
 		track:Destroy()
 		return nil
 	end
 
 	preloadedAnimationIds[animationId] = true
+	local bucket = warmedTracks[unitModel]
+	if bucket == nil then
+		bucket = {}
+		warmedTracks[unitModel] = bucket
+	end
+	local previous = bucket[attributeName]
+	if previous ~= nil and previous ~= track then
+		if activeTracks[unitModel] ~= previous then
+			previous:Destroy()
+		end
+	end
+	bucket[attributeName] = track
 	return track
 end
 
@@ -489,6 +526,16 @@ function UnitAnimationUtil.ensureStateAnimation(unitModel: Model, unitState: Enu
 	end
 	nextEnsureAt[unitModel] = now + ENSURE_RETRY_SECONDS
 
+	-- 미리 받은 공격 클립은 이 프레임에 재생합니다. 로드 대기로 첫 타격보다 늦지 않습니다.
+	if unitState == "Attacking" then
+		local bucket = warmedTracks[unitModel]
+		local attackTrack = if bucket ~= nil then bucket.Anim_Attack else nil
+		if attackTrack ~= nil and attackTrack.Length > 0 then
+			UnitAnimationUtil.playStateAnimation(unitModel, unitState)
+			return
+		end
+	end
+
 	task.spawn(function()
 		if unitModel.Parent == nil or desiredState[unitModel] ~= unitState then
 			return
@@ -512,10 +559,25 @@ local function playLoadedTrack(unitModel: Model, unitState: Enums.UnitState, tra
 		else Enum.AnimationPriority.Idle
 
 	-- 서버가 1배로 재생하면 복제된 시간이 클라이언트의 배율을 끌어내립니다. 걷기 클립은 시트 배율로 재생합니다.
+	-- 공격은 페이드 없이 바로 재생합니다. 첫 스윙이 타격보다 늦게 보이지 않게 합니다.
+	local fadeTime = if unitState == "Attacking" then 0 else 0.1
 	local playSpeed = if unitState == "Moving" then getWalkAnimSpeed(unitModel) else 1
-	track:Play(0.1, 1, playSpeed)
 	if unitState == "Attacking" then
-		applyAttackAnimSpeed(track, unitModel)
+		pcall(function()
+			track.TimePosition = 0
+		end)
+	end
+	track:Play(fadeTime, 1, playSpeed)
+	if unitState == "Attacking" then
+		if track.Length > 0 then
+			applyAttackAnimSpeed(track, unitModel)
+		else
+			task.spawn(function()
+				if waitForTrackLength(track, TRACK_READY_TIMEOUT_SECONDS) and activeTracks[unitModel] == track then
+					applyAttackAnimSpeed(track, unitModel)
+				end
+			end)
+		end
 	end
 	activeTracks[unitModel] = track
 	activeTrackStates[unitModel] = unitState
@@ -524,7 +586,11 @@ local function playLoadedTrack(unitModel: Model, unitState: Enums.UnitState, tra
 		lastAttackSwing[unitModel] = swing
 		attackHoldActive[unitModel] = false
 		playPistolShotPose(unitModel)
-		track.Stopped:Connect(function()
+		local previousStopped = attackStoppedConnections[unitModel]
+		if previousStopped ~= nil then
+			previousStopped:Disconnect()
+		end
+		attackStoppedConnections[unitModel] = track.Stopped:Connect(function()
 			if activeTracks[unitModel] ~= track then
 				return
 			end
@@ -596,10 +662,18 @@ function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: Enums
 			activeTrackStates[unitModel] = nil
 		end
 
+		local warmedBucket = warmedTracks[unitModel]
+		local warmedTrack = if warmedBucket ~= nil then warmedBucket[attributeName] else nil
+		if warmedTrack ~= nil and warmedTrack.Length > 0 then
+			playLoadedTrack(unitModel, requested, warmedTrack)
+			return warmedTrack
+		end
+
 		local generation = (playGeneration[unitModel] or 0) + 1
 		playGeneration[unitModel] = generation
 		loadingModels[unitModel] = true
-		local track = loadAnimationTrack(unitModel, animationId, attributeName)
+		local waitForLength = requested ~= "Attacking"
+		local track = loadAnimationTrack(unitModel, animationId, attributeName, waitForLength)
 		loadingModels[unitModel] = nil
 
 		if track == nil then
@@ -619,6 +693,56 @@ function UnitAnimationUtil.playStateAnimation(unitModel: Model, unitState: Enums
 	end
 
 	return nil
+end
+
+-- 소환 직후 공격 클립을 받아 둡니다. 첫 공격이 로드를 기다리지 않게 합니다.
+function UnitAnimationUtil.warmStateAnimation(unitModel: Model, unitState: Enums.UnitState)
+	local attributeName = STATE_ANIMATION_ATTRIBUTES[unitState]
+	if attributeName == nil or unitModel.Parent == nil then
+		return
+	end
+
+	local bucket = warmedTracks[unitModel]
+	local existing = if bucket ~= nil then bucket[attributeName] else nil
+	if existing ~= nil and existing.Length > 0 then
+		return
+	end
+
+	local pending = warmPending[unitModel]
+	if pending ~= nil and pending[attributeName] == true then
+		return
+	end
+	if pending == nil then
+		pending = {}
+		warmPending[unitModel] = pending
+	end
+	pending[attributeName] = true
+
+	local animationId = unitModel:GetAttribute(attributeName)
+	if typeof(animationId) ~= "number" or animationId <= 0 or failedAnimationIds[animationId] then
+		pending[attributeName] = nil
+		return
+	end
+
+	task.spawn(function()
+		local track = loadAnimationTrack(unitModel, animationId, attributeName, true)
+		local stillPending = warmPending[unitModel]
+		if stillPending ~= nil then
+			stillPending[attributeName] = nil
+		end
+		if track == nil or unitModel.Parent == nil or desiredState[unitModel] == nil then
+			return
+		end
+		if desiredState[unitModel] ~= unitState then
+			return
+		end
+		if unitState == "Attacking" and lastAttackSwing[unitModel] == getAttackSwing(unitModel) and activeTrackStates[unitModel] == "Attacking" then
+			return
+		end
+		if activeTrackStates[unitModel] ~= unitState or (unitState == "Attacking" and lastAttackSwing[unitModel] ~= getAttackSwing(unitModel)) then
+			playLoadedTrack(unitModel, unitState, track)
+		end
+	end)
 end
 
 function UnitAnimationUtil.playIdleAnimation(unitModel: Model): AnimationTrack?

@@ -383,6 +383,10 @@ local function tryShowNext()
 	if ui == nil or currentNotice ~= nil then
 		return
 	end
+	local gacha = require(Controllers:WaitForChild("GachaSummonUIController"))
+	if gacha.isPresentationBusy() then
+		return
+	end
 	local notice, source = findPendingNotice(PlayerDataController.get())
 	if notice ~= nil then
 		showNotice(ui, notice, source)
@@ -429,6 +433,10 @@ local function bind(ui: PopupRefs)
 			applyLayout(ui)
 		end
 	end)
+end
+
+function PassRewardPopupController.tryShowPending()
+	tryShowNext()
 end
 
 function PassRewardPopupController.isBusy(): boolean

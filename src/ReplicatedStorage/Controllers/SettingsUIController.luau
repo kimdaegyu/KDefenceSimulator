@@ -45,6 +45,8 @@ local cornerButtonSuppressed = false
 local suspended = false
 local confirmOpen = false
 local selectedTab = "sound"
+local leaveEnabled = false
+local leaving = false
 local refs: SettingsUIBuilder.OptionsRefs? = nil
 local dimGui: ScreenGui? = nil
 local optionsGui: ScreenGui? = nil
@@ -120,6 +122,7 @@ local function refreshCopy()
 		end
 	end
 	setTextAsync(ui.Reset, OPTIONS.Reset)
+	setTextAsync(ui.Leave, OPTIONS.Leave)
 	setTextAsync(ui.ConfirmText, OPTIONS.ResetPrompt)
 	setTextAsync(ui.ConfirmCancel, OPTIONS.Cancel)
 	setTextAsync(ui.ConfirmAccept, OPTIONS.ConfirmReset)
@@ -165,6 +168,8 @@ local function refreshFromSettings()
 		control.Active = loaded and not confirmOpen
 		control.Selectable = false
 	end
+	ui.Leave.Active = leaveEnabled and not confirmOpen and not leaving
+	ui.Leave.Selectable = false
 	local status = SettingsController.getStatus()
 	local statusKey = if not loaded or status == "loading"
 		then "loading"
@@ -212,6 +217,44 @@ local function showTab(tab: string)
 	ui.DisplayPage.Visible = tab == "display"
 	applyTab(ui.SoundTab, tab == "sound")
 	applyTab(ui.DisplayTab, tab == "display")
+end
+
+local function applyLeaveLayout()
+	local ui = currentRefs()
+	if ui == nil then
+		return
+	end
+	ui.Leave.Visible = leaveEnabled
+	if leaveEnabled then
+		ui.Leave.Position = UDim2.fromOffset(128, 272)
+		ui.Leave.Size = UDim2.fromOffset(96, 36)
+		ui.Status.Position = UDim2.fromOffset(232, 272)
+		ui.Status.Size = UDim2.fromOffset(112, 36)
+	else
+		ui.Status.Position = UDim2.fromOffset(128, 272)
+		ui.Status.Size = UDim2.fromOffset(216, 36)
+	end
+end
+
+local function leaveToLobby()
+	if not leaveEnabled or leaving or confirmOpen then
+		return
+	end
+	leaving = true
+	local ui = currentRefs()
+	if ui ~= nil then
+		ui.Leave.Active = false
+	end
+	task.spawn(function()
+		if not SettingsController.flushForTeleport() then
+			leaving = false
+			applyLeaveLayout()
+			refreshFromSettings()
+			warn("[SettingsUIController] 설정 동기화에 실패해 로비로 이동하지 않습니다.")
+			return
+		end
+		require(Controllers:WaitForChild("LoadingSessionController")).requestReturnToLobby()
+	end)
 end
 
 local function setConfirm(open: boolean)
@@ -385,6 +428,12 @@ local function setOpen(open: boolean)
 	end
 end
 
+function SettingsUIController.setLeaveEnabled(enabled: boolean)
+	leaveEnabled = enabled
+	applyLeaveLayout()
+	refreshFromSettings()
+end
+
 function SettingsUIController.close()
 	setOpen(false)
 end
@@ -547,6 +596,7 @@ function SettingsUIController.init()
 	local built = SettingsUIBuilder.build(root)
 	built.Gear.Parent = cornerRoot
 	refs = built
+	applyLeaveLayout()
 	showTab(selectedTab)
 	refreshCopy()
 	refreshFromSettings()
@@ -582,6 +632,7 @@ function SettingsUIController.init()
 			setConfirm(true)
 		end
 	end))
+	bind(built.Leave.Activated:Connect(leaveToLobby))
 	bind(built.ConfirmCancel.Activated:Connect(function()
 		setConfirm(false)
 	end))

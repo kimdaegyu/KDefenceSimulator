@@ -37,11 +37,13 @@ local SLOT_GAP = 8
 local SIDE_BUTTON_GAP = 8
 -- 양끝 슬롯과 프레임 외곽선 사이 여백.
 local FRAME_SIDE_PADDING = 14
--- 프리팹 LevelLabel 가로. 게이지는 이 버튼이 줄어든 만큼 왼쪽으로 넓어집니다.
+-- 프리팹 LevelLabel 크기. 화면에는 가로 배율 후 20%를 더하고, 늘어난 픽셀만큼 게이지를 줄입니다.
 local TIER_BUTTON_WIDTH = 148
+local TIER_BUTTON_HEIGHT = 22
 local TIER_BUTTON_X = 8
 local TIER_GAUGE_GAP = 8
 local TIER_BUTTON_WIDTH_SCALE = 0.6
+local TIER_SIZE_SCALE = 1.2
 local TOWER_TIER_KEY = LocalizationKeys.UI.HUD.TowerTier
 local TOWER_TIER_FALLBACK = "Tower Tier"
 
@@ -234,11 +236,14 @@ layoutLobbyDeck = function(screen: ScreenGui, refs: MainDeckUIRefs)
 	container.Size = UDim2.fromOffset(slotRowWidth, container.Size.Y.Offset)
 	panel.Size = UDim2.fromOffset(panelWidth, panel.Size.Y.Offset)
 
-	local tierWidth = math.floor(TIER_BUTTON_WIDTH * TIER_BUTTON_WIDTH_SCALE + 0.5)
+	local baseTierWidth = math.floor(TIER_BUTTON_WIDTH * TIER_BUTTON_WIDTH_SCALE + 0.5)
+	local tierWidth = math.floor(baseTierWidth * TIER_SIZE_SCALE + 0.5)
+	local tierHeight = math.floor(TIER_BUTTON_HEIGHT * TIER_SIZE_SCALE + 0.5)
+	local gaugeHeight = math.max(1, TIER_BUTTON_HEIGHT - (tierHeight - TIER_BUTTON_HEIGHT))
 	local gaugeX = TIER_BUTTON_X + tierWidth + TIER_GAUGE_GAP
 	local tierHost = refs.ExpGaugeContainer:FindFirstChild("LevelLabel")
 	if tierHost ~= nil and tierHost:IsA("GuiObject") then
-		tierHost.Size = UDim2.fromOffset(tierWidth, tierHost.Size.Y.Offset)
+		tierHost.Size = UDim2.fromOffset(tierWidth, tierHeight)
 	end
 	local function stretchGauge(name: string)
 		local gauge = refs.ExpGaugeContainer:FindFirstChild(name)
@@ -246,7 +251,7 @@ layoutLobbyDeck = function(screen: ScreenGui, refs: MainDeckUIRefs)
 			return
 		end
 		gauge.Position = UDim2.new(gauge.Position.X.Scale, gaugeX, gauge.Position.Y.Scale, gauge.Position.Y.Offset)
-		gauge.Size = UDim2.new(1, -gaugeX, gauge.Size.Y.Scale, gauge.Size.Y.Offset)
+		gauge.Size = UDim2.new(1, -gaugeX, 0, gaugeHeight)
 	end
 	stretchGauge(EXP_BACKGROUND_NAME)
 	stretchGauge("ExpLabel")

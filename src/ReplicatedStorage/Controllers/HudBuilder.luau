@@ -912,11 +912,21 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	kickoffScale.Scale = 0.2
 	kickoffScale.Parent = kickoffLabel
 
+	-- 전투 HUD 는 안전 영역만 쓰므로, 등장 알림은 화면 전체 높이를 기준으로 둡니다.
+	local bossCalloutGui = Instance.new("ScreenGui")
+	bossCalloutGui.Name = "BossCalloutGui"
+	bossCalloutGui.ClipToDeviceSafeArea = false
+	bossCalloutGui.ScreenInsets = Enum.ScreenInsets.None
+	bossCalloutGui.ResetOnSpawn = false
+	bossCalloutGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	bossCalloutGui.DisplayOrder = 21
+	bossCalloutGui.Parent = playerGui
+
 	local bossCallout = TextLabelUtil.create()
 	bossCallout.Name = "BossCallout"
 	bossCallout.BackgroundTransparency = 1
 	bossCallout.AnchorPoint = Vector2.new(0.5, 0.5)
-	bossCallout.Position = UDim2.fromScale(0.5, 0.16)
+	bossCallout.Position = UDim2.fromScale(0.5, 0.42)
 	bossCallout.Size = UDim2.fromScale(0.72, 0.16)
 	bossCallout.Font = Enum.Font.GothamBlack
 	bossCallout.Text = ""
@@ -927,7 +937,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	bossCallout.TextScaled = true
 	bossCallout.Visible = false
 	bossCallout.ZIndex = 42
-	bossCallout.Parent = screenGui
+	bossCallout.Parent = bossCalloutGui
 
 	local bossCalloutTextSize = Instance.new("UITextSizeConstraint")
 	bossCalloutTextSize.MinTextSize = 42
@@ -946,7 +956,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local kickoffToken = 0
 	local bossCalloutToken = 0
-	local BOSS_CALLOUT_HOME = UDim2.fromScale(0.5, 0.16)
+	local BOSS_CALLOUT_HOME = UDim2.fromScale(0.5, 0.42)
 	local KICKOFF_OVERLAY_TRANSPARENCY = 0.42
 
 	local function tween(instance: Instance, info: TweenInfo, properties: { [string]: any }): Tween

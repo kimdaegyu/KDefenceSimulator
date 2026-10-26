@@ -4,7 +4,7 @@
 	역할: 일반(Normal) / 나이트(Night) 지역의 스테이지 클리어·입장 가능 여부를 계산합니다.
 
 	규칙:
-	  - AreaType=Normal, Night 에 순차 입장을 적용합니다. Event 는 제한하지 않습니다.
+	  - AreaType=Normal, Night 에 순차 입장을 적용합니다. Event 와 Element 는 제한하지 않습니다.
 	  - 스테이지는 1 ~ AreaStageDataSheet 기준 MaxStage.
 	  - 이전 스테이지 기록이 있어야 다음 스테이지에 입장합니다.
 	  - 현재 지역의 마지막 스테이지를 클리어하면 같은 타입의 다음 지역 1스테이지에 입장합니다.

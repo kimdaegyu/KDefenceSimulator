@@ -609,6 +609,7 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 	if model ~= nil then
 		-- 전투 틱 전에도 포즈가 비지 않게, 타워는 Idle, 그 외는 Walk 를 바로 재생합니다.
 		UnitAnimationUtil.ensureStateAnimation(model, spawnState)
+		UnitAnimationUtil.warmStateAnimation(model, Enums.UnitState.Attacking)
 	end
 
 	unitsById[spawnedUnit.Id] = spawnedUnit

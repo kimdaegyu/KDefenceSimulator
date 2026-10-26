@@ -14,6 +14,8 @@ export type AreaRewardEntry = DataLoader.AreaRewardEntry
 export type AreaStats = {
 	NameKey: string,
 	AreaType: Enums.AreaType,
+	-- AreaDataSheet.Element. 속성 던전(AreaType=Element)만 값이 있습니다.
+	Element: Enums.ElementType?,
 	-- 기본 전투영역을 Z축으로 양 진영에 추가 확장하는 studs. 없으면 0.
 	Distance: number,
 	-- "r;g;b" (0~255). 빈 칸이면 Ground Color 를 바꾸지 않습니다.
@@ -31,8 +33,6 @@ export type AreaStats = {
 	EntranceAvailableColor: Color3,
 	EntranceClearedColor: Color3,
 	Rewards: { AreaRewardEntry },
-	-- 이 지역 마지막 스테이지를 처음 클리어할 때 지급하는 RewardDataSheet.Id. 0 이면 없습니다.
-	ClearReward: number,
 }
 
 local AreaData = {}

@@ -124,6 +124,7 @@ local function resetToFirstJoin(data: PlayerDataSchema.PlayerData)
 	data.Pass = fresh.Pass
 	data.Shop = fresh.Shop
 	data.RewardFly = fresh.RewardFly
+	data.RewardReveal = fresh.RewardReveal
 	data.Settings = fresh.Settings
 	data.Dialogue = fresh.Dialogue
 	data.Deck = fresh.Deck

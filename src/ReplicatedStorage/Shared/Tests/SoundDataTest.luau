@@ -16,7 +16,7 @@ function SoundDataTest.run()
 	end
 
 	local rows = SoundData.getAll()
-	check(#rows == 38, `expected 38 rows, got {#rows}`)
+	check(#rows == 43, `expected 43 rows, got {#rows}`)
 
 	local seenPairs: { [string]: boolean } = {}
 	local seenAssets: { [string]: boolean } = {}
@@ -48,7 +48,7 @@ function SoundDataTest.run()
 	for _ in seenAssets do
 		assetCount += 1
 	end
-	check(assetCount == 15, `expected 15 assets, got {assetCount}`)
+	check(assetCount == 37, `expected 37 assets, got {assetCount}`)
 
 	for _, soundKey in Enums.SoundKey do
 		check(SoundData.resolve(soundKey, 0) ~= nil, `missing common {soundKey}`)

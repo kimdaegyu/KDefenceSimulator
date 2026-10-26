@@ -1064,7 +1064,7 @@
 	<Item class="Frame" referent="R89">
 		<Properties>
 			<string name="Name">LineLeft</string>
-			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>7</YO></UDim2>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>9</YO></UDim2>
 			<UDim2 name="Size"><XS>0</XS><XO>46</XO><YS>0</YS><YO>3</YO></UDim2>
 			<Color3 name="BackgroundColor3"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
 			<float name="BackgroundTransparency">0</float>
@@ -1077,7 +1077,7 @@
 	<Item class="Frame" referent="R90">
 		<Properties>
 			<string name="Name">LineRight</string>
-			<UDim2 name="Position"><XS>0</XS><XO>46</XO><YS>0</YS><YO>7</YO></UDim2>
+			<UDim2 name="Position"><XS>0</XS><XO>46</XO><YS>0</YS><YO>9</YO></UDim2>
 			<UDim2 name="Size"><XS>0</XS><XO>46</XO><YS>0</YS><YO>3</YO></UDim2>
 			<Color3 name="BackgroundColor3"><R>0.462745098039216</R><G>0.356862745098039</G><B>0.623529411764706</B></Color3>
 			<float name="BackgroundTransparency">0</float>
@@ -1090,7 +1090,7 @@
 	<Item class="Frame" referent="R91">
 		<Properties>
 			<string name="Name">Node</string>
-			<UDim2 name="Position"><XS>0</XS><XO>39</XO><YS>0</YS><YO>1</YO></UDim2>
+			<UDim2 name="Position"><XS>0</XS><XO>39</XO><YS>0</YS><YO>3</YO></UDim2>
 			<UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>14</YO></UDim2>
 			<Color3 name="BackgroundColor3"><R>0.0705882352941176</R><G>0.0549019607843137</G><B>0.109803921568627</B></Color3>
 			<float name="BackgroundTransparency">0</float>
@@ -1117,7 +1117,7 @@
 	<Item class="TextLabel" referent="R94">
 		<Properties>
 			<string name="Name">StepLabel</string>
-			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>14</YO></UDim2>
+			<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2>
 			<UDim2 name="Size"><XS>0</XS><XO>92</XO><YS>0</YS><YO>14</YO></UDim2>
 			<float name="BackgroundTransparency">1</float>
 			<int name="BorderSizePixel">0</int>

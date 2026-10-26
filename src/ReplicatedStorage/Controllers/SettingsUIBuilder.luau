@@ -48,6 +48,7 @@ export type OptionsRefs = {
 	Health: ToggleRefs,
 	Effects: ToggleRefs,
 	Reset: TextButton,
+	Leave: TextButton,
 	Status: TextButton,
 	Confirm: Frame,
 	ConfirmText: TextLabel,
@@ -364,6 +365,12 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 	reset.TextSize = 16
 	corner(reset, 10)
 
+	local leave = button(panel, "Leave", UDim2.fromOffset(128, 272), UDim2.fromOffset(96, 36), COLOR.PanelInner)
+	leave.Font = Enum.Font.GothamBold
+	leave.TextSize = 16
+	leave.Visible = false
+	corner(leave, 10)
+
 	local status = button(panel, "Status", UDim2.fromOffset(128, 272), UDim2.fromOffset(216, 36), COLOR.Panel)
 	status.BackgroundTransparency = 1
 	status.Font = Enum.Font.Gotham
@@ -455,6 +462,7 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 		Health = health,
 		Effects = effects,
 		Reset = reset,
+		Leave = leave,
 		Status = status,
 		Confirm = confirm,
 		ConfirmText = confirmText,

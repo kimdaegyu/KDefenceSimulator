@@ -15,6 +15,36 @@ local LocalizationKeys = {
 				ClearedName = "Area.Area10.ClearedName",
 				Name = "Area.Area10.Name",
 			},
+			Area1001 = {
+				Name = "Area.Area1001.Name",
+			},
+			Area1002 = {
+				Name = "Area.Area1002.Name",
+			},
+			Area1003 = {
+				Name = "Area.Area1003.Name",
+			},
+			Area1004 = {
+				Name = "Area.Area1004.Name",
+			},
+			Area1005 = {
+				Name = "Area.Area1005.Name",
+			},
+			Area1006 = {
+				Name = "Area.Area1006.Name",
+			},
+			Area1007 = {
+				Name = "Area.Area1007.Name",
+			},
+			Area1008 = {
+				Name = "Area.Area1008.Name",
+			},
+			Area1009 = {
+				Name = "Area.Area1009.Name",
+			},
+			Area1010 = {
+				Name = "Area.Area1010.Name",
+			},
 			Area11 = {
 				ClearedName = "Area.Area11.ClearedName",
 				Name = "Area.Area11.Name",
@@ -267,6 +297,7 @@ local LocalizationKeys = {
 				AreaClearGrant = "UI.AreaEntry.AreaClearGrant",
 				AreaClearReward = "UI.AreaEntry.AreaClearReward",
 				AutoGrant = "UI.AreaEntry.AutoGrant",
+				BossMark = "UI.AreaEntry.BossMark",
 				Condition1 = "UI.AreaEntry.Condition1",
 				Condition2 = "UI.AreaEntry.Condition2",
 				Condition3 = "UI.AreaEntry.Condition3",
@@ -275,9 +306,15 @@ local LocalizationKeys = {
 				ConditionsTitle = "UI.AreaEntry.ConditionsTitle",
 				DailyReward = "UI.AreaEntry.DailyReward",
 				EarnedStars = "UI.AreaEntry.EarnedStars",
+				EnemyLevel = "UI.AreaEntry.EnemyLevel",
 				Enter = "UI.AreaEntry.Enter",
+				FirstClearClaimed = "UI.AreaEntry.FirstClearClaimed",
+				FirstClearGrant = "UI.AreaEntry.FirstClearGrant",
+				FirstClearReward = "UI.AreaEntry.FirstClearReward",
+				OrbGrant = "UI.AreaEntry.OrbGrant",
 				Selected = "UI.AreaEntry.Selected",
 				Stage = "UI.AreaEntry.Stage",
+				StageClearGold = "UI.AreaEntry.StageClearGold",
 				StageEnemies = "UI.AreaEntry.StageEnemies",
 				StarReward = "UI.AreaEntry.StarReward",
 			},
@@ -499,6 +536,8 @@ local LocalizationKeys = {
 				ResultTitle = "UI.Gacha.ResultTitle",
 				RevealSkip = "UI.Gacha.RevealSkip",
 				RevealSkipAll = "UI.Gacha.RevealSkipAll",
+				RewardSubtitle = "UI.Gacha.RewardSubtitle",
+				RewardTitle = "UI.Gacha.RewardTitle",
 				TicketAmount = "UI.Gacha.TicketAmount",
 				TicketAmountOne = "UI.Gacha.TicketAmountOne",
 				Title = "UI.Gacha.Title",
@@ -551,6 +590,7 @@ local LocalizationKeys = {
 				ConfirmReset = "UI.Options.ConfirmReset",
 				DamageText = "UI.Options.DamageText",
 				HealthNumbers = "UI.Options.HealthNumbers",
+				Leave = "UI.Options.Leave",
 				Loading = "UI.Options.Loading",
 				ReducedVfx = "UI.Options.ReducedVfx",
 				Reset = "UI.Options.Reset",

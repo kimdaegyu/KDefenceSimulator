@@ -43,6 +43,7 @@ AuraService.initRequestHandling()
 FreeOrbService.init()
 AreaTeleportService.init()
 require(Services:WaitForChild("RewardFlyService")).init()
+require(Services:WaitForChild("RewardRevealService")).init()
 require(Services:WaitForChild("TowerTierNoticeService")).init()
 
 local currentTime = TimeUtil.getCurrentTimeKst()

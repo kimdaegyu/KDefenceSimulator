@@ -270,7 +270,7 @@ local function parseGrade(value: string, rowId: string): Enums.Grade
 end
 
 local function parseAreaType(value: string, rowId: string): Enums.AreaType
-	return requireParsedEnum(Enums.parseAreaType(value), `[DataLoader] Invalid AreaType in row '{rowId}': {value} (expected Normal | Event | Night)`) :: Enums.AreaType
+	return requireParsedEnum(Enums.parseAreaType(value), `[DataLoader] Invalid AreaType in row '{rowId}': {value} (expected Normal | Event | Night | Element)`) :: Enums.AreaType
 end
 
 local function parseRewardType(value: string, rowId: string): Enums.RewardType
@@ -827,23 +827,49 @@ local function parseAreaBackground(value: string, rowId: string): string
 	return `rbxassetid://{normalized}`
 end
 
--- NameColor / ClearedNameColor / LiberationColor. 비었거나 r;g;b 가 아니면 공통 기본색.
+-- NameColor / ClearedNameColor / LiberationColor. 빈 칸은 공통 기본색. r;g;b 가 아니면 경고 후 기본색.
 local function parseSignColor(value: string?, fieldName: string, rowId: string, fallback: Color3): Color3
+	if value == nil or trimField(value) == "" then
+		return fallback
+	end
+
 	local parsed = RgbColor.parse(value)
 	if parsed ~= nil then
 		return parsed
 	end
 
-	local shown = if value == nil then "" else value
 	warn(
-		`[DataLoader] Invalid {fieldName} in row '{rowId}': '{shown}' (expected r;g;b 0~255). Using the shared default.`
+		`[DataLoader] Invalid {fieldName} in row '{rowId}': '{value}' (expected r;g;b 0~255). Using the shared default.`
 	)
 	return fallback
+end
+
+-- AreaDataSheet.Element. 빈 칸은 속성 던전이 아닙니다. AreaType=Element 는 필수입니다.
+local function parseAreaElement(value: string?, areaType: Enums.AreaType, rowId: string): Enums.ElementType?
+	local trimmed = if value == nil then "" else trimField(value)
+	if trimmed == "" then
+		if areaType == Enums.AreaType.Element then
+			error(`[DataLoader] Missing required field 'Element' in row '{rowId}'.`)
+		end
+		return nil
+	end
+
+	return parseElementType(trimmed, rowId)
+end
+
+local function parseAreaRewardCount(value: string?, fieldName: string, rowId: string): number
+	if value == nil or trimField(value) == "" then
+		return 0
+	end
+
+	return parseNonNegative(value, fieldName, rowId)
 end
 
 function DataLoader.loadAreaRows(): { [number]: {
 	NameKey: string,
 	AreaType: Enums.AreaType,
+	-- AreaDataSheet.Element. 속성 던전만 값이 있습니다.
+	Element: Enums.ElementType?,
 	Distance: number,
 	GroundColor: string,
 	GroundMaterial: string,
@@ -855,8 +881,6 @@ function DataLoader.loadAreaRows(): { [number]: {
 	EntranceAvailableColor: Color3,
 	EntranceClearedColor: Color3,
 	Rewards: { AreaRewardEntry },
-	-- 이 지역 마지막 스테이지를 처음 클리어할 때 지급하는 RewardDataSheet.Id. 0 이면 없습니다.
-	ClearReward: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Area)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -872,18 +896,20 @@ function DataLoader.loadAreaRows(): { [number]: {
 			local rewardField = `Reward{rewardIndex}`
 
 			table.insert(rewards, {
-				ReqStar = parseNonNegative(requireField(row, reqStarField, rowId), reqStarField, rowId),
-				RewardId = parseNonNegative(requireField(row, rewardField, rowId), rewardField, rowId),
+				ReqStar = parseAreaRewardCount(row[reqStarField], reqStarField, rowId),
+				RewardId = parseAreaRewardCount(row[rewardField], rewardField, rowId),
 			})
 		end
 
+		local areaType = parseAreaType(requireField(row, "AreaType", rowId), rowId)
 		areas[id] = {
 			NameKey = requireField(row, "NameKey", rowId),
-			AreaType = parseAreaType(requireField(row, "AreaType", rowId), rowId),
+			AreaType = areaType,
+			Element = parseAreaElement(row.Element, areaType, rowId),
 			Distance = parseAreaDistance(row.Distance, rowId),
 			GroundColor = parseAreaText(row.GroundColor),
 			GroundMaterial = parseAreaText(row.GroundMaterial),
-			Background = parseAreaBackground(requireField(row, "Background", rowId), rowId),
+			Background = parseAreaBackground(row.Background or "", rowId),
 			NameColor = parseSignColor(row.NameColor, "NameColor", rowId, AreaSignStyle.DefaultNameColor),
 			ClearedNameColor = parseSignColor(
 				row.ClearedNameColor,
@@ -916,7 +942,6 @@ function DataLoader.loadAreaRows(): { [number]: {
 				AreaEntranceStyle.DefaultClearedColor
 			),
 			Rewards = rewards,
-			ClearReward = parseNonNegative(requireField(row, "ClearReward", rowId), "ClearReward", rowId),
 		}
 	end
 
@@ -945,6 +970,8 @@ export type AreaStageEntry = {
 	BossId: number,
 	-- Red 에너지 1 획득 시간에 곱합니다. Blue 에는 적용하지 않습니다. 1 이면 기존 EnergyGetSec 그대로입니다.
 	EnergyGetRate: number,
+	-- 이 스테이지를 처음 클리어할 때 지급하는 RewardDataSheet.Id. 0 이면 없습니다.
+	FirstClearReward: number,
 }
 
 local function parseNonNegativeInteger(value: string, fieldName: string, rowId: string): number
@@ -1050,6 +1077,7 @@ function DataLoader.loadAreaStageRows(): { [number]: AreaStageEntry }
 			BossGrade = parseOptionalNonNegativeInteger(row, "BossGrade", rowId),
 			BossId = parseOptionalNonNegativeInteger(row, "BossId", rowId),
 			EnergyGetRate = parsePositiveNumber(requireField(row, "EnergyGetRate", rowId), "EnergyGetRate", rowId),
+			FirstClearReward = parseOptionalNonNegativeInteger(row, "FirstClearReward", rowId),
 		}
 		if stages[id].BossId > 0 and stages[id].BossGrade < 1 then
 			error(`[DataLoader] BossId '{stages[id].BossId}' in row '{rowId}' requires BossGrade`)

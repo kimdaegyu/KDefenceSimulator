@@ -359,15 +359,15 @@ function Slot([string]$name, [double]$y) {
 
 FrameOpen "ColumnTemplate" 0 0 92 206 $null 1 2 $false
 FrameOpen "Header" 0 0 92 28 $null 1 2 $true
-FrameOpen "LineLeft" 0 7 46 3 $trayStroke 0 2 $true
+FrameOpen "LineLeft" 0 9 46 3 $trayStroke 0 2 $true
 CloseItem
-FrameOpen "LineRight" 46 7 46 3 $trayStroke 0 2 $true
+FrameOpen "LineRight" 46 9 46 3 $trayStroke 0 2 $true
 CloseItem
-FrameOpen "Node" 39 1 14 14 $dark 0 3 $true
+FrameOpen "Node" 39 3 14 14 $dark 0 3 $true
 Corner 7
 BorderStroke $trayStroke 1.5
 CloseItem
-Label "StepLabel" 0 14 92 14 "Step" 12 800 2 $text 3
+Label "StepLabel" 0 16 92 14 "Step" 12 800 2 $text 3
 # 반복 보상 열 전용: 노드 자리에 달성·수령 횟수를 표시합니다.
 Label "RepeatInfoLabel" 0 0 92 14 "" 12 800 2 $mint 3
 CloseItem

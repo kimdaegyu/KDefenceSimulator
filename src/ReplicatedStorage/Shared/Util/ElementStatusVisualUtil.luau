@@ -14,6 +14,42 @@ type StageSnapshot = ElementStatusVisualData.StageSnapshot
 
 local ElementStatusVisualUtil = {}
 local warnedApproximate = false
+local BACKING_TRANSPARENCY = 0.4
+
+local function addBacking(parent: Frame, flushTop: boolean?)
+	local color = ElementStatusVisualData.Backing
+	local backing = Instance.new("Frame")
+	backing.Name = "Backing"
+	backing.BackgroundColor3 = Color3.fromRGB(color[1], color[2], color[3])
+	backing.BackgroundTransparency = BACKING_TRANSPARENCY
+	backing.BorderSizePixel = 0
+	backing.ZIndex = 1
+	if flushTop then
+		backing.AnchorPoint = Vector2.new(0.5, 0)
+		backing.Position = UDim2.new(0.5, 0, 0, -2)
+		backing.Size = UDim2.new(1, 2, 0.8, 0.8)
+	else
+		backing.AnchorPoint = Vector2.new(0.5, 0.5)
+		backing.Position = UDim2.fromScale(0.5, 0.5)
+		backing.Size = UDim2.new(1, 2, 1, 2)
+	end
+	backing.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 4)
+	corner.Parent = backing
+
+	if flushTop then
+		local cap = Instance.new("Frame")
+		cap.Name = "TopCap"
+		cap.BackgroundColor3 = backing.BackgroundColor3
+		cap.BackgroundTransparency = BACKING_TRANSPARENCY
+		cap.BorderSizePixel = 0
+		cap.Size = UDim2.new(1, 0, 0, 4)
+		cap.ZIndex = 1
+		cap.Parent = backing
+	end
+end
 
 local function addGlyph(parent: Frame, rotation: number)
 	local glyph = Instance.new("ImageLabel")
@@ -47,6 +83,7 @@ function ElementStatusVisualUtil.buildRibbon(ribbon: Frame, width: number)
 	end
 	ribbon.BackgroundTransparency = 1
 	ribbon.Visible = false
+	addBacking(ribbon, true)
 	for _, slot in ElementStatusVisualData.slotFrames(width) do
 		local frame = Instance.new("Frame")
 		frame.Name = slot.Kind
@@ -67,6 +104,7 @@ function ElementStatusVisualUtil.buildDarkColumn(column: Frame)
 	end
 	column.BackgroundTransparency = 1
 	column.Visible = false
+	addBacking(column)
 	addGlyph(column, ElementStatusVisualData.DarkRotation)
 end
 

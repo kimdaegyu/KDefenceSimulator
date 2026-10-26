@@ -461,21 +461,22 @@ local function unitName(unitId: number): string
 	return resolved
 end
 
-local function growSpark(spark: ImageLabel, size: number, delay: number, duration: number)
+local function growSpark(spark: ImageLabel, size: number, delay: number, duration: number, endMultiplier: number?)
+	local goal = if endMultiplier ~= nil then endMultiplier else 12
 	local span = if duration > 0 then math.clamp(delay / duration, 0, 1) else 1
-	local startScale = 1 + 11 * span
+	local startScale = 1 + (goal - 1) * span
 	spark.Size = UDim2.fromOffset(size * startScale, size * startScale)
 	local remain = duration - delay
 	if remain <= 0.05 then
-		spark.Size = UDim2.fromOffset(size * 12, size * 12)
+		spark.Size = UDim2.fromOffset(size * goal, size * goal)
 		return
 	end
 	track(spark, TweenInfo.new(remain, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, delay), {
-		Size = UDim2.fromOffset(size * 12, size * 12),
+		Size = UDim2.fromOffset(size * goal, size * goal),
 	})
 end
 
-local function emitParticles(count: number, color: Color3, reduced: boolean, origin: UDim2, duration: number, distance: number)
+local function emitParticles(count: number, reduced: boolean, origin: UDim2, duration: number, distance: number)
 	local size = (if reduced then 16 else 30) * GachaRevealController.Config.ParticleSizeScale
 	for index, spark in sparkles do
 		local visible = index <= count
@@ -483,18 +484,17 @@ local function emitParticles(count: number, color: Color3, reduced: boolean, ori
 		if not visible then
 			continue
 		end
-		if not paint(spark, "summon-sparkle-neutral", color) then
+		if not paint(spark, "summon-sparkle", WHITE) then
 			spark.Visible = false
 			continue
 		end
 		local angle = ((index - 1) / math.max(count, 1)) * math.pi * 2
-		local spin = 360 * (2 + math.random() * 3)
 		local delay = math.random() * math.min(GachaRevealController.Config.ParticleSpawnWindow, duration)
 		local travel = math.max(0.2, duration - delay)
 		spark.ImageTransparency = 1
 		spark.Position = origin
-		growSpark(spark, size, delay, duration)
-		spark.Rotation = math.deg(angle)
+		spark.Rotation = 0
+		growSpark(spark, size, delay, duration, 2 + math.random())
 		local move = TweenInfo.new(travel, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, delay)
 		track(spark, TweenInfo.new(math.min(0.12, travel), Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, delay), {
 			ImageTransparency = 0,
@@ -502,13 +502,10 @@ local function emitParticles(count: number, color: Color3, reduced: boolean, ori
 		track(spark, move, {
 			Position = origin + UDim2.fromOffset(math.cos(angle) * distance, math.sin(angle) * distance),
 		})
-		track(spark, TweenInfo.new(travel, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, delay), {
-			Rotation = math.deg(angle) + spin * (travel / duration),
-		})
 	end
 end
 
-local function emitRain(layer: Frame, count: number, color: Color3, duration: number)
+local function emitRain(layer: Frame, count: number, duration: number)
 	local width = math.max(layer.AbsoluteSize.X, 1)
 	local height = math.max(layer.AbsoluteSize.Y, 1)
 	local size = math.clamp(math.floor(math.min(width, height) * 0.055), 36, 72) * 1.12
@@ -518,7 +515,7 @@ local function emitRain(layer: Frame, count: number, color: Color3, duration: nu
 		if not visible then
 			continue
 		end
-		if not paint(spark, "summon-sparkle-neutral", color) then
+		if not paint(spark, "ornament-ghost", WHITE) then
 			spark.Visible = false
 			continue
 		end
@@ -530,7 +527,7 @@ local function emitRain(layer: Frame, count: number, color: Color3, duration: nu
 		local span = travel / duration
 		spark.AnchorPoint = Vector2.new(0.5, 0.5)
 		spark.Position = UDim2.fromOffset(x, startY)
-		growSpark(spark, size, delay, duration)
+		growSpark(spark, size, delay, duration, 3 + math.random() * 2)
 		spark.ImageTransparency = 1
 		spark.Rotation = math.random(0, 359)
 		local direction = if math.random() < 0.5 then -1 else 1
@@ -614,6 +611,7 @@ local function prepareCover(image: ImageLabel, cover: number)
 	end
 end
 
+
 local function playUnit(current: Stage, entry: RevealUnit, index: number, total: number, token: number): boolean
 	local reduced = SettingsController.getEffective().ReducedVFX
 	local gradeId = unitGrade(entry)
@@ -681,7 +679,7 @@ local function playUnit(current: Stage, entry: RevealUnit, index: number, total:
 		if reach < 160 then
 			reach = if reduced then 320 else 720
 		end
-		emitParticles(count, gradeColor(Enums.Grade.Rare), reduced, UDim2.fromScale(0.5, 0.5), steps.Particles, reach)
+		emitParticles(count, reduced, UDim2.fromScale(0.5, 0.5), steps.Particles, reach)
 		if not waitSeconds(steps.Particles, token) then
 			return false
 		end
@@ -702,7 +700,7 @@ local function playUnit(current: Stage, entry: RevealUnit, index: number, total:
 		})
 		ensureSparkles(current.SparkleLayer)
 		local rainCount = math.min(config.EpicRainCount, #sparkles)
-		emitRain(current.SparkleLayer, rainCount, epicColor, steps.ColorShift + steps.ColorHold)
+		emitRain(current.SparkleLayer, rainCount, steps.ColorShift + steps.ColorHold)
 		if not waitSeconds(steps.ColorShift, token) or not waitSeconds(steps.ColorHold, token) then
 			return false
 		end
@@ -1123,7 +1121,7 @@ function GachaRevealController.bind(panel: Frame)
 	end)
 	task.spawn(function()
 		local ids = {}
-		for _, key in { "summon-glow-neutral", "summon-sparkle-neutral", "summon-burst-neutral", "summon-portal-ring", "summon-card-back" } do
+		for _, key in { "summon-glow-neutral", "summon-sparkle", "summon-sparkle-neutral", "ornament-ghost", "summon-burst-neutral", "summon-portal-ring", "summon-card-back" } do
 			local info = UIImageUtil.get(key)
 			if info ~= nil and info.HasAtlas and info.Image ~= "" then
 				table.insert(ids, info.Image)

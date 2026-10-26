@@ -196,6 +196,34 @@ local function lookAtOrIdentity(origin: Vector3, goal: Vector3): CFrame
 	return CFrame.lookAt(origin, goal)
 end
 
+-- 카메라와 거의 같은 축으로 날면 화살 단면만 남아 보였다 사라집니다.
+local MIN_SHAFT_VIEW_ANGLE = math.rad(22)
+
+local function visibleLookTarget(position: Vector3, lookTarget: Vector3): Vector3
+	local camera = Workspace.CurrentCamera
+	if camera == nil then
+		return lookTarget
+	end
+	local offset = lookTarget - position
+	if offset.Magnitude < 1e-4 then
+		return lookTarget
+	end
+	local forward = offset.Unit
+	local view = camera.CFrame.LookVector
+	if math.abs(forward:Dot(view)) <= math.cos(MIN_SHAFT_VIEW_ANGLE) then
+		return lookTarget
+	end
+	local lifted = forward + camera.CFrame.UpVector * math.sin(MIN_SHAFT_VIEW_ANGLE)
+	if lifted.Magnitude < 1e-4 then
+		lifted = forward + camera.CFrame.RightVector
+	end
+	return position + lifted.Unit * offset.Magnitude
+end
+
+local function isLongProjectile(shapeType: ProjectileEnums.ProjectileShapeType): boolean
+	return shapeType == ProjectileEnums.ShapeType.Arrow or shapeType == ProjectileEnums.ShapeType.Bolt
+end
+
 local function quadraticBezier(startPos: Vector3, control: Vector3, endPos: Vector3, alpha: number): Vector3
 	local inv = 1 - alpha
 	return startPos * (inv * inv) + control * (2 * inv * alpha) + endPos * (alpha * alpha)
@@ -515,6 +543,9 @@ local function onRenderStepped(deltaTime: number)
 			if delta.Magnitude > 1e-4 then
 				lookTarget = position + delta
 			end
+		end
+		if isLongProjectile(visual.ShapeType) then
+			lookTarget = visibleLookTarget(position, lookTarget)
 		end
 
 		local facing = lookAtOrIdentity(position, lookTarget) * visual.FacingOffset

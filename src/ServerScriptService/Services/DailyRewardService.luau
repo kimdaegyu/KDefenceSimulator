@@ -9,11 +9,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local RewardFlyLedger = require(Shared:WaitForChild("RewardFlyLedger"))
-local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
+local RewardRevealLedger = require(Shared:WaitForChild("RewardRevealLedger"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -32,7 +31,7 @@ local function grantToPlayer(player: Player)
 		end
 
 		local goldBefore, orbBefore = RewardFlyLedger.capture(data)
-		if not RewardGrantUtil.apply(data, rewardId) then
+		if not RewardRevealLedger.grantReward(data, rewardId, "Daily") then
 			return
 		end
 

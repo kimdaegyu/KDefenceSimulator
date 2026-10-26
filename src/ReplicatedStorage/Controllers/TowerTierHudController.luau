@@ -3,7 +3,7 @@
 	TowerTierHudController (Client, Lobby)
 	역할: 하단 타워 티어를 버튼으로 열고, 메인 타워 기본 스탯을 보여 줍니다.
 	      티어가 오르면 유닛·덱, 소환, 패스가 닫힌 뒤에 상승 알림을 띄웁니다.
-	      알림은 입력 대상이 아니며, 끝난 목표 티어만 서버에 확인합니다.
+	      알림은 입력 대상이 아니며, 정착 후 유지와 페이드가 끝난 목표 티어만 서버에 확인합니다.
 ]]
 
 local ContextActionService = game:GetService("ContextActionService")
@@ -17,16 +17,20 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = script.Parent
 local Util = Shared:WaitForChild("Util")
+local Data = Shared:WaitForChild("Data")
 
 local Constants = require(Shared:WaitForChild("Constants"))
+local Enums = require(Shared:WaitForChild("Enums"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local TowerTierNoticePlan = require(Shared:WaitForChild("TowerTierNoticePlan"))
+local VFXData = require(Data:WaitForChild("VFXData"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local TextLabelUtil = require(Util:WaitForChild("TextLabelUtil"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
+local UIImageUtil = require(Util:WaitForChild("UIImageUtil"))
 
 local GachaSummonUIController = require(Controllers:WaitForChild("GachaSummonUIController"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
@@ -35,6 +39,7 @@ local PassRewardPopupController = require(Controllers:WaitForChild("PassRewardPo
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local RewardFlyController = require(Controllers:WaitForChild("RewardFlyController"))
 local SettingsController = require(Controllers:WaitForChild("SettingsController"))
+local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 
 local SCREEN_GUI_NAME = "MainDeckScreenGui"
 local DETAIL_ACTION = "LobbyTowerTierDetailClose"
@@ -57,7 +62,19 @@ local STROKE_TEXT = Color3.fromRGB(18, 10, 32)
 local TITLE_FONT = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.ExtraBold)
 local BODY_FONT = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Bold)
 
-type Phase = "idle" | "hold" | "fade"
+type Phase = "idle" | "intro" | "hold" | "fade"
+type GhostFlight = {
+	Image: ImageLabel,
+	Scale: UIScale,
+	Start: Vector2,
+	Control: Vector2,
+	Finish: Vector2,
+	Delay: number,
+	Duration: number,
+	StartRotation: number,
+	Spin: number,
+	Born: number,
+}
 type Card = TowerTierNoticePlan.Card
 type StatRow = {
 	Label: TextLabel,
@@ -72,8 +89,13 @@ local isInitialized = false
 local detailOpen = false
 local tierButton: TextButton? = nil
 local detailFrame: Frame? = nil
+local GHOST_IMAGE_KEY = "ornament-ghost"
+local BURST_REFERENCE_SIDE = 780
+
 local noticeScreen: ScreenGui? = nil
 local noticeCard: CanvasGroup? = nil
+local noticeScale: UIScale? = nil
+local noticeBurst: Frame? = nil
 local noticeTitle: TextLabel? = nil
 local noticeTierOld: TextLabel? = nil
 local noticeTierNew: TextLabel? = nil
@@ -84,8 +106,16 @@ local bodyLabels: { TextLabel } = {}
 local phase: Phase = "idle"
 local showing: Card? = nil
 local phaseEndsAt = 0
+local introDeadline = 0
+local introToken = 0
+local burstToken = 0
+local layoutPeak = 1
 local ackFloor = 0
 local fadeTween: Tween? = nil
+local noticeTweens: { Tween } = {}
+local ghostPool: { ImageLabel } = {}
+local ghostFlight: { GhostFlight } = {}
+local ghostImageWarned = false
 local ackToken = 0
 
 local function readable(label: TextLabel, color: Color3)
@@ -253,6 +283,37 @@ local function setDecorVisible(visible: boolean)
 	end
 end
 
+local function isReducedNotice(): boolean
+	return SettingsController.getEffective().ReducedVFX
+end
+
+local function noticeSafeTop(screen: ScreenGui): number
+	local top = 8
+	local playerGui = screen.Parent
+	local main = if playerGui ~= nil then playerGui:FindFirstChild(SCREEN_GUI_NAME) else nil
+	local topBar = if main ~= nil then main:FindFirstChild("TopBar") else nil
+	if topBar ~= nil and topBar:IsA("GuiObject") and topBar.AbsoluteSize.Y > 0 then
+		top = math.max(top, topBar.AbsolutePosition.Y + topBar.AbsoluteSize.Y - screen.AbsolutePosition.Y + 8)
+	else
+		local ok, inset = pcall(function()
+			return GuiService.TopbarInset
+		end)
+		if ok and typeof(inset) == "Rect" then
+			top = math.max(top, inset.Height + 8)
+		end
+	end
+	return top
+end
+
+local function unscaledCardHeight(card: CanvasGroup): number
+	local height = card.Size.Y.Offset
+	if height < 1 then
+		local scale = if noticeScale ~= nil then math.max(noticeScale.Scale, 0.05) else 1
+		height = card.AbsoluteSize.Y / scale
+	end
+	return math.max(height, 1)
+end
+
 local function layoutNotice()
 	local screen = noticeScreen
 	local card = noticeCard
@@ -277,26 +338,347 @@ local function layoutNotice()
 		noticeTierNew.TextSize = textSize + 8
 	end
 
-	local cardWidth = math.min(460, math.max(300, width - 16))
-	card.Size = UDim2.fromOffset(cardWidth, 0)
-	local cardHeight = math.max(card.AbsoluteSize.Y, 150)
-	local top = 8
-	local playerGui = screen.Parent
-	local main = if playerGui ~= nil then playerGui:FindFirstChild(SCREEN_GUI_NAME) else nil
-	local topBar = if main ~= nil then main:FindFirstChild("TopBar") else nil
-	if topBar ~= nil and topBar:IsA("GuiObject") and topBar.AbsoluteSize.Y > 0 then
-		top = math.max(top, topBar.AbsolutePosition.Y + topBar.AbsoluteSize.Y - screen.AbsolutePosition.Y + 8)
-	else
-		local ok, inset = pcall(function()
-			return GuiService.TopbarInset
-		end)
-		if ok and typeof(inset) == "Rect" then
-			top = math.max(top, inset.Height + 8)
+	local notice = Constants.TowerTierNotice
+	local requested = if isReducedNotice() then notice.IntroSettleScale else notice.IntroPeakScale
+	local availableWidth = math.max(1, width - 16)
+	local cardWidth = math.min(460, availableWidth / math.max(requested, 0.01))
+	if card.Size.X.Offset ~= cardWidth then
+		card.Size = UDim2.fromOffset(cardWidth, 0)
+	end
+
+	local cardHeight = unscaledCardHeight(card)
+	local maxByWidth = availableWidth / math.max(cardWidth, 1)
+	local maxByHeight = (height - 16) / math.max(cardHeight, 1)
+	local peak = math.min(requested, maxByWidth, math.max(maxByHeight, notice.IntroSettleScale))
+	layoutPeak = peak
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.Position = UDim2.fromScale(0.5, 0.5)
+end
+
+local function cancelNoticeTweens()
+	for _, tween in noticeTweens do
+		tween:Cancel()
+	end
+	table.clear(noticeTweens)
+	if fadeTween ~= nil then
+		fadeTween:Cancel()
+		fadeTween = nil
+	end
+end
+
+local function hideGhosts()
+	table.clear(ghostFlight)
+	for _, image in ghostPool do
+		if image.Parent ~= nil then
+			image.Visible = false
 		end
 	end
-	local maxTop = math.max(8, height - cardHeight - 8)
-	top = math.clamp(top, 8, maxTop)
-	card.Position = UDim2.new(0.5, 0, 0, top)
+end
+
+local function clearNoticeMotion()
+	introToken += 1
+	introDeadline = 0
+	cancelNoticeTweens()
+	hideGhosts()
+	local scale = noticeScale
+	if scale ~= nil and scale.Parent ~= nil then
+		scale.Scale = Constants.TowerTierNotice.IntroSettleScale
+	end
+end
+
+local function burstCount(): number
+	local notice = Constants.TowerTierNotice
+	if isReducedNotice() then
+		return notice.BurstReducedCount
+	end
+	local quality = if UserInputService.TouchEnabled then Enums.VFXQualities.Low else Enums.VFXQualities.High
+	local row = VFXData.Quality[quality]
+	local multiplier = if row ~= nil then row.BurstCountMultiplier else 1
+	return math.max(0, math.floor(notice.BurstCount * multiplier + 0.5))
+end
+
+local function ensureGhost(index: number): ImageLabel?
+	local layer = noticeBurst
+	if layer == nil then
+		return nil
+	end
+	local existing = ghostPool[index]
+	if existing ~= nil then
+		return existing
+	end
+	local image = Instance.new("ImageLabel")
+	image.Name = "Ghost"
+	image.BackgroundTransparency = 1
+	image.AnchorPoint = Vector2.new(0.5, 0.5)
+	image.Visible = false
+	image.Active = false
+	image.Interactable = false
+	image.Selectable = false
+	image.ZIndex = 1
+	if not UIImageUtil.apply(image, GHOST_IMAGE_KEY) then
+		image:Destroy()
+		if not ghostImageWarned then
+			ghostImageWarned = true
+			warn("[TowerTierHudController] ornament-ghost 이미지를 적용하지 못했습니다.")
+		end
+		return nil
+	end
+	local scale = Instance.new("UIScale")
+	scale.Scale = 1
+	scale.Parent = image
+	image.Parent = layer
+	ghostPool[index] = image
+	return image
+end
+
+local function easeOutQuad(t: number): number
+	local inv = 1 - t
+	return 1 - inv * inv
+end
+
+local function bezier(a: Vector2, b: Vector2, c: Vector2, amount: number): Vector2
+	local inv = 1 - amount
+	return a * (inv * inv) + b * (2 * inv * amount) + c * (amount * amount)
+end
+
+local function distancePastCard(direction: Vector2, halfSize: Vector2): number
+	local dx = math.abs(direction.X)
+	local dy = math.abs(direction.Y)
+	local alongX = if dx > 1e-4 then halfSize.X / dx else math.huge
+	local alongY = if dy > 1e-4 then halfSize.Y / dy else math.huge
+	return math.min(alongX, alongY)
+end
+
+local function playBurst(token: number)
+	if token ~= introToken or phase ~= "intro" or burstToken == token then
+		return
+	end
+	local screen = noticeScreen
+	local card = noticeCard
+	local count = burstCount()
+	if screen == nil or card == nil or count <= 0 then
+		return
+	end
+	local width = screen.AbsoluteSize.X
+	local height = screen.AbsoluteSize.Y
+	if width < 1 or height < 1 then
+		return
+	end
+	burstToken = token
+	hideGhosts()
+	local center = card.AbsolutePosition + card.AbsoluteSize * 0.5 - screen.AbsolutePosition
+	local safeTop = noticeSafeTop(screen)
+	local shortSide = math.min(width, height)
+	local fit = math.clamp(shortSide / BURST_REFERENCE_SIDE, 0.45, 1)
+	local notice = Constants.TowerTierNotice
+	local travel = notice.BurstTravel * fit
+	local small = notice.BurstMinSize * fit
+	local medium = notice.BurstMaxSize * fit
+	local margin = 8
+	local born = os.clock()
+
+	for index = 1, count do
+		local image = ensureGhost(index)
+		if image == nil then
+			continue
+		end
+		local scale = image:FindFirstChildOfClass("UIScale")
+		if scale == nil then
+			continue
+		end
+		local angle = ((index - 1) / count) * math.pi * 2 + (math.random() - 0.5) * (math.pi / count)
+		local direction = Vector2.new(math.cos(angle), math.sin(angle))
+		local normal = Vector2.new(-direction.Y, direction.X)
+		local clearance = distancePastCard(direction, card.AbsoluteSize * 0.5)
+		local outside = travel * (0.72 + math.random() * 0.38)
+		local distance = clearance + outside
+		local bend = outside * (0.18 + math.random() * 0.22) * (if index % 2 == 0 then -1 else 1)
+		local size = (if index % 3 == 0 then medium else small) * (0.86 + math.random() * 0.28)
+		local half = size * 0.5
+		local minX = math.min(margin + half, width * 0.5)
+		local maxX = math.max(width - margin - half, width * 0.5)
+		local minY = math.min(safeTop + half, height * 0.5)
+		local maxY = math.max(height - margin - half, height * 0.5)
+		local function clampPoint(point: Vector2): Vector2
+			return Vector2.new(math.clamp(point.X, minX, maxX), math.clamp(point.Y, minY, maxY))
+		end
+		local finish = clampPoint(center + direction * distance)
+		local control = clampPoint(center + direction * (clearance + outside * 0.35) + normal * bend)
+		image.Size = UDim2.fromOffset(size, size)
+		image.Position = UDim2.fromOffset(center.X, center.Y)
+		local startRotation = math.random(0, 359)
+		image.Rotation = startRotation
+		image.ImageTransparency = 1
+		image.Visible = false
+		scale.Scale = 1
+		table.insert(ghostFlight, {
+			Image = image,
+			Scale = scale,
+			Start = center,
+			Control = control,
+			Finish = finish,
+			Delay = math.random() * notice.BurstSpawnWindow,
+			Duration = notice.BurstSeconds * (0.72 + math.random() * 0.28),
+			StartRotation = startRotation,
+			Spin = (if math.random() < 0.5 then -1 else 1) * (50 + math.random() * 130),
+			Born = born,
+		})
+	end
+end
+
+local function stepBurst(now: number)
+	if #ghostFlight == 0 then
+		return
+	end
+	local alive = false
+	for _, ghost in ghostFlight do
+		local image = ghost.Image
+		if image.Parent == nil then
+			continue
+		end
+		local elapsed = now - ghost.Born - ghost.Delay
+		if elapsed < 0 then
+			image.Visible = false
+			alive = true
+			continue
+		end
+		local alpha = elapsed / ghost.Duration
+		if alpha >= 1 then
+			image.Visible = false
+			continue
+		end
+		alive = true
+		local curved = easeOutQuad(alpha)
+		local point = bezier(ghost.Start, ghost.Control, ghost.Finish, curved)
+		local appear = math.clamp(alpha / 0.12, 0, 1)
+		local disappear = math.clamp((alpha - 0.62) / 0.38, 0, 1)
+		image.Visible = true
+		image.Position = UDim2.fromOffset(point.X, point.Y)
+		image.ImageTransparency = if disappear > 0 then disappear else 1 - appear
+		image.Rotation = ghost.StartRotation + alpha * ghost.Spin
+		ghost.Scale.Scale = 1 - 0.6 * disappear
+	end
+	if not alive then
+		hideGhosts()
+	end
+end
+
+local function trackNoticeTween(tween: Tween)
+	table.insert(noticeTweens, tween)
+	tween:Play()
+end
+
+local function beginHold()
+	if phase ~= "intro" then
+		return
+	end
+	phase = "hold"
+	phaseEndsAt = os.clock() + Constants.TowerTierNotice.HoldSeconds
+	local scale = noticeScale
+	if scale ~= nil and scale.Parent ~= nil then
+		scale.Scale = Constants.TowerTierNotice.IntroSettleScale
+	end
+	local visual = noticeCard
+	if visual ~= nil then
+		visual.GroupTransparency = 0
+		visual.Visible = true
+	end
+end
+
+local function fittedPeak(): number
+	return layoutPeak
+end
+
+local function startIntro()
+	local visual = noticeCard
+	local scale = noticeScale
+	if visual == nil or scale == nil then
+		return
+	end
+	introToken += 1
+	local token = introToken
+	cancelNoticeTweens()
+	hideGhosts()
+	phase = "intro"
+	SoundManager.playSfx(Enums.SoundKey.TowerTierUp)
+	local notice = Constants.TowerTierNotice
+	local reduced = isReducedNotice()
+	setDecorVisible(not reduced)
+	visual.Visible = true
+	visual.GroupTransparency = 1
+	scale.Scale = if reduced then notice.IntroSettleScale else notice.IntroStartScale
+	introDeadline = os.clock() + 1
+
+	local function stillIntro(): boolean
+		return token == introToken and phase == "intro" and visual.Parent ~= nil
+	end
+
+	local function launch()
+		if not stillIntro() then
+			return
+		end
+		scale.Scale = notice.IntroSettleScale
+		layoutNotice()
+		local peak = fittedPeak()
+		scale.Scale = if reduced then notice.IntroSettleScale else notice.IntroStartScale
+		if reduced then
+			introDeadline = os.clock() + notice.ReducedIntroSeconds + 0.15
+			local fade = TweenService:Create(
+				visual,
+				TweenInfo.new(notice.ReducedIntroSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ GroupTransparency = 0 }
+			)
+			fade.Completed:Connect(function(state)
+				if not stillIntro() or state ~= Enum.PlaybackState.Completed then
+					return
+				end
+				beginHold()
+			end)
+			trackNoticeTween(fade)
+			return
+		end
+
+		introDeadline = os.clock() + notice.IntroGrowSeconds + notice.IntroSettleSeconds + 0.15
+		local fade = TweenService:Create(
+			visual,
+			TweenInfo.new(notice.IntroGrowSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ GroupTransparency = 0 }
+		)
+		local grow = TweenService:Create(
+			scale,
+			TweenInfo.new(notice.IntroGrowSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Scale = peak }
+		)
+		grow.Completed:Connect(function(state)
+			if not stillIntro() or state ~= Enum.PlaybackState.Completed then
+				return
+			end
+			playBurst(token)
+			if peak <= notice.IntroSettleScale + 0.01 then
+				beginHold()
+				return
+			end
+			local settle = TweenService:Create(
+				scale,
+				TweenInfo.new(notice.IntroSettleSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut),
+				{ Scale = notice.IntroSettleScale }
+			)
+			settle.Completed:Connect(function(settleState)
+				if not stillIntro() or settleState ~= Enum.PlaybackState.Completed then
+					return
+				end
+				beginHold()
+			end)
+			trackNoticeTween(settle)
+		end)
+		trackNoticeTween(fade)
+		trackNoticeTween(grow)
+	end
+
+	task.spawn(function()
+		RunService.Heartbeat:Wait()
+		launch()
+	end)
 end
 
 local function layoutDetail()
@@ -441,7 +823,7 @@ local function refreshStaticLabels()
 end
 
 local function canShowNotice(): boolean
-	if noticeCard == nil or not GuiController.isMainDeckContentReady() then
+	if noticeCard == nil or noticeCard.Parent == nil or not GuiController.isMainDeckContentReady() then
 		return false
 	end
 	if detailOpen then
@@ -462,12 +844,9 @@ local function canShowNotice(): boolean
 end
 
 local function clearNoticeVisual()
-	if fadeTween ~= nil then
-		fadeTween:Cancel()
-		fadeTween = nil
-	end
 	local card = noticeCard
-	if card ~= nil then
+	clearNoticeMotion()
+	if card ~= nil and card.Parent ~= nil then
 		card.Visible = false
 		card.GroupTransparency = 1
 	end
@@ -525,22 +904,18 @@ local function stepNotice()
 	end
 
 	if phase == "idle" then
-		phase = "hold"
 		showing = card
-		phaseEndsAt = os.clock() + Constants.TowerTierNotice.HoldSeconds
 		refreshNoticeText(card)
-		setDecorVisible(not SettingsController.getEffective().ReducedVFX)
-		local visual = noticeCard
-		if visual ~= nil then
-			visual.GroupTransparency = 0
-			visual.Visible = true
-		end
-		layoutNotice()
-		task.defer(layoutNotice)
+		startIntro()
 		return
 	end
 
 	local now = os.clock()
+	stepBurst(now)
+	if phase == "intro" and now >= introDeadline then
+		beginHold()
+		return
+	end
 	if phase == "hold" and now >= phaseEndsAt then
 		phase = "fade"
 		phaseEndsAt = now + Constants.TowerTierNotice.FadeSeconds
@@ -727,15 +1102,28 @@ local function buildNotice(playerGui: PlayerGui)
 	screen.IgnoreGuiInset = false
 	screen.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	screen.DisplayOrder = 12
+	screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screen.Enabled = true
 	screen.Parent = playerGui
+
+	local burst = Instance.new("Frame")
+	burst.Name = "GhostBurst"
+	burst.BackgroundTransparency = 1
+	burst.BorderSizePixel = 0
+	burst.Size = UDim2.fromScale(1, 1)
+	burst.Active = false
+	burst.Interactable = false
+	burst.Selectable = false
+	burst.ClipsDescendants = false
+	burst.ZIndex = 1
+	burst.Parent = screen
 
 	local card = Instance.new("CanvasGroup")
 	card.Name = "Notice"
 	card.BackgroundColor3 = PANEL_COLOR
 	card.BorderSizePixel = 0
-	card.AnchorPoint = Vector2.new(0.5, 0)
-	card.Position = UDim2.new(0.5, 0, 0, 8)
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.Position = UDim2.fromScale(0.5, 0.5)
 	card.AutomaticSize = Enum.AutomaticSize.Y
 	card.Size = UDim2.fromOffset(420, 0)
 	card.Visible = false
@@ -743,7 +1131,12 @@ local function buildNotice(playerGui: PlayerGui)
 	card.Active = false
 	card.Interactable = false
 	card.Selectable = false
+	card.ZIndex = 10
 	card.Parent = screen
+	local popScale = Instance.new("UIScale")
+	popScale.Name = "NoticeScale"
+	popScale.Scale = Constants.TowerTierNotice.IntroSettleScale
+	popScale.Parent = card
 	local content = stylePanel(card, MINT_STROKE)
 
 	local function decor(name: string, position: UDim2): ImageLabel
@@ -818,7 +1211,20 @@ local function buildNotice(playerGui: PlayerGui)
 
 	noticeScreen = screen
 	noticeCard = card
+	noticeScale = popScale
+	noticeBurst = burst
 	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutNotice)
+	screen.Destroying:Connect(function()
+		phase = "idle"
+		showing = nil
+		clearNoticeMotion()
+		noticeScreen = nil
+		noticeCard = nil
+		noticeScale = nil
+		noticeBurst = nil
+		table.clear(ghostPool)
+		table.clear(ghostFlight)
+	end)
 end
 
 local function bind(screen: ScreenGui)
@@ -840,6 +1246,14 @@ local function bind(screen: ScreenGui)
 	if playerGui ~= nil and playerGui:IsA("PlayerGui") then
 		buildNotice(playerGui)
 	end
+	screen.Destroying:Connect(function()
+		phase = "idle"
+		showing = nil
+		local notice = noticeScreen
+		if notice ~= nil then
+			notice:Destroy()
+		end
+	end)
 
 	local button = tierButton
 	if button ~= nil then
@@ -932,6 +1346,24 @@ function TowerTierHudController.init()
 	end)
 	SettingsController.onEffectiveChanged(function(settings)
 		setDecorVisible(not settings.ReducedVFX)
+		if not settings.ReducedVFX then
+			return
+		end
+		hideGhosts()
+		if phase ~= "intro" then
+			return
+		end
+		cancelNoticeTweens()
+		local scale = noticeScale
+		if scale ~= nil and scale.Parent ~= nil then
+			scale.Scale = Constants.TowerTierNotice.IntroSettleScale
+		end
+		local visual = noticeCard
+		if visual ~= nil and visual.Parent ~= nil then
+			visual.GroupTransparency = 0
+			visual.Visible = true
+		end
+		beginHold()
 	end)
 
 	RunService.Heartbeat:Connect(function()

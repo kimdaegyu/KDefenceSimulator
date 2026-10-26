@@ -84,10 +84,34 @@ export type PlaceIdConstants = {
 }
 
 export type TowerTierNoticeConstants = {
-	-- 알림이 완전히 보인 뒤 유지하는 시간(초).
+	-- 등장 연출이 최종 크기로 정착한 뒤 유지하는 시간(초).
 	HoldSeconds: number,
 	-- 유지가 끝난 뒤 사라지는 시간(초).
 	FadeSeconds: number,
+	-- 작게 시작한 팝업이 최대 크기까지 커지는 시간(초).
+	IntroGrowSeconds: number,
+	-- 최대 크기에서 최종 크기로 돌아오는 시간(초).
+	IntroSettleSeconds: number,
+	-- 등장 시작 배율. 1이 최종 크기입니다.
+	IntroStartScale: number,
+	-- 빠르게 커지는 순간의 배율.
+	IntroPeakScale: number,
+	-- 정착 배율.
+	IntroSettleScale: number,
+	-- ReducedVFX일 때 확대 없이 페이드만 하는 시간(초).
+	ReducedIntroSeconds: number,
+	-- 유령 폭죽 개수. 터치 기기는 기존 낮은 품질 배율을 곱합니다.
+	BurstCount: number,
+	-- ReducedVFX에서는 폭죽을 생략합니다.
+	BurstReducedCount: number,
+	-- 폭죽 전체가 사라지기까지의 시간(초). 유지 시간과 따로 계산합니다.
+	BurstSeconds: number,
+	-- 유령마다 어긋나는 생성 지연의 최대 시간(초).
+	BurstSpawnWindow: number,
+	BurstMinSize: number,
+	BurstMaxSize: number,
+	-- 기준 화면의 짧은 변 780px일 때 퍼지는 거리(px).
+	BurstTravel: number,
 }
 
 export type LoadingConstants = {
@@ -189,10 +213,23 @@ Constants.Loading = {
 	StatusDotIntervalSeconds = 0.4,
 } :: LoadingConstants
 
--- 로비 타워 티어 상승 알림. 컨트롤러에 시간을 다시 적지 않습니다.
+-- 로비 타워 티어 상승 알림. 컨트롤러에 시간·배율·개수를 다시 적지 않습니다.
 Constants.TowerTierNotice = {
 	HoldSeconds = 5,
 	FadeSeconds = 0.5,
+	IntroGrowSeconds = 0.16,
+	IntroSettleSeconds = 0.12,
+	IntroStartScale = 0.55,
+	IntroPeakScale = 1.1,
+	IntroSettleScale = 1,
+	ReducedIntroSeconds = 0.12,
+	BurstCount = 48,
+	BurstReducedCount = 0,
+	BurstSeconds = 0.85 / 1.5,
+	BurstSpawnWindow = 0.08,
+	BurstMinSize = 30,
+	BurstMaxSize = 54,
+	BurstTravel = 252,
 } :: TowerTierNoticeConstants
 
 -- ItemDataSheet.Id

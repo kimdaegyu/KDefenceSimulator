@@ -4,10 +4,10 @@
 	<External>nil</External>
 	<Item class="ScreenGui" referent="RBXB092A205DBC847E0A3A623CC69F69602">
 		<Properties>
-			<bool name="ClipToDeviceSafeArea">false</bool>
+			<bool name="ClipToDeviceSafeArea">true</bool>
 			<int name="DisplayOrder">30</int>
 			<token name="SafeAreaCompatibility">1</token>
-			<token name="ScreenInsets">0</token>
+			<token name="ScreenInsets">2</token>
 			<bool name="Enabled">false</bool>
 			<bool name="ResetOnSpawn">false</bool>
 			<token name="ZIndexBehavior">1</token>

@@ -1,7 +1,7 @@
 --!strict
 --[[
 	AreaRewardPortrait (Server)
-	역할: AreaType 이 Normal 인 지역의 AreaDataSheet.ClearReward 유닛을
+	역할: AreaType 이 Normal 인 지역은 마지막 스테이지의 FirstClearReward 유닛을
 	      AreaN.Reward.SurfaceGui.Frame.ImageLabel 에 유닛 포트레이트로 넣습니다.
 	      나이트 등 다른 지역은 기존처럼 별 보상 중 첫 유닛만 넣습니다.
 	      유닛 보상이 없으면 표지판 이미지는 바꾸지 않습니다.
@@ -17,6 +17,7 @@ local Util = Shared:WaitForChild("Util")
 
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaReward = require(Shared:WaitForChild("AreaReward"))
+local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local GradeData = require(Data:WaitForChild("GradeData"))
 local RewardData = require(Data:WaitForChild("RewardData"))
@@ -93,18 +94,21 @@ local function clearRewardUnitId(areaId: number): number?
 	if area == nil or area.AreaType ~= Enums.AreaType.Normal then
 		return nil
 	end
-	if area.ClearReward <= 0 then
-		warn(`[AreaRewardPortrait] Area {areaId} ClearReward 가 없습니다.`)
+	local maxStage = AreaStageData.getMaxStage(areaId)
+	local finale = if maxStage > 0 then AreaStageData.getStage(areaId, maxStage) else nil
+	local rewardId = if finale ~= nil then finale.FirstClearReward else 0
+	if rewardId <= 0 then
+		warn(`[AreaRewardPortrait] Area {areaId} 마지막 스테이지 첫 클리어 보상이 없습니다.`)
 		return nil
 	end
 
-	local reward = RewardData.getReward(area.ClearReward)
+	local reward = RewardData.getReward(rewardId)
 	if reward == nil then
-		warn(`[AreaRewardPortrait] Area {areaId} ClearReward {area.ClearReward} 를 RewardDataSheet 에서 찾지 못했습니다.`)
+		warn(`[AreaRewardPortrait] Area {areaId} 첫 클리어 보상 {rewardId} 를 RewardDataSheet 에서 찾지 못했습니다.`)
 		return nil
 	end
 	if reward.RewardType ~= Enums.RewardType.Unit or reward.RewardValue <= 0 then
-		warn(`[AreaRewardPortrait] Area {areaId} ClearReward {area.ClearReward} 는 유닛 보상이 아닙니다.`)
+		warn(`[AreaRewardPortrait] Area {areaId} 첫 클리어 보상 {rewardId} 는 유닛 보상이 아닙니다.`)
 		return nil
 	end
 

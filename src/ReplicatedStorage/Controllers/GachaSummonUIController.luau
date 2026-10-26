@@ -4,6 +4,7 @@
 	역할: StarterGui.GachaSummonGui 의 문구, 보유량, 입력, 결과와 확률을 갱신합니다.
 	      화면 구조는 rbxmx 가 갖고, 여기서 다시 만들지 않습니다.
 	      추첨과 지급은 서버 RequestSummon 응답만 표시합니다.
+	      Game Place에서 이미 지급된 유닛 보상은 같은 연출로 보여 주고, 가차권과 재지급은 하지 않습니다.
 ]]
 
 local GuiService = game:GetService("GuiService")
@@ -142,6 +143,12 @@ local statusOverride: string? = nil
 local pendingResults: { ResultEntry }? = nil
 local pendingPullCount = 1
 local resultRewardsSynced = false
+-- Game Place에서 지급이 끝난 유닛 보상. nil이면 일반 가차입니다.
+local rewardBatchIds: { string }? = nil
+local rewardOpenedFromOtherScreen = false
+local rewardDismissed = false
+local ackedRewardIds: { [string]: boolean } = {}
+local rewardRetryToken = 0
 local revealGeneration = 0
 local uiRefs: GachaRefs? = nil
 local layoutGeneration = 0
@@ -929,6 +936,9 @@ local function showResults(refs: GachaRefs, results: { ResultEntry })
 			nameLabel.Text = displayUnitName(entry.UnitId)
 		end
 		local finalCount = owned[entry.UnitId] or entry.RemainingFragments
+		if rewardBatchIds ~= nil then
+			finalCount = entry.RemainingFragments
+		end
 		if kindLabel ~= nil and kindLabel:IsA("TextLabel") then
 			kindLabel.Visible = false
 			kindLabel.Text = ""
@@ -961,7 +971,15 @@ local function showResults(refs: GachaRefs, results: { ResultEntry })
 		table.insert(cards, card)
 	end
 
-	refs.ResultSubtitle.Text = text(Keys.ResultCount, { count = tostring(pendingPullCount) })
+	if rewardBatchIds ~= nil then
+		refs.ResultTitle.Text = text(Keys.RewardTitle)
+		refs.ResultSubtitle.Text = text(Keys.RewardSubtitle)
+		refs.ResultAgain.Visible = false
+	else
+		refs.ResultTitle.Text = text(Keys.ResultTitle)
+		refs.ResultSubtitle.Text = text(Keys.ResultCount, { count = tostring(pendingPullCount) })
+		refs.ResultAgain.Visible = true
+	end
 	local againOnce = pendingPullCount == 1
 	refs.AgainTitle.Text = if againOnce then text(Keys.PullAgainOnce) else text(Keys.PullAgainTen)
 	refs.AgainCost.Text = if againOnce
@@ -1313,9 +1331,149 @@ local function presentResults(refs: GachaRefs, results: { ResultEntry })
 	layout(refs)
 end
 
+local function rewardEntries(): { PlayerDataSchema.RewardRevealEntry }
+	local data = PlayerDataController.get()
+	if data == nil or data.RewardReveal == nil or typeof(data.RewardReveal.Pending) ~= "table" then
+		return {}
+	end
+	return data.RewardReveal.Pending
+end
+
+local function collectRewardBatch(): ({ string }?, { ResultEntry }?)
+	local ids: { string } = {}
+	local results: { ResultEntry } = {}
+	for _, entry in rewardEntries() do
+		if ackedRewardIds[entry.Id] == true then
+			continue
+		end
+		if entry.Kind ~= "Unit" and entry.Kind ~= "Fragment" then
+			continue
+		end
+		table.insert(ids, entry.Id)
+		table.insert(results, {
+			UnitId = entry.UnitId,
+			Kind = if entry.Kind == "Unit" then "Unit" else "Fragment",
+			RemainingFragments = if entry.Kind == "Unit" then 0 else entry.Amount,
+		})
+		if #ids >= Gacha.MAX_PULL_COUNT then
+			break
+		end
+	end
+	if #ids == 0 then
+		return nil, nil
+	end
+	return ids, results
+end
+
+local function rewardBlocked(): boolean
+	local dialogue = require(Controllers:WaitForChild("DialoguePresenterController"))
+	if dialogue.isPlaybackActive() then
+		return true
+	end
+	local pass = require(Controllers:WaitForChild("PassRewardPopupController"))
+	if pass.isBusy() then
+		return true
+	end
+	local fly = require(Controllers:WaitForChild("RewardFlyController"))
+	if fly.isBusy() then
+		return true
+	end
+	return false
+end
+
+local function nudgePassPopup()
+	local pass = require(Controllers:WaitForChild("PassRewardPopupController"))
+	pass.tryShowPending()
+end
+
+local function ackRewardReveal(ids: { string })
+	for _, id in ids do
+		ackedRewardIds[id] = true
+	end
+	local folder = ReplicatedStorage:FindFirstChild("RewardRevealRemotes")
+	local remote = if folder ~= nil then folder:FindFirstChild("AckRewardReveal") else nil
+	if remote == nil or not remote:IsA("RemoteEvent") then
+		warnOnce("reward-ack", "[GachaSummonUIController] RewardRevealRemotes.AckRewardReveal 을 찾지 못했습니다.")
+		return
+	end
+	remote:FireServer(ids)
+end
+
+local tryPresentRewardReveal: () -> ()
+
+local function scheduleRewardRetry()
+	rewardRetryToken += 1
+	local token = rewardRetryToken
+	task.delay(0.6, function()
+		if token ~= rewardRetryToken then
+			return
+		end
+		tryPresentRewardReveal()
+	end)
+end
+
+tryPresentRewardReveal = function()
+	if rewardDismissed or rewardBatchIds ~= nil or isBusy or isRevealing then
+		return
+	end
+	local refs = uiRefs
+	if refs == nil or PlayerDataController.get() == nil then
+		return
+	end
+	if refs.ResultPanel.Visible or refs.RevealPanel.Visible or refs.OddsPanel.Visible then
+		if collectRewardBatch() ~= nil then
+			scheduleRewardRetry()
+		end
+		return
+	end
+	if rewardBlocked() then
+		if collectRewardBatch() ~= nil then
+			scheduleRewardRetry()
+		end
+		return
+	end
+	local ids, results = collectRewardBatch()
+	if ids == nil or results == nil then
+		return
+	end
+	local openedFromOtherScreen = GuiController.getCurrent() ~= "Gacha"
+	if openedFromOtherScreen and not GuiController.showGacha() then
+		return
+	end
+	rewardOpenedFromOtherScreen = openedFromOtherScreen
+	rewardBatchIds = ids
+	pendingResults = results
+	pendingPullCount = #results
+	resultRewardsSynced = true
+	presentResults(refs, results)
+	refresh(refs)
+end
+
+local function finishRewardBatch(refs: GachaRefs)
+	local returnToDeck = rewardOpenedFromOtherScreen
+	local ids, results = collectRewardBatch()
+	if ids ~= nil and results ~= nil then
+		rewardBatchIds = ids
+		pendingResults = results
+		pendingPullCount = #results
+		resultRewardsSynced = true
+		presentResults(refs, results)
+		refresh(refs)
+		return
+	end
+	rewardBatchIds = nil
+	rewardOpenedFromOtherScreen = false
+	refresh(refs)
+	layout(refs)
+	if returnToDeck and GuiController.getCurrent() == "Gacha" then
+		GuiController.showMainDeck()
+	end
+	nudgePassPopup()
+end
+
 local function requestSummon(count: number, fromResult: boolean?)
 	local refs = uiRefs
-	if refs == nil or isBusy or isRevealing or refs.OddsPanel.Visible or refs.RevealPanel.Visible then
+	if rewardBatchIds ~= nil or refs == nil or isBusy or isRevealing or refs.OddsPanel.Visible or refs.RevealPanel.Visible then
 		return
 	end
 	if refs.ResultPanel.Visible and fromResult ~= true then
@@ -1406,7 +1564,18 @@ refresh = function(refs: GachaRefs)
 	refs.OddsButton.Selectable = refs.OddsButton.Active
 	refs.OddsButton.Interactable = refs.OddsButton.Active
 	refs.OddsButton.AutoButtonColor = refs.OddsButton.Active
-	local againEnabled = data ~= nil and not isBusy and count ~= nil and count >= pendingPullCount
+	local rewardMode = rewardBatchIds ~= nil
+	refs.PullRow.Visible = not rewardMode
+	refs.TicketIcon.Visible = not rewardMode
+	refs.TicketCount.Visible = not rewardMode
+	refs.ResultAgain.Visible = not rewardMode
+	if rewardMode then
+		refs.ResultTitle.Text = text(Keys.RewardTitle)
+		refs.ResultSubtitle.Text = text(Keys.RewardSubtitle)
+	else
+		refs.ResultTitle.Text = text(Keys.ResultTitle)
+	end
+	local againEnabled = not rewardMode and data ~= nil and not isBusy and count ~= nil and count >= pendingPullCount
 	local againColor = Color3.fromRGB(118, 91, 159)
 	refs.ResultAgain.Active = againEnabled
 	refs.ResultAgain.Selectable = againEnabled
@@ -1685,8 +1854,15 @@ local function applyResultLayout(refs: GachaRefs, availW: number, availH: number
 	end
 	local actionW = math.max(160, panelW - pad * 2)
 	local againW = math.floor(actionW * 0.58)
+	local rewardMode = rewardBatchIds ~= nil
+	refs.ResultAgain.Visible = not rewardMode
 	refs.ResultAgain.Size = UDim2.fromOffset(againW, 52)
-	refs.ResultConfirm.Size = UDim2.fromOffset(math.floor(actionW * 0.36), 52)
+	refs.ResultConfirm.Size = UDim2.fromOffset(if rewardMode then math.min(280, actionW) else math.floor(actionW * 0.36), 52)
+	local actions = refs.ResultConfirm.Parent
+	local actionList = if actions ~= nil then actions:FindFirstChildOfClass("UIListLayout") else nil
+	if actionList ~= nil then
+		actionList.HorizontalAlignment = if rewardMode then Enum.HorizontalAlignment.Center else Enum.HorizontalAlignment.Left
+	end
 	local againCopy = refs.AgainTitle.Parent
 	if againCopy ~= nil and againCopy:IsA("GuiObject") then
 		againCopy.Size = UDim2.fromOffset(math.max(72, againW - 56), 40)
@@ -2014,10 +2190,19 @@ local function bind(refs: GachaRefs)
 		if isBusy or isRevealing then
 			return
 		end
+		local shownIds = rewardBatchIds
+		rewardBatchIds = nil
 		hideResults(refs)
 		statusOverride = nil
+		if shownIds ~= nil then
+			ackRewardReveal(shownIds)
+			finishRewardBatch(refs)
+			return
+		end
 		refresh(refs)
 		layout(refs)
+		task.defer(tryPresentRewardReveal)
+		nudgePassPopup()
 	end
 	refs.ResultConfirm.Activated:Connect(closeResults)
 	refs.ResultClose.Activated:Connect(closeResults)
@@ -2061,11 +2246,19 @@ local function bind(refs: GachaRefs)
 
 	unbindScreen = GuiController.onChanged(function(current)
 		if current ~= "Gacha" then
+			if rewardBatchIds ~= nil then
+				rewardDismissed = true
+				rewardBatchIds = nil
+				pendingResults = nil
+				resultRewardsSynced = false
+				rewardOpenedFromOtherScreen = false
+			end
 			if isRevealing then
 				presentationId += 1
 				isRevealing = false
 				GachaRevealController.cancel()
 			end
+			nudgePassPopup()
 			return
 		end
 
@@ -2087,6 +2280,7 @@ local function bind(refs: GachaRefs)
 				syncResultLevelBadges(uiRefs)
 			end
 		end
+		tryPresentRewardReveal()
 	end)
 
 	local function bindViewport(camera: Camera)
@@ -2217,6 +2411,9 @@ function GachaSummonUIController.init()
 
 		uiRefs = refs
 		bind(refs)
+		local dialogue = require(Controllers:WaitForChild("DialoguePresenterController"))
+		dialogue.onIdle(tryPresentRewardReveal)
+		tryPresentRewardReveal()
 		if releaseScreenWatch ~= nil then
 			releaseScreenWatch()
 		end

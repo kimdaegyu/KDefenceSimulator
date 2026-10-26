@@ -104,6 +104,7 @@ function GachaTest.run()
 	local tooMany = Gacha.tryPull(short, Constants.ItemId.NormalSummonTicket, 2, alwaysZero)
 	check(tooMany.Success == false and tooMany.Reason == Gacha.Reason.NotEnoughTickets, "short ticket stack is rejected")
 	check(short.Items.NormalSummonTicket == 1 and next(short.Units) == nil, "failed pull keeps the ticket")
+	check(short.Account.FirstGachaSummoned == false, "a failed pull does not record the first gacha summon")
 
 	local first = PlayerDataSchema.createDefault()
 	first.Items.NormalSummonTicket = 2
@@ -113,6 +114,7 @@ function GachaTest.run()
 	check(opened.Results[2].UnitId == 104 and opened.Results[2].Kind == "Fragment", "second copy is one fragment")
 	check(opened.Results[2].RemainingFragments == 1, "fragment count is 1")
 	check(first.Items.NormalSummonTicket == 0, "both tickets are spent")
+	check(first.Account.FirstGachaSummoned == true, "a successful pull records the first gacha summon")
 	local doppel = first.Units[PlayerDataSchema.unitKey(104)]
 	check(doppel ~= nil and doppel.Level == UnitData.getStartLevel(104) and doppel.TotalFragments == 1 and doppel.RemainingFragments == 1, "unit record keeps one fragment")
 
@@ -175,6 +177,22 @@ function GachaTest.run()
 		check(math.abs(epicChance - epic.NormalGachaRate / normalWeight) < 0.000001, "epic chance matches the remaining weight")
 	end
 	check(#Gacha.getCurrentOdds(oddsData, Constants.ItemId.Gold) == 0, "gold has no summon odds")
+
+	local fresh = PlayerDataSchema.reconcile({})
+	check(fresh.Account.FirstGachaSummoned == false, "a new account has not used the gacha")
+	local alreadySummoned = PlayerDataSchema.reconcile({
+		Units = {
+			[PlayerDataSchema.unitKey(118)] = { Level = 1, TotalFragments = 0, RemainingFragments = 0 },
+		},
+	})
+	check(alreadySummoned.Account.FirstGachaSummoned == true, "an owned gacha unit counts as already summoned")
+	local explicit = PlayerDataSchema.reconcile({
+		Account = { FirstGachaSummoned = false },
+		Units = {
+			[PlayerDataSchema.unitKey(118)] = { Level = 1, TotalFragments = 0, RemainingFragments = 0 },
+		},
+	})
+	check(explicit.Account.FirstGachaSummoned == false, "an explicit false stays false")
 
 	if #failures > 0 then
 		error(`[GachaTest] {#failures} failed: {table.concat(failures, " | ")}`)
