@@ -23,6 +23,8 @@ export type UnitModelStats = {
 	FaceID: number,
 	AccessoryIDs: { number },
 	Scale: number,
+	-- Scale 대비 키. 1 이면 기존 HP 게이지 높이와 같고, 작으면 그만큼 낮춥니다.
+	Height: number,
 	Anim_Idle: number,
 	Anim_Walk: number,
 	-- Anim_Walk 클립 재생 배율. 1.5면 150% 속도로 재생합니다. 유닛 이동 속도는 Speed 입니다.

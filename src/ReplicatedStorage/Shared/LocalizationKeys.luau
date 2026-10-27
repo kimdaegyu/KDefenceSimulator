@@ -756,6 +756,8 @@ local LocalizationKeys = {
 				Energy = "UI.TowerTier.Energy",
 				EnergyValue = "UI.TowerTier.EnergyValue",
 				Health = "UI.TowerTier.Health",
+				MoveSpeed = "UI.TowerTier.MoveSpeed",
+				MoveSpeedHint = "UI.TowerTier.MoveSpeedHint",
 				NoticeTitle = "UI.TowerTier.NoticeTitle",
 				Seconds = "UI.TowerTier.Seconds",
 			},

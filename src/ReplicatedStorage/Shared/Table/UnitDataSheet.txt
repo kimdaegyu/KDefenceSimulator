@@ -9,7 +9,7 @@ Id,NameKey,Concept,UnitAsset,Grade,ElementType,ReqEnergy,SummonUnitCount,Range,A
 106,Unit106.Name,04_무덤 골렘_Tower Cairn,GraveGolem,Rare,None,6,1,5,10,2965,26775,4,2,Tower,Walk,2,Melee,,0,Single,Gacha,0,1.7,Always
 107,Unit107.Name,08_사신 Grim,Reaper,Common,None,4,1,13,20,849,5760,1.5,0,All,Walk,3,Ranged,1107,0,Single,Gacha,0,0.9,Always
 108,Unit108.Name,10_가고일 Goyle,Gargoyle,Common,None,5,1,8,10,969,8160,2,1,All,Fly,3,Ranged,1108,0,Single,Gacha,0,1.2,Always
-109,Unit109.Name,03_늑대인간 Wolf,Werewolf,Common,None,4,1,5,10,710,6120,1,0,Ground,Fly,5,Melee,,0,Single,StageReward,0,0.9,OwnedOnly
+109,Unit109.Name,03_늑대인간 Wolf,Werewolf,Common,None,4,1,5,10,710,6120,1,0,Ground,Walk,5,Melee,,0,Single,StageReward,0,0.9,OwnedOnly
 110,Unit110.Name,06_프랑켄슈타인 몬스터 Franken,Franken,Rare,None,5,1,5,10,1138,12600,2,0.5,Ground,Walk,3,Melee,,0,Multi,StageReward,0,1.2,OwnedOnly
 111,Unit111.Name,01_스켈레톤_Sand Sand Bony,Skeleton,Common,None,1,1,5,10,388,2000,2,1,Ground,Walk,4,Melee,,0,Single,Gacha,0,1,Always
 112,Unit112.Name,05_미라_Sand Sand Rami,Mummy,Common,None,2,1,13,20,707,2880,2.5,1.5,All,Walk,3,Ranged,1112,0,Single,Gacha,0,0.9,Always

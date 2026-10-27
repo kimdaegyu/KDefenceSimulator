@@ -25,10 +25,18 @@ export type PlayerMainTowerStats = {
 	Damage: number,
 	-- 공격 1회의 전체 주기(초). AttackIdleTime 을 더하지 않습니다.
 	AttackSpeed: number,
+	-- 16 * TowerTierDataSheet.Speed. 빠르게 걷기와 임시 효과는 포함하지 않습니다.
+	Speed: number,
 }
 
 local DEFAULT_TOWER_TIER = 1
 local DEFAULT_UNIT_LEVEL = 1
+-- Humanoid.WalkSpeed 가 스폰 때 가지는 기본값입니다.
+local DEFAULT_WALK_SPEED = 16
+
+local function toWalkSpeed(sheetSpeed: number): number
+	return DEFAULT_WALK_SPEED * sheetSpeed
+end
 
 local TowerTierUtil = {}
 
@@ -57,6 +65,17 @@ function TowerTierUtil.getEnergyGetSec(data: PlayerData): number
 	return row.EnergyGetSec
 end
 
+-- 정보창과 실제 이동이 함께 쓰는 기본 이동속도입니다. 16 * 시트 Speed 이고, 빠르게 걷기는 포함하지 않습니다.
+function TowerTierUtil.getBaseMoveSpeed(data: PlayerData): number
+	local tierId = TowerTierUtil.getTowerTier(data)
+	local row = AccountLevelData.getLevel(tierId)
+	if row == nil then
+		error(`[TowerTierUtil] Tower tier '{tierId}' 행이 TowerTierDataSheet 에 없습니다.`)
+	end
+
+	return toWalkSpeed(row.Speed)
+end
+
 function TowerTierUtil.getExpProgress(data: PlayerData): ExpProgress
 	local towerTier = TowerTierUtil.getTowerTier(data)
 	local towerExperience = TowerTierUtil.getTowerExperience(data)
@@ -80,6 +99,7 @@ function TowerTierUtil.getPlayerMainTowerStats(tierId: number): PlayerMainTowerS
 		Hp = combat.Hp,
 		Damage = combat.Damage,
 		AttackSpeed = unit.AttackSpeed,
+		Speed = toWalkSpeed(row.Speed),
 	}
 end
 

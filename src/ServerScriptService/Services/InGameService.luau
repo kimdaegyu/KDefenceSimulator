@@ -775,6 +775,7 @@ function spawnBoss(token: number, prepared: { PreparedBoss })
 		local standX = anchorX + offset.X
 		local standZ = anchorZ + offset.Z
 		local model = entry.Model
+		model:SetAttribute("BossGrade", grade.Id)
 		model:SetAttribute("IsBoss", true)
 		model:SetAttribute("BossGaugeColor", grade.GaugeColor)
 		-- publish 가 시트 Scale 로 다시 맞추므로, 등급 배율은 그 다음에 적용합니다.
@@ -807,6 +808,7 @@ function spawnBoss(token: number, prepared: { PreparedBoss })
 			AttackSpeedOverride = attackSpeed,
 			BossElementImmune = true,
 			BossGaugeColor = grade.GaugeColor,
+			BossGradeId = grade.Id,
 		})
 		if spawned == nil then
 			UnitModelService.destroyUnitModel(model)

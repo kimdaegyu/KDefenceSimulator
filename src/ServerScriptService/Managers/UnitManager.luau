@@ -46,6 +46,7 @@ export type SpawnUnitParams = {
 	AttackSpeedOverride: number?,
 	BossElementImmune: boolean?,
 	BossGaugeColor: Color3?,
+	BossGradeId: number?,
 }
 
 export type SpawnedUnit = {
@@ -587,9 +588,17 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		end
 		if spawnedUnit.BossElementImmune == true then
 			model:SetAttribute("IsBoss", true)
+			if typeof(params.BossGradeId) == "number" and params.BossGradeId > 0 then
+				model:SetAttribute("BossGrade", math.floor(params.BossGradeId))
+			end
+		else
+			model:SetAttribute("IsBoss", nil)
+			model:SetAttribute("BossGrade", nil)
 		end
 		if typeof(params.BossGaugeColor) == "Color3" then
 			model:SetAttribute("BossGaugeColor", params.BossGaugeColor)
+		else
+			model:SetAttribute("BossGaugeColor", nil)
 		end
 	end
 

@@ -75,6 +75,7 @@ type Session = {
 }
 
 local loadedCallbacks: { (Player) -> () } = {}
+local updatedCallbacks: { (Player) -> () } = {}
 
 local REMOTE_FOLDER_NAME = "PlayerDataRemotes"
 local SYNC_REMOTE_NAME = "PlayerDataSync"
@@ -331,7 +332,16 @@ function PlayerDataService.update(player: Player, mutate: (PlayerData) -> ()): P
 
 	pushToClient(player, updated)
 
+	for _, callback in updatedCallbacks do
+		task.spawn(callback, player)
+	end
+
 	return session.Document:GetCache()
+end
+
+-- 인메모리 갱신과 클라이언트 동기화 직후에 호출됩니다. 콜백 안에서 yield 해도 update 는 기다리지 않습니다.
+function PlayerDataService.onUpdated(callback: (Player) -> ())
+	table.insert(updatedCallbacks, callback)
 end
 
 local function saveSession(session: Session): boolean

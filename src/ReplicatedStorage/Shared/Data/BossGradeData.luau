@@ -1,7 +1,7 @@
 --!strict
 --[[
 	BossGradeData
-	역할: 보스 등급 배율과 HP 게이지 색. BossGradeDataSheet.xlsx 에서 로드합니다.
+	역할: 보스 등급 배율, HP 게이지 색, 게이지 추가 높이. BossGradeDataSheet.xlsx 에서 로드합니다.
 ]]
 
 local Shared = script.Parent.Parent

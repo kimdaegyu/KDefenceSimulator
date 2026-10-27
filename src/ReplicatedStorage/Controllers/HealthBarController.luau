@@ -7,6 +7,7 @@
 	  - MoveType Base / Fix: 항상 표시
 	  - MoveType Walk / Fly: HP 변동 시점부터 표시
 	  - 게이지는 머리 파트가 아니라 유닛 중심축 위의 고정 높이에 둔다.
+	  - Height 가 1 이면 기존 머리 기준 높이와 같고, 그보다 작으면 그 비율만큼 낮춥니다.
 	  - 이동 중이 아니면 그 위치를 유지해서 대기·공격 애니메이션을 따라가지 않는다.
 	  - 게이지가 파괴되어도 다음 HP 변동에서 다시 만든다.
 ]]
@@ -20,6 +21,7 @@ local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local ElementStatusVisualData = require(Shared:WaitForChild("Data"):WaitForChild("ElementStatusVisualData"))
+local BossGradeData = require(Shared:WaitForChild("Data"):WaitForChild("BossGradeData"))
 local UnitModelData = require(Shared:WaitForChild("Data"):WaitForChild("UnitModelData"))
 local ElementStatusVisualUtil = require(Shared:WaitForChild("Util"):WaitForChild("ElementStatusVisualUtil"))
 local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
@@ -34,7 +36,6 @@ local HEAD_OFFSET = Vector3.new(0, 3, 0)
 local UNIT_HP_GAUGE_SCALE = 0.7
 local LARGE_UNIT_SCALE_THRESHOLD = 1.2
 local LARGE_UNIT_HP_HEIGHT_SCALE = 1.2
-local BOSS_HP_HEIGHT_SCALE = 2.4
 local HP_FILL_COLOR_RED = ColorConstants.HealthBar.FillRed
 local HP_FILL_COLOR_BLUE = ColorConstants.HealthBar.FillBlue
 
@@ -432,6 +433,39 @@ local function readSheetScale(model: Model): number
 	return 1
 end
 
+-- Height 1 은 기존 높이와 같습니다. 1보다 작으면 스케일이 적용된 높이를 그 비율만큼 낮춥니다.
+local function readSheetHeightRatio(model: Model): number
+	local unitType = model:GetAttribute("UnitType")
+	if typeof(unitType) ~= "number" then
+		return 1
+	end
+
+	local modelStats = UnitModelData.getModel(unitType)
+	if modelStats == nil or modelStats.Height <= 0 then
+		return 1
+	end
+
+	return modelStats.Height
+end
+
+local function readBossHeightLift(model: Model): number
+	if model:GetAttribute("IsBoss") ~= true then
+		return 0
+	end
+
+	local gradeId = model:GetAttribute("BossGrade")
+	if typeof(gradeId) ~= "number" then
+		return 0
+	end
+
+	local grade = BossGradeData.get(math.floor(gradeId))
+	if grade == nil then
+		return 0
+	end
+
+	return grade.Height
+end
+
 local function measureUprightOffsetY(model: Model): number
 	local root = model:FindFirstChild("HumanoidRootPart")
 	local head = model:FindFirstChild("Head", true)
@@ -443,11 +477,8 @@ local function measureUprightOffsetY(model: Model): number
 	if readSheetScale(model) >= LARGE_UNIT_SCALE_THRESHOLD then
 		offsetY *= LARGE_UNIT_HP_HEIGHT_SCALE
 	end
-	if model:GetAttribute("IsBoss") == true then
-		offsetY *= BOSS_HP_HEIGHT_SCALE
-	end
-
-	return offsetY
+	offsetY *= readSheetHeightRatio(model)
+	return offsetY + readBossHeightLift(model)
 end
 
 -- 짧은 화면에서 픽셀 게이지가 유닛을 더 덮는 만큼만 월드 위로 올립니다.
@@ -957,6 +988,12 @@ local function trackUnitModel(unitModel: Model)
 		end)
 
 		unitModel:GetAttributeChangedSignal("IsBoss"):Connect(function()
+			if isCurrentWatch() then
+				rebuildHealthBar(unitModel)
+			end
+		end)
+
+		unitModel:GetAttributeChangedSignal("BossGrade"):Connect(function()
 			if isCurrentWatch() then
 				rebuildHealthBar(unitModel)
 			end

@@ -12,6 +12,8 @@ export type AccountLevelRow = {
 	MaxLevel: number,
 	-- 인게임에서 에너지 1을 얻는 데 필요한 초.
 	EnergyGetSec: number,
+	-- WalkSpeed 기본값 16에 곱하는 배율입니다. 로비와 전투가 같은 값을 씁니다.
+	Speed: number,
 }
 
 export type ExpProgress = {

@@ -519,6 +519,8 @@ UI.TowerTier.AttackSpeedValue,{seconds}s / hit,Seconds for one full attack,,{sec
 UI.TowerTier.Energy,Energy Gain Time,Tower tier detail and notice row,,에너지 획득 시간
 UI.TowerTier.EnergyValue,1 gain / {seconds}s,One energy gain and the seconds required,,1 획득 / {seconds}초
 UI.TowerTier.Health,Tower Health,Tower tier detail and notice row,,타워 체력
+UI.TowerTier.MoveSpeed,Player Move Speed,Tower tier detail and notice row,,플레이어 이동속도
+UI.TowerTier.MoveSpeedHint,Base move speed in Lobby and Battle,Tower tier detail caption,,로비·전투 공통 기본 이동속도
 UI.TowerTier.NoticeTitle,Tower Tier Up!,Lobby notice when the tower tier increases,,타워 티어 상승!
 UI.TowerTier.Seconds,{seconds}s,Seconds shown on the tier notice,,{seconds}초
 Unit1.Name,Unit.MainTower.Name,,,Unit.MainTower.Name

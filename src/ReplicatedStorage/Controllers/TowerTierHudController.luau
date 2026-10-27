@@ -50,6 +50,7 @@ local ITEM_ENERGY = 10009
 local ITEM_HEALTH = 10025
 local ITEM_ATTACK = 10023
 local ITEM_ATTACK_SPEED = 10026
+local ITEM_MOVE_SPEED = 10002
 
 local PANEL_COLOR = Color3.fromRGB(32, 20, 58)
 local STROKE_COLOR = Color3.fromRGB(118, 91, 159)
@@ -77,6 +78,7 @@ type GhostFlight = {
 }
 type Card = TowerTierNoticePlan.Card
 type StatRow = {
+	Frame: Frame,
 	Label: TextLabel,
 	Value: TextLabel,
 	NewValue: TextLabel?,
@@ -102,6 +104,7 @@ local noticeTierNew: TextLabel? = nil
 local noticeDecor: { GuiObject } = {}
 local detailRows: { [string]: StatRow } = {}
 local noticeRows: { [string]: StatRow } = {}
+local detailMoveHint: TextLabel? = nil
 local bodyLabels: { TextLabel } = {}
 local phase: Phase = "idle"
 local showing: Card? = nil
@@ -218,7 +221,7 @@ local function makeRow(parent: Instance, name: string, order: number, itemId: nu
 	local row = Instance.new("Frame")
 	row.Name = name
 	row.BackgroundTransparency = 1
-	row.Size = UDim2.new(1, 0, 0, 28)
+	row.Size = UDim2.new(1, 0, 0, 30)
 	row.LayoutOrder = order
 	row.Active = false
 	row.Interactable = false
@@ -250,11 +253,29 @@ local function makeRow(parent: Instance, name: string, order: number, itemId: nu
 	end
 
 	return {
+		Frame = row,
 		Label = label,
 		Value = value,
 		Arrow = arrow,
 		NewValue = newValue,
 	}
+end
+
+local function layoutStatRows(rows: { [string]: StatRow }, width: number, textSize: number)
+	local narrow = width < 380
+	local rowHeight = if narrow then 46 else 30
+	for _, row in rows do
+		row.Label.TextSize = textSize
+		row.Value.TextSize = textSize
+		row.Label.TextWrapped = narrow
+		if row.Arrow ~= nil then
+			row.Arrow.TextSize = textSize
+		end
+		if row.NewValue ~= nil then
+			row.NewValue.TextSize = textSize
+		end
+		row.Frame.Size = UDim2.new(1, 0, 0, rowHeight)
+	end
 end
 
 local function paintChange(row: StatRow, beforeText: string, afterText: string, changed: boolean)
@@ -341,10 +362,11 @@ local function layoutNotice()
 	local notice = Constants.TowerTierNotice
 	local requested = if isReducedNotice() then notice.IntroSettleScale else notice.IntroPeakScale
 	local availableWidth = math.max(1, width - 16)
-	local cardWidth = math.min(460, availableWidth / math.max(requested, 0.01))
+	local cardWidth = math.min(520, availableWidth / math.max(requested, 0.01))
 	if card.Size.X.Offset ~= cardWidth then
 		card.Size = UDim2.fromOffset(cardWidth, 0)
 	end
+	layoutStatRows(noticeRows, cardWidth, textSize)
 
 	local cardHeight = unscaledCardHeight(card)
 	local maxByWidth = availableWidth / math.max(cardWidth, 1)
@@ -691,18 +713,18 @@ local function layoutDetail()
 
 	local width = screen.AbsoluteSize.X
 	local textSize = if width < 760 then 15 else 18
-	for _, row in detailRows do
-		row.Label.TextSize = textSize
-		row.Value.TextSize = textSize
+	local panelWidth = math.min(420, math.max(280, width - 16))
+	layoutStatRows(detailRows, panelWidth, textSize)
+	if detailMoveHint ~= nil then
+		detailMoveHint.TextSize = textSize
 	end
-	local panelWidth = math.min(340, math.max(220, width - 16))
 	panel.Size = UDim2.fromOffset(panelWidth, 0)
 
 	local origin = screen.AbsolutePosition
 	local view = screen.AbsoluteSize
 	local panelSize = panel.AbsoluteSize
 	if panelSize.Y < 1 then
-		panelSize = Vector2.new(panelWidth, 180)
+		panelSize = Vector2.new(panelWidth, 280)
 	end
 	local margin = 8
 	local x = button.AbsolutePosition.X
@@ -736,6 +758,7 @@ local function refreshDetail()
 	local health = detailRows.Health
 	local attack = detailRows.Attack
 	local speed = detailRows.AttackSpeed
+	local moveSpeed = detailRows.MoveSpeed
 	if energy ~= nil then
 		energy.Value.Text = energyText(stats.EnergyGetSec)
 		energy.Value.TextColor3 = MINT
@@ -748,6 +771,10 @@ local function refreshDetail()
 	end
 	if speed ~= nil then
 		speed.Value.Text = attackSpeedText(stats.AttackSpeed)
+	end
+	if moveSpeed ~= nil then
+		moveSpeed.Value.Text = formatSeconds(stats.Speed)
+		moveSpeed.Value.TextColor3 = TEXT
 	end
 end
 
@@ -797,6 +824,15 @@ local function refreshNoticeText(card: Card)
 		CurrencyUtil.format(after.Damage),
 		after.Damage ~= before.Damage
 	)
+	local beforeSpeed = formatSeconds(before.Speed)
+	local afterSpeed = formatSeconds(after.Speed)
+	rowText(
+		LocalizationKeys.UI.TowerTier.MoveSpeed,
+		noticeRows.MoveSpeed,
+		beforeSpeed,
+		afterSpeed,
+		beforeSpeed ~= afterSpeed
+	)
 end
 
 local function refreshStaticLabels()
@@ -805,15 +841,24 @@ local function refreshStaticLabels()
 		Health = LocalizationKeys.UI.TowerTier.Health,
 		Attack = LocalizationKeys.UI.TowerTier.Attack,
 		AttackSpeed = LocalizationKeys.UI.TowerTier.AttackSpeed,
+		MoveSpeed = LocalizationKeys.UI.TowerTier.MoveSpeed,
 	}
 	local fallbacks = {
 		Energy = "에너지 획득 시간",
 		Health = "타워 체력",
 		Attack = "타워 공격력",
 		AttackSpeed = "타워 공격 속도",
+		MoveSpeed = "플레이어 이동속도",
 	}
 	for name, row in detailRows do
 		row.Label.Text = translated(keys[name], nil, fallbacks[name])
+	end
+	if detailMoveHint ~= nil then
+		detailMoveHint.Text = translated(
+			LocalizationKeys.UI.TowerTier.MoveSpeedHint,
+			nil,
+			"로비·전투 공통 기본 이동속도"
+		)
 	end
 	for name, row in noticeRows do
 		if keys[name] ~= nil then
@@ -988,14 +1033,14 @@ local function stylePanel(panel: GuiObject, strokeColor: Color3): Frame
 	content.Parent = panel
 	local padding = Instance.new("UIPadding")
 	padding.PaddingTop = UDim.new(0, 12)
-	padding.PaddingBottom = UDim.new(0, 12)
+	padding.PaddingBottom = UDim.new(0, 16)
 	padding.PaddingLeft = UDim.new(0, 14)
 	padding.PaddingRight = UDim.new(0, 14)
 	padding.Parent = content
 	local list = Instance.new("UIListLayout")
 	list.FillDirection = Enum.FillDirection.Vertical
 	list.SortOrder = Enum.SortOrder.LayoutOrder
-	list.Padding = UDim.new(0, 4)
+	list.Padding = UDim.new(0, 6)
 	list.Parent = content
 	return content
 end
@@ -1065,7 +1110,7 @@ local function buildDetail(screen: ScreenGui)
 	panel.BorderSizePixel = 0
 	panel.Visible = false
 	panel.AutomaticSize = Enum.AutomaticSize.Y
-	panel.Size = UDim2.fromOffset(320, 0)
+	panel.Size = UDim2.fromOffset(420, 0)
 	panel.ZIndex = 40
 	panel.Active = true
 	panel.Parent = screen
@@ -1092,6 +1137,13 @@ local function buildDetail(screen: ScreenGui)
 	detailRows.Health = makeRow(content, "Health", 3, ITEM_HEALTH, false)
 	detailRows.Attack = makeRow(content, "Attack", 4, ITEM_ATTACK, false)
 	detailRows.AttackSpeed = makeRow(content, "AttackSpeed", 5, ITEM_ATTACK_SPEED, false)
+	detailRows.MoveSpeed = makeRow(content, "MoveSpeed", 6, ITEM_MOVE_SPEED, false)
+	local hint = makeLabel(content, "MoveSpeedHint", UDim2.new(1, 0, 0, 0), 7)
+	hint.AutomaticSize = Enum.AutomaticSize.Y
+	hint.TextWrapped = true
+	hint.TextYAlignment = Enum.TextYAlignment.Top
+	readable(hint, MUTED)
+	detailMoveHint = hint
 	detailFrame = panel
 end
 
@@ -1125,7 +1177,7 @@ local function buildNotice(playerGui: PlayerGui)
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.fromScale(0.5, 0.5)
 	card.AutomaticSize = Enum.AutomaticSize.Y
-	card.Size = UDim2.fromOffset(420, 0)
+	card.Size = UDim2.fromOffset(520, 0)
 	card.Visible = false
 	card.GroupTransparency = 1
 	card.Active = false
@@ -1192,6 +1244,7 @@ local function buildNotice(playerGui: PlayerGui)
 	noticeRows.Energy = makeRow(content, "Energy", 3, ITEM_ENERGY, true)
 	noticeRows.Health = makeRow(content, "Health", 4, ITEM_HEALTH, true)
 	noticeRows.Attack = makeRow(content, "Attack", 5, ITEM_ATTACK, true)
+	noticeRows.MoveSpeed = makeRow(content, "MoveSpeed", 6, ITEM_MOVE_SPEED, true)
 
 	local function passInput(root: Instance)
 		if root:IsA("GuiObject") then

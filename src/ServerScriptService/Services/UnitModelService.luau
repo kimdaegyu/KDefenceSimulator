@@ -256,6 +256,9 @@ local function resetPooledModelRuntime(model: Model)
 	model:SetAttribute("ElementDarkStacks", nil)
 	model:SetAttribute("ElementWaterUntil", nil)
 	model:SetAttribute("ElementNatureUntil", nil)
+	model:SetAttribute("IsBoss", nil)
+	model:SetAttribute("BossGrade", nil)
+	model:SetAttribute("BossGaugeColor", nil)
 	recoilUntilClock[model] = nil
 	UnitModelBuilder.freezeUnitPhysics(model)
 

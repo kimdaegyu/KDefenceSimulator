@@ -648,6 +648,7 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 	FaceID: number,
 	AccessoryIDs: { number },
 	Scale: number,
+	Height: number,
 	Anim_Idle: number,
 	Anim_Walk: number,
 	Anim_Walk_Speed: number,
@@ -683,6 +684,7 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 			FaceID = parseOptionalAssetId(row.FaceID, "FaceID", rowId),
 			AccessoryIDs = parsePipeSeparatedNumbers(row.AccessoryIDs or "", "AccessoryIDs", rowId),
 			Scale = parseNumber(requireField(row, "Scale", rowId), "Scale", rowId),
+			Height = parsePositiveNumber(requireField(row, "Height", rowId), "Height", rowId),
 			Anim_Idle = parseAssetId(requireField(row, "Anim_Idle", rowId), "Anim_Idle", rowId),
 			Anim_Walk = parseAssetId(requireField(row, "Anim_Walk", rowId), "Anim_Walk", rowId),
 			Anim_Walk_Speed = parseAnimWalkSpeed(requireField(row, "Anim_Walk_Speed", rowId), rowId),
@@ -1095,6 +1097,8 @@ export type BossGradeEntry = {
 	SpeedRate: number,
 	AttackSpeedRate: number,
 	GaugeColor: Color3,
+	-- 보스 HP 게이지를 일반 유닛 높이에서 이 값만큼 더 올립니다.
+	Height: number,
 }
 
 function DataLoader.loadBossGradeRows(): { [number]: BossGradeEntry }
@@ -1123,6 +1127,7 @@ function DataLoader.loadBossGradeRows(): { [number]: BossGradeEntry }
 			SpeedRate = parsePositiveNumber(requireField(row, "SpeedRate", rowId), "SpeedRate", rowId),
 			AttackSpeedRate = parsePositiveNumber(requireField(row, "AttackSpeedRate", rowId), "AttackSpeedRate", rowId),
 			GaugeColor = color,
+			Height = parseNonNegative(requireField(row, "Height", rowId), "Height", rowId),
 		}
 	end
 
@@ -1174,6 +1179,7 @@ function DataLoader.loadAccountLevelRows(): { [number]: {
 	MinLevel: number,
 	MaxLevel: number,
 	EnergyGetSec: number,
+	Speed: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.TowerTier)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -1193,6 +1199,7 @@ function DataLoader.loadAccountLevelRows(): { [number]: {
 			MaxLevel = maxLevel,
 			-- 인게임에서 에너지 1을 얻는 데 필요한 초.
 			EnergyGetSec = parsePositiveNumber(requireField(row, "EnergyGetSec", rowId), "EnergyGetSec", rowId),
+			Speed = parsePositiveNumber(requireField(row, "Speed", rowId), "Speed", rowId),
 		}
 	end
 

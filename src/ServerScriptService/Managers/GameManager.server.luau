@@ -46,6 +46,7 @@ function GameManager.init()
 	StatUtil.init()
 	-- 다른 시스템이 유저 데이터를 참조하기 전에 로드가 시작되도록 가장 먼저 초기화합니다.
 	PlayerDataService.setApplyDefaultAuraOnLoad(true)
+	require(Services:WaitForChild("PlayerMoveSpeedService")).init()
 	PlayerDataService.init()
 	require(Services:WaitForChild("DialogueCueService")).init("Game")
 	require(Services:WaitForChild("SettingsService")).init()

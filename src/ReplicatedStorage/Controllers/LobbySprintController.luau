@@ -2,7 +2,8 @@
 --[[
 	LobbySprintController (Client)
 	역할: Lobby Place 에서 MainDeckScreenGui.Shift.ImageButton 으로
-	      로컬 캐릭터 이동속도를 2배와 1배로 전환합니다.
+	      현재 타워 티어의 기본 이동속도(16 * Speed)를 2배와 1배로 전환합니다.
+	      처음 읽은 WalkSpeed 를 고정하지 않고, 매번 그 기본 속도에서 다시 계산합니다.
 	      키보드가 있는 PC 에서는 Left Shift 키가 같은 토글을 수행합니다.
 ]]
 
@@ -18,6 +19,10 @@ local Util = Shared:WaitForChild("Util")
 
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
+local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
+
+local Controllers = ReplicatedStorage:WaitForChild("Controllers")
+local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 
 local SCREEN_GUI_NAME = "MainDeckScreenGui"
 local SHIFT_FRAME_NAME = "Shift"
@@ -32,7 +37,6 @@ local LobbySprintController = {}
 
 local isInitialized = false
 local isSprinting = false
-local baseWalkSpeed: number? = nil
 local applyingWalkSpeed = false
 local characterConnections: { RBXScriptConnection } = {}
 
@@ -43,19 +47,25 @@ local function disconnectCharacter()
 	table.clear(characterConnections)
 end
 
+local function currentBaseSpeed(): number?
+	local data = PlayerDataController.get()
+	if data == nil then
+		return nil
+	end
+	return TowerTierUtil.getBaseMoveSpeed(data)
+end
+
 local function applyWalkSpeed(humanoid: Humanoid)
-	if applyingWalkSpeed or humanoid.Parent == nil then
+	if applyingWalkSpeed or humanoid.Parent == nil or humanoid.WalkSpeed <= 0 then
 		return
 	end
 
-	if baseWalkSpeed == nil then
-		if humanoid.WalkSpeed <= 0 then
-			return
-		end
-		baseWalkSpeed = humanoid.WalkSpeed
+	local baseSpeed = currentBaseSpeed()
+	if baseSpeed == nil then
+		return
 	end
 
-	local target = baseWalkSpeed * (if isSprinting then SPRINT_MULTIPLIER else 1)
+	local target = baseSpeed * (if isSprinting then SPRINT_MULTIPLIER else 1)
 	if math.abs(humanoid.WalkSpeed - target) < WALK_SPEED_EPSILON then
 		return
 	end
@@ -63,6 +73,15 @@ local function applyWalkSpeed(humanoid: Humanoid)
 	applyingWalkSpeed = true
 	humanoid.WalkSpeed = target
 	applyingWalkSpeed = false
+end
+
+local function applyCurrentHumanoid()
+	local player = Players.LocalPlayer
+	local character = if player ~= nil then player.Character else nil
+	local humanoid = if character ~= nil then character:FindFirstChildOfClass("Humanoid") else nil
+	if humanoid ~= nil then
+		applyWalkSpeed(humanoid)
+	end
 end
 
 local function bindHumanoid(humanoid: Humanoid)
@@ -211,6 +230,7 @@ function LobbySprintController.init()
 		watchCharacter(player.Character)
 	end
 	player.CharacterAdded:Connect(watchCharacter)
+	PlayerDataController.onChanged(applyCurrentHumanoid)
 	task.spawn(waitForShiftButton)
 	bindSprintKey()
 end
