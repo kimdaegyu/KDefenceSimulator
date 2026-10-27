@@ -1,0 +1,29 @@
+{
+  "date": "2026-10-27",
+  "method": "Built-in image_gen for 10073–10076; existing SVG symbol system for 10071,10072,10077,10078",
+  "reference": "assets/item-icons/source/10039.png",
+  "prompts": [
+    {
+      "id": 10073,
+      "prompt": "Create one square 1024x1024 transparent PNG game UI icon. A gold trophy cup framed by two bold purple laurel branches, small mint jewel on the trophy. Ranking icon. Match the supplied reference only in style: polished chunky cartoon fantasy mobile game art, thick dark purple contours, sculpted bevel highlights, Ghost Purple #765B9F and Mint #62EAD4 accents. Clear bold silhouette, few large shapes, centered isolated object filling about 85% of square, balanced 8% transparent margins. Designed for downscaling to 60x60. No text, numbers, lettering, background plate, frame, scenery or watermark. Genuine transparent background. Reference is style only, do not copy its portal/ghost subject.",
+      "transparent_background": true
+    },
+    {
+      "id": 10074,
+      "prompt": "Create one square 1024x1024 transparent PNG game UI icon. A purple circular magical portal ring enclosing a single large mint faceted gemstone, four small simple elemental accents. Element dungeon icon. No moon, no ghost character. Match the supplied reference only in style: polished chunky cartoon fantasy mobile game art, thick dark purple contours, sculpted bevel highlights, Ghost Purple #765B9F and Mint #62EAD4 accents. Clear bold silhouette, few large shapes, centered isolated object filling about 85% of square, balanced 8% transparent margins. Designed for downscaling to 60x60. No text, numbers, lettering, background plate, frame, scenery or watermark. Genuine transparent background. Reference is style only, do not copy its portal/ghost subject.",
+      "transparent_background": true
+    },
+    {
+      "id": 10075,
+      "prompt": "Create one square 1024x1024 transparent PNG game UI icon. A very large luminous mint infinity symbol in front of a compact purple fortress gate. Infinity mark must dominate, instantly legible at 60 pixels. Endless battlefield icon. Match the supplied reference only in style: polished chunky cartoon fantasy mobile game art, thick dark purple contours, sculpted bevel highlights, Ghost Purple #765B9F and Mint #62EAD4 accents. Clear bold silhouette, few large shapes, centered isolated object filling about 85% of square, balanced 8% transparent margins. Designed for downscaling to 60x60. No text, numbers, lettering, background plate, frame, scenery or watermark. Genuine transparent background. Reference is style only, do not copy its portal/ghost subject.",
+      "transparent_background": true
+    },
+    {
+      "id": 10076,
+      "prompt": "Create one square 1024x1024 transparent PNG game UI icon. A stylized fierce purple horned boss mask with two crossed silver swords behind it, mint glowing eyes. Cooperative raid icon, friendly fantasy rather than gore. Match the supplied reference only in style: polished chunky cartoon fantasy mobile game art, thick dark purple contours, sculpted bevel highlights, Ghost Purple #765B9F and Mint #62EAD4 accents. Clear bold silhouette, few large shapes, centered isolated object filling about 85% of square, balanced 8% transparent margins. Designed for downscaling to 60x60. No text, numbers, lettering, background plate, frame, scenery or watermark. Genuine transparent background. Reference is style only, do not copy its portal/ghost subject.",
+      "transparent_background": true
+    }
+  ],
+  "output": "assets/item-icons/source/{Id}.png",
+  "normalization": "1024x1024 RGBA; atlas built with scripts/pack-item-icons.ps1"
+}

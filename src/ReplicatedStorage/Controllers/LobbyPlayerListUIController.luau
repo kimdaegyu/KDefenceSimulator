@@ -4,13 +4,16 @@
 	역할: 설정 버튼 아래 유저리스트와, 선택 시 왼쪽 읽기 전용 프로필을 MainDeckScreenGui 안에 만듭니다.
 	      데이터·선택 상태는 LobbyPlayerDirectoryController 가 갖고, 이 모듈은 그리기와 입력만 합니다.
 
+	표시: Lobby 에 들어오면 Players N/50 버튼만 보입니다. 버튼을 누르면 목록을 펼치고,
+	      목록 하단의 줄이기로 다시 접습니다. 펼침은 이 컨트롤러 수명의 로컬 상태이며 저장하지 않습니다.
+	      접힌 버튼은 목록의 자식이 아니므로, 목록을 숨겨도 목록 크기 입력 영역이 남지 않습니다.
 	배치: SettingsButton·TopBar 의 실제 위치 아래, 하단 HUD·터치 버튼 위까지.
 	      MainDeckScreenGui 가 이미 DeviceSafeInsets 안이라 인셋을 다시 더하지 않습니다.
 	      프로필 둘 자리가 왼쪽에 없으면 프로필이 목록 자리를 대신하고, 닫으면 목록과 스크롤이 돌아옵니다.
 	스크롤: 스크롤바 두께 0. 휠·터치는 ScrollingFrame 기본 스크롤, 마우스 드래그만 직접 움직여 두 번 적용되지 않습니다.
 	        누른 곳에서 6px 를 넘게 움직인 입력은 놓아도 선택하지 않습니다.
 	        드래그 중 정렬 변경은 놓은 뒤 반영하고, 퇴장 행 제거는 즉시 반영합니다.
-	모달: 다른 화면·설정·구슬 상세가 열리면 숨기고 입력을 정리합니다. 닫히면 목록과 유효한 선택을 되돌립니다.
+	모달: 다른 화면·설정·구슬 상세가 열리면 접힌 버튼까지 숨기고 입력을 정리합니다. 닫히면 이전 펼침 상태를 되돌립니다.
 	파티 초대: 보이기만 하는 비활성 표시입니다. 버튼 인스턴스가 아니어서 입력·포커스·요청이 없습니다.
 ]]
 
@@ -19,6 +22,7 @@ local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
+local TextService = game:GetService("TextService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -28,6 +32,7 @@ local Util = Shared:WaitForChild("Util")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Constants = require(Shared:WaitForChild("Constants"))
 local LobbyPlayerDirectory = require(Shared:WaitForChild("LobbyPlayerDirectory"))
+local LobbyPlayerListChrome = require(Shared:WaitForChild("LobbyPlayerListChrome"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
@@ -49,6 +54,7 @@ local HUD = ColorConstants.Hud
 local SCREEN_GUI_NAME = "MainDeckScreenGui"
 local LIST_NAME = "LobbyPlayerList"
 local PROFILE_NAME = "LobbyPlayerProfile"
+local TOGGLE_NAME = "LobbyPlayerToggle"
 local CLOSE_ACTION = "LobbyPlayerProfileClose"
 local SCREEN_WAIT_SECONDS = 30
 local SETUP_ATTEMPTS = 3
@@ -68,7 +74,15 @@ local TOP_GAP = 8
 local HUD_GAP = 8
 local HEADER_H = 34
 local ROW_H = 32
-local FOOTER_H = 26
+local FOOTER_H = 56
+local TOGGLE_W = 166
+local TOGGLE_H = 44
+local COLLAPSE_W = 84
+local COLLAPSE_H = 44
+-- 우상단 Players 버튼과 목록의 줄이기 버튼만 기준 크기의 절반입니다.
+local PLAYER_BUTTON_SCALE = 0.5
+-- 우상단 Players 버튼 글자만 줄어든 크기에서 다시 키웁니다.
+local TOGGLE_TEXT_SCALE = 1.3
 local PAD = 10
 local TIER_W = 68
 local AURA_W = 84
@@ -87,6 +101,8 @@ local PARTY_H = 36
 
 local SLOT_COUNT = Constants.Deck.SlotCount
 local SLOT_COLUMNS = 4
+-- 패널 UICorner 와 헤더·푸터 바깥 모서리가 같은 값이어야 칠이 외곽선 밖으로 나가지 않습니다.
+local PANEL_CORNER = 10
 
 type Metrics = {
 	Scale: number,
@@ -151,6 +167,8 @@ type Ui = {
 	Footer: Frame,
 	Hint: TextLabel,
 	Retry: TextButton,
+	Collapse: TextButton,
+	Toggle: TextButton,
 	Profile: Frame,
 	ProfileScale: UIScale,
 	ProfileTitle: TextLabel,
@@ -188,6 +206,12 @@ local pendingOrder = false
 local blocked = true
 local replaceMode = false
 local windowHeight = 0
+-- 재부착은 이 값을 유지합니다. destroy 와 새 init 에서만 접힘으로 돌아갑니다.
+local chrome = LobbyPlayerListChrome.create()
+local savedAnchorUserId: number? = nil
+local savedAnchorOffset = 0
+local anchorRight = 0
+local anchorTop = 0
 local profileUserId: number? = nil
 local closeBound = false
 local corePlayerListPrevious: boolean? = nil
@@ -228,7 +252,8 @@ local function metricsFor(scale: number): Metrics
 		ListW = px(LIST_W),
 		RowH = px(ROW_H),
 		HeaderH = px(HEADER_H),
-		FooterH = px(FOOTER_H),
+		-- 푸터는 줄이기 버튼(최소 44px)이 들어가도록 56px 아래로 줄이지 않습니다.
+		FooterH = math.max(FOOTER_H, px(FOOTER_H)),
 		Pad = px(PAD),
 		TierW = px(TIER_W),
 		AuraW = px(AURA_W),
@@ -267,6 +292,30 @@ local function addCorner(parent: Instance, radius: number)
 	corner.Parent = parent
 end
 
+-- 위·아래 띠의 바깥 모서리만 패널과 같은 라운드로 칠합니다.
+-- ClipsDescendants 는 둥근 모서리가 아니라 사각형으로 자르므로, 모서리 픽셀을 아예 칠하지 않습니다.
+-- UICorner 는 네 모서리를 모두 둥글리므로 안쪽은 같은 색 사각형으로 덮어 맞닿는 변을 직선으로 둡니다.
+local function fillOuterCorners(band: Frame, edge: "Top" | "Bottom")
+	band.BackgroundTransparency = 1
+	local fill = newFrame("CornerFill", band)
+	fill.BackgroundColor3 = HUD.Card
+	fill.BackgroundTransparency = 0
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.ZIndex = 0
+	addCorner(fill, PANEL_CORNER)
+
+	local cover = newFrame("StraightEdge", band)
+	cover.BackgroundColor3 = HUD.Card
+	cover.BackgroundTransparency = 0
+	cover.ZIndex = 0
+	if edge == "Top" then
+		cover.Position = UDim2.fromOffset(0, PANEL_CORNER)
+		cover.Size = UDim2.new(1, 0, 1, -PANEL_CORNER)
+	else
+		cover.Size = UDim2.new(1, 0, 1, -PANEL_CORNER)
+	end
+end
+
 local function addStroke(parent: Instance, color: Color3, thickness: number, transparency: number): UIStroke
 	local stroke = Instance.new("UIStroke")
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -275,6 +324,15 @@ local function addStroke(parent: Instance, color: Color3, thickness: number, tra
 	stroke.Transparency = transparency
 	stroke.Parent = parent
 	return stroke
+end
+
+local function bindSelectionStroke(button: GuiButton, stroke: UIStroke)
+	button.SelectionGained:Connect(function()
+		stroke.Color = HUD.CardSelected
+	end)
+	button.SelectionLost:Connect(function()
+		stroke.Color = HUD.TrayStroke
+	end)
 end
 
 local function addSizeLimit(label: TextLabel, maxSize: number): UITextSizeConstraint
@@ -509,6 +567,40 @@ local function captureAnchor(m: Metrics): (number?, number)
 	return order[index], y - (index - 1) * m.RowH
 end
 
+local function textWidth(text: string, textSize: number, font: Enum.Font): number
+	return TextService:GetTextSize(text, textSize, font, Vector2.new(2000, 40)).X
+end
+
+local function playersLabel(count: number, capacity: number): string
+	return copy(KEYS.Toggle, "Players {count}/{capacity}", { count = count, capacity = capacity })
+end
+
+-- 인원 자릿수가 바뀌어도 버튼 폭이 줄지 않게, 현재 인원과 정원 중 더 긴 숫자로 폭을 잡습니다.
+local function placeToggle(scale: number)
+	local current = ui
+	local m = metrics
+	if current == nil or m == nil then
+		return
+	end
+	local count = #currentView.Entries
+	local capacity = math.max(currentView.Capacity, 0)
+	current.Toggle.Text = playersLabel(count, capacity)
+	local widestCount = math.max(count, capacity)
+	local sample = playersLabel(widestCount, capacity)
+	local textSize = math.max(TEXT, m.Text)
+	local width = math.max(TOGGLE_W, math.round(TOGGLE_W * scale), textWidth(sample, textSize, Enum.Font.GothamBold) + 28)
+	local height = math.max(TOGGLE_H, math.round(TOGGLE_H * scale))
+	width = math.max(1, math.round(width * PLAYER_BUTTON_SCALE))
+	height = math.max(1, math.round(height * PLAYER_BUTTON_SCALE))
+	local shownTextSize = math.max(1, math.round(textSize * PLAYER_BUTTON_SCALE * TOGGLE_TEXT_SCALE))
+	local textPad = math.max(8, math.round(28 * PLAYER_BUTTON_SCALE))
+	width = math.max(width, textWidth(sample, shownTextSize, Enum.Font.GothamBold) + textPad)
+	current.Toggle.TextSize = shownTextSize
+	current.Toggle.AnchorPoint = Vector2.new(1, 0)
+	current.Toggle.Position = UDim2.fromOffset(anchorRight, anchorTop)
+	current.Toggle.Size = UDim2.fromOffset(width, height)
+end
+
 local function applyHeaderCount()
 	local current = ui
 	if current == nil then
@@ -516,26 +608,53 @@ local function applyHeaderCount()
 	end
 	local count = #currentView.Entries
 	current.HeaderName.Text = copy(KEYS.Header, "플레이어({count}/{max})", { count = count, max = currentView.Capacity })
+	if metrics ~= nil then
+		placeToggle(metrics.Scale)
+	end
+end
+
+local function hintFits(label: TextLabel, text: string, width: number): boolean
+	if width <= 0 then
+		return false
+	end
+	return textWidth(text, label.TextSize, label.Font) <= width
 end
 
 local function applyFooter()
 	local current = ui
-	if current == nil then
+	local m = metrics
+	if current == nil or m == nil then
 		return
 	end
 	local status = currentView.Status
-	current.Retry.Visible = status == "Failed"
-	local reserve = if status == "Failed" then current.Retry.Size.X.Offset + 14 else 8
-	current.Hint.Size = UDim2.new(1, -reserve, 1, 0)
-	if status == "Failed" then
-		current.Hint.Text = copy(KEYS.Failed, "플레이어 정보를 불러오지 못했습니다")
-		current.Hint.TextColor3 = ColorConstants.Options.Danger
-	elseif status == "Loading" then
-		current.Hint.Text = copy(KEYS.Loading, "플레이어 정보를 불러오는 중...")
-		current.Hint.TextColor3 = HUD.TextMuted
+	local failed = status == "Failed"
+	current.Retry.Visible = failed
+
+	local collapseW = current.Collapse.Size.X.Offset
+	local left = if failed then current.Retry.Size.X.Offset + 12 else 8
+	local hintWidth = m.ListW - collapseW - 12 - left
+	current.Hint.Position = UDim2.fromOffset(left, 0)
+	current.Hint.Size = UDim2.fromOffset(math.max(hintWidth, 0), m.FooterH)
+	current.Hint.TextXAlignment = Enum.TextXAlignment.Left
+
+	if failed then
+		current.Hint.Visible = false
+		return
+	end
+
+	local fullHint = if status == "Loading"
+		then copy(KEYS.Loading, "플레이어 정보를 불러오는 중...")
+		else copy(KEYS.Hint, "끌어서 스크롤 · 플레이어 선택")
+	local shortHint = copy(KEYS.HintShort, "플레이어 선택")
+	current.Hint.TextColor3 = HUD.TextMuted
+	if hintFits(current.Hint, fullHint, hintWidth) then
+		current.Hint.Text = fullHint
+		current.Hint.Visible = true
+	elseif status ~= "Loading" and hintFits(current.Hint, shortHint, hintWidth) then
+		current.Hint.Text = shortHint
+		current.Hint.Visible = true
 	else
-		current.Hint.Text = copy(KEYS.Hint, "끌어서 스크롤 · 플레이어 선택")
-		current.Hint.TextColor3 = HUD.TextMuted
+		current.Hint.Visible = false
 	end
 end
 
@@ -664,7 +783,7 @@ local function applyFace(userId: number)
 			faceFailed[userId] = true
 		end
 		-- 느린 이전 대상 응답이 현재 프로필 얼굴을 덮지 않게 대상과 UI 세대를 함께 확인합니다.
-		if alive and generation == uiGeneration and profileUserId == userId then
+		if alive and generation == uiGeneration and chrome.Expanded and profileUserId == userId then
 			applyFace(userId)
 		end
 	end)
@@ -727,6 +846,8 @@ local function closeProfile()
 	local previous = currentView.SelectedUserId
 	local restoreFocus = current ~= nil
 		and (isInside(GuiService.SelectedObject, current.Profile) or isInside(GuiService.SelectedObject, current.List))
+	-- 프로필만 닫습니다. 목록의 펼침 상태는 유지합니다.
+	chrome = LobbyPlayerListChrome.closeProfile(chrome)
 	LobbyPlayerDirectoryController.clearSelection()
 	if restoreFocus and previous ~= nil then
 		task.defer(function()
@@ -767,11 +888,16 @@ local function renderProfile()
 	end
 	local userId = currentView.SelectedUserId
 	local entry = if userId ~= nil then currentView.ByUserId[userId] else nil
-	if userId == nil or entry == nil then
+	-- 접힌 뒤에는 아직 도착하지 않은 선택 알림이 프로필을 다시 열지 않습니다.
+	if not chrome.Expanded or userId == nil or entry == nil then
 		profileUserId = nil
+		if chrome.ProfileOpen then
+			chrome = LobbyPlayerListChrome.closeProfile(chrome)
+		end
 		refreshVisibility()
 		return
 	end
+	chrome = LobbyPlayerListChrome.openProfile(chrome)
 
 	if profileUserId ~= userId then
 		profileUserId = userId
@@ -816,6 +942,31 @@ local function isBlocked(): boolean
 		or LobbyHudController.isOrbDetailOpen()
 end
 
+local function isShown(object: Instance?): boolean
+	local current = object
+	while current ~= nil do
+		if current:IsA("GuiObject") and not (current :: GuiObject).Visible then
+			return false
+		end
+		if current:IsA("ScreenGui") then
+			return (current :: ScreenGui).Enabled
+		end
+		current = current.Parent
+	end
+	return false
+end
+
+local function releaseHiddenFocus(current: Ui)
+	local selected = GuiService.SelectedObject
+	if selected == nil then
+		return
+	end
+	local ours = selected == current.Toggle or isInside(selected, current.List) or isInside(selected, current.Profile)
+	if ours and not isShown(selected) then
+		GuiService.SelectedObject = nil
+	end
+end
+
 refreshVisibility = function()
 	local current = ui
 	if current == nil then
@@ -825,13 +976,88 @@ refreshVisibility = function()
 	if blocked then
 		cancelPress()
 	end
-	local profileOpen = profileUserId ~= nil
-	current.List.Visible = not blocked and not (replaceMode and profileOpen)
-	current.Profile.Visible = not blocked and profileOpen
-	if not blocked and profileOpen then
+	local shown = LobbyPlayerListChrome.visibility(chrome, blocked, replaceMode)
+	current.Toggle.Visible = shown.ShowToggle
+	current.Toggle.Selectable = shown.ShowToggle
+	current.List.Visible = shown.ShowList
+	current.List.Active = shown.ShowList
+	current.Profile.Visible = shown.ShowProfile
+	current.Collapse.Selectable = shown.ShowList
+	if shown.ShowProfile then
 		bindClose()
 	else
 		unbindClose()
+	end
+	releaseHiddenFocus(current)
+end
+
+local function rememberScroll()
+	local current = ui
+	local m = metrics
+	if current == nil or m == nil then
+		return
+	end
+	savedAnchorUserId, savedAnchorOffset = captureAnchor(m)
+	chrome = LobbyPlayerListChrome.rememberScroll(chrome, current.Rows.CanvasPosition.Y)
+end
+
+local function restoreScroll()
+	local current = ui
+	local m = metrics
+	if current == nil or m == nil then
+		return
+	end
+	local anchorIndex = if savedAnchorUserId ~= nil then table.find(order, savedAnchorUserId) else nil
+	local y = LobbyPlayerListChrome.resolveScroll(
+		chrome.ScrollY,
+		anchorIndex,
+		savedAnchorOffset,
+		m.RowH,
+		#order,
+		windowHeight
+	)
+	current.Rows.CanvasPosition = Vector2.new(0, y)
+end
+
+local function expandList()
+	local current = ui
+	if current == nil or chrome.Expanded or blocked then
+		return
+	end
+	local fromToggle = GuiService.SelectedObject == current.Toggle
+	chrome = LobbyPlayerListChrome.expand(chrome)
+	refreshVisibility()
+	restoreScroll()
+	if not fromToggle then
+		return
+	end
+	local firstId = order[1]
+	local row = if firstId ~= nil then rows[firstId] else nil
+	if row ~= nil and isShown(row.Button) then
+		GuiService.SelectedObject = row.Button
+		ensureRowVisible(row)
+	else
+		GuiService.SelectedObject = nil
+	end
+end
+
+local function collapseList()
+	local current = ui
+	if current == nil or not chrome.Expanded then
+		return
+	end
+	local focusInside = isInside(GuiService.SelectedObject, current.List) or isInside(GuiService.SelectedObject, current.Profile)
+	cancelPress()
+	rememberScroll()
+	chrome = LobbyPlayerListChrome.collapse(chrome, chrome.ScrollY)
+	profileUserId = nil
+	refreshVisibility()
+	-- 선택 해제의 알림은 비동기로 도착합니다. expanded 를 먼저 접어 두어 그 알림이 목록을 다시 열지 않습니다.
+	LobbyPlayerDirectoryController.clearSelection()
+	if focusInside and current.Toggle.Visible then
+		GuiService.SelectedObject = current.Toggle
+	elseif focusInside then
+		GuiService.SelectedObject = nil
 	end
 end
 
@@ -973,8 +1199,37 @@ local function applyLayout()
 	windowHeight = math.max(0, height - (m.HeaderH + 1 + m.FooterH))
 	current.Footer.Size = UDim2.new(1, 0, 0, m.FooterH)
 	current.Hint.TextSize = m.TextSmall
+
+	local collapseTextSize = math.max(TEXT, m.Text)
+	local collapseLabel = copy(KEYS.Collapse, "줄이기")
+	local collapseW = math.max(
+		COLLAPSE_W,
+		math.round(COLLAPSE_W * scale),
+		textWidth(collapseLabel, collapseTextSize, Enum.Font.GothamBold) + 20
+	)
+	collapseW = math.min(collapseW, math.max(COLLAPSE_W, listW - 12))
+	local collapseH = math.max(COLLAPSE_H, math.round(COLLAPSE_H * scale))
+	collapseH = math.min(collapseH, math.max(COLLAPSE_H, m.FooterH - 8))
+	collapseW = math.max(1, math.round(collapseW * PLAYER_BUTTON_SCALE))
+	collapseH = math.max(1, math.round(collapseH * PLAYER_BUTTON_SCALE))
+	current.Collapse.Text = collapseLabel
+	current.Collapse.TextSize = math.max(1, math.round(collapseTextSize * PLAYER_BUTTON_SCALE))
+	current.Collapse.AnchorPoint = Vector2.new(1, 0.5)
+	current.Collapse.Position = UDim2.new(1, -6, 0.5, 0)
+	current.Collapse.Size = UDim2.fromOffset(collapseW, collapseH)
+
+	local retryH = math.max(COLLAPSE_H, math.round(COLLAPSE_H * scale))
+	retryH = math.min(retryH, math.max(COLLAPSE_H, m.FooterH - 8))
+	local retryW = math.max(math.round(76 * scale), textWidth(current.Retry.Text, m.TextSmall, Enum.Font.GothamBold) + 16)
+	retryW = math.min(retryW, math.max(44, listW - collapseW - 18))
 	current.Retry.TextSize = m.TextSmall
-	current.Retry.Size = UDim2.new(0, math.round(76 * scale), 1, -6)
+	current.Retry.AnchorPoint = Vector2.new(0, 0.5)
+	current.Retry.Position = UDim2.new(0, 6, 0.5, 0)
+	current.Retry.Size = UDim2.fromOffset(retryW, retryH)
+
+	anchorRight = right
+	anchorTop = top
+	placeToggle(scale)
 
 	if scaleChanged then
 		for _, row in rows do
@@ -1015,6 +1270,7 @@ local function applyStaticCopy()
 	current.HeaderTier.Text = copy(KEYS.TowerTier, "TowerTier")
 	current.HeaderAura.Text = copy(KEYS.AuraPower, "AuraPower")
 	current.Retry.Text = copy(KEYS.Retry, "다시 시도")
+	current.Collapse.Text = copy(KEYS.Collapse, "줄이기")
 	current.ProfileTitle.Text = copy(KEYS.ProfileTitle, "플레이어 프로필")
 	current.UserIdCaption.Text = copy(KEYS.UserId, "유저ID")
 	current.TierCaption.Text = copy(KEYS.TowerTier, "TowerTier")
@@ -1034,7 +1290,7 @@ local function buildPanel(name: string, parent: Instance): Frame
 	panel.ClipsDescendants = true
 	panel.Visible = false
 	panel.ZIndex = 5
-	addCorner(panel, 10)
+	addCorner(panel, PANEL_CORNER)
 	addStroke(panel, HUD.TrayStroke, 1.5, 0)
 	return panel
 end
@@ -1292,8 +1548,7 @@ local function buildList(screen: ScreenGui): (Frame, { [string]: Instance })
 	local refs: { [string]: Instance } = {}
 
 	local header = newFrame("Header", list)
-	header.BackgroundTransparency = 0
-	header.BackgroundColor3 = HUD.Card
+	fillOuterCorners(header, "Top")
 	refs.Header = header
 	local headerName = newLabel("Players", header, Enum.Font.GothamBold, TEXT_SMALL, HUD.Text)
 	headerName.TextXAlignment = Enum.TextXAlignment.Left
@@ -1335,19 +1590,19 @@ local function buildList(screen: ScreenGui): (Frame, { [string]: Instance })
 	local footer = newFrame("Footer", list)
 	footer.AnchorPoint = Vector2.new(0, 1)
 	footer.Position = UDim2.fromScale(0, 1)
-	footer.BackgroundTransparency = 0
-	footer.BackgroundColor3 = HUD.Card
+	fillOuterCorners(footer, "Bottom")
 	refs.Footer = footer
 	local hint = newLabel("Hint", footer, Enum.Font.GothamMedium, TEXT_SMALL, HUD.TextMuted)
 	hint.Size = UDim2.new(1, -8, 1, 0)
-	hint.Position = UDim2.fromOffset(4, 0)
+	hint.Position = UDim2.fromOffset(8, 0)
+	hint.TextXAlignment = Enum.TextXAlignment.Left
 	hint.TextTruncate = Enum.TextTruncate.AtEnd
 	refs.Hint = hint
 	local retry = Instance.new("TextButton")
 	retry.Name = "Retry"
 	retry.AutoLocalize = false
-	retry.AnchorPoint = Vector2.new(1, 0.5)
-	retry.Position = UDim2.new(1, -6, 0.5, 0)
+	retry.AnchorPoint = Vector2.new(0, 0.5)
+	retry.Position = UDim2.new(0, 6, 0.5, 0)
 	retry.BackgroundColor3 = HUD.CardSelected
 	retry.BorderSizePixel = 0
 	retry.Font = Enum.Font.GothamBold
@@ -1357,7 +1612,53 @@ local function buildList(screen: ScreenGui): (Frame, { [string]: Instance })
 	addCorner(retry, 6)
 	refs.Retry = retry
 
+	local collapse = Instance.new("TextButton")
+	collapse.Name = "Collapse"
+	collapse.AutoLocalize = false
+	collapse.AutoButtonColor = false
+	collapse.AnchorPoint = Vector2.new(1, 0.5)
+	collapse.Position = UDim2.new(1, -6, 0.5, 0)
+	collapse.Size = UDim2.fromOffset(
+		math.max(1, math.round(COLLAPSE_W * PLAYER_BUTTON_SCALE)),
+		math.max(1, math.round(COLLAPSE_H * PLAYER_BUTTON_SCALE))
+	)
+	collapse.BackgroundColor3 = HUD.Card
+	collapse.BorderSizePixel = 0
+	collapse.Font = Enum.Font.GothamBold
+	collapse.TextSize = math.max(1, math.round(TEXT * PLAYER_BUTTON_SCALE))
+	collapse.TextColor3 = HUD.Text
+	collapse.Text = "줄이기"
+	collapse.Active = true
+	collapse.Selectable = true
+	collapse.ZIndex = 2
+	collapse.Parent = footer
+	addCorner(collapse, math.max(1, math.round(8 * PLAYER_BUTTON_SCALE)))
+	bindSelectionStroke(collapse, addStroke(collapse, HUD.TrayStroke, 1.5, 0))
+	refs.Collapse = collapse
+
 	return list, refs
+end
+
+local function buildToggle(parent: Instance): TextButton
+	local button = Instance.new("TextButton")
+	button.Name = TOGGLE_NAME
+	button.AutoLocalize = false
+	button.AutoButtonColor = false
+	button.Font = Enum.Font.GothamBold
+	button.TextSize = math.max(1, math.round(TEXT * PLAYER_BUTTON_SCALE * TOGGLE_TEXT_SCALE))
+	button.TextColor3 = HUD.Text
+	button.Text = "Players 0/50"
+	button.BackgroundColor3 = HUD.Tray
+	button.BackgroundTransparency = 0.04
+	button.BorderSizePixel = 0
+	button.Active = true
+	button.Selectable = false
+	button.Visible = false
+	button.ZIndex = 5
+	button.Parent = parent
+	addCorner(button, math.max(1, math.round(PANEL_CORNER * PLAYER_BUTTON_SCALE)))
+	bindSelectionStroke(button, addStroke(button, HUD.TrayStroke, 1.5, 0))
+	return button
 end
 
 local function disconnectAll(list: { RBXScriptConnection })
@@ -1369,6 +1670,9 @@ end
 
 local function teardownUi()
 	cancelPress()
+	if chrome.Expanded then
+		rememberScroll()
+	end
 	unbindClose()
 	disconnectAll(uiConnections)
 	local current = ui
@@ -1379,9 +1683,11 @@ local function teardownUi()
 	table.clear(order)
 	profileUserId = nil
 	if current ~= nil then
-		if isInside(GuiService.SelectedObject, current.List) or isInside(GuiService.SelectedObject, current.Profile) then
+		local selected = GuiService.SelectedObject
+		if selected == current.Toggle or isInside(selected, current.List) or isInside(selected, current.Profile) then
 			GuiService.SelectedObject = nil
 		end
+		current.Toggle:Destroy()
 		current.List:Destroy()
 		current.Profile:Destroy()
 	end
@@ -1398,12 +1704,13 @@ local function setupUi(screen: ScreenGui): boolean
 
 	-- 이전 초기화가 남긴 UI 가 있으면 지우고 다시 만듭니다.
 	for _, child in screen:GetChildren() do
-		if child.Name == LIST_NAME or child.Name == PROFILE_NAME then
+		if child.Name == LIST_NAME or child.Name == PROFILE_NAME or child.Name == TOGGLE_NAME then
 			child:Destroy()
 		end
 	end
 
 	local list, listRefs = buildList(screen)
+	local toggle = buildToggle(screen)
 	local profile, profileScale, profileRefs, slots = buildProfile(screen)
 
 	local current: Ui = {
@@ -1425,6 +1732,8 @@ local function setupUi(screen: ScreenGui): boolean
 		Footer = listRefs.Footer :: Frame,
 		Hint = listRefs.Hint :: TextLabel,
 		Retry = listRefs.Retry :: TextButton,
+		Collapse = listRefs.Collapse :: TextButton,
+		Toggle = toggle,
 		Profile = profile,
 		ProfileScale = profileScale,
 		ProfileTitle = profileRefs.Title :: TextLabel,
@@ -1461,6 +1770,8 @@ local function setupUi(screen: ScreenGui): boolean
 			LobbyPlayerDirectoryController.retry()
 		end)
 	)
+	table.insert(uiConnections, current.Toggle.Activated:Connect(expandList))
+	table.insert(uiConnections, current.Collapse.Activated:Connect(collapseList))
 	table.insert(uiConnections, current.Close.Activated:Connect(closeProfile))
 	table.insert(
 		uiConnections,
@@ -1499,6 +1810,9 @@ local function setupUi(screen: ScreenGui): boolean
 
 	applyStaticCopy()
 	applyLayout()
+	if chrome.Expanded then
+		restoreScroll()
+	end
 	task.delay(1, function()
 		if ui == current then
 			applyLayout()
@@ -1545,6 +1859,7 @@ end
 local function onViewChanged(nextView: View)
 	local previous = currentView
 	currentView = nextView
+	chrome = LobbyPlayerListChrome.onDirectoryUpdate(chrome)
 	if ui == nil then
 		return
 	end
@@ -1610,6 +1925,9 @@ function LobbyPlayerListUIController.destroy()
 	end
 	isInitialized = false
 	alive = false
+	chrome = LobbyPlayerListChrome.create()
+	savedAnchorUserId = nil
+	savedAnchorOffset = 0
 	teardownUi()
 	disconnectAll(connections)
 	for _, cleanup in cleanups do
@@ -1625,6 +1943,9 @@ function LobbyPlayerListUIController.init()
 	end
 	isInitialized = true
 	alive = true
+	chrome = LobbyPlayerListChrome.create()
+	savedAnchorUserId = nil
+	savedAnchorOffset = 0
 
 	LobbyPlayerDirectoryController.init()
 	currentView = LobbyPlayerDirectoryController.getView()

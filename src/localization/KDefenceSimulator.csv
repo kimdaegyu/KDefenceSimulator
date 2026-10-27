@@ -387,16 +387,19 @@ UI.Loading.ReturnLobby,Return to lobby,Loading failure button,,로비로 돌아�
 UI.Loading.SavingProgress,Saving progress,Loading status,,진행 정보를 저장하고 있습니다
 UI.Loading.Traveling,Traveling to the battle,Loading status,,전장으로 이동하고 있습니다
 UI.LobbyPlayers.AuraPower,AuraPower,Lobby player list column and profile stat,,AuraPower
+UI.LobbyPlayers.Collapse,Collapse,Lobby player list collapse button,,줄이기
 UI.LobbyPlayers.DeckTitle,Equipped Deck,Lobby player profile deck section,,장착 덱
 UI.LobbyPlayers.Failed,Couldn't load players,Lobby player list load failure,,플레이어 정보를 불러오지 못했습니다
 UI.LobbyPlayers.Header,Players({count}/{max}),Lobby player list header with player count and capacity,Players(18/50),플레이어({count}/{max})
 UI.LobbyPlayers.Hint,Drag to scroll · Select a player,Lobby player list footer hint,,끌어서 스크롤 · 플레이어 선택
+UI.LobbyPlayers.HintShort,Select a player,Short lobby player list footer hint when the full hint does not fit,,플레이어 선택
 UI.LobbyPlayers.Loading,Loading players...,Lobby player list loading status,,플레이어 정보를 불러오는 중...
 UI.LobbyPlayers.PartyInvite,+ Party Invite,Disabled party invite button in the lobby player profile,,＋ 파티 초대
 UI.LobbyPlayers.ProfileFailed,Couldn't load this player,Lobby player profile data load failure,,이 플레이어 정보를 불러오지 못했습니다
 UI.LobbyPlayers.ProfileLoading,Loading profile...,Lobby player profile data still loading,,프로필을 불러오는 중...
 UI.LobbyPlayers.ProfileTitle,Player Profile,Lobby player profile title,,플레이어 프로필
 UI.LobbyPlayers.Retry,Retry,Lobby player list retry button,,다시 시도
+UI.LobbyPlayers.Toggle,Players {count}/{capacity},Collapsed lobby player list button. Keep the word Players in every language.,Players 12/50,Players {count}/{capacity}
 UI.LobbyPlayers.TowerTier,TowerTier,Lobby player list column and profile stat,,TowerTier
 UI.LobbyPlayers.UserId,User ID,Caption under the username in the lobby player profile,,유저ID
 UI.Options.Applied,Applied,Options status after the server session accepts the change,,적용됨

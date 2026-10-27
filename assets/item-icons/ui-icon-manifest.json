@@ -214,6 +214,62 @@
       "label": "Robux 가격 표시용 공식 flat 기호",
       "kind": "glyph",
       "source": "assets/item-icons/source/10068.png"
+    },
+    {
+      "id": 10071,
+      "key": "Player",
+      "label": "플레이어 및 1인 플레이 사람 실루엣",
+      "kind": "symbol",
+      "source": "assets/item-icons/source/10071.png"
+    },
+    {
+      "id": 10072,
+      "key": "Party",
+      "label": "파티 및 협동 세 사람 실루엣",
+      "kind": "symbol",
+      "source": "assets/item-icons/source/10072.png"
+    },
+    {
+      "id": 10073,
+      "key": "Ranking",
+      "label": "랭킹 월계수 트로피",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10073.png"
+    },
+    {
+      "id": 10074,
+      "key": "ElementDungeon",
+      "label": "속성 던전 보석 포털",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10074.png"
+    },
+    {
+      "id": 10075,
+      "key": "EndlessBattlefield",
+      "label": "무한의 전장 무한대 성문",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10075.png"
+    },
+    {
+      "id": 10076,
+      "key": "Raid",
+      "label": "레이드 뿔 달린 보스와 교차한 검",
+      "kind": "illustration",
+      "source": "assets/item-icons/source/10076.png"
+    },
+    {
+      "id": 10077,
+      "key": "PartyLeader",
+      "label": "파티장 깃발 배지",
+      "kind": "symbol",
+      "source": "assets/item-icons/source/10077.png"
+    },
+    {
+      "id": 10078,
+      "key": "Leave",
+      "label": "파티 및 대기방 나가기 문과 화살표",
+      "kind": "symbol",
+      "source": "assets/item-icons/source/10078.png"
     }
   ]
 }

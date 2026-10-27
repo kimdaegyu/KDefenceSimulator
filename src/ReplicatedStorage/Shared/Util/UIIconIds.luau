@@ -31,4 +31,12 @@ return table.freeze({
     Effects = 10066, -- 이펙트 반짝임
     Reset = 10067, -- 기본값 복원
     Robux = 10068, -- Robux 가격 표시용 공식 flat 기호
+    Player = 10071, -- 플레이어 및 1인 플레이 사람 실루엣
+    Party = 10072, -- 파티 및 협동 세 사람 실루엣
+    Ranking = 10073, -- 랭킹 월계수 트로피
+    ElementDungeon = 10074, -- 속성 던전 보석 포털
+    EndlessBattlefield = 10075, -- 무한의 전장 무한대 성문
+    Raid = 10076, -- 레이드 뿔 달린 보스와 교차한 검
+    PartyLeader = 10077, -- 파티장 깃발 배지
+    Leave = 10078, -- 파티 및 대기방 나가기 문과 화살표
 })
