@@ -164,11 +164,12 @@ function GameManager.init()
 		if playerData == nil then
 			return
 		end
-		if not DeckRules.canEnter(playerData) then
+		if not DeckRules.allowsEntry(playerData, requestedAreaId) then
+			local required, equipped = DeckRules.entryCounts(playerData, requestedAreaId)
 			LoadingGateService.fail(
 				entryToken,
 				DeckRules.ENTRY_BLOCK_CODE,
-				DeckRules.entryBlockToken(DeckRules.requiredEquipCount(playerData), DeckRules.equippedCount(playerData))
+				DeckRules.entryBlockToken(required, equipped)
 			)
 			return
 		end

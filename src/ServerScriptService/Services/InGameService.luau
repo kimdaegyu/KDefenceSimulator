@@ -51,6 +51,7 @@ local DialogueCueService = require(Services:WaitForChild("DialogueCueService"))
 local DailyRewardService = require(Services:WaitForChild("DailyRewardService"))
 local AreaRewardService = require(Services:WaitForChild("AreaRewardService"))
 local StageClearGoldService = require(Services:WaitForChild("StageClearGoldService"))
+local ElementDungeonRewardService = require(Services:WaitForChild("ElementDungeonRewardService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 local AreaVisualService = require(Services:WaitForChild("AreaVisualService"))
 local SmartSummonConfig = require(Services:WaitForChild("SmartSummonConfig"))
@@ -676,19 +677,32 @@ endMatch = function(winner: TeamType?, reason: string)
 	publishMapActive(false)
 	publishMatchState(false)
 	if winner == Enums.TeamType.Blue then
-		DailyRewardService.grantOnStageClear()
-		local stars = AreaStageStars.evaluateEarnedStars({
-			RemainingSeconds = remaining,
-			TowerUndamaged = not blueTowerDamaged,
-		})
-		for _, player in Players:GetPlayers() do
-			if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
-				local areaId = InGameService.CurrentAreaId
-				local stage = InGameService.CurrentStage
-				player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, AreaStageStars.formatEarnedStarsAttribute(stars))
-				DialogueCueService.noteStageClear(player, areaId, stage)
-				AreaRewardService.grantAfterStageClear(player, areaId, stage, stars)
-				StageClearGoldService.grantAfterStageClear(player, areaId, stage, matchId)
+		local areaId = InGameService.CurrentAreaId
+		local stage = InGameService.CurrentStage
+		local area = AreaData.getArea(areaId)
+		local isElementDungeon = area ~= nil and area.AreaType == Enums.AreaType.Element
+		if isElementDungeon then
+			-- 전투 중 월요일이 지나도, 이 승리 확정 시각의 주차로 한 번만 귀속합니다.
+			local victoryUnix = TimeUtil.getCurrentUnixTime()
+			for _, player in Players:GetPlayers() do
+				if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
+					player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, AreaStageStars.formatEarnedStarsAttribute({ 1 }))
+					ElementDungeonRewardService.grantAfterVictory(player, areaId, stage, matchId, victoryUnix)
+				end
+			end
+		else
+			DailyRewardService.grantOnStageClear()
+			local stars = AreaStageStars.evaluateEarnedStars({
+				RemainingSeconds = remaining,
+				TowerUndamaged = not blueTowerDamaged,
+			})
+			for _, player in Players:GetPlayers() do
+				if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
+					player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, AreaStageStars.formatEarnedStarsAttribute(stars))
+					DialogueCueService.noteStageClear(player, areaId, stage)
+					AreaRewardService.grantAfterStageClear(player, areaId, stage, stars)
+					StageClearGoldService.grantAfterStageClear(player, areaId, stage, matchId)
+				end
 			end
 		end
 	end
@@ -1274,7 +1288,7 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 	state:SetAttribute("BossCalloutPauseBegan", 0)
 	-- 입장 준비 화면부터 결과 화면 전까지 단일 전장 카메라를 고정합니다.
 	publishMatchState(false); publishMapActive(true)
-	CostManager.setRegen(false); CombatService.setEnabled(false); DeckManager.initMatchForAllPlayers()
+	CostManager.setRegen(false); CombatService.setEnabled(false); DeckManager.initMatchForAllPlayers(InGameService.CurrentAreaId)
 	if owner.Parent == nil or token ~= entryToken then
 		return false
 	end

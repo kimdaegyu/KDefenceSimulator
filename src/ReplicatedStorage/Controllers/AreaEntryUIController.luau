@@ -45,6 +45,8 @@ local DeckRules = require(Util:WaitForChild("DeckRules"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local StageEnemyPreview = require(Util:WaitForChild("StageEnemyPreview"))
+local StageEnemySlot = require(Controllers:WaitForChild("StageEnemySlot"))
+local StageEnemyPanel = require(Controllers:WaitForChild("StageEnemyPanel"))
 local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
 local UnitTemplateUtil = require(Util:WaitForChild("UnitTemplateUtil"))
 local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
@@ -80,8 +82,6 @@ local BOSS_ICON_SCALE = 1.2
 local ENEMY_ROW_NAME = "EnemyRow"
 local STAGE_ROW_LAYOUT_NAME = "StageRowLayout"
 local STAGE_COLUMN_NAME = "StageColumn"
-local ENEMY_PANEL_NAME = "StageEnemyPanel"
-local ENEMY_GRID_NAME = "EnemyGrid"
 local CLEAR_REWARD_NAME = "StageFirstClearReward"
 local GOLD_REWARD_NAME = "StageGoldReward"
 local AREA_BOSS_REWARD_NAME = "AreaBossReward"
@@ -1551,165 +1551,6 @@ local function clearEnemySlots(row: Frame)
 	end
 end
 
-local function applyEnemyCrown(crown: ImageLabel)
-	local applied = ItemIconUtil.apply(crown, BossRules.IconItemId)
-	crown.ImageTransparency = if applied then 0 else 1
-	if not applied then
-		warnEnemyOnce(
-			"boss-crown",
-			`[AreaEntryUIController] 보스 왕관 아이템 아이콘({BossRules.IconItemId}) 적용에 실패했습니다.`
-		)
-	end
-end
-
-local function enemyStrokeColor(areaId: number, stage: number, slot: StageEnemyPreview.EnemySlot): Color3
-	if slot.IsBoss then
-		return BOSS_STROKE_COLOR
-	end
-
-	local gradeColor = UnitTemplateUtil.getUnitGradeColor(slot.UnitId)
-	if gradeColor == nil then
-		warnEnemyOnce(
-			`grade-{slot.UnitId}`,
-			`[AreaEntryUIController] 지역 {areaId} 스테이지 {stage} 유닛 {slot.UnitId} 등급색을 찾지 못했습니다.`
-		)
-		return COLOR_PURPLE
-	end
-
-	return gradeColor
-end
-
-local function enemyLevelText(player: Player?, level: number): string
-	if level <= 0 or player == nil then
-		return ""
-	end
-	return Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.EnemyLevel, player, { level = level })
-end
-
-local function ensureEnemyCaption(parent: Instance, name: string): TextLabel
-	local existing = parent:FindFirstChild(name)
-	if existing ~= nil and existing:IsA("TextLabel") then
-		return existing
-	end
-	local label = TextLabelUtil.create()
-	label.Name = name
-	label.BackgroundColor3 = Color3.new(0, 0, 0)
-	label.BackgroundTransparency = 0.35
-	label.BorderSizePixel = 0
-	label.FontFace = CLEAR_FONT_BLACK
-	label.Text = ""
-	label.TextColor3 = COLOR_TEXT
-	label.TextScaled = false
-	label.TextWrapped = false
-	label.TextTruncate = Enum.TextTruncate.AtEnd
-	label.TextXAlignment = Enum.TextXAlignment.Center
-	label.TextYAlignment = Enum.TextYAlignment.Center
-	label.AutoLocalize = false
-	label.Active = false
-	label.ZIndex = 6
-	label.Parent = parent
-	local stroke = Instance.new("UIStroke")
-	stroke.Name = "TextStroke"
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	stroke.Color = Color3.new(0, 0, 0)
-	stroke.Thickness = 1
-	stroke.Parent = label
-	MintTextStyle.showOnDark(label)
-	return label
-end
-
-local function roundCaption(label: TextLabel, cornerName: string, radius: number)
-	local corner = label:FindFirstChild(cornerName)
-	if corner == nil or not corner:IsA("UICorner") then
-		local created = Instance.new("UICorner")
-		created.Name = cornerName
-		created.Parent = label
-		corner = created
-	end
-	if corner ~= nil and corner:IsA("UICorner") then
-		corner.CornerRadius = UDim.new(0, radius)
-	end
-	label.ClipsDescendants = true
-end
-
-local function enemyCaption(slot: Instance, name: string): TextLabel?
-	local portrait = slot:FindFirstChild("Portrait")
-	local found = if portrait ~= nil then portrait:FindFirstChild(name) else nil
-	if found == nil then
-		found = slot:FindFirstChild(name)
-	end
-	if found ~= nil and found:IsA("TextLabel") then
-		return found
-	end
-	return nil
-end
-
--- 배지가 슬롯 라운드와 테두리 안쪽에 남도록 띄울 간격입니다.
-local function enemyCaptionInset(strokeThickness: number, cornerRadius: number): number
-	return math.max(2, math.ceil(strokeThickness), math.ceil(cornerRadius * 0.35))
-end
-
-local function layoutEnemySlotChrome(slot: GuiObject, icon: number)
-	local isBoss = string.sub(slot.Name, 1, 5) == "Boss_"
-	local portrait = slot:FindFirstChild("Portrait")
-	local cornerRadius = 4
-	local strokeThickness = if isBoss then 2.5 else 1.5
-	if portrait ~= nil and portrait:IsA("ImageLabel") then
-		portrait.ClipsDescendants = true
-		local corner = portrait:FindFirstChildOfClass("UICorner")
-		if corner ~= nil then
-			cornerRadius = corner.CornerRadius.Offset
-		end
-		local portraitStroke = portrait:FindFirstChild("PortraitStroke")
-		if portraitStroke ~= nil and portraitStroke:IsA("UIStroke") then
-			strokeThickness = portraitStroke.Thickness
-		end
-	end
-
-	local inset = enemyCaptionInset(strokeThickness, cornerRadius)
-	local crownSize = math.clamp(math.floor(icon * 0.32), 12, 22)
-	local crown = slot:FindFirstChild("Crown")
-	if crown ~= nil and crown:IsA("ImageLabel") then
-		crown.AnchorPoint = Vector2.new(0, 0)
-		crown.Position = UDim2.fromOffset(inset, inset)
-		crown.Size = UDim2.fromOffset(crownSize, crownSize)
-	end
-
-	local level = enemyCaption(slot, "Level")
-	if level ~= nil then
-		-- 외곽선 안쪽 면에 하단을 붙입니다. 선 두께의 절반이 슬롯 안쪽으로 그려집니다.
-		local edgeInset = math.max(1, math.ceil(strokeThickness / 2))
-		local sideInset = edgeInset
-		if cornerRadius > edgeInset then
-			local remaining = cornerRadius - edgeInset
-			local cut = cornerRadius - math.sqrt(math.max(0, cornerRadius * cornerRadius - remaining * remaining))
-			sideInset = math.max(edgeInset, math.ceil(cut))
-		end
-		local inner = math.max(1, icon - (sideInset * 2))
-		local barHeight = math.min(inner, math.clamp(math.floor(icon * 0.2), 12, 18))
-		local barRadius = math.min(math.floor(barHeight * 0.45), math.max(2, cornerRadius - edgeInset))
-		level.AnchorPoint = Vector2.new(0.5, 1)
-		level.Position = UDim2.new(0.5, 0, 1, -edgeInset)
-		level.Size = UDim2.fromOffset(inner, barHeight)
-		level.TextSize = math.clamp(barHeight - 4, 10, 14)
-		level.BackgroundTransparency = 0.5
-		roundCaption(level, "LevelCorner", barRadius)
-	end
-
-	local bossMark = enemyCaption(slot, "BossMark")
-	if bossMark ~= nil then
-		local inner = math.max(1, icon - (inset * 2))
-		local badgeHeight = math.min(inner, math.clamp(math.floor(icon * 0.22), 12, 16))
-		local badgeWidth = math.max(1, math.min(math.floor(icon * 0.46), inner - crownSize - 4))
-		local badgeRadius = math.min(math.floor(badgeHeight * 0.45), math.max(2, cornerRadius - inset))
-		bossMark.AnchorPoint = Vector2.new(1, 0)
-		bossMark.Position = UDim2.new(1, -inset, 0, inset)
-		bossMark.Size = UDim2.fromOffset(badgeWidth, badgeHeight)
-		bossMark.TextSize = math.clamp(badgeHeight - 2, 10, 14)
-		roundCaption(bossMark, "BossMarkCorner", badgeRadius)
-	end
-end
-
 local function createEnemySlot(
 	row: Frame,
 	areaId: number,
@@ -1718,98 +1559,7 @@ local function createEnemySlot(
 	index: number,
 	level: number
 )
-	local host = Instance.new("Frame")
-	host.Name = if slot.IsBoss then `Boss_{index}` else `Unit_{index}`
-	host.BackgroundTransparency = 1
-	host.BorderSizePixel = 0
-	host.LayoutOrder = index
-	host.Size = UDim2.fromOffset(ENEMY_ICON_MAX, ENEMY_ICON_MAX)
-	host.ClipsDescendants = false
-	setEnemyPassive(host)
-	host.Parent = row
-
-	local portrait = Instance.new("ImageLabel")
-	portrait.Name = "Portrait"
-	portrait.AnchorPoint = Vector2.new(0.5, 1)
-	portrait.Position = UDim2.new(0.5, 0, 1, 0)
-	portrait.Size = UDim2.fromScale(1, 1)
-	portrait.BackgroundColor3 = COLOR_INK
-	portrait.BackgroundTransparency = 0
-	portrait.BorderSizePixel = 0
-	portrait.ScaleType = Enum.ScaleType.Crop
-	portrait.ZIndex = 2
-	portrait.ClipsDescendants = true
-	setEnemyPassive(portrait)
-	portrait.Parent = host
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 4)
-	corner.Parent = portrait
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Name = "PortraitStroke"
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Thickness = 1.5
-	stroke.Color = enemyStrokeColor(areaId, stage, slot)
-	stroke.Parent = portrait
-
-	local applied = UnitIconUtil.apply(portrait, slot.UnitId)
-	if applied then
-		UnitIconUtil.useContentRect(portrait)
-		portrait.ScaleType = Enum.ScaleType.Crop
-		portrait.ImageTransparency = 0
-	else
-		portrait.ImageTransparency = 1
-		warnEnemyOnce(
-			`icon-{slot.UnitId}`,
-			`[AreaEntryUIController] 지역 {areaId} 스테이지 {stage} 유닛 {slot.UnitId} 초상화를 적용하지 못했습니다.`
-		)
-	end
-
-	local player = Players.LocalPlayer
-	local levelLabel = ensureEnemyCaption(portrait, "Level")
-	levelLabel.Text = enemyLevelText(player, level)
-	levelLabel.Visible = levelLabel.Text ~= ""
-	levelLabel.AnchorPoint = Vector2.new(0.5, 1)
-	levelLabel.Position = UDim2.new(0.5, 0, 1, -1)
-	levelLabel.Size = UDim2.new(1, -8, 0.2, 0)
-	levelLabel.BackgroundTransparency = 0.5
-	levelLabel.ZIndex = 6
-	roundCaption(levelLabel, "LevelCorner", 4)
-
-	if not slot.IsBoss then
-		local staleBoss = portrait:FindFirstChild("BossMark")
-		if staleBoss ~= nil then
-			staleBoss:Destroy()
-		end
-		local staleCrown = host:FindFirstChild("Crown")
-		if staleCrown ~= nil then
-			staleCrown:Destroy()
-		end
-		return
-	end
-
-	local bossMark = ensureEnemyCaption(portrait, "BossMark")
-	bossMark.Text = if player ~= nil then Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.BossMark, player) else "BOSS"
-	bossMark.Visible = true
-	bossMark.TextColor3 = COLOR_GOLD
-	bossMark.AnchorPoint = Vector2.new(1, 0)
-	bossMark.Position = UDim2.new(1, -4, 0, 4)
-	bossMark.ZIndex = 6
-	roundCaption(bossMark, "BossMarkCorner", 4)
-
-	local crown = Instance.new("ImageLabel")
-	crown.Name = "Crown"
-	crown.BackgroundTransparency = 1
-	crown.BorderSizePixel = 0
-	crown.AnchorPoint = Vector2.new(0, 0)
-	crown.Position = UDim2.fromOffset(2, 2)
-	crown.Size = UDim2.fromScale(0.34, 0.34)
-	crown.ScaleType = Enum.ScaleType.Fit
-	crown.ZIndex = 5
-	setEnemyPassive(crown)
-	crown.Parent = host
-	applyEnemyCrown(crown)
+	StageEnemySlot.create(row, areaId, stage, slot, index, level)
 end
 
 local function formatSummonUnits(summons: { { UnitId: number, Level: number } }): string
@@ -1984,99 +1734,7 @@ local function ensureStageColumn(stageHost: Instance, grid: Frame): Frame
 end
 
 local function ensureEnemyPanel(stageHost: Instance): Frame
-	local panel = stageHost:FindFirstChild(ENEMY_PANEL_NAME)
-	if panel == nil or not panel:IsA("Frame") then
-		local created = Instance.new("Frame")
-		created.Name = ENEMY_PANEL_NAME
-		created.BorderSizePixel = 0
-		created.Parent = stageHost
-		panel = created
-	end
-	panel.LayoutOrder = 2
-	panel.BackgroundColor3 = COLOR_INK
-	panel.BackgroundTransparency = 0.08
-	panel.BorderSizePixel = 0
-	panel.ClipsDescendants = false
-	panel.AutomaticSize = Enum.AutomaticSize.None
-	panel.Active = false
-
-	local corner = panel:FindFirstChildOfClass("UICorner")
-	if corner == nil then
-		corner = Instance.new("UICorner")
-		corner.Parent = panel
-	end
-	corner.CornerRadius = UDim.new(0, 14)
-
-	local stroke = panel:FindFirstChild("PanelStroke")
-	if stroke == nil or not stroke:IsA("UIStroke") then
-		local createdStroke = Instance.new("UIStroke")
-		createdStroke.Name = "PanelStroke"
-		createdStroke.Parent = panel
-		stroke = createdStroke
-	end
-	stroke.Color = COLOR_PURPLE
-	stroke.Thickness = 1.5
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-
-	local padding = panel:FindFirstChildOfClass("UIPadding")
-	if padding == nil then
-		padding = Instance.new("UIPadding")
-		padding.Parent = panel
-	end
-
-	local list = panel:FindFirstChild("EnemyPanelLayout")
-	if list == nil or not list:IsA("UIListLayout") then
-		local createdList = Instance.new("UIListLayout")
-		createdList.Name = "EnemyPanelLayout"
-		createdList.Parent = panel
-		list = createdList
-	end
-	list.FillDirection = Enum.FillDirection.Vertical
-	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	list.VerticalAlignment = Enum.VerticalAlignment.Top
-	list.SortOrder = Enum.SortOrder.LayoutOrder
-	list.Wraps = false
-
-	local title = panel:FindFirstChild("Title")
-	if title == nil or not title:IsA("TextLabel") then
-		title = ensureClearLabel(panel, "Title", 1)
-	end
-	title.LayoutOrder = 1
-	title.TextXAlignment = Enum.TextXAlignment.Center
-	title.TextTruncate = Enum.TextTruncate.AtEnd
-	title.TextWrapped = false
-
-	local grid = panel:FindFirstChild(ENEMY_GRID_NAME)
-	if grid == nil or not grid:IsA("Frame") then
-		local createdGrid = Instance.new("Frame")
-		createdGrid.Name = ENEMY_GRID_NAME
-		createdGrid.BackgroundTransparency = 1
-		createdGrid.BorderSizePixel = 0
-		createdGrid.Parent = panel
-		grid = createdGrid
-	end
-	grid.LayoutOrder = 2
-	grid.BackgroundTransparency = 1
-	grid.ClipsDescendants = false
-	grid.AutomaticSize = Enum.AutomaticSize.None
-	setEnemyPassive(grid)
-	local staleGrid = grid:FindFirstChildOfClass("UIGridLayout")
-	if staleGrid ~= nil then
-		staleGrid:Destroy()
-	end
-	local gridLayout = grid:FindFirstChild("EnemyGridLayout")
-	if gridLayout == nil or not gridLayout:IsA("UIListLayout") then
-		local createdLayout = Instance.new("UIListLayout")
-		createdLayout.Name = "EnemyGridLayout"
-		createdLayout.Parent = grid
-		gridLayout = createdLayout
-	end
-	gridLayout.FillDirection = Enum.FillDirection.Vertical
-	gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	gridLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	gridLayout.Wraps = false
-	return panel
+	return StageEnemyPanel.ensure(stageHost, 2)
 end
 
 local function stageHostOf(grid: Frame): Instance?
@@ -2087,149 +1745,8 @@ local function stageHostOf(grid: Frame): Instance?
 	return parent
 end
 
-local function collectStageEnemies(areaId: number, stage: number): { StageEnemyPreview.EnemySlot }
-	local entry = AreaStageData.getStage(areaId, stage)
-	if entry == nil then
-		warnEnemyOnce(
-			`stage-{areaId}-{stage}`,
-			`[AreaEntryUIController] 지역 {areaId} 스테이지 {stage} 데이터를 찾지 못했습니다.`
-		)
-		return {}
-	end
-
-	return StageEnemyPreview.build({
-		BossId = entry.BossId,
-		SummonUnits = AreaStageData.getSummonUnitIds(entry),
-	})
-end
-
 local function layoutEnemyPanel(panel: Frame, compact: boolean)
-	local width = panel.Size.X.Offset
-	local height = panel.Size.Y.Offset
-	if width < 2 or height < 2 then
-		return
-	end
-
-	local pad = if compact then 8 else 10
-	local padding = panel:FindFirstChildOfClass("UIPadding")
-	if padding ~= nil then
-		local padDim = UDim.new(0, pad)
-		padding.PaddingTop = padDim
-		padding.PaddingBottom = padDim
-		padding.PaddingLeft = padDim
-		padding.PaddingRight = padDim
-	end
-	local titleHeight = if compact then 22 else 26
-	local titleGap = 6
-	local title = panel:FindFirstChild("Title")
-	if title ~= nil and title:IsA("TextLabel") then
-		title.Size = UDim2.new(1, 0, 0, titleHeight)
-		styleClearText(title, if compact then 15 else 18, false)
-		title.TextXAlignment = Enum.TextXAlignment.Center
-		title.TextTruncate = Enum.TextTruncate.AtEnd
-	end
-	local list = panel:FindFirstChild("EnemyPanelLayout")
-	if list ~= nil and list:IsA("UIListLayout") then
-		list.Padding = UDim.new(0, titleGap)
-		list.HorizontalAlignment = Enum.HorizontalAlignment.Center
-		list.VerticalAlignment = Enum.VerticalAlignment.Top
-	end
-
-	local grid = panel:FindFirstChild(ENEMY_GRID_NAME)
-	if grid == nil or not grid:IsA("Frame") then
-		return
-	end
-	local gridWidth = math.max(1, width - (pad * 2))
-	local gridHeight = math.max(1, height - (pad * 2) - titleHeight - titleGap)
-	local gap = if compact then 6 else 8
-
-	local slots: { Frame } = {}
-	local function collectSlot(child: Instance)
-		if child:IsA("Frame") and (string.sub(child.Name, 1, 5) == "Boss_" or string.sub(child.Name, 1, 5) == "Unit_") then
-			table.insert(slots, child)
-		end
-	end
-	for _, child in grid:GetChildren() do
-		collectSlot(child)
-		if child.Name == "EnemyLine" then
-			for _, nested in child:GetChildren() do
-				collectSlot(nested)
-			end
-		end
-	end
-	table.sort(slots, function(a, b)
-		return a.LayoutOrder < b.LayoutOrder
-	end)
-	for _, slot in slots do
-		slot.Parent = grid
-	end
-	for _, child in grid:GetChildren() do
-		if child.Name == "EnemyLine" then
-			child:Destroy()
-		end
-	end
-
-	local columns = StageEnemyPreview.columnCount(#slots)
-	local usedRows = if #slots == 0 then 0 else math.ceil(#slots / columns)
-	local icon = math.max(1, math.floor((gridWidth - (gap * (columns - 1))) / columns))
-	if usedRows > 0 then
-		local byHeight = math.floor((gridHeight - (gap * (usedRows - 1))) / usedRows)
-		icon = math.max(1, math.min(icon, byHeight))
-	end
-	local cellHeight = icon
-	local gridLayout = grid:FindFirstChild("EnemyGridLayout")
-	if gridLayout ~= nil and gridLayout:IsA("UIListLayout") then
-		gridLayout.Padding = UDim.new(0, gap)
-		gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-		gridLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	end
-	grid.Size = UDim2.fromOffset(gridWidth, if usedRows == 0 then 0 else (usedRows * cellHeight) + (gap * (usedRows - 1)))
-	if usedRows == 0 then
-		return
-	end
-
-	for rowIndex = 1, usedRows do
-		local row = Instance.new("Frame")
-		row.Name = "EnemyLine"
-		row.BackgroundTransparency = 1
-		row.BorderSizePixel = 0
-		row.LayoutOrder = rowIndex
-		row.Size = UDim2.fromOffset(gridWidth, cellHeight)
-		row.Parent = grid
-		local rowList = Instance.new("UIListLayout")
-		rowList.FillDirection = Enum.FillDirection.Horizontal
-		rowList.HorizontalAlignment = Enum.HorizontalAlignment.Center
-		rowList.VerticalAlignment = Enum.VerticalAlignment.Center
-		rowList.SortOrder = Enum.SortOrder.LayoutOrder
-		rowList.Padding = UDim.new(0, gap)
-		rowList.Parent = row
-
-		for column = 1, columns do
-			local slot = slots[(rowIndex - 1) * columns + column]
-			if slot == nil then
-				break
-			end
-			slot.Parent = row
-			slot.Size = UDim2.fromOffset(icon, icon)
-			local portrait = slot:FindFirstChild("Portrait")
-			if portrait ~= nil and portrait:IsA("ImageLabel") then
-				portrait.AnchorPoint = Vector2.new(0.5, 0.5)
-				portrait.Position = UDim2.fromScale(0.5, 0.5)
-				portrait.Size = UDim2.fromOffset(icon, icon)
-				local corner = portrait:FindFirstChildOfClass("UICorner")
-				if corner ~= nil then
-					corner.CornerRadius = UDim.new(0, math.max(4, math.floor(icon * 0.16)))
-				end
-				local portraitStroke = portrait:FindFirstChild("PortraitStroke")
-				if portraitStroke ~= nil and portraitStroke:IsA("UIStroke") then
-					local isBoss = string.sub(slot.Name, 1, 5) == "Boss_"
-					portraitStroke.Thickness = if isBoss then 2.5 else 1.5
-					portraitStroke.Color = if isBoss then BOSS_STROKE_COLOR else portraitStroke.Color
-				end
-			end
-			layoutEnemySlotChrome(slot, icon)
-		end
-	end
+	StageEnemyPanel.layout(panel, { Compact = compact })
 end
 
 local function refreshStageEnemies()
@@ -2246,43 +1763,11 @@ local function refreshStageEnemies()
 	local panel = ensureEnemyPanel(host)
 	local showPanel = isNormalLayout(areaId)
 	panel.Visible = showPanel
-	local grid = panel:FindFirstChild(ENEMY_GRID_NAME)
-	if grid == nil or not grid:IsA("Frame") then
-		return
-	end
-	clearEnemySlots(grid)
-	local title = panel:FindFirstChild("Title")
 	if not showPanel then
-		if title ~= nil and title:IsA("TextLabel") then
-			title.Text = ""
-		end
+		StageEnemyPanel.clear(panel)
 		return
 	end
-
-	local player = Players.LocalPlayer
-	local stage = selectedStage
-	if areaId == nil or stage <= 0 or player == nil then
-		if title ~= nil and title:IsA("TextLabel") then
-			title.Text = ""
-		end
-		return
-	end
-
-	if title ~= nil and title:IsA("TextLabel") then
-		title.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.StageEnemies, player, {
-			stage = stage,
-		})
-	end
-
-	local slots = collectStageEnemies(areaId, stage)
-	local entry = AreaStageData.getStage(areaId, stage)
-	for index, slot in slots do
-		local level = if entry == nil
-			then 0
-			elseif slot.IsBoss then entry.TowerTier
-			else (AreaStageData.getSummonLevel(entry, slot.UnitId) or 0)
-		createEnemySlot(grid, areaId, stage, slot, index, level)
-	end
+	StageEnemyPanel.refresh(panel, areaId, selectedStage, Players.LocalPlayer)
 	layoutEnemyPanel(panel, entryLayoutCompact)
 end
 
@@ -2832,8 +2317,13 @@ function AreaEntryUIController.open(areaId: number)
 		return
 	end
 
-	if AreaData.getArea(areaId) == nil then
+	local area = AreaData.getArea(areaId)
+	if area == nil then
 		warn(`[AreaEntryUIController] AreaDataSheet.Id({areaId}) 를 찾지 못했습니다.`)
+		return
+	end
+	if area.AreaType == Enums.AreaType.Element then
+		require(Controllers:WaitForChild("ElementDungeonEntryUIController")).open(math.floor(areaId))
 		return
 	end
 

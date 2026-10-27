@@ -22,6 +22,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
+local ElementDungeonProgress = require(Shared:WaitForChild("ElementDungeonProgress"))
 local Orb = require(Shared:WaitForChild("Orb"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local TowerTierUtil = require(Shared:WaitForChild("Util"):WaitForChild("TowerTierUtil"))
@@ -444,6 +445,7 @@ local function applyLoginStamp(player: Player)
 		data.Account.LastLoginDate = now
 
 		DailyReward.resetIfNeeded(data)
+		ElementDungeonProgress.roll(data, now)
 		Orb.reconcileChargeOnLoad(data, now)
 	end)
 end

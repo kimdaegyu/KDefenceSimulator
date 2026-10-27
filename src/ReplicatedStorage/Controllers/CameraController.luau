@@ -4,6 +4,8 @@
 	역할: 인게임 카메라를 기본 뷰로 시작하고, 줌·회전 입력을 받습니다.
 	      리셋 시 지정된 기본 높이·각도로 되돌립니다.
 	      Game Place 진입~결과 화면까지 지정 위치/각도로 고정하고,
+	      속성 던전은 그 고정을 끄고 ElementDungeonCamera 거리 안에서 줌합니다.
+	      속성 던전 카메라는 캐릭터 Y -90 의 등 뒤에서 캐릭터를 봅니다.
 	      마우스 휠·터치 스와이프로 FieldOfView 를 기본값 기준 +30% ~ -50% 줌합니다.
 	      기본값보다 줌인하면 각도를 유지한 채 X·Z 가 로컬 캐릭터를 따라가고,
 	      Y 는 FollowYOffset 만큼 내려갑니다.
@@ -128,9 +130,11 @@ local function lerpDegrees(from: number, to: number, alpha: number): number
 	return from + delta * alpha
 end
 
+local defaultYawDegrees: () -> number
+
 local function resetToDefaultValues()
 	pitchDegrees = DEFAULT_PITCH_DEGREES
-	yawDegrees = DEFAULT_YAW_DEGREES
+	yawDegrees = defaultYawDegrees()
 	radius = DEFAULT_RADIUS
 end
 
@@ -164,7 +168,77 @@ function CameraController.releasePointer()
 	releasePointer()
 end
 
+local function isElementDungeonMatch(): boolean
+	local matchState = MapLayoutUtil.getMatchState()
+	if matchState == nil then
+		return false
+	end
+
+	local areaId = matchState:GetAttribute("AreaId")
+	if typeof(areaId) ~= "number" then
+		return false
+	end
+
+	local area = AreaData.getArea(areaId)
+	return area ~= nil and area.AreaType == Enums.AreaType.Element
+end
+
+function defaultYawDegrees(): number
+	if isElementDungeonMatch() then
+		return IngameConstants.ElementDungeonCamera.CharacterYawDegrees
+	end
+	return DEFAULT_YAW_DEGREES
+end
+
+local function getOrbitRadiusLimits(): (number, number)
+	if isElementDungeonMatch() then
+		local zoom = IngameConstants.ElementDungeonCamera
+		return zoom.ZoomInMax, zoom.ZoomOutMax
+	end
+
+	return MIN_RADIUS, MAX_RADIUS
+end
+
+local function clampOrbitRadius()
+	local minRadius, maxRadius = getOrbitRadiusLimits()
+	radius = math.clamp(radius, minRadius, maxRadius)
+end
+
+local savedMinZoomDistance: number? = nil
+local savedMaxZoomDistance: number? = nil
+local elementBehindApplied = false
+
+-- Scriptable 궤도 줌과 플레이어 줌 한계를 같은 5, 20 으로 맞춥니다.
+local function syncElementZoomDistance()
+	local zoom = IngameConstants.ElementDungeonCamera
+	if isElementDungeonMatch() then
+		if savedMinZoomDistance == nil then
+			savedMinZoomDistance = player.CameraMinZoomDistance
+			savedMaxZoomDistance = player.CameraMaxZoomDistance
+		end
+		if player.CameraMaxZoomDistance ~= zoom.ZoomOutMax then
+			player.CameraMaxZoomDistance = zoom.ZoomOutMax
+		end
+		if player.CameraMinZoomDistance ~= zoom.ZoomInMax then
+			player.CameraMinZoomDistance = zoom.ZoomInMax
+		end
+		return
+	end
+
+	if savedMinZoomDistance == nil or savedMaxZoomDistance == nil then
+		return
+	end
+	player.CameraMaxZoomDistance = savedMaxZoomDistance
+	player.CameraMinZoomDistance = savedMinZoomDistance
+	savedMinZoomDistance = nil
+	savedMaxZoomDistance = nil
+end
+
 local function isPhaseCameraLocked(): boolean
+	if isElementDungeonMatch() then
+		return false
+	end
+
 	local matchState = MapLayoutUtil.getMatchState()
 	if matchState ~= nil then
 		local matchPhase = matchState:GetAttribute("MatchPhase")
@@ -472,7 +546,7 @@ local function stepCameraTween()
 		else math.clamp((os.clock() - tween.StartClock) / tween.Duration, 0, 1)
 	local eased = 1 - (1 - alpha) * (1 - alpha)
 	pitchDegrees = tween.StartPitch + (DEFAULT_PITCH_DEGREES - tween.StartPitch) * eased
-	yawDegrees = lerpDegrees(tween.StartYaw, DEFAULT_YAW_DEGREES, eased)
+	yawDegrees = lerpDegrees(tween.StartYaw, defaultYawDegrees(), eased)
 	radius = tween.StartRadius + (DEFAULT_RADIUS - tween.StartRadius) * eased
 	if alpha >= 1 then
 		resetToDefaultValues()
@@ -484,9 +558,19 @@ local function applyCamera()
 	local activeCamera = getCamera()
 	syncPhaseBaseFovFromViewport(activeCamera)
 
+	syncElementZoomDistance()
+	if isElementDungeonMatch() then
+		if not elementBehindApplied then
+			elementBehindApplied = true
+			yawDegrees = defaultYawDegrees()
+		end
+	else
+		elementBehindApplied = false
+	end
 	local lockedPhase = syncPhaseCameraLock()
 	if lockedPhase == nil then
 		stepCameraTween()
+		clampOrbitRadius()
 	end
 
 	local targetCFrame: CFrame? = nil
@@ -534,7 +618,8 @@ local function applyZoom(scrollSteps: number)
 		return
 	end
 	local zoomFactor = 1 - scrollSteps * ZOOM_STEP
-	radius = math.clamp(radius * zoomFactor, MIN_RADIUS, MAX_RADIUS)
+	local minRadius, maxRadius = getOrbitRadiusLimits()
+	radius = math.clamp(radius * zoomFactor, minRadius, maxRadius)
 	applyCamera()
 end
 
@@ -702,7 +787,8 @@ local function bindInput()
 			local angle = math.atan2(delta.Y, delta.X)
 
 			if lastPinchDistance ~= nil and lastPinchDistance > 0 then
-				radius = math.clamp(radius * (lastPinchDistance / distance), MIN_RADIUS, MAX_RADIUS)
+				local minRadius, maxRadius = getOrbitRadiusLimits()
+				radius = math.clamp(radius * (lastPinchDistance / distance), minRadius, maxRadius)
 			end
 			if lastPinchAngle ~= nil then
 				yawDegrees += math.deg(angle - lastPinchAngle)

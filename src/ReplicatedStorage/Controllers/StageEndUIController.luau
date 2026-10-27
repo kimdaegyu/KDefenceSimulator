@@ -947,9 +947,18 @@ local function applyStarFrame(isVictory: boolean, player: Player)
 	end
 
 	starFrame.Visible = true
+	local matchState = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
+	local areaId = if matchState ~= nil then matchState:GetAttribute("AreaId") else nil
+	local area = if typeof(areaId) == "number" then AreaData.getArea(areaId) else nil
+	local elementClear = area ~= nil and area.AreaType == Enums.AreaType.Element
 
 	for starIndex, icon in refs.StarIcons do
-		local earned = earnedThisMatch[starIndex] == true
+		if elementClear and starIndex ~= 1 then
+			icon.Visible = false
+			continue
+		end
+		icon.Visible = true
+		local earned = if elementClear then earnedThisMatch[1] == true else earnedThisMatch[starIndex] == true
 		applyItemIcon(
 			icon,
 			if earned then ITEM_ID_STAR_EARNED else ITEM_ID_STAR_UNEARNED,
@@ -1105,13 +1114,19 @@ local function teleportToGame(areaId: number, stage: number)
 	local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 	local DeckRules = require(Shared:WaitForChild("Util"):WaitForChild("DeckRules"))
 	local deckData = PlayerDataController.get()
-	if deckData == nil or not DeckRules.canEnter(deckData) then
+	if deckData == nil or not DeckRules.allowsEntry(deckData, areaId) then
 		SoundManager.playSfx("UIError")
 		if deckData ~= nil then
-			local DeckEntryPrompt = require(Controllers:WaitForChild("DeckEntryPrompt"))
-			DeckEntryPrompt.show(DeckRules.requiredEquipCount(deckData), DeckRules.equippedCount(deckData), function()
-				teleportToLobby()
-			end)
+			local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
+			local Enums = require(Shared:WaitForChild("Enums"))
+			local area = AreaData.getArea(areaId)
+			if area == nil or area.AreaType ~= Enums.AreaType.Element then
+				local required, equipped = DeckRules.entryCounts(deckData, areaId)
+				local DeckEntryPrompt = require(Controllers:WaitForChild("DeckEntryPrompt"))
+				DeckEntryPrompt.show(required, equipped, function()
+					teleportToLobby()
+				end)
+			end
 		end
 		return
 	end

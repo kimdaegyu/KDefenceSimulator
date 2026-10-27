@@ -46,7 +46,12 @@ function DeckScreenState.getCollectionUnitIds(): { number }
 	return ids
 end
 
-function DeckScreenState.matchesFilter(filterName: FilterName, data: PlayerData, unitId: number): boolean
+function DeckScreenState.matchesFilter(
+	filterName: FilterName,
+	data: PlayerData,
+	unitId: number,
+	deck: PlayerDataSchema.DeckData?
+): boolean
 	if filterName == "All" then
 		return true
 	end
@@ -56,7 +61,7 @@ function DeckScreenState.matchesFilter(filterName: FilterName, data: PlayerData,
 		return owned
 	end
 
-	return DeckDataUtil.isUnitInDeck(data.Deck, unitId)
+	return DeckDataUtil.isUnitInDeck(deck or data.Deck, unitId)
 end
 
 function DeckScreenState.getMaxLevel(unitId: number): number?
@@ -210,7 +215,7 @@ function DeckScreenState.countUpgradeableUnits(data: PlayerData): number
 	return count
 end
 
-function DeckScreenState.captureSnapshot(data: PlayerData, selectedUnitId: number?): string
+function DeckScreenState.captureSnapshot(data: PlayerData, selectedUnitId: number?, deck: PlayerDataSchema.DeckData?): string
 	local unitId = selectedUnitId or 0
 	local level = 0
 	local fragments = 0
@@ -222,9 +227,10 @@ function DeckScreenState.captureSnapshot(data: PlayerData, selectedUnitId: numbe
 		end
 	end
 
+	local source = deck or data.Deck
 	local deckParts: { string } = {}
 	for slotIndex = 1, DeckDataUtil.SLOT_COUNT do
-		table.insert(deckParts, tostring(DeckDataUtil.getSlotUnitId(data.Deck, slotIndex)))
+		table.insert(deckParts, tostring(DeckDataUtil.getSlotUnitId(source, slotIndex)))
 	end
 	return `{data.Items.Gold}|{unitId}|{level}|{fragments}|{table.concat(deckParts, ",")}`
 end

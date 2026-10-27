@@ -439,8 +439,11 @@ local function closeAreaEntryForBase(base: BasePart)
 		return
 	end
 
-	if GuiController.getCurrent() == "AreaEntry" then
+	local currentScreen = GuiController.getCurrent()
+	if currentScreen == "AreaEntry" then
 		AreaEntryUIController.close()
+	elseif currentScreen == "ElementDungeon" then
+		require(Controllers:WaitForChild("ElementDungeonEntryUIController")).close()
 	end
 end
 

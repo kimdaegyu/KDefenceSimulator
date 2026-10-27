@@ -9,7 +9,7 @@
 
 local Players = game:GetService("Players")
 
-export type GuiScreen = "MainDeck" | "AreaEntry" | "Shop" | "UnitDeck" | "Achievement" | "Aura" | "Gacha" | "SeasonPass"
+export type GuiScreen = "MainDeck" | "AreaEntry" | "ElementDungeon" | "Shop" | "UnitDeck" | "Achievement" | "Aura" | "Gacha" | "SeasonPass"
 export type MainDeckContentSection = "MainDeckUI" | "LeftMenuUI" | "AuraUI"
 
 type ScreenGuiConfig = {
@@ -25,6 +25,7 @@ local SCREEN_GUI_WAIT_SECONDS = 30
 local SCREEN_CONFIG: { [GuiScreen]: ScreenGuiConfig } = {
 	MainDeck = { screenGuiName = "MainDeckScreenGui", hidesMainDeck = false },
 	AreaEntry = { screenGuiName = "AreaEntryGui", hidesMainDeck = true },
+	ElementDungeon = { screenGuiName = "ElementDungeonEntryGui", hidesMainDeck = true },
 	Shop = { screenGuiName = "CurrencyShopGui", hidesMainDeck = true },
 	UnitDeck = { screenGuiName = "UnitDeckGui", hidesMainDeck = true },
 	Achievement = { screenGuiName = "AchievementGui", hidesMainDeck = true },
@@ -35,6 +36,7 @@ local SCREEN_CONFIG: { [GuiScreen]: ScreenGuiConfig } = {
 
 local OVERLAY_SCREENS: { GuiScreen } = {
 	"AreaEntry" :: GuiScreen,
+	"ElementDungeon" :: GuiScreen,
 	"Shop" :: GuiScreen,
 	"UnitDeck" :: GuiScreen,
 	"Achievement" :: GuiScreen,
@@ -294,6 +296,10 @@ function GuiController.showAreaEntry(): boolean
 	return GuiController.show("AreaEntry")
 end
 
+function GuiController.showElementDungeon(): boolean
+	return GuiController.show("ElementDungeon")
+end
+
 -- focus 는 상점이 열릴 때 강조할 행입니다. Enabled 가 켜지기 전에 넣어 두어 상점이 열리면서 읽습니다.
 function GuiController.showShop(focus: ("Gold" | "Orb")?): boolean
 	local shopGui = screenGuis.Shop
@@ -309,10 +315,12 @@ function GuiController.showShop(focus: ("Gold" | "Orb")?): boolean
 end
 
 function GuiController.showDeck(): boolean
+	require(script.Parent:WaitForChild("UnitDeckScreenController")).prepareNormalEdit()
 	return GuiController.show("UnitDeck")
 end
 
 function GuiController.showUnitDeck(): boolean
+	require(script.Parent:WaitForChild("UnitDeckScreenController")).prepareNormalEdit()
 	return GuiController.show("UnitDeck")
 end
 

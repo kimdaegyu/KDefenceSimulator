@@ -20,6 +20,7 @@ local UnitLevelData = require(Data:WaitForChild("UnitLevelData"))
 local GradeData = require(Data:WaitForChild("GradeData"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local DeckRules = require(Util:WaitForChild("DeckRules"))
+local ElementDungeonDecks = require(Shared:WaitForChild("ElementDungeonDecks"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -221,10 +222,35 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 	return updated ~= nil and leveledUp
 end
 
-local function tryAssignDeckUnit(player: Player, unitIdValue: unknown, slotIndexValue: unknown): boolean
+local function readAreaTarget(value: unknown): (boolean, number?)
+	if value == nil then
+		return true, nil
+	end
+	if typeof(value) ~= "number" then
+		return false, nil
+	end
+	local areaId = math.floor(value)
+	if not ElementDungeonDecks.isElementArea(areaId) then
+		return false, nil
+	end
+	return true, areaId
+end
+
+local function targetDeck(draft: PlayerData, areaId: number?): PlayerDataSchema.DeckData?
+	if areaId == nil then
+		return draft.Deck
+	end
+	if not ElementDungeonDecks.isElementArea(areaId) then
+		return nil
+	end
+	return ElementDungeonDecks.ensure(draft, areaId)
+end
+
+local function tryAssignDeckUnit(player: Player, unitIdValue: unknown, slotIndexValue: unknown, areaIdValue: unknown): boolean
 	local unitId = parseUnitId(unitIdValue)
 	local slotIndex = parseSlotIndex(slotIndexValue)
-	if unitId == nil or slotIndex == nil then
+	local areaOk, areaId = readAreaTarget(areaIdValue)
+	if unitId == nil or slotIndex == nil or not areaOk then
 		return false
 	end
 
@@ -240,25 +266,27 @@ local function tryAssignDeckUnit(player: Player, unitIdValue: unknown, slotIndex
 
 	local assigned = false
 	local updated = PlayerDataService.update(player, function(draft)
-		if draft.Units[unitKey] == nil or not DeckRules.isEquippable(unitId :: number) then
+		local deck = targetDeck(draft, areaId)
+		if deck == nil or draft.Units[unitKey] == nil or not DeckRules.isEquippable(unitId :: number) then
 			return
 		end
 
-		local occupied = DeckDataUtil.findSlotByUnitId(draft.Deck, unitId :: number)
+		local occupied = DeckDataUtil.findSlotByUnitId(deck, unitId :: number)
 		if occupied ~= nil and occupied ~= slotIndex then
 			return
 		end
 
-		DeckDataUtil.setSlotUnitId(draft.Deck, slotIndex :: number, unitId :: number)
+		DeckDataUtil.setSlotUnitId(deck, slotIndex :: number, unitId :: number)
 		assigned = true
 	end)
 
 	return updated ~= nil and assigned
 end
 
-local function tryRemoveDeckUnit(player: Player, unitIdValue: unknown): boolean
+local function tryRemoveDeckUnit(player: Player, unitIdValue: unknown, areaIdValue: unknown): boolean
 	local unitId = parseUnitId(unitIdValue)
-	if unitId == nil then
+	local areaOk, areaId = readAreaTarget(areaIdValue)
+	if unitId == nil or not areaOk then
 		return false
 	end
 
@@ -267,18 +295,23 @@ local function tryRemoveDeckUnit(player: Player, unitIdValue: unknown): boolean
 		return false
 	end
 
-	local slotIndex = DeckDataUtil.findSlotByUnitId(data.Deck, unitId)
+	local preview = if areaId == nil then data.Deck else ElementDungeonDecks.get(data, areaId)
+	local slotIndex = DeckDataUtil.findSlotByUnitId(preview, unitId)
 	if slotIndex == nil then
 		return false
 	end
 
 	local updated = PlayerDataService.update(player, function(draft)
-		local resolvedSlotIndex = DeckDataUtil.findSlotByUnitId(draft.Deck, unitId :: number)
+		local deck = targetDeck(draft, areaId)
+		if deck == nil then
+			return
+		end
+		local resolvedSlotIndex = DeckDataUtil.findSlotByUnitId(deck, unitId :: number)
 		if resolvedSlotIndex == nil then
 			return
 		end
 
-		DeckDataUtil.setSlotUnitId(draft.Deck, resolvedSlotIndex, 0)
+		DeckDataUtil.setSlotUnitId(deck, resolvedSlotIndex, 0)
 	end)
 
 	return updated ~= nil
@@ -302,21 +335,26 @@ local function initRequestHandling()
 	ensureRemoteEvent(ASSIGN_DECK_UNIT_REMOTE_NAME).OnServerEvent:Connect(function(
 		player: Player,
 		unitIdValue: unknown,
-		slotIndexValue: unknown
+		slotIndexValue: unknown,
+		areaIdValue: unknown
 	)
 		if not shouldAcceptRequest(player) then
 			return
 		end
 
-		tryAssignDeckUnit(player, unitIdValue, slotIndexValue)
+		tryAssignDeckUnit(player, unitIdValue, slotIndexValue, areaIdValue)
 	end)
 
-	ensureRemoteEvent(REMOVE_DECK_UNIT_REMOTE_NAME).OnServerEvent:Connect(function(player: Player, unitIdValue: unknown)
+	ensureRemoteEvent(REMOVE_DECK_UNIT_REMOTE_NAME).OnServerEvent:Connect(function(
+		player: Player,
+		unitIdValue: unknown,
+		areaIdValue: unknown
+	)
 		if not shouldAcceptRequest(player) then
 			return
 		end
 
-		tryRemoveDeckUnit(player, unitIdValue)
+		tryRemoveDeckUnit(player, unitIdValue, areaIdValue)
 	end)
 
 	ensureRemoteEvent(ACK_AUTO_EQUIP_REMOTE_NAME).OnServerEvent:Connect(function(player: Player, unitIdValue: unknown)

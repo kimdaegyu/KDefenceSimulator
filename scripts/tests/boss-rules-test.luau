@@ -14,6 +14,8 @@ end
 check(BossRules.shouldArm("Normal", 101), "normal stage with a boss id arms")
 check(not BossRules.shouldArm("Normal", 0), "boss id 0 does not arm")
 check(not BossRules.shouldArm("Night", 101), "night mode does not arm")
+check(BossRules.shouldArm("Element", 101), "element stage with a boss id arms")
+check(not BossRules.shouldArm("Element", 0), "element stage without a boss id does not arm")
 check(BossRules.healthAtOrBelowThreshold(90, 100), "90 percent arms")
 check(BossRules.healthAtOrBelowThreshold(89, 100), "below 90 percent arms")
 check(not BossRules.healthAtOrBelowThreshold(91, 100), "above 90 percent waits")

@@ -1,7 +1,7 @@
 --!strict
 --[[
 	BossRules
-	역할: 일반 모드 보스 소환 조건, 스탯 배수, 소환 위치, 스테이지 클리어 판정.
+	역할: 일반·속성 던전 보스 소환 조건, 스탯 배수, 소환 위치, 스테이지 클리어 판정.
 	      HP·피해·이동·공격 주기는 UnitDataSheet 기본값에 등급 배율을 곱합니다.
 	      모델 크기는 UnitModelDataSheet.Scale 에 등급 Scale 을 곱합니다.
 ]]
@@ -23,7 +23,11 @@ BossRules.GaugeScale = 2
 BossRules.IconItemId = 10062
 
 function BossRules.shouldArm(areaType: string, bossId: number): boolean
-	return areaType == "Normal" and bossId > 0
+	if bossId <= 0 then
+		return false
+	end
+	-- 나이트는 보스를 무장하지 않습니다. 속성 던전은 일반 모드와 같이 BossId·BossGrade 를 사용합니다.
+	return areaType == "Normal" or areaType == "Element"
 end
 
 function BossRules.healthAtOrBelowThreshold(health: number, maxHealth: number): boolean

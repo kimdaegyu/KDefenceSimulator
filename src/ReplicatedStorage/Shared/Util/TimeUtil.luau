@@ -88,6 +88,40 @@ function TimeUtil.getSecondsUntilNextUtcMidnight(): number
 	return math.max(0.05, 86400 - elapsed)
 end
 
+-- 일일 보상과 같은 UTC 달력입니다. 요일은 Unix 일수와 1970-01-01(목)로 계산하고, 기기 시간대는 쓰지 않습니다.
+-- 반환값은 그 주의 월요일 00:00 UTC 까지 지난 일수입니다.
+local function utcDaysFromMonday(midnightUnix: number): number
+	local days = math.floor(midnightUnix / 86400)
+	local sundayBased = (4 + days) % 7
+	local weekday = sundayBased + 1
+	if weekday == 1 then
+		return 6
+	end
+	return weekday - 2
+end
+
+function TimeUtil.getUtcMidnightUnix(unix: number): number
+	local parts = toUniversalParts(DateTime.fromUnixTimestamp(unix))
+	return DateTime.fromUniversalTime(parts.Year, parts.Month, parts.Day, 0, 0, 0, 0).UnixTimestamp
+end
+
+-- 일일 초기화와 같은 UTC에서 이번 주 월요일 00:00 의 Unix 시각입니다.
+function TimeUtil.getUtcWeekStartUnix(unix: number): number
+	local midnight = TimeUtil.getUtcMidnightUnix(unix)
+	return midnight - utcDaysFromMonday(midnight) * 86400
+end
+
+-- 이번 주 월요일(UTC)을 YYYYMMDD 로 돌려줍니다. 속성 던전 주차 식별자입니다.
+function TimeUtil.getUtcWeekId(unix: number): number
+	local parts = toUniversalParts(DateTime.fromUnixTimestamp(TimeUtil.getUtcWeekStartUnix(unix)))
+	return parts.Year * 10000 + parts.Month * 100 + parts.Day
+end
+
+-- 다음 월요일 00:00 UTC. 속성 던전 초기화 시각과 GUI 타이머가 이 값을 함께 씁니다.
+function TimeUtil.getNextUtcWeekResetUnix(unix: number): number
+	return TimeUtil.getUtcWeekStartUnix(unix) + 7 * 86400
+end
+
 function TimeUtil.getCurrentTimeKst(): CurrentTime
 	local unix = TimeUtil.getCurrentUnixTime()
 	local dateTime = DateTime.fromUnixTimestamp(unix)

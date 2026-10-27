@@ -46,6 +46,23 @@ function AreaStageData.getStage(areaId: number, stageId: number): AreaStageEntry
 	return areaStages[stageId]
 end
 
+-- 시트 Id 가 비어 있는 구간이 있어도, 그 지역의 StageId 만 숫자 순으로 돌려줍니다.
+function AreaStageData.getSortedStages(areaId: number): { AreaStageEntry }
+	local areaStages = stagesByArea[areaId]
+	local stages: { AreaStageEntry } = {}
+	if areaStages == nil then
+		return stages
+	end
+
+	for _, entry in areaStages do
+		table.insert(stages, entry)
+	end
+	table.sort(stages, function(left: AreaStageEntry, right: AreaStageEntry)
+		return left.StageId < right.StageId
+	end)
+	return stages
+end
+
 function AreaStageData.getSummonUnitIds(entry: AreaStageEntry): { number }
 	local ids = table.create(#entry.SummonUnits)
 	for index, summon in entry.SummonUnits do

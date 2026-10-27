@@ -217,6 +217,31 @@ export type DialogueState = {
 	SeenGroupIds: { string },
 }
 
+-- 속성 던전 한 지역의 이번 주 기록. 직접 클리어와 첫 클리어 보상 수령은 따로 둡니다.
+export type ElementDungeonAreaRecord = {
+	-- 이 기록이 속한 월요일 UTC 날짜(YYYYMMDD). 다르면 지난 주 기록입니다.
+	WeekId: number,
+	Cleared: FlagMap,
+	Claimed: FlagMap,
+}
+
+-- 같은 매치 정산을 다시 실행할 때 보상을 재지급하지 않고 결과 속성만 되돌립니다.
+export type ElementDungeonSettlement = {
+	MatchId: string,
+	WeekId: number,
+	RepeatGold: number,
+	PassXp: number,
+	OrbShortage: number,
+	DailyRewardId: number,
+	-- 이번에 지급한 FirstClearReward Id. 같은 Id 가 여러 스테이지여도 빼지 않습니다.
+	FirstRewardIds: string,
+}
+
+export type ElementDungeonsData = {
+	Areas: { [string]: ElementDungeonAreaRecord },
+	LastSettlement: ElementDungeonSettlement,
+}
+
 export type PlayerData = {
 	Version: number,
 	Account: AccountData,
@@ -232,6 +257,10 @@ export type PlayerData = {
 	Settings: SettingsData,
 	Deck: DeckData,
 	Dialogue: DialogueState,
+	-- 속성 던전 주간 기록. 일반·나이트 Areas 별 기록과 분리합니다.
+	ElementDungeons: ElementDungeonsData,
+	-- 속성 던전별 8칸 덱. 키는 areaKey. 주간 초기화와 일반 덱과 분리합니다.
+	ElementDungeonDecks: { [string]: DeckData },
 }
 
 local UNIT_KEY_PREFIX = "Unit_"
@@ -642,6 +671,19 @@ function PlayerDataSchema.createDefault(): PlayerData
 		Dialogue = {
 			SeenGroupIds = {},
 		},
+		ElementDungeonDecks = {},
+		ElementDungeons = {
+			Areas = {},
+			LastSettlement = {
+				MatchId = "",
+				WeekId = 0,
+				RepeatGold = 0,
+				PassXp = 0,
+				OrbShortage = 0,
+				DailyRewardId = 0,
+				FirstRewardIds = "",
+			},
+		},
 		Deck = {
 			MainTower = 0,
 			SubTower = 0,
@@ -995,6 +1037,54 @@ local function toDialogueState(value: any): DialogueState
 	}
 end
 
+local function emptyElementSettlement(): ElementDungeonSettlement
+	return {
+		MatchId = "",
+		WeekId = 0,
+		RepeatGold = 0,
+		PassXp = 0,
+		OrbShortage = 0,
+		DailyRewardId = 0,
+		FirstRewardIds = "",
+	}
+end
+
+local function toElementAreaRecord(value: any): ElementDungeonAreaRecord
+	local source = toTable(value)
+	return {
+		WeekId = math.max(toInteger(source.WeekId, 0), 0),
+		Cleared = toFlagMap(source.Cleared),
+		Claimed = toFlagMap(source.Claimed),
+	}
+end
+
+local function toElementDungeons(value: any): ElementDungeonsData
+	local source = toTable(value)
+	local areas: { [string]: ElementDungeonAreaRecord } = {}
+	for key, record in toTable(source.Areas) do
+		if typeof(key) == "string" and typeof(record) == "table" then
+			areas[key] = toElementAreaRecord(record)
+		end
+	end
+
+	local settlement = toTable(source.LastSettlement)
+	local defaults = emptyElementSettlement()
+	return {
+		Areas = areas,
+		LastSettlement = {
+			MatchId = if typeof(settlement.MatchId) == "string" then settlement.MatchId else defaults.MatchId,
+			WeekId = math.max(toInteger(settlement.WeekId, defaults.WeekId), 0),
+			RepeatGold = math.max(toInteger(settlement.RepeatGold, defaults.RepeatGold), 0),
+			PassXp = math.max(toInteger(settlement.PassXp, defaults.PassXp), 0),
+			OrbShortage = math.max(toInteger(settlement.OrbShortage, defaults.OrbShortage), 0),
+			DailyRewardId = math.max(toInteger(settlement.DailyRewardId, defaults.DailyRewardId), 0),
+			FirstRewardIds = if typeof(settlement.FirstRewardIds) == "string"
+				then settlement.FirstRewardIds
+				else defaults.FirstRewardIds,
+		},
+	}
+end
+
 local function legacyEnteredArea1Stage1(value: any): boolean
 	local records = toTable(toTable(value).Records)
 	local firstArea = records.FirstArea
@@ -1160,6 +1250,19 @@ local function toPendingAutoEquipUnitIds(value: any): { number }
 	return pending
 end
 
+local EMPTY_DECK: DeckData = {
+	MainTower = 0,
+	SubTower = 0,
+	UnitSlot1 = 0,
+	UnitSlot2 = 0,
+	UnitSlot3 = 0,
+	UnitSlot4 = 0,
+	UnitSlot5 = 0,
+	UnitSlot6 = 0,
+	UnitSlot7 = 0,
+	UnitSlot8 = 0,
+}
+
 local function toDeckData(value: any, defaults: DeckData): DeckData
 	local source = toTable(value)
 
@@ -1175,6 +1278,17 @@ local function toDeckData(value: any, defaults: DeckData): DeckData
 		UnitSlot7 = math.max(toInteger(source.UnitSlot7, defaults.UnitSlot7), 0),
 		UnitSlot8 = math.max(toInteger(source.UnitSlot8, defaults.UnitSlot8), 0),
 	}
+end
+
+-- 저장된 던전 덱만 남깁니다. 없는 지역은 빈 덱이며, 일반 덱을 복사하지 않습니다.
+local function toElementDungeonDecks(value: any): { [string]: DeckData }
+	local decks: { [string]: DeckData } = {}
+	for key, record in toTable(value) do
+		if typeof(key) == "string" and string.match(key, "^Area_%d+$") ~= nil then
+			decks[key] = toDeckData(record, EMPTY_DECK)
+		end
+	end
+	return decks
 end
 
 --[[
@@ -1261,6 +1375,8 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 		RewardFly = toRewardFlyState(source.RewardFly),
 		RewardReveal = toRewardRevealState(source.RewardReveal),
 		Dialogue = toDialogueState(source.Dialogue),
+		ElementDungeons = toElementDungeons(source.ElementDungeons),
+		ElementDungeonDecks = toElementDungeonDecks(source.ElementDungeonDecks),
 		Settings = {
 			BGMVolume = math.clamp(toNumber(settings.BGMVolume, defaults.Settings.BGMVolume), 0, 1),
 			SFXVolume = math.clamp(toNumber(settings.SFXVolume, defaults.Settings.SFXVolume), 0, 1),

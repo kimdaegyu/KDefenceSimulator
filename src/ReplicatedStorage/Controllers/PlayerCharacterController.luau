@@ -4,6 +4,7 @@
 	역할: 인게임에서 로컬 플레이어 캐릭터 몸을 투명하게 표시하고,
 	      강화된 느낌의 플라즈마 오라를 은은하게 흐르게 합니다.
 	      Phase 시작 시 가운데 위치까지 자동 이동합니다.
+	      속성 던전에서는 Map.SpawnLocation 의 회전을 캐릭터에 맞춥니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -15,6 +16,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
 local MapLayoutUtil = require(Shared:WaitForChild("Util"):WaitForChild("MapLayoutUtil"))
 local PLASMA_COLORS = ColorConstants.VFX.PlayerPlasma
 
@@ -283,11 +285,14 @@ local function refreshCharacterAppearance()
 	end
 end
 
+local syncElementCharacterFacing: () -> ()
+
 local function onCharacterAdded(character: Model)
 	cancelPhaseMove()
 	clearCharacterBindings()
 	activeCharacter = character
 	refreshCharacterAppearance()
+	syncElementCharacterFacing()
 
 	descendantConnection = character.DescendantAdded:Connect(function(descendant)
 		if descendant:IsA("BasePart") then
@@ -317,6 +322,46 @@ local function getRootPart(character: Model): BasePart?
 		return root
 	end
 	return nil
+end
+
+local function isElementDungeon(): boolean
+	local matchState = getMatchState()
+	if matchState == nil then
+		return false
+	end
+	local areaId = matchState:GetAttribute("AreaId")
+	if typeof(areaId) ~= "number" then
+		return false
+	end
+	local area = AreaData.getArea(areaId)
+	return area ~= nil and area.AreaType == Enums.AreaType.Element
+end
+
+local function faceElementDungeonCharacter(character: Model)
+	local map = workspace:FindFirstChild("Map")
+	local spawn = if map ~= nil then map:FindFirstChild("SpawnLocation") else nil
+	if spawn == nil or not spawn:IsA("BasePart") then
+		return
+	end
+	local root = getRootPart(character)
+	if root == nil then
+		return
+	end
+	local rotation = spawn.CFrame - spawn.CFrame.Position
+	root.CFrame = CFrame.new(root.Position) * rotation
+end
+
+function syncElementCharacterFacing()
+	if not isElementDungeon() then
+		return
+	end
+	local character = activeCharacter
+	if character == nil then
+		character = player.Character
+	end
+	if character ~= nil then
+		faceElementDungeonCharacter(character)
+	end
 end
 
 local function setDefaultControlsEnabled(isEnabled: boolean)
@@ -621,6 +666,14 @@ local function bindMatchState()
 	end)
 	matchState:GetAttributeChangedSignal("CurrentMapPhase"):Connect(syncPhaseEnterMove)
 	matchState:GetAttributeChangedSignal("IsMapPhaseActive"):Connect(syncPhaseEnterMove)
+	matchState:GetAttributeChangedSignal("AreaId"):Connect(syncElementCharacterFacing)
+	syncElementCharacterFacing()
+
+	local map = workspace:FindFirstChild("Map")
+	local spawn = if map ~= nil then map:FindFirstChild("SpawnLocation") else nil
+	if spawn ~= nil and spawn:IsA("BasePart") then
+		spawn:GetPropertyChangedSignal("Orientation"):Connect(syncElementCharacterFacing)
+	end
 end
 
 function PlayerCharacterController.init()

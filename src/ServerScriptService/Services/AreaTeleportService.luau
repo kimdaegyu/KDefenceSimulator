@@ -164,9 +164,10 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 		teleportingPlayers[player] = nil
 		return false, LoadingPolicy.formatError("LD-AREA", `Area {areaId} Stage {stage} 은 아직 입장할 수 없습니다.`)
 	end
-	if not DeckRules.canEnter(playerData) then
+	if not DeckRules.allowsEntry(playerData, areaId) then
 		teleportingPlayers[player] = nil
-		return false, DeckRules.entryBlockToken(DeckRules.requiredEquipCount(playerData), DeckRules.equippedCount(playerData))
+		local required, equipped = DeckRules.entryCounts(playerData, areaId)
+		return false, DeckRules.entryBlockToken(required, equipped)
 	end
 
 	-- 이동 직전 확정 저장으로 로비 세션 잠금 충돌과 데이터 유실을 줄입니다.

@@ -11,6 +11,7 @@ local Data = Shared:WaitForChild("Data")
 local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local ElementDungeonDecks = require(Shared:WaitForChild("ElementDungeonDecks"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local DeckDataUtil = require(script.Parent:WaitForChild("DeckDataUtil"))
 
@@ -66,11 +67,11 @@ function DeckRules.requiredEquipCount(data: PlayerData): number
 end
 
 -- 빈 칸은 빼고, 슬롯 번호 순서로 보유·장착 가능·중복 없는 유닛만 남깁니다.
-function DeckRules.collectBattleUnits(data: PlayerData): { number }
+function DeckRules.collectDeckUnits(data: PlayerData, deck: PlayerDataSchema.DeckData): { number }
 	local seen: { [number]: boolean } = {}
 	local unitIds: { number } = {}
 	for slotIndex = 1, DeckRules.MAX_EQUIPPED do
-		local unitId = DeckDataUtil.getSlotUnitId(data.Deck, slotIndex)
+		local unitId = DeckDataUtil.getSlotUnitId(deck, slotIndex)
 		if unitId <= 0 or seen[unitId] == true then
 			continue
 		end
@@ -83,12 +84,50 @@ function DeckRules.collectBattleUnits(data: PlayerData): { number }
 	return unitIds
 end
 
+function DeckRules.collectBattleUnits(data: PlayerData): { number }
+	return DeckRules.collectDeckUnits(data, data.Deck)
+end
+
 function DeckRules.equippedCount(data: PlayerData): number
 	return #DeckRules.collectBattleUnits(data)
 end
 
 function DeckRules.canEnter(data: PlayerData): boolean
 	return DeckRules.equippedCount(data) >= DeckRules.requiredEquipCount(data)
+end
+
+-- 속성 던전 입장은 그 지역 전용 덱의 유효 칸이 8개일 때만 허용합니다.
+function DeckRules.elementValidCount(data: PlayerData, areaId: number): number
+	if not ElementDungeonDecks.isElementArea(areaId) then
+		return 0
+	end
+	return #DeckRules.collectDeckUnits(data, ElementDungeonDecks.get(data, areaId))
+end
+
+function DeckRules.canEnterElement(data: PlayerData, areaId: number): boolean
+	return DeckRules.elementValidCount(data, areaId) >= DeckRules.MAX_EQUIPPED
+end
+
+function DeckRules.allowsEntry(data: PlayerData, areaId: number): boolean
+	if ElementDungeonDecks.isElementArea(areaId) then
+		return DeckRules.canEnterElement(data, areaId)
+	end
+	return DeckRules.canEnter(data)
+end
+
+function DeckRules.entryCounts(data: PlayerData, areaId: number): (number, number)
+	if ElementDungeonDecks.isElementArea(areaId) then
+		return DeckRules.MAX_EQUIPPED, DeckRules.elementValidCount(data, areaId)
+	end
+	return DeckRules.requiredEquipCount(data), DeckRules.equippedCount(data)
+end
+
+-- 속성 던전은 그 지역 덱만 전투에 넘깁니다. 일반 덱으로 바꾸지 않습니다.
+function DeckRules.battleUnitsForMatch(data: PlayerData, areaId: number?): { number }
+	if areaId ~= nil and ElementDungeonDecks.isElementArea(areaId) then
+		return DeckRules.collectDeckUnits(data, ElementDungeonDecks.get(data, areaId))
+	end
+	return DeckRules.collectBattleUnits(data)
 end
 
 function DeckRules.entryBlockToken(required: number, equipped: number): string

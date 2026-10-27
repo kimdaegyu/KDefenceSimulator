@@ -2,6 +2,7 @@
 --[[
 	DeckManager
 	역할: 매치 시작 때 검증한 덱을 손패 4칸과 Next 로 고정합니다.
+	      속성 던전은 입장한 지역의 전용 덱 8칸을 이 손패와 대기열에 고정합니다.
 	      전투 중 덱이 바뀌어도 이 손패와 대기열은 바꾸지 않습니다.
 	      소환이 성공한 뒤에만 5종 이상 대기열을 돌립니다.
 ]]
@@ -54,9 +55,18 @@ local function shouldManagePlayer(player: Player): boolean
 	return typeof(teamType) == "string" and teamType == Enums.TeamType.Blue
 end
 
-function DeckManager.initMatchForPlayer(player: Player)
+function DeckManager.initMatchForPlayer(player: Player, areaId: number?)
 	if not shouldManagePlayer(player) then
 		return
+	end
+
+	local resolvedAreaId = areaId
+	if resolvedAreaId == nil then
+		local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+		local published = if matchState ~= nil then matchState:GetAttribute("AreaId") else nil
+		if typeof(published) == "number" then
+			resolvedAreaId = published
+		end
 	end
 
 	local playerData = PlayerDataService.waitFor(player)
@@ -65,7 +75,7 @@ function DeckManager.initMatchForPlayer(player: Player)
 		return
 	end
 
-	local state = IngameDeckUtil.createMatchState(playerData)
+	local state = IngameDeckUtil.createMatchState(playerData, resolvedAreaId)
 	playerStates[player] = {
 		Deck = state,
 		Busy = {},
@@ -73,9 +83,9 @@ function DeckManager.initMatchForPlayer(player: Player)
 	publishState(player, state)
 end
 
-function DeckManager.initMatchForAllPlayers()
+function DeckManager.initMatchForAllPlayers(areaId: number?)
 	for _, player in Players:GetPlayers() do
-		DeckManager.initMatchForPlayer(player)
+		DeckManager.initMatchForPlayer(player, areaId)
 	end
 end
 

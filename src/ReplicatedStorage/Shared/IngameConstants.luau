@@ -14,6 +14,15 @@ export type AreaEntryPadConstants = {
 	StandSeconds: number,
 }
 
+export type ElementDungeonCameraConstants = {
+	-- 속성 던전에서 카메라 고정을 끈 뒤 줌인할 수 있는 최대 거리.
+	ZoomInMax: number,
+	-- 속성 던전에서 줌아웃할 수 있는 최대 거리.
+	ZoomOutMax: number,
+	-- 유저 캐릭터 Orientation.Y. 카메라는 이 방향의 뒤에서 캐릭터를 봅니다.
+	CharacterYawDegrees: number,
+}
+
 export type PhaseCameraConstants = {
 	-- 해상도 비율에 따라 40(핸드폰 874x402)~60(패드 1376x1032)으로 클라이언트에서 할당합니다.
 	FieldOfView: number,
@@ -124,6 +133,13 @@ IngameConstants.AreaEntryPad = {
 	StandSeconds = 1.2,
 } :: AreaEntryPadConstants
 
+-- 속성 던전만 카메라 고정을 끄고 이 거리 안에서 줌합니다.
+IngameConstants.ElementDungeonCamera = {
+	ZoomInMax = 15,
+	ZoomOutMax = 50,
+	CharacterYawDegrees = -90,
+} :: ElementDungeonCameraConstants
+
 -- 패드형 1376x1032 → FOV 60, 핸드폰형 874x402 → FOV 40. 그 사이 비율은 선형 보간합니다.
 local PHASE_CAMERA_PAD_RESOLUTION = Vector2.new(1376, 1032)
 local PHASE_CAMERA_PHONE_RESOLUTION = Vector2.new(874, 402)
@@ -188,7 +204,8 @@ IngameConstants.Fly = {
 	MovePitchDegrees = -30,
 } :: FlyConstants
 
--- Normal / Event / Element 는 같은 낮 조명입니다. Night 는 나이트 모드 조명입니다.
+-- Normal / Event 는 같은 낮 조명입니다. Element 는 같은 낮 조명에 ClockTime 만 0 입니다.
+-- Night 는 나이트 모드 조명입니다.
 local DAY_AREA_LIGHTING: AreaLightingPreset = {
 	ClockTime = 14.5,
 	Brightness = 2,
@@ -198,6 +215,17 @@ local DAY_AREA_LIGHTING: AreaLightingPreset = {
 	Saturation = 0,
 	Contrast = 0,
 	TintColor = Color3.fromRGB(255, 255, 255),
+}
+
+local ELEMENT_AREA_LIGHTING: AreaLightingPreset = {
+	ClockTime = 0,
+	Brightness = DAY_AREA_LIGHTING.Brightness,
+	ExposureCompensation = DAY_AREA_LIGHTING.ExposureCompensation,
+	Ambient = DAY_AREA_LIGHTING.Ambient,
+	OutdoorAmbient = DAY_AREA_LIGHTING.OutdoorAmbient,
+	Saturation = DAY_AREA_LIGHTING.Saturation,
+	Contrast = DAY_AREA_LIGHTING.Contrast,
+	TintColor = DAY_AREA_LIGHTING.TintColor,
 }
 
 local NIGHT_AREA_LIGHTING: AreaLightingPreset = {
@@ -215,7 +243,7 @@ IngameConstants.AreaLighting = {
 	Normal = DAY_AREA_LIGHTING,
 	Event = DAY_AREA_LIGHTING,
 	Night = NIGHT_AREA_LIGHTING,
-	Element = DAY_AREA_LIGHTING,
+	Element = ELEMENT_AREA_LIGHTING,
 } :: { [string]: AreaLightingPreset }
 
 IngameConstants.VFX = {
@@ -239,8 +267,8 @@ IngameConstants.Boss = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 5,
-	Stage = 3,
+	AreaId = 1004,
+	Stage = 4,
 } :: StudioTestConstants
 
 IngameConstants.PlayerCharacter = {

@@ -4,6 +4,8 @@
 	역할: 유닛·덱 화면(UnitDeckGui)을 만들고 안전 영역 크기에 맞춰 배율을 적용합니다.
 	      컬렉션 카드와 장착 슬롯에는 공용 UnitTemplate 을 복제해 넣고, PlayerData 로 표시를 갱신합니다.
 	      필터·정렬·구매·레벨업·장착 요청은 DeckRemotes 와 DeckService 검증 규칙을 그대로 사용합니다.
+	      속성 던전에서 열면 그 지역 전용 덱만 편집하고, 로비에서 열면 일반 덱으로 돌아갑니다.
+	      속성 던전 편집 중 Sort:None 이면 그 던전에 상성 우위인 속성 유닛을 앞에 둡니다.
 	      GuiController.showDeck() 이 이 화면을 엽니다.
 ]]
 
@@ -25,6 +27,9 @@ local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local GradeData = require(Data:WaitForChild("GradeData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
+local AreaData = require(Data:WaitForChild("AreaData"))
+local ElementDungeonDecks = require(Shared:WaitForChild("ElementDungeonDecks"))
+local ElementRules = require(Util:WaitForChild("ElementRules"))
 local ElementInfoBridge = require(Controllers:WaitForChild("ElementInfoBridge"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
@@ -104,6 +109,9 @@ local pickUnitId: number? = nil
 local actionPending = false
 local actionToken = 0
 local actionSnapshot = ""
+local saveFailed = false
+local editingAreaId: number? = nil
+local saveListeners: { () -> () } = {}
 local isInitialized = false
 local lastLayoutReport = ""
 local damageHelpOpen = false
@@ -118,12 +126,34 @@ local portraitTweenToken = 0
 local PORTRAIT_TWEEN = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local afterLayout: (UnitDeckGuiRefs) -> () = function(_ui: UnitDeckGuiRefs) end
 
+local function activeDeck(data: PlayerData): PlayerDataSchema.DeckData
+	if editingAreaId ~= nil then
+		return ElementDungeonDecks.get(data, editingAreaId)
+	end
+	return data.Deck
+end
+
+local function notifySaveListeners()
+	for _, listener in table.clone(saveListeners) do
+		task.spawn(listener)
+	end
+end
+
 local function textOrEmpty(key: string, player: Player, args: Localization.TextArgs?): string
 	local value = Localization.getTextAsync(key, player, args)
 	if value == key then
 		return ""
 	end
 	return value
+end
+
+local function elementName(areaId: number, player: Player): string
+	local area = AreaData.getArea(areaId)
+	local element = if area ~= nil then area.Element else nil
+	if element == nil then
+		return ""
+	end
+	return textOrEmpty(`Element.{element}.Name`, player)
 end
 
 local function applyLayout()
@@ -205,8 +235,26 @@ local function renderControls(ui: UnitDeckGuiRefs, player: Player)
 		sort = sortName(sortMode, player),
 	})
 	local keys = LocalizationKeys.UI.Deck
-	ui.DeckLabel.Text = if pickUnitId ~= nil then textOrEmpty(keys.PickSlot, player) else textOrEmpty(keys.EquippedDeck, player)
-	ui.DeckLabel.TextColor3 = if pickUnitId ~= nil then MINT_COLOR else COLOR.Text
+	local dungeonKeys = LocalizationKeys.UI.ElementDungeon
+	local areaId = editingAreaId
+	if saveFailed then
+		ui.DeckLabel.Text = textOrEmpty(dungeonKeys.SaveFailed, player)
+		ui.DeckLabel.TextColor3 = COLOR.Text
+	elseif pickUnitId ~= nil then
+		ui.DeckLabel.Text = textOrEmpty(keys.PickSlot, player)
+		ui.DeckLabel.TextColor3 = MINT_COLOR
+	elseif areaId ~= nil then
+		ui.DeckLabel.Text = textOrEmpty(dungeonKeys.EditDeck, player, { name = elementName(areaId, player) })
+		ui.DeckLabel.TextColor3 = COLOR.Text
+	else
+		ui.DeckLabel.Text = textOrEmpty(keys.EquippedDeck, player)
+		ui.DeckLabel.TextColor3 = COLOR.Text
+	end
+	if areaId ~= nil then
+		ui.TitleLabel.Text = textOrEmpty(dungeonKeys.EditTitle, player, { name = elementName(areaId, player) })
+	else
+		ui.TitleLabel.Text = textOrEmpty(keys.Title, player)
+	end
 end
 
 local function applyIcon(image: ImageLabel, itemId: number?)
@@ -391,7 +439,7 @@ end
 local function applyFilterAndSort(ui: UnitDeckGuiRefs, data: PlayerData)
 	local visible: { CollectionEntry } = {}
 	for _, entry in collectionEntries do
-		local shown = DeckScreenState.matchesFilter(listFilter, data, entry.UnitId)
+		local shown = DeckScreenState.matchesFilter(listFilter, data, entry.UnitId, activeDeck(data))
 		entry.Card.Button.Visible = shown
 		if shown then
 			table.insert(visible, entry)
@@ -399,9 +447,26 @@ local function applyFilterAndSort(ui: UnitDeckGuiRefs, data: PlayerData)
 	end
 	local heldOrder = pinnedOrder
 	local canLevelUp: { [number]: boolean } = {}
+	local favoredElement: string? = nil
 	if heldOrder == nil and sortMode == "None" then
+		local areaId = editingAreaId
+		if areaId ~= nil then
+			local area = AreaData.getArea(areaId)
+			local dungeonElement = if area ~= nil then area.Element else nil
+			if dungeonElement ~= nil then
+				-- 던전 속성을 이기는 유닛 속성입니다. 불은 물, 물은 전기, 전기는 땅, 자연은 불, 땅은 자연입니다.
+				favoredElement = ElementRules.getImmuneTarget(dungeonElement)
+			end
+		end
 		for _, entry in visible do
 			canLevelUp[entry.UnitId] = DeckScreenState.getUpgradeView(data, entry.UnitId).Status == "CanLevelUp"
+		end
+	end
+	local favoredUnit: { [number]: boolean } = {}
+	if favoredElement ~= nil then
+		for _, entry in visible do
+			local stats = UnitData.getUnit(entry.UnitId)
+			favoredUnit[entry.UnitId] = stats ~= nil and stats.ElementType == favoredElement
 		end
 	end
 	table.sort(visible, function(a: CollectionEntry, b: CollectionEntry): boolean
@@ -422,6 +487,11 @@ local function applyFilterAndSort(ui: UnitDeckGuiRefs, data: PlayerData)
 		local levelA = getRecordLevel(data, a.UnitId) or 0
 		local levelB = getRecordLevel(data, b.UnitId) or 0
 		if sortMode == "None" then
+			local favorA = favoredUnit[a.UnitId] == true
+			local favorB = favoredUnit[b.UnitId] == true
+			if favorA ~= favorB then
+				return favorA
+			end
 			local upA = canLevelUp[a.UnitId] == true
 			local upB = canLevelUp[b.UnitId] == true
 			if upA ~= upB then
@@ -487,7 +557,7 @@ local function renderDeckSlots(ui: UnitDeckGuiRefs, template: Frame, data: Playe
 	local weightedLevelSum = 0
 	local energySum = 0
 	for slotIndex, slot in ui.DeckSlots do
-		local unitId = DeckDataUtil.getSlotUnitId(data.Deck, slotIndex)
+		local unitId = DeckDataUtil.getSlotUnitId(activeDeck(data), slotIndex)
 		if unitId > 0 then
 			local level = getRecordLevel(data, unitId)
 			local stats = UnitData.getUnit(unitId)
@@ -1103,7 +1173,7 @@ local function renderButtons(ui: UnitDeckGuiRefs, data: PlayerData, unitId: numb
 		MintTextStyle.showOnDark(ui.EquipButton)
 		return
 	end
-	local equipped = DeckDataUtil.isUnitInDeck(data.Deck, unitId)
+	local equipped = DeckDataUtil.isUnitInDeck(activeDeck(data), unitId)
 	ui.EquipButton.Text = if equipped then textOrEmpty(keys.Unequip, player) else textOrEmpty(keys.Equip, player)
 	local equipEnabled = owned and not actionPending
 	local equipOnMint = equipEnabled and not equipped
@@ -1190,9 +1260,13 @@ local function getRemote(name: string): RemoteEvent?
 end
 
 local function finishAction()
+	local wasPending = actionPending
 	actionPending = false
 	actionToken += 1
 	actionSnapshot = ""
+	if wasPending then
+		notifySaveListeners()
+	end
 end
 
 local function sendAction(data: PlayerData, remoteName: string, ...: any)
@@ -1204,15 +1278,22 @@ local function sendAction(data: PlayerData, remoteName: string, ...: any)
 		return
 	end
 	actionPending = true
+	notifySaveListeners()
 	actionToken += 1
 	local token = actionToken
-	actionSnapshot = DeckScreenState.captureSnapshot(data, selectedUnitId)
-	remote:FireServer(...)
+	actionSnapshot = DeckScreenState.captureSnapshot(data, selectedUnitId, activeDeck(data))
+	local payload = { ... }
+	if editingAreaId ~= nil then
+		table.insert(payload, editingAreaId)
+	end
+	remote:FireServer(table.unpack(payload))
 	render(data)
 	task.delay(ACTION_TIMEOUT_SECONDS, function()
 		if actionToken ~= token then
 			return
 		end
+		saveFailed = true
+		SoundManager.playSfx("UIError")
 		finishAction()
 		renderLatest()
 	end)
@@ -1263,11 +1344,11 @@ local function onEquip()
 	if actionPending or getRecordLevel(data, unitId) == nil then
 		return
 	end
-	if DeckDataUtil.isUnitInDeck(data.Deck, unitId) then
+	if DeckDataUtil.isUnitInDeck(activeDeck(data), unitId) then
 		sendAction(data, "RemoveDeckUnit", unitId)
 		return
 	end
-	local emptySlot = DeckDataUtil.findFirstEmptySlot(data.Deck)
+	local emptySlot = DeckDataUtil.findFirstEmptySlot(activeDeck(data))
 	if emptySlot ~= nil then
 		sendAction(data, "AssignDeckUnit", unitId, emptySlot)
 		return
@@ -1334,7 +1415,7 @@ local function pickInitialSelection(data: PlayerData?)
 	end
 	if data ~= nil then
 		for slotIndex = 1, DeckDataUtil.SLOT_COUNT do
-			local unitId = DeckDataUtil.getSlotUnitId(data.Deck, slotIndex)
+			local unitId = DeckDataUtil.getSlotUnitId(activeDeck(data), slotIndex)
 			if unitId > 0 then
 				selectedUnitId = unitId
 				return
@@ -1369,7 +1450,9 @@ local function buildCollection(ui: UnitDeckGuiRefs, template: Frame)
 end
 
 local function onPlayerData(data: PlayerData)
-	if actionPending and DeckScreenState.captureSnapshot(data, selectedUnitId) ~= actionSnapshot then
+	local deck = activeDeck(data)
+	if actionPending and DeckScreenState.captureSnapshot(data, selectedUnitId, deck) ~= actionSnapshot then
+		saveFailed = false
 		finishAction()
 	end
 	pickInitialSelection(data)
@@ -1431,6 +1514,43 @@ local function bindControls(ui: UnitDeckGuiRefs)
 	end)
 end
 
+function UnitDeckScreenController.prepareNormalEdit()
+	if editingAreaId == nil and not saveFailed then
+		return
+	end
+	editingAreaId = nil
+	saveFailed = false
+	renderLatest()
+end
+
+function UnitDeckScreenController.openElement(areaId: number)
+	if not ElementDungeonDecks.isElementArea(areaId) then
+		return
+	end
+	editingAreaId = areaId
+	saveFailed = false
+	pinnedOrder = nil
+	if not GuiController.show("UnitDeck") then
+		editingAreaId = nil
+		return
+	end
+	renderLatest()
+end
+
+function UnitDeckScreenController.isSaving(): boolean
+	return actionPending
+end
+
+function UnitDeckScreenController.onSaveStateChanged(listener: () -> ()): () -> ()
+	table.insert(saveListeners, listener)
+	return function()
+		local index = table.find(saveListeners, listener)
+		if index ~= nil then
+			table.remove(saveListeners, index)
+		end
+	end
+end
+
 function UnitDeckScreenController.init()
 	if isInitialized then
 		return
@@ -1446,7 +1566,10 @@ function UnitDeckScreenController.init()
 		ui.ScreenGui:GetPropertyChangedSignal("Enabled"):Connect(function()
 			ui.DimGui.Enabled = ui.ScreenGui.Enabled
 			if ui.ScreenGui.Enabled then
-				task.defer(applyLayout)
+				task.defer(function()
+					applyLayout()
+					renderLatest()
+				end)
 				return
 			end
 			ElementInfoBridge.Close()
@@ -1466,6 +1589,16 @@ function UnitDeckScreenController.init()
 			cancelPortraitTween()
 		end)
 		ui.CloseButton.Activated:Connect(function()
+			local areaId = editingAreaId
+			if areaId ~= nil then
+				GuiController.showElementDungeon()
+				editingAreaId = nil
+				saveFailed = false
+				renderLatest()
+				local entry = require(Controllers:WaitForChild("ElementDungeonEntryUIController"))
+				entry.refreshAfterDeckEdit()
+				return
+			end
 			GuiController.showMainDeck()
 		end)
 

@@ -228,6 +228,28 @@ UI.Deck.UnitTitle,Unit,Deck gui unit list title,,유닛
 UI.Deck.UnitType,Unit Type,Deck info unit type title,,UnitType
 UI.Deck.Unowned,Unowned,Deck locked unit label,,미보유
 UI.Deck.Use,Use,Deck etc button use label,,사용
+UI.ElementDungeon.Challenge,Challenge,Element dungeon entry button,,도전하기
+UI.ElementDungeon.DeckReady,Deck ready,Shown when the element dungeon deck has 8 valid units,,편성 완료
+UI.ElementDungeon.DeckSetup,Edit Deck,Element dungeon deck button,,덱 설정
+UI.ElementDungeon.DuplicateReward,Rewards already received are not granted again.,Element dungeon first-clear note,,이미 받은 보상은 중복 지급되지 않습니다
+UI.ElementDungeon.EditDeck,{name} Dungeon Deck,Element dungeon deck section title. name is the element name,,{name} 던전 전용 덱
+UI.ElementDungeon.EditTitle,Edit {name} Dungeon Deck,Element dungeon deck window title. name is the element name,,{name} 던전 덱 편집
+UI.ElementDungeon.EquipEight,Equip 8 units.,Element dungeon notice while the dedicated deck is incomplete,,유닛 8개를 편성해 주세요
+UI.ElementDungeon.FreeChallenge,Every stage can be challenged freely,Element dungeon info,,모든 스테이지 자유 도전
+UI.ElementDungeon.GrantAllClaimed,You already received every first-clear reward through this stage.,Element dungeon grant notice,,해당 단계까지의 첫 클리어 보상을 모두 받았습니다
+UI.ElementDungeon.GrantCount,Clearing stage {stage} grants unclaimed first-clear rewards for {count} stages including earlier ones.,Element dungeon grant notice,,스테이지 {stage} 클리어 시 하위 단계 포함 미수령 {count}개 스테이지 보상을 지급합니다
+UI.ElementDungeon.GrantOne,Clearing stage {stage} grants the unclaimed first-clear reward for stage {only}.,Element dungeon grant notice,,스테이지 {stage} 클리어 시 미수령 스테이지 {only} 첫 클리어 보상을 지급합니다
+UI.ElementDungeon.GrantRange,Clearing stage {stage} grants unclaimed first-clear rewards for stages {from} to {to}.,Element dungeon grant notice,,스테이지 {stage} 클리어 시 미수령 스테이지 {from}~{to} 첫 클리어 보상을 지급합니다
+UI.ElementDungeon.OrbClearReward,Clear Rewards · Uses Orbs,Element dungeon clear reward title,,클리어 보상 · 오브 소모
+UI.ElementDungeon.PassXp,Pass XP,Element dungeon pass XP label,,패스 XP
+UI.ElementDungeon.SaveFailed,Could not save the deck. Try again.,Shown when a deck edit does not reach the server,,덱을 저장하지 못했습니다. 다시 시도해 주세요
+UI.ElementDungeon.SelectStages,Select a stage,Element dungeon stage list title,,스테이지 선택
+UI.ElementDungeon.StageCount,Total {count},Element dungeon stage count,,총 {count}개
+UI.ElementDungeon.TimeClock,HH:MM:SS,Element dungeon timer unit under 24 hours,,시:분:초
+UI.ElementDungeon.TimeDays,D:HH:MM,Element dungeon timer unit from 24 hours,,일:시:분
+UI.ElementDungeon.TimerPending,Loading…,Element dungeon timer while the reset time is still loading,,불러오는 중…
+UI.ElementDungeon.TimerUnavailable,Unavailable,Element dungeon timer when the server sent no reset time,,시간 없음
+UI.ElementDungeon.WeeklyReset,Until the weekly reset,Element dungeon reset label,,주간 초기화까지
 UI.ElementInfo.AdvantageRule,{rate} along the arrows,Element info rate chip. rate is the basic element advantage bonus such as +20%,,화살표 방향으로 공격 시 {rate}
 UI.ElementInfo.AdvantageTarget,{rate} matchup damage to {element},Element info effects tab. element is the element name and rate is like +20%,,{element}에게 상성 피해 {rate}
 UI.ElementInfo.AdvantageTitle,Matchup Bonus,Element info matchup section title. Keep short,,상성 추가 피해

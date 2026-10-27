@@ -7,6 +7,11 @@
 	      Background 는 AreaDataSheet.Background 를 ImageLabel.Image 에 넣습니다.
 	      나이트 지역은 ServerStorage.AreaAssets 에서 (AreaId - 100) 폴더를 사용합니다.
 	      Lighting / ColorCorrection 은 AreaType 별 IngameConstants.AreaLighting 을 적용합니다.
+	      속성 던전은 Lighting.ClockTime 을 0 으로 둡니다.
+	      AreaType 이 Element 이면 Ground 를 숨기고 양 진영 MainTower 를 반투명으로 두며,
+	      배치한 AreaAssets.AreaN 의 Union 과 Base 색은 ElementDataSheet 색을 씁니다.
+	      속성 던전은 AreaNTower 폴더가 없으므로 타워 외형 복제는 하지 않습니다.
+	      속성 던전은 GameplayCore.Wall 의 모든 Part Y 를 -50 으로 내립니다.
 ]]
 
 local Lighting = game:GetService("Lighting")
@@ -16,6 +21,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
+local VFXData = require(Shared:WaitForChild("Data"):WaitForChild("VFXData"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local RgbColor = require(Shared:WaitForChild("Util"):WaitForChild("RgbColor"))
@@ -30,6 +36,12 @@ local MAP_ORIGIN_NAME = "MapOrigin"
 local PLACED_FOLDER_NAME = "AreaVisuals"
 local MAIN_TOWER_NAME = "MainTower"
 local GROUND_PART_NAME = "Ground"
+local AREA_UNION_NAME = "Union"
+local AREA_BASE_NAME = "Base"
+local ELEMENT_GROUND_TRANSPARENCY = 1
+local ELEMENT_MAIN_TOWER_TRANSPARENCY = 0.5
+local WALL_FOLDER_NAME = "Wall"
+local ELEMENT_WALL_Y = -50
 local BACKGROUND_PART_NAME = "Background"
 local SURFACE_GUI_NAME = "SurfaceGui"
 local BACKGROUND_IMAGE_NAME = "ImageLabel"
@@ -225,7 +237,7 @@ local function applyBattlefieldDistance(gameplayCore: Instance, distance: number
 		applyPartZOffset(spawn, distance)
 	end
 
-	local wall = gameplayCore:FindFirstChild("Wall")
+	local wall = gameplayCore:FindFirstChild(WALL_FOLDER_NAME)
 	local blueWall = findBasePart(wall, "BlueBackPart", "Workspace.Map.GameplayCore.Wall.BlueBackPart")
 	if blueWall ~= nil then
 		applyPartZOffset(blueWall, distance)
@@ -265,14 +277,113 @@ local function orientationToCFrame(position: Vector3, orientationDegrees: Vector
 		)
 end
 
-local function setFullyTransparent(target: Instance)
+local function setTransparency(target: Instance, transparency: number): boolean
 	if target:IsA("BasePart") then
-		target.Transparency = 1
-		return
+		target.Transparency = transparency
+		return true
 	end
+
+	local applied = false
 	for _, descendant in target:GetDescendants() do
 		if descendant:IsA("BasePart") then
-			descendant.Transparency = 1
+			descendant.Transparency = transparency
+			applied = true
+		end
+	end
+
+	return applied
+end
+
+local function setFullyTransparent(target: Instance)
+	setTransparency(target, 1)
+end
+
+local function paintColor(target: Instance, color: Color3): boolean
+	if target:IsA("BasePart") then
+		target.Color = color
+		return true
+	end
+
+	local painted = false
+	for _, descendant in target:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			descendant.Color = color
+			painted = true
+		end
+	end
+
+	return painted
+end
+
+local function elementColor(areaId: number, element: Enums.ElementType): Color3?
+	local visual = VFXData.Element[element]
+	if visual == nil then
+		warn(`[AreaVisualService] Area {areaId} 속성 {element} 색을 ElementDataSheet 에서 찾지 못했습니다.`)
+		return nil
+	end
+
+	return visual.Color
+end
+
+local function lowerElementWalls(gameplayCore: Instance)
+	local wall = gameplayCore:FindFirstChild(WALL_FOLDER_NAME)
+	if wall == nil then
+		warn(`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME}.{WALL_FOLDER_NAME} 폴더를 찾지 못했습니다.`)
+		return
+	end
+
+	local lowered = false
+	local function lower(part: BasePart)
+		lowered = true
+		local deltaY = ELEMENT_WALL_Y - part.Position.Y
+		if deltaY == 0 then
+			return
+		end
+		part.CFrame = part.CFrame + Vector3.new(0, deltaY, 0)
+	end
+
+	if wall:IsA("BasePart") then
+		lower(wall)
+	end
+	for _, descendant in wall:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			lower(descendant)
+		end
+	end
+
+	if not lowered then
+		warn(`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME}.{WALL_FOLDER_NAME} 에서 Part 를 찾지 못했습니다.`)
+	end
+end
+
+-- 속성 던전만 Ground 를 숨기고, 진영 마커를 반투명으로 남기며, 지역 장식 색을 속성 색으로 맞춥니다.
+local function applyElementDungeonVisual(gameplayCore: Instance, areaRoot: Instance?, areaId: number, element: Enums.ElementType)
+	lowerElementWalls(gameplayCore)
+
+	local ground = gameplayCore:FindFirstChild(GROUND_PART_NAME)
+	if ground == nil or not setTransparency(ground, ELEMENT_GROUND_TRANSPARENCY) then
+		warn(`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME}.{GROUND_PART_NAME} 투명도를 적용하지 못했습니다.`)
+	end
+
+	for _, factionName in { "BlueFaction", "RedFaction" } do
+		local faction = gameplayCore:FindFirstChild(factionName)
+		local marker = if faction ~= nil then faction:FindFirstChild(MAIN_TOWER_NAME) else nil
+		if marker == nil or not setTransparency(marker, ELEMENT_MAIN_TOWER_TRANSPARENCY) then
+			warn(
+				`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME}.{factionName}.{MAIN_TOWER_NAME} 투명도를 적용하지 못했습니다.`
+			)
+		end
+	end
+
+	local color = elementColor(areaId, element)
+	if color == nil or areaRoot == nil then
+		return
+	end
+
+	for _, partName in { AREA_UNION_NAME, AREA_BASE_NAME } do
+		local part = areaRoot:FindFirstChild(partName)
+		if part == nil or not paintColor(part, color) then
+			warn(`[AreaVisualService] AreaAssets.{areaRoot.Name}.{partName} 색을 적용하지 못했습니다.`)
 		end
 	end
 end
@@ -376,6 +487,10 @@ function AreaVisualService.apply(areaId: number): boolean
 	end
 	applyBattlefieldDistance(gameplayCore, getAreaDistance(areaId))
 	applyGroundTheme(gameplayCore, areaId)
+	local elementType = if area ~= nil and area.AreaType == Enums.AreaType.Element then area.Element else nil
+	if elementType ~= nil then
+		applyElementDungeonVisual(gameplayCore, nil, areaId, elementType)
+	end
 	local mapAreaName = `{AREA_FOLDER_PREFIX}{assetAreaId}`
 	local appliedBackground = applyBackgroundImage(map:FindFirstChild(mapAreaName), backgroundImage)
 	local mapOrigin = gameplayCore:FindFirstChild(MAP_ORIGIN_NAME)
@@ -388,14 +503,21 @@ function AreaVisualService.apply(areaId: number): boolean
 	if areaFolder == nil then
 		return false
 	end
-	local towerFolder = getTowerFolder(areaFolder, assetAreaId)
-	if towerFolder == nil then
-		return false
-	end
-	local towerTemplate = towerFolder:FindFirstChild(TOWER_MODEL_NAME)
-	if towerTemplate == nil or not towerTemplate:IsA("Model") then
-		warn(`[AreaVisualService] {towerFolder:GetFullName()}.{TOWER_MODEL_NAME} Model 을 찾지 못했습니다.`)
-		return false
+	-- 속성 던전 에셋에는 Area{N}Tower 가 없습니다. 없는 폴더를 찾지 않고 복제도 건너뜁니다.
+	local isElementDungeon = area ~= nil and area.AreaType == Enums.AreaType.Element
+	local towerFolder: Folder? = nil
+	local towerTemplate: Model? = nil
+	if not isElementDungeon then
+		towerFolder = getTowerFolder(areaFolder, assetAreaId)
+		if towerFolder == nil then
+			return false
+		end
+		local foundTemplate = towerFolder:FindFirstChild(TOWER_MODEL_NAME)
+		if foundTemplate == nil or not foundTemplate:IsA("Model") then
+			warn(`[AreaVisualService] {towerFolder:GetFullName()}.{TOWER_MODEL_NAME} Model 을 찾지 못했습니다.`)
+			return false
+		end
+		towerTemplate = foundTemplate
 	end
 
 	AreaVisualService.clear()
@@ -412,33 +534,41 @@ function AreaVisualService.apply(areaId: number): boolean
 		)
 	end
 	-- Area{N}Tower 는 진영 마커에 따로 복제합니다. 지역 배치에 포함되면 원점에 한 번 더 놓입니다.
-	local clonedTowerFolder = areaClone:FindFirstChild(towerFolder.Name)
-	if clonedTowerFolder ~= nil then
-		clonedTowerFolder:Destroy()
+	if towerFolder ~= nil then
+		local clonedTowerFolder = areaClone:FindFirstChild(towerFolder.Name)
+		if clonedTowerFolder ~= nil then
+			clonedTowerFolder:Destroy()
+		end
 	end
 	-- Area{N} 는 Folder 이므로 자체적으로 PivotTo 할 수 없습니다. 최상위 구슬젝트들의
 	-- 에셋 원점 기준 변환을 MapOrigin 에 합성해, 폴더 전체를 한 덩어리처럼 배치합니다.
 	placeFolderContentsAtOrigin(areaClone, mapOrigin.CFrame)
 
-	for _, placement in TOWER_PLACEMENTS do
-		local faction = gameplayCore:FindFirstChild(placement.FactionName)
-		local marker = if faction ~= nil then faction:FindFirstChild(MAIN_TOWER_NAME) else nil
-		if marker == nil or not marker:IsA("BasePart") then
-			warn(
-				`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME}.{placement.FactionName}.{MAIN_TOWER_NAME} Part 를 찾지 못했습니다.`
+	if towerTemplate ~= nil then
+		for _, placement in TOWER_PLACEMENTS do
+			local faction = gameplayCore:FindFirstChild(placement.FactionName)
+			local marker = if faction ~= nil then faction:FindFirstChild(MAIN_TOWER_NAME) else nil
+			if marker == nil or not marker:IsA("BasePart") then
+				warn(
+					`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME}.{placement.FactionName}.{MAIN_TOWER_NAME} Part 를 찾지 못했습니다.`
+				)
+				continue
+			end
+			setFullyTransparent(marker)
+			local towerClone = towerTemplate:Clone()
+			towerClone.Name = placement.InstanceName
+			towerClone.Parent = parent
+			towerClone:PivotTo(
+				orientationToCFrame(
+					Vector3.new(marker.Position.X, TOWER_PLACEMENT_Y, marker.Position.Z),
+					placement.OrientationDegrees
+				)
 			)
-			continue
 		end
-		setFullyTransparent(marker)
-		local towerClone = towerTemplate:Clone()
-		towerClone.Name = placement.InstanceName
-		towerClone.Parent = parent
-		towerClone:PivotTo(
-			orientationToCFrame(
-				Vector3.new(marker.Position.X, TOWER_PLACEMENT_Y, marker.Position.Z),
-				placement.OrientationDegrees
-			)
-		)
+	end
+
+	if elementType ~= nil then
+		applyElementDungeonVisual(gameplayCore, areaClone, areaId, elementType)
 	end
 
 	print(`[AreaVisualService] Area {areaId} 비주얼 배치 완료. (AreaAssets.{mapAreaName})`)
