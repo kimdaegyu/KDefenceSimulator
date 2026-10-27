@@ -54,7 +54,7 @@ export type DataOpenResult = {
 	Elapsed: number,
 }
 
-type OpenRecordStatus = "Pending" | "Opened" | "Failed" | "Left"
+export type OpenRecordStatus = "Pending" | "Opened" | "Failed" | "Left"
 
 type OpenRecord = {
 	Status: OpenRecordStatus,
@@ -196,6 +196,12 @@ end
 
 function PlayerDataService.isLoaded(player: Player): boolean
 	return sessions[player] ~= nil
+end
+
+-- 문서 열기 결과만 조회합니다. 아직 열기를 시작하지 않았으면 nil 입니다.
+function PlayerDataService.getOpenStatus(player: Player): OpenRecordStatus?
+	local record = openRecords[player]
+	return if record ~= nil then record.Status else nil
 end
 
 --[[

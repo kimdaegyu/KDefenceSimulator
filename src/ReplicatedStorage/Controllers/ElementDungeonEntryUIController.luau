@@ -252,6 +252,64 @@ local function claimedNow(playerData: PlayerData?, areaId: number, stageId: numb
 	return ElementDungeonState.isFirstClearClaimed(playerData, areaId, stageId)
 end
 
+-- 이번 주 직접 클리어한 스테이지 중 가장 높은 단계의 다음 스테이지입니다. 마지막까지 클리어했으면 마지막 스테이지입니다.
+local function defaultStageId(areaId: number, playerData: PlayerData?): number
+	local ids = stageIds(areaId)
+	local lastStage = ids[#ids]
+	if lastStage == nil then
+		return 1
+	end
+	local highestClearedIndex = 0
+	for index, stageId in ids do
+		if ElementDungeonState.isCleared(playerData, areaId, stageId) then
+			highestClearedIndex = index
+		end
+	end
+	if highestClearedIndex <= 0 then
+		return ids[1]
+	end
+	return ids[math.min(highestClearedIndex + 1, #ids)]
+end
+
+local function scrollSelectedIntoView(gui: BuiltGui)
+	local index: number? = nil
+	local rowHeight = ROW_HEIGHT
+	for rowIndex, row in rows do
+		if row.StageId == selectedStage then
+			index = rowIndex
+			if row.Button.Size.Y.Offset > 0 then
+				rowHeight = row.Button.Size.Y.Offset
+			end
+			break
+		end
+	end
+	if index == nil or #rows == 0 then
+		return
+	end
+	local gap = 6
+	local paddingTop = 4
+	local paddingBottom = 12
+	local listLayout = gui.StageScroll:FindFirstChildOfClass("UIListLayout")
+	if listLayout ~= nil then
+		gap = listLayout.Padding.Offset
+	end
+	local listPadding = gui.StageScroll:FindFirstChildOfClass("UIPadding")
+	if listPadding ~= nil then
+		paddingTop = listPadding.PaddingTop.Offset
+		paddingBottom = listPadding.PaddingBottom.Offset
+	end
+	local rowTop = paddingTop + (index - 1) * (rowHeight + gap)
+	local rowBottom = rowTop + rowHeight
+	local viewHeight = gui.StageScroll.Size.Y.Offset
+	local canvasHeight = paddingTop + paddingBottom + (#rows * rowHeight) + (math.max(#rows - 1, 0) * gap)
+	local maxScroll = math.max(0, canvasHeight - viewHeight)
+	local position = gui.StageScroll.CanvasPosition.Y
+	if rowTop < position or rowBottom > position + viewHeight then
+		position = rowTop
+	end
+	gui.StageScroll.CanvasPosition = Vector2.new(0, math.clamp(position, 0, maxScroll))
+end
+
 local function grantText(player: Player, areaId: number, stageId: number, playerData: PlayerData?): string
 	local keys = LocalizationKeys.UI.ElementDungeon
 	local notice = ElementDungeonNotice.describeGrant(stageIds(areaId), stageId, function(candidate: number)
@@ -1560,11 +1618,12 @@ function ElementDungeonEntryUIController.open(areaId: number)
 	end
 	disconnectAll()
 	currentAreaId = math.floor(areaId)
-	selectedStage = 1
+	selectedStage = defaultStageId(currentAreaId, PlayerDataController.get())
 	zeroRefreshArmed = false
 	isTeleporting = false
 	gui.StageScroll.CanvasPosition = Vector2.zero
 	refreshOpen()
+	scrollSelectedIntoView(gui)
 	GuiController.show("ElementDungeon")
 	dataConnection = PlayerDataController.onChanged(function()
 		if built ~= nil and currentAreaId ~= nil then
@@ -1608,6 +1667,7 @@ function ElementDungeonEntryUIController.open(areaId: number)
 	task.defer(function()
 		if built == gui then
 			layout(gui)
+			scrollSelectedIntoView(gui)
 		end
 	end)
 end

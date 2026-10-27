@@ -35,6 +35,8 @@ require(Controllers:WaitForChild("SeasonPassUIController")).init()
 require(Controllers:WaitForChild("CurrencyShopUIController")).init()
 require(Controllers:WaitForChild("PassRewardPopupController")).init()
 require(Controllers:WaitForChild("LobbyHudController")).init()
+require(Controllers:WaitForChild("LobbyPlayerDirectoryController")).init()
+require(Controllers:WaitForChild("LobbyPlayerListUIController")).init()
 require(Controllers:WaitForChild("DialoguePresenterController")).init({
 	Place = "Lobby",
 })

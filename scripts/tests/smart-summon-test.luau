@@ -113,7 +113,9 @@ local function decide(partial: { [string]: any }): SmartSummonPolicy.Decision
 		Energy = if partial.Energy ~= nil then partial.Energy else 10,
 		EnergyGetSec = partial.EnergyGetSec or 1.5,
 		Allowed = allowed,
-		RolesById = roles,
+		RolesById = partial.RolesById or roles,
+		ElementalReservations = partial.ElementalReservations,
+		NextPlanId = partial.NextPlanId,
 		Live = snapshot,
 		Observed = if partial.HistoryReady == false then nil else (partial.Observed or snapshot),
 		HistoryReady = if partial.HistoryReady == nil then true else partial.HistoryReady,
@@ -368,8 +370,10 @@ for ability = 1, 10 do
 	local features = SmartSummonConfig.getFeatures(ability)
 	check(profile ~= nil and profile.ReserveEnergy <= 3 and profile.PlanLength <= 6, `ability {ability} stays inside the shared economy`)
 	local result = decide({ Ability = ability, Energy = 10, Allowed = allowedOf(101), Now = 5, Seed = 3 })
-	if ability >= 9 then
+	if ability == 9 then
 		check(result.Action == "Wait" and result.Reason == "save" and result.SaveTargetCost ~= nil and result.SaveTargetCost > 10, `ability {ability} saves for the full repeat plan`)
+	elseif ability == 10 then
+		check(result.Action == "Summon" and result.UnitId == 101 and result.Plan ~= nil and result.Plan.BodyCount == 3, "ability 10 launches a 3-body wave when energy pays for 3")
 	else
 		check(result.Action == "Summon" and result.UnitId == 101, `ability {ability} can summon an affordable legal unit`)
 	end
@@ -435,7 +439,234 @@ local rushed = decide({
 	Seed = 1,
 	Plan = quietSave.Plan,
 })
-check(rushed.Action == "Summon" and rushed.Reason == "defend" and rushed.Reason ~= "save", "the same roster stops saving when the tower would be lost first")
+check(rushed.Action == "Summon" and rushed.Reason == "defend", "the same roster stops saving when the tower would be lost first")
+
+local function classifyExtra(extra: SmartSummonPolicy.UnitRecord): { [number]: SmartSummonPolicy.UnitRoleProfile }
+	local units = { table.unpack(catalog) }
+	table.insert(units, extra)
+	return SmartSummonPolicy.classifyUnits(units)
+end
+
+local function elementalRecord(attackType: string): SmartSummonPolicy.UnitRecord
+	return unit(1001, 2, 1, 5, 20, 40, 1, attackType, "Collision", 25, "Melee", "TargetMulti", 7, "Fire")
+end
+
+local mixedRoles = classifyExtra(elementalRecord("All"))
+local function mixedAllowed(...: number): { SmartSummonPolicy.UnitRoleProfile }
+	local list = {}
+	for _, id in { ... } do
+		table.insert(list, mixedRoles[id])
+	end
+	return list
+end
+local quietMixed = SmartSummonPolicy.buildSnapshot({}, redTower, blueTower, mixedRoles, 10)
+local peaceful = decide({
+	Ability = 10,
+	Energy = 30,
+	Allowed = mixedAllowed(101, 1001),
+	RolesById = mixedRoles,
+	Live = quietMixed,
+	Observed = quietMixed,
+	Now = 10,
+	Seed = 1,
+})
+local peacefulElementals = 0
+if peaceful.Plan ~= nil then
+	for _, order in peaceful.Plan.Orders do
+		if order.UnitId == 1001 then
+			peacefulElementals += 1
+		end
+	end
+end
+check(peaceful.Action == "Summon" and peaceful.UnitId == 101 and peacefulElementals == 0 and peaceful.Plan ~= nil and peaceful.Plan.BodyCount == 4, "a safe mixed roster does not spend energy on an elemental")
+local lowTower = SmartSummonPolicy.cloneSnapshot(quietMixed)
+lowTower.RedTowerHpRatio = 0.2
+local lowOnly = decide({
+	Ability = 10,
+	Energy = 30,
+	Allowed = mixedAllowed(101, 1001),
+	RolesById = mixedRoles,
+	Live = lowTower,
+	Observed = lowTower,
+	Now = 10,
+})
+check(lowOnly.UnitId == 101 and lowOnly.Reason ~= "defend", "low tower health without an enemy does not summon an elemental")
+
+local air = battlefieldUnit(19, 107, "Blue", "Fly", 10, 50)
+local mixedFly = SmartSummonPolicy.buildSnapshot({ air }, redTower, blueTower, mixedRoles, 10)
+local elementalDefense = decide({
+	Ability = 10,
+	Energy = 10,
+	Allowed = mixedAllowed(101, 1001),
+	RolesById = mixedRoles,
+	Live = mixedFly,
+	Observed = mixedFly,
+	Now = 10,
+	Plan = peaceful.Plan,
+})
+check(elementalDefense.Action == "Summon" and elementalDefense.UnitId == 1001 and elementalDefense.Reason == "defend" and elementalDefense.PlanCancelled == "emergency", "tower pressure evaluates the elemental instead of keeping the attack save")
+local reserved = decide({
+	Ability = 10,
+	Energy = 10,
+	Allowed = mixedAllowed(101, 1001),
+	RolesById = mixedRoles,
+	Live = mixedFly,
+	Observed = mixedFly,
+	Now = 11,
+	ElementalReservations = {
+		{
+			UnitId = 1001,
+			Zone = "tower",
+			At = 10,
+			Expires = 14,
+			EnemyCount = mixedFly.DefenseEnemyCount,
+			TowerAttackers = mixedFly.RedTowerAttackers,
+		},
+	},
+})
+check(reserved.UnitId ~= 1001, "an elemental already sent at the same threat is not fired again")
+local grown = SmartSummonPolicy.cloneSnapshot(mixedFly)
+grown.RedTowerAttackers += 1
+local answered = decide({
+	Ability = 10,
+	Energy = 10,
+	Allowed = mixedAllowed(101, 1001),
+	RolesById = mixedRoles,
+	Live = grown,
+	Observed = grown,
+	Now = 12,
+	ElementalReservations = {
+		{
+			UnitId = 1001,
+			Zone = "tower",
+			At = 10,
+			Expires = 14,
+			EnemyCount = mixedFly.DefenseEnemyCount,
+			TowerAttackers = mixedFly.RedTowerAttackers,
+		},
+	},
+})
+check(answered.UnitId == 1001 and answered.Reason == "defend", "a larger threat lets the elemental answer again")
+
+local groundOnlyRoles = classifyExtra(elementalRecord("Ground"))
+local groundAir = SmartSummonPolicy.buildSnapshot({ air }, redTower, blueTower, groundOnlyRoles, 10)
+local wasted = decide({
+	Ability = 10,
+	Energy = 10,
+	Allowed = { groundOnlyRoles[1001] },
+	RolesById = groundOnlyRoles,
+	Live = groundAir,
+	Observed = groundAir,
+	Now = 10,
+})
+check(wasted.UnitId ~= 1001, "an elemental that cannot hit the threat is not spent")
+
+local onlyElemental = decide({
+	Ability = 10,
+	Energy = 10,
+	Allowed = mixedAllowed(1001),
+	RolesById = mixedRoles,
+	Live = quietMixed,
+	Observed = quietMixed,
+	Now = 10,
+})
+check(onlyElemental.Action == "Summon" and onlyElemental.Reason == "elemental-only-roster" and onlyElemental.Plan ~= nil and onlyElemental.Plan.BodyCount == 4, "an elemental-only roster can still attack and records the reason")
+
+local function waveAt(energy: number, id: number, roleSet: { [number]: SmartSummonPolicy.UnitRoleProfile }?, alive: number?): SmartSummonPolicy.Decision
+	local useRoles = roleSet or roles
+	return decide({
+		Ability = 10,
+		Energy = energy,
+		Allowed = { useRoles[id] },
+		RolesById = useRoles,
+		Now = 10,
+		AliveRedUnits = alive,
+		Seed = 1,
+	})
+end
+local twoBodies = waveAt(6, 101)
+local threeBodies = waveAt(9, 101)
+local fourBodies = waveAt(12, 101)
+local fourAgain = waveAt(30, 101)
+check(twoBodies.Action == "Summon" and twoBodies.Plan ~= nil and twoBodies.Plan.BodyCount == 2 and #twoBodies.Plan.Orders == 2, "energy for two bodies launches a 2-body repeat")
+check(threeBodies.Action == "Summon" and threeBodies.Plan ~= nil and threeBodies.Plan.BodyCount == 3, "stable energy launches a 3-body wave")
+check(fourBodies.Action == "Summon" and fourBodies.Plan ~= nil and fourBodies.Plan.BodyCount == 4 and fourBodies.Plan.Orders[1].UnitId == fourBodies.Plan.Orders[4].UnitId, "enough energy launches a 4-body repeat")
+check(fourAgain.Plan ~= nil and fourAgain.Plan.BodyCount == 4, "full energy stays at 4 bodies")
+local swarmRoles = classifyExtra(unit(104, 3, 3, 5, 6, 45, 1, "Ground", "Walk", 10, "Melee", "Single", 0, "Dark"))
+local nativeTrio = decide({
+	Ability = 10,
+	Energy = 9,
+	Allowed = { swarmRoles[104] },
+	RolesById = swarmRoles,
+	Now = 10,
+})
+check(nativeTrio.Action == "Summon" and nativeTrio.Plan ~= nil and nativeTrio.Plan.BodyCount == 3 and #nativeTrio.Plan.Orders == 1 and nativeTrio.Plan.TargetCost == 3, "one order that creates 3 bodies counts as a 3-body wave and is charged once")
+local shortSave = waveAt(4, 101)
+check(shortSave.Action == "Wait" and shortSave.Reason == "save" and shortSave.Plan ~= nil and shortSave.Plan.BodyCount == 2 and shortSave.Plan.TargetCost == 6 and shortSave.SaveDeadline ~= nil, "energy for one body still waits for the 2-body wave")
+local heldWave = decide({
+	Ability = 10,
+	Energy = 4,
+	Allowed = allowedOf(101),
+	Now = 12,
+	State = "Save",
+	StateEnteredAt = 10,
+	Plan = shortSave.Plan,
+})
+check(heldWave.Reason == "save" and heldWave.SaveDeadline == shortSave.SaveDeadline and heldWave.Plan ~= nil and heldWave.Plan.Id == shortSave.Plan.Id and heldWave.SaveTargetCost == 6, "a wave save keeps its plan id, cost, and deadline")
+local brokeWave = waveAt(0, 101)
+check(brokeWave.Action == "Wait" and brokeWave.Reason == "save" and brokeWave.UnitId == nil, "zero energy waits for a wave instead of summoning")
+local cappedAlive = waveAt(30, 101, nil, 39)
+check(cappedAlive.Reason == "alive-cap" and cappedAlive.Plan ~= nil and cappedAlive.Plan.BodyCount == 1, "one free body slot allows a recorded solo summon")
+local costlyRoles = classifyExtra(unit(202, 16, 1, 5, 20, 100, 2, "Ground", "Walk", 3, "Melee", "Single", 0, "None"))
+local tooWide = decide({
+	Ability = 10,
+	Energy = 30,
+	Allowed = { costlyRoles[202] },
+	RolesById = costlyRoles,
+	Now = 10,
+})
+check(tooWide.Reason == "energy-cap" and tooWide.Plan ~= nil and tooWide.Plan.BodyCount == 1 and tooWide.Plan.TargetCost == 16, "a pair that cannot fit under 30 energy becomes one recorded order")
+local hugeRoles = classifyExtra(unit(203, 4, 5, 5, 8, 40, 1, "Ground", "Walk", 3, "Melee", "Single", 0, "None"))
+local nativeHuge = decide({
+	Ability = 10,
+	Energy = 30,
+	Allowed = { hugeRoles[203] },
+	RolesById = hugeRoles,
+	Now = 10,
+})
+check(nativeHuge.Reason == "native-multi-spawn" and nativeHuge.Plan ~= nil and nativeHuge.Plan.BodyCount == 5 and nativeHuge.Plan.Exception == "native-multi-spawn", "a single order above 4 bodies stays a native multi-spawn")
+local finishRoles = classifyExtra(unit(106, 6, 1, 5, 18, 600, 4, "Tower", "Walk", 3, "Melee", "Single", 0, "Earth"))
+local finishSnap = SmartSummonPolicy.buildSnapshot({}, redTower, { Id = 51, Hp = 100, MaxHp = 1000, X = 100, Z = 0 }, finishRoles, 10)
+local finish = decide({
+	Ability = 10,
+	Energy = 30,
+	Allowed = { finishRoles[106], finishRoles[101] },
+	RolesById = finishRoles,
+	Live = finishSnap,
+	Observed = finishSnap,
+	Now = 10,
+})
+check(finish.Reason == "tower-finish" and finish.UnitId == 106 and finish.Plan ~= nil and finish.Plan.BodyCount == 1, "a nearly dead enemy tower allows one recorded siege summon")
+
+local completedWaves = 0
+local rangedWaves = 0
+local excludedWaves = 0
+local samples = { twoBodies, threeBodies, fourBodies, fourAgain, nativeTrio, peaceful }
+for _, sample in samples do
+	if sample.Action == "Summon" and sample.Plan ~= nil and sample.Plan.Purpose == "wave" then
+		local reason = sample.Plan.LaunchReason
+		if reason == "alive-cap" or reason == "energy-cap" or reason == "tower-finish" or reason == "save-expired" or reason == "native-multi-spawn" or reason == "elemental-only-roster" then
+			excludedWaves += 1
+		else
+			completedWaves += 1
+			if sample.Plan.BodyCount ~= nil and sample.Plan.BodyCount >= 2 and sample.Plan.BodyCount <= 4 then
+				rangedWaves += 1
+			end
+		end
+	end
+end
+check(completedWaves > 0 and rangedWaves / completedWaves >= 0.7, "safe completed attack waves are 2 to 4 bodies in this fixed sample")
+check(excludedWaves == 0, "the fixed safe sample does not need a solo exception")
 
 -- Spawn rollback
 local function bundle(failAt: number?, tokenFlip: boolean?): (StageUnitSpawnService.SpawnResult, { [number]: number })
@@ -595,12 +826,74 @@ bundleContext.RedStartEnergy = 30
 SmartSummonService.start(bundleContext)
 SmartSummonService.step(20)
 local afterFirst = SmartSummonService.getDebugState()
-check(bundleSummons == 1 and afterFirst.DecisionCount == 1, "ability 10 starts a repeat plan with one decision")
+check(bundleSummons == 1 and afterFirst.DecisionCount == 1 and afterFirst.ActiveWave ~= nil and afterFirst.ActiveWave.Bodies == 4, "ability 10 starts a 4-body wave with one decision")
 bundleClock.Now = 20.25
 SmartSummonService.step(20.25)
+check(bundleSummons == 1, "ability 10 does not fire the next body on the old 0.2 second gap")
+bundleClock.Now = 20.5
+SmartSummonService.step(20.5)
 local afterBundle = SmartSummonService.getDebugState()
-check(bundleSummons == 2 and afterBundle.DecisionCount == 1 and afterBundle.SummonCount == 2, "the next repeat order runs inside the decision interval")
+check(bundleSummons == 2 and afterBundle.DecisionCount == 1 and afterBundle.SummonCount == 2, "the next wave order waits for the 0.5 second gap without a new decision")
+bundleClock.Now = 21
+SmartSummonService.step(21)
+bundleClock.Now = 21.5
+SmartSummonService.step(21.5)
+local finished = SmartSummonService.getDebugState()
+check(bundleSummons == 4 and finished.SummonCount == 4 and #finished.WaveLog == 1 and finished.WaveLog[1].Status == "complete" and finished.WaveLog[1].Bodies == 4 and finished.WaveLog[1].Orders == 4 and finished.WaveLog[1].BodiesDone == 4, "a finished wave counts orders and bodies on one plan")
 SmartSummonService.stop(9)
+
+local failClock = { Playing = true, Token = 11, Now = 0 }
+local failCount = 0
+local failContext = serviceContext(11, failClock, function()
+	failCount += 1
+	if failCount == 1 then
+		return { Ok = true, SpawnedIds = { 1 }, Failure = nil }
+	end
+	return { Ok = false, SpawnedIds = {}, Failure = "spawn-failed" }
+end)
+failContext.Ability = 10
+failContext.RedStartEnergy = 30
+SmartSummonService.start(failContext)
+SmartSummonService.step(0)
+failClock.Now = 0.5
+SmartSummonService.step(0.5)
+local failedWave = SmartSummonService.getDebugState()
+check(failedWave.SummonCount == 1 and failedWave.RefundCount == 1 and failedWave.Energy == 27 and #failedWave.WaveLog == 1 and failedWave.WaveLog[1].Status == "failed" and failedWave.WaveLog[1].BodiesDone == 1, "a failed follow-up refunds only that order")
+SmartSummonService.stop(11)
+
+local rushUnits = {}
+local rushClock = { Playing = true, Token = 12, Now = 0 }
+local rushContext = serviceContext(12, rushClock, function()
+	return { Ok = true, SpawnedIds = { 1 }, Failure = nil }
+end)
+rushContext.Ability = 10
+rushContext.RedStartEnergy = 30
+rushContext.getBattlefield = function()
+	return { Units = rushUnits, RedTower = redTower, BlueTower = blueTower, Remaining = 400 }
+end
+SmartSummonService.start(rushContext)
+SmartSummonService.step(0)
+table.insert(rushUnits, {
+	Id = 90,
+	UnitType = 101,
+	Team = "Blue",
+	Health = 80,
+	MaxHealth = 80,
+	Damage = 10,
+	FireRate = 1,
+	MoveSpeed = 5,
+	MoveType = "Walk",
+	X = 0,
+	Z = 0,
+	TargetId = 50,
+	IsTower = false,
+	ElementType = "None",
+})
+rushClock.Now = 0.25
+SmartSummonService.step(0.25)
+local interrupted = SmartSummonService.getDebugState()
+check(#interrupted.WaveLog == 1 and interrupted.WaveLog[1].Status == "interrupted" and interrupted.WaveLog[1].BodiesDone == 1 and interrupted.Reason == "defend", "a new tower threat stops the remaining attack orders")
+SmartSummonService.stop(12)
 
 local prep = { Playing = false, Token = 2, Now = 0 }
 SmartSummonService.start(serviceContext(2, prep, function()

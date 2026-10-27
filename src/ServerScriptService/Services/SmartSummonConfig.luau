@@ -27,6 +27,7 @@ export type AbilityFeatures = {
 	SpacingAndElement: boolean,
 	Lookahead: boolean,
 	UniformLegal: boolean,
+	WaveBundle: boolean,
 }
 
 local SmartSummonConfig = {}
@@ -65,6 +66,22 @@ SmartSummonConfig.MidProgressMax = 0.65
 SmartSummonConfig.DefensePowerRatio = 1.25
 SmartSummonConfig.FrontlineHpRatio = 0.5
 SmartSummonConfig.DensityCellSize = 8
+SmartSummonConfig.WaveBundleMinAbility = 10
+SmartSummonConfig.WaveBodyMin = 2
+SmartSummonConfig.WaveBodyMax = 4
+SmartSummonConfig.WaveOrderGap = 0.5
+SmartSummonConfig.WaveLaunchWindow = 2
+SmartSummonConfig.WaveSearchLimit = 16
+SmartSummonConfig.WaveFinishTowerHpRatio = 0.15
+SmartSummonConfig.ElementalReserveSeconds = 4
+
+local DEFENSIVE_ELEMENTAL_IDS: { [number]: boolean } = {
+	[1001] = true,
+	[1002] = true,
+	[1003] = true,
+	[1004] = true,
+	[1005] = true,
+}
 
 local PROFILES: { AbilityProfile } = {
 	{ Ability = 1, DecisionInterval = 2.0, ReactionDelay = 2.0, ExploreChance = 1, PlanLength = 1, ReserveEnergy = 0 },
@@ -102,6 +119,10 @@ function SmartSummonConfig.getPrimaryRoleOverride(unitId: number): string?
 	return PRIMARY_ROLE_OVERRIDES[unitId]
 end
 
+function SmartSummonConfig.isDefensiveElemental(unitId: number): boolean
+	return DEFENSIVE_ELEMENTAL_IDS[unitId] == true
+end
+
 function SmartSummonConfig.getFeatures(ability: number): AbilityFeatures
 	return {
 		UseRoles = ability >= 2,
@@ -113,6 +134,7 @@ function SmartSummonConfig.getFeatures(ability: number): AbilityFeatures
 		SpacingAndElement = ability >= 8,
 		Lookahead = ability >= 9,
 		UniformLegal = ability <= 1,
+		WaveBundle = ability >= SmartSummonConfig.WaveBundleMinAbility,
 	}
 end
 

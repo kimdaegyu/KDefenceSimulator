@@ -156,6 +156,33 @@ export type Plan = {
 	Purpose: string?,
 	TargetCost: number?,
 	Deadline: number?,
+	Id: number?,
+	BodyCount: number?,
+	Launching: boolean?,
+	LaunchReason: string?,
+	Exception: string?,
+}
+
+export type ElementalReservation = {
+	UnitId: number,
+	Zone: string,
+	At: number,
+	Expires: number,
+	EnemyCount: number,
+	TowerAttackers: number,
+	Seen: boolean?,
+}
+
+export type WaveRequest = {
+	Now: number,
+	Energy: number,
+	EnergyGetSec: number,
+	Safe: boolean,
+	FrontlineAlive: boolean,
+	BlueTowerHpRatio: number,
+	AliveRedUnits: number,
+	NextPlanId: number?,
+	SaveExpired: boolean?,
 }
 
 export type DecideInput = {
@@ -181,6 +208,8 @@ export type DecideInput = {
 	MatchRemaining: number,
 	AdvantageDamageRate: number?,
 	LightDarkDamageRate: number?,
+	ElementalReservations: { ElementalReservation }?,
+	NextPlanId: number?,
 }
 
 export type Decision = {
@@ -447,6 +476,10 @@ local function profileFromUnit(unit: UnitRecord, hpPercentile: number, hpPerEner
 	end
 
 	local primary = SmartSummonConfig.getPrimaryRoleOverride(unit.Id)
+	if SmartSummonConfig.isDefensiveElemental(unit.Id) then
+		primary = "DefensiveElemental"
+		tags.DefensiveElemental = true
+	end
 	if primary == nil then
 		if unit.AttackType == "Tower" then
 			primary = "Siege"
@@ -962,6 +995,11 @@ local function copyPlan(plan: Plan?): Plan?
 		Purpose = plan.Purpose,
 		TargetCost = plan.TargetCost,
 		Deadline = plan.Deadline,
+		Id = plan.Id,
+		BodyCount = plan.BodyCount,
+		Launching = plan.Launching,
+		LaunchReason = plan.LaunchReason,
+		Exception = plan.Exception,
 	}
 end
 
@@ -1312,15 +1350,27 @@ local function scoreCandidate(
 ): number
 	local features = SmartSummonConfig.getFeatures(ability)
 	local defend = stateName == "Defend"
-	local usableDps = candidate.DPSPerEnergy
 	local flyThreat, groundThreat = threatOf(snapshot)
+	local function ratedDps(unit: UnitRoleProfile): number
+		if defend and unit.Tags.DefensiveElemental == true then
+			local window = 2
+			if snapshot.DefenseEnemyEta < math.huge then
+				window = math.clamp(snapshot.DefenseEnemyEta, 1, 3)
+			end
+			local threatPower = math.max(snapshot.DefenseEnemyPower, snapshot.AttackerGroundDps + snapshot.AttackerFlyDps, 1)
+			local useful = math.min(unit.Damage * unit.SummonUnitCount, threatPower)
+			return useful / window / math.max(unit.ReqEnergy, 1)
+		end
+		return unit.DPSPerEnergy
+	end
+	local usableDps = ratedDps(candidate)
 	if defend and not SmartSummonPolicy.isDefenseCandidate(candidate, flyThreat, groundThreat) then
 		usableDps = 0
 	end
 	local maxDps = 0
 	local maxHp = 0
 	for _, other in allowed do
-		local otherDps = other.DPSPerEnergy
+		local otherDps = ratedDps(other)
 		if defend and not SmartSummonPolicy.isDefenseCandidate(other, flyThreat, groundThreat) then
 			otherDps = 0
 		end
@@ -1470,6 +1520,241 @@ local function withSave(plan: Plan, energy: number, now: number, energyGetSec: n
 		plan.Deadline = now + math.min(SmartSummonConfig.SaveDeadlineCap, missing * energyGetSec + 2)
 	end
 	return plan
+end
+
+function SmartSummonPolicy.buildWavePlan(allowed: { UnitRoleProfile }, ability: number, request: WaveRequest): Plan?
+	if not SmartSummonConfig.getFeatures(ability).WaveBundle then
+		return nil
+	end
+	local byId: { [number]: UnitRoleProfile } = {}
+	local normals: { UnitRoleProfile } = {}
+	local elementals: { UnitRoleProfile } = {}
+	for _, unit in allowed do
+		byId[unit.Id] = unit
+		if SmartSummonConfig.isDefensiveElemental(unit.Id) then
+			table.insert(elementals, unit)
+		elseif unit.CanAttackUnits or unit.CanAttackTower then
+			table.insert(normals, unit)
+		end
+	end
+	local elementalOnly = #normals == 0 and #elementals > 0
+	local pool = if elementalOnly then elementals else normals
+	if #pool == 0 then
+		return nil
+	end
+
+	local function finish(orders: { PlanOrder }, reason: string?, exception: string?): Plan
+		local cost = planCost(orders, byId)
+		local bodies = 0
+		for _, order in orders do
+			local profile = byId[order.UnitId]
+			if profile ~= nil then
+				bodies += profile.SummonUnitCount
+			end
+		end
+		local missing = math.max(0, cost - request.Energy)
+		local launching = missing <= 0
+		local leader = byId[orders[1].UnitId]
+		return {
+			Kind = if launching then "Wave" else "Save",
+			Orders = orders,
+			NextIndex = 1,
+			LeaderInstanceId = nil,
+			LeaderUnitId = if leader ~= nil and leader.PrimaryRole == "Frontline" then leader.Id else nil,
+			Purpose = "wave",
+			TargetCost = cost,
+			Deadline = if launching then nil else request.Now + math.min(SmartSummonConfig.SaveDeadlineCap, missing * request.EnergyGetSec + 2),
+			Id = request.NextPlanId or (math.floor(request.Now * 10) + 1),
+			BodyCount = bodies,
+			Launching = launching,
+			LaunchReason = reason,
+			Exception = exception,
+		}
+	end
+
+	local function single(unit: UnitRoleProfile, reason: string, exception: string?): Plan?
+		if request.AliveRedUnits + unit.SummonUnitCount > SmartSummonConfig.MaxRedAliveUnits then
+			return nil
+		end
+		if unit.ReqEnergy > SmartSummonConfig.RedMaxEnergy then
+			return nil
+		end
+		local saveTime = math.max(0, unit.ReqEnergy - request.Energy) * request.EnergyGetSec
+		if saveTime > SmartSummonConfig.SaveDeadlineCap then
+			return nil
+		end
+		return finish({
+			{ UnitId = unit.Id, Category = budgetCategory(unit.PrimaryRole), Delay = 0 },
+		}, reason, exception)
+	end
+
+	if request.BlueTowerHpRatio <= SmartSummonConfig.WaveFinishTowerHpRatio then
+		local siege: UnitRoleProfile? = nil
+		for _, unit in pool do
+			if unit.AttackType == "Tower" or unit.PrimaryRole == "Siege" then
+				if siege == nil or unit.ReqEnergy < siege.ReqEnergy or (unit.ReqEnergy == siege.ReqEnergy and unit.Id < siege.Id) then
+					siege = unit
+				end
+			end
+		end
+		if siege ~= nil then
+			local plan = single(siege, "tower-finish", nil)
+			if plan ~= nil then
+				return plan
+			end
+		end
+	end
+
+	local cheapest = pool[1]
+	for _, unit in pool do
+		if unit.ReqEnergy < cheapest.ReqEnergy or (unit.ReqEnergy == cheapest.ReqEnergy and unit.Id < cheapest.Id) then
+			cheapest = unit
+		end
+	end
+	local preferred = SmartSummonConfig.WaveBodyMin
+	if request.Safe then
+		if request.Energy >= cheapest.ReqEnergy * SmartSummonConfig.WaveBodyMax then
+			preferred = SmartSummonConfig.WaveBodyMax
+		elseif request.Energy >= cheapest.ReqEnergy * 3 then
+			preferred = 3
+		end
+	end
+	local reserve = reserveLimit(ability, pool)
+	local attempts = 0
+	local function pack(seedUnit: UnitRoleProfile, filler: UnitRoleProfile, target: number): { PlanOrder }?
+		attempts += 1
+		if attempts > SmartSummonConfig.WaveSearchLimit then
+			return nil
+		end
+		local chosen: { UnitRoleProfile } = {}
+		local bodies = 0
+		local function add(unit: UnitRoleProfile): boolean
+			local nextBodies = bodies + unit.SummonUnitCount
+			if bodies > 0 and nextBodies > target then
+				return false
+			end
+			if nextBodies > SmartSummonConfig.WaveBodyMax and #chosen > 0 then
+				return false
+			end
+			table.insert(chosen, unit)
+			bodies = nextBodies
+			return true
+		end
+		if not add(seedUnit) then
+			return nil
+		end
+		local guard = 0
+		while bodies < target and guard < 8 do
+			guard += 1
+			if not add(filler) then
+				break
+			end
+		end
+		if bodies ~= target or bodies < SmartSummonConfig.WaveBodyMin or (bodies > SmartSummonConfig.WaveBodyMax and #chosen > 1) then
+			return nil
+		end
+		local orders: { PlanOrder } = {}
+		local previous: UnitRoleProfile? = nil
+		local elapsed = 0
+		for _, unit in chosen do
+			local delay = orderDelay(previous, unit, ability, SmartSummonConfig.MaxFormationHorizon)
+			if delay == nil then
+				return nil
+			end
+			if previous ~= nil then
+				delay = math.max(delay, SmartSummonConfig.WaveOrderGap)
+				elapsed += delay
+				if elapsed > SmartSummonConfig.WaveLaunchWindow then
+					return nil
+				end
+			end
+			table.insert(orders, { UnitId = unit.Id, Category = budgetCategory(unit.PrimaryRole), Delay = delay })
+			previous = unit
+		end
+		local cost = planCost(orders, byId)
+		if cost > SmartSummonConfig.RedMaxEnergy then
+			return nil
+		end
+		if request.AliveRedUnits + bodies > SmartSummonConfig.MaxRedAliveUnits then
+			return nil
+		end
+		local saveTime = math.max(0, cost - request.Energy) * request.EnergyGetSec
+		if saveTime > SmartSummonConfig.SaveDeadlineCap then
+			return nil
+		end
+		if cost + reserve > SmartSummonConfig.RedMaxEnergy and target > SmartSummonConfig.WaveBodyMin then
+			return nil
+		end
+		return orders
+	end
+
+	local fronts: { UnitRoleProfile } = {}
+	local dealers: { UnitRoleProfile } = {}
+	for _, unit in pool do
+		if unit.PrimaryRole == "Frontline" or unit.Tags.Frontline == true then
+			table.insert(fronts, unit)
+		else
+			table.insert(dealers, unit)
+		end
+	end
+	local lead = pickBest(fronts, function(unit)
+		return unit.HPPerEnergy
+	end)
+	local dealer = pickBest(if #dealers > 0 then dealers else pool, function(unit)
+		return unit.DPSPerEnergy
+	end)
+	local size = preferred
+	while size >= SmartSummonConfig.WaveBodyMin do
+		local orders: { PlanOrder }? = nil
+		if not request.FrontlineAlive and lead ~= nil and dealer ~= nil then
+			orders = pack(lead, dealer, size)
+		end
+		if orders == nil and dealer ~= nil then
+			orders = pack(dealer, dealer, size)
+		end
+		if orders == nil then
+			for _, unit in pool do
+				if attempts > SmartSummonConfig.WaveSearchLimit then
+					break
+				end
+				orders = pack(unit, unit, size)
+				if orders ~= nil then
+					break
+				end
+			end
+		end
+		if orders ~= nil then
+			return finish(orders, if elementalOnly then "elemental-only-roster" else nil, nil)
+		end
+		size -= 1
+	end
+
+	for _, unit in pool do
+		if unit.SummonUnitCount > SmartSummonConfig.WaveBodyMax and unit.ReqEnergy <= SmartSummonConfig.RedMaxEnergy then
+			local plan = single(unit, "native-multi-spawn", "native-multi-spawn")
+			if plan ~= nil then
+				return plan
+			end
+		end
+	end
+
+	local function fits(unit: UnitRoleProfile, copies: number): boolean
+		return request.AliveRedUnits + unit.SummonUnitCount * copies <= SmartSummonConfig.MaxRedAliveUnits
+	end
+	local soloReason: string? = nil
+	if not fits(cheapest, 2) and fits(cheapest, 1) then
+		soloReason = "alive-cap"
+	elseif cheapest.ReqEnergy * 2 > SmartSummonConfig.RedMaxEnergy and cheapest.ReqEnergy <= SmartSummonConfig.RedMaxEnergy then
+		soloReason = "energy-cap"
+	elseif request.SaveExpired == true and fits(cheapest, 1) then
+		soloReason = "save-expired"
+	elseif elementalOnly and fits(cheapest, 1) then
+		soloReason = "elemental-only-roster"
+	end
+	if soloReason ~= nil then
+		return single(cheapest, soloReason, nil)
+	end
+	return nil
 end
 
 function SmartSummonPolicy.decide(input: DecideInput): Decision
@@ -1636,7 +1921,92 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 		return makeDecision(stateName, stateEntered, "Summon", unitId, reason, plan, cancelled, advance, seed, clearSince, input.LastDefendExitAt, input)
 	end
 
+	local function elementalReserved(unit: UnitRoleProfile, snapshot: Snapshot): boolean
+		if not SmartSummonConfig.isDefensiveElemental(unit.Id) or input.ElementalReservations == nil then
+			return false
+		end
+		local zone = if snapshot.RedTowerAttackers > 0 then "tower" else "defense"
+		for _, reservation in input.ElementalReservations do
+			if reservation.Expires > input.Now and reservation.Zone == zone then
+				local grew = snapshot.DefenseEnemyCount > reservation.EnemyCount or snapshot.RedTowerAttackers > reservation.TowerAttackers
+				if not grew then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
+	local function commitWave(snapshot: Snapshot, defendExitAt: number?): Decision
+		local flyThreat, groundThreat = threatOf(snapshot)
+		local unsafe = snapshot.DefenseEnemyCount > 0 or snapshot.RedTowerAttackers > 0
+		if unsafe then
+			local anyNormal = false
+			local anyAnswer = false
+			for _, unit in input.Allowed do
+				if SmartSummonConfig.isDefensiveElemental(unit.Id) then
+					if SmartSummonPolicy.isDefenseCandidate(unit, flyThreat, groundThreat) and not elementalReserved(unit, snapshot) then
+						anyAnswer = true
+					end
+				else
+					anyNormal = true
+				end
+			end
+			if not anyNormal and not anyAnswer then
+				return makeDecision("Observe", input.Now, "Wait", nil, "no-defense-answer", nil, cancelled, false, seed, nil, defendExitAt, input)
+			end
+		end
+		local wavePlan = activePlan
+		local held = wavePlan ~= nil
+			and wavePlan.Purpose == "wave"
+			and wavePlan.BodyCount ~= nil
+			and wavePlan.Orders[wavePlan.NextIndex] ~= nil
+			and cancelled ~= "save-expired"
+		if not held then
+			local built = SmartSummonPolicy.buildWavePlan(input.Allowed, input.Ability, {
+				Now = input.Now,
+				Energy = input.Energy,
+				EnergyGetSec = input.EnergyGetSec,
+				Safe = snapshot.DefenseEnemyCount == 0 and snapshot.RedTowerAttackers == 0,
+				FrontlineAlive = snapshot.RedFrontlineAlive,
+				BlueTowerHpRatio = snapshot.BlueTowerHpRatio,
+				AliveRedUnits = input.AliveRedUnits,
+				NextPlanId = input.NextPlanId,
+				SaveExpired = cancelled == "save-expired",
+			})
+			if cancelled == "save-expired" and (built == nil or built.Kind ~= "Wave") then
+				return makeDecision("Observe", input.Now, "Wait", nil, "waiting-for-energy", nil, cancelled, false, seed, nil, defendExitAt, input)
+			end
+			wavePlan = built
+		end
+		if wavePlan == nil then
+			local reason = if input.Energy < SmartSummonConfig.RedMaxEnergy then "waiting-for-energy" else "no-legal-candidate"
+			return makeDecision("Observe", input.Now, "Wait", nil, reason, nil, cancelled, false, seed, nil, defendExitAt, input)
+		end
+		if wavePlan.Kind == "Save" and input.Energy < (wavePlan.TargetCost or 0) then
+			local stateEntered = if input.State == "Save" then input.StateEnteredAt else input.Now
+			return makeDecision("Save", stateEntered, "Wait", nil, "save", wavePlan, cancelled, false, seed, nil, defendExitAt, input)
+		end
+		wavePlan.Kind = "Wave"
+		wavePlan.Launching = true
+		local order = wavePlan.Orders[wavePlan.NextIndex]
+		local nextProfile = if order ~= nil then byId[order.UnitId] else nil
+		if order == nil or nextProfile == nil then
+			return makeDecision("Observe", input.Now, "Wait", nil, "no-legal-candidate", nil, cancelled, false, seed, nil, defendExitAt, input)
+		end
+		if SmartSummonConfig.isDefensiveElemental(nextProfile.Id) and wavePlan.LaunchReason ~= "elemental-only-roster" and wavePlan.Exception ~= "native-multi-spawn" then
+			if snapshot.DefenseEnemyCount == 0 and snapshot.RedTowerAttackers == 0 then
+				return makeDecision("Observe", input.Now, "Wait", nil, "threat-cleared", nil, "threat-cleared", false, seed, nil, defendExitAt, input)
+			end
+		end
+		local reason = wavePlan.LaunchReason or "wave"
+		return summon("Wave", { nextProfile }, snapshot, false, wavePlan, reason, true, false)
+	end
+
 	if not input.HistoryReady then
+		if features.WaveBundle then
+			return commitWave(input.Live, input.LastDefendExitAt)
+		end
 		local openingPlan = activePlan or SmartSummonPolicy.buildPlan(input.Allowed, input.Ability, "BuildPush", nil)
 		if features.UniformLegal then
 			return summon("Observe", input.Allowed, input.Live, false, nil, "opening", false, true)
@@ -1656,7 +2026,7 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 		local flyThreat, groundThreat = threatOf(view)
 		local defenders: { UnitRoleProfile } = {}
 		for _, unit in input.Allowed do
-			if SmartSummonPolicy.isDefenseCandidate(unit, flyThreat, groundThreat) then
+			if SmartSummonPolicy.isDefenseCandidate(unit, flyThreat, groundThreat) and not elementalReserved(unit, view) then
 				table.insert(defenders, unit)
 			end
 		end
@@ -1695,9 +2065,41 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 		local recoverPlan = SmartSummonPolicy.buildPlan(input.Allowed, input.Ability, "Recover", nil)
 		if recoverPlan ~= nil then
 			local nextProfile = byId[recoverPlan.Orders[1].UnitId]
-			local decision = summon("Recover", if nextProfile ~= nil then { nextProfile } else input.Allowed, view, false, recoverPlan, "recover", true, false)
-			decision.PlanCancelled = cancelled
-			return decision
+			if features.WaveBundle then
+				local front: UnitRoleProfile? = nil
+				for _, unit in input.Allowed do
+					if unit.PrimaryRole == "Frontline" and not SmartSummonConfig.isDefensiveElemental(unit.Id) then
+						if front == nil or unit.HPPerEnergy > front.HPPerEnergy then
+							front = unit
+						end
+					end
+				end
+				if front ~= nil then
+					recoverPlan = {
+						Kind = "Wave",
+						Orders = { { UnitId = front.Id, Category = budgetCategory(front.PrimaryRole), Delay = 0 } },
+						NextIndex = 1,
+						LeaderInstanceId = nil,
+						LeaderUnitId = front.Id,
+						Purpose = "frontline-refill",
+						TargetCost = front.ReqEnergy,
+						Deadline = nil,
+						Id = input.NextPlanId,
+						BodyCount = front.SummonUnitCount,
+						Launching = true,
+						LaunchReason = "frontline-refill",
+						Exception = nil,
+					}
+					nextProfile = front
+					local decision = summon("Recover", { front }, view, false, recoverPlan, "frontline-refill", true, false)
+					decision.PlanCancelled = cancelled
+					return decision
+				end
+			else
+				local decision = summon("Recover", if nextProfile ~= nil then { nextProfile } else input.Allowed, view, false, recoverPlan, "recover", true, false)
+				decision.PlanCancelled = cancelled
+				return decision
+			end
 		end
 	end
 	if canCounter then
@@ -1705,12 +2107,43 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 		if counterPlan == nil or counterPlan.Kind ~= "CounterPush" then
 			counterPlan = SmartSummonPolicy.buildPlan(input.Allowed, input.Ability, "CounterPush", nil)
 		end
-		if counterPlan ~= nil then
+		if counterPlan ~= nil and not features.WaveBundle then
 			local nextProfile = byId[counterPlan.Orders[counterPlan.NextIndex].UnitId]
 			if nextProfile ~= nil and nextProfile.PrimaryRole ~= "Frontline" then
 				return summon("CounterPush", { nextProfile }, view, false, counterPlan, "counter-push", true, false)
 			end
+		elseif features.WaveBundle then
+			local follow: UnitRoleProfile? = nil
+			for _, unit in input.Allowed do
+				if not SmartSummonConfig.isDefensiveElemental(unit.Id) and unit.PrimaryRole ~= "Frontline" and unit.CanAttackUnits then
+					if follow == nil or unit.DPSPerEnergy > follow.DPSPerEnergy or (unit.DPSPerEnergy == follow.DPSPerEnergy and unit.Id < follow.Id) then
+						follow = unit
+					end
+				end
+			end
+			if follow ~= nil then
+				local counterWave: Plan = {
+					Kind = "Wave",
+					Orders = { { UnitId = follow.Id, Category = budgetCategory(follow.PrimaryRole), Delay = 0 } },
+					NextIndex = 1,
+					LeaderInstanceId = nil,
+					LeaderUnitId = nil,
+					Purpose = "counter-push",
+					TargetCost = follow.ReqEnergy,
+					Deadline = nil,
+					Id = input.NextPlanId,
+					BodyCount = follow.SummonUnitCount,
+					Launching = true,
+					LaunchReason = "counter-push",
+					Exception = nil,
+				}
+				return summon("CounterPush", { follow }, view, false, counterWave, "counter-push", true, false)
+			end
 		end
+	end
+
+	if features.WaveBundle then
+		return commitWave(view, defendExit)
 	end
 
 	local pushPlan = activePlan

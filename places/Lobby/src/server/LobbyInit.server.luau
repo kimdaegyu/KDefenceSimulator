@@ -40,6 +40,8 @@ GachaService.init()
 -- Lobby 에는 버프 대상 유닛이 없어 AuraService 대신 Attribute 동기화만 켭니다.
 AuraAttributeService.init()
 AuraService.initRequestHandling()
+-- 같은 서버 접속자 공개 정보(유저리스트·프로필)입니다. Lobby 에서만 켭니다.
+require(Services:WaitForChild("LobbyPlayerDirectoryService")).init()
 FreeOrbService.init()
 AreaTeleportService.init()
 require(Services:WaitForChild("RewardFlyService")).init()

@@ -46,6 +46,16 @@ export type SmartSummonContext = {
 	trace: ((message: string) -> ())?,
 }
 
+export type WaveRecord = {
+	Id: number,
+	Orders: number,
+	Bodies: number,
+	OrdersDone: number,
+	BodiesDone: number,
+	Status: string,
+	Reason: string,
+}
+
 export type DebugState = {
 	Running: boolean,
 	MatchToken: number,
@@ -61,6 +71,8 @@ export type DebugState = {
 	LastDecisionMs: number,
 	RefundCount: number,
 	DiscardedEnergy: number,
+	WaveLog: { WaveRecord },
+	ActiveWave: WaveRecord?,
 }
 
 local SmartSummonService = {}
@@ -94,6 +106,51 @@ local refundCount = 0
 local discardedEnergy = 0
 local lastTraceKey = ""
 local summonLock = false
+local nextPlanId = 1
+local waveLog: { WaveRecord } = {}
+local activeWave: WaveRecord? = nil
+local elementalReservations: { SmartSummonPolicy.ElementalReservation } = {}
+local latestSnapshot: SmartSummonPolicy.Snapshot? = nil
+
+local function finishWave(status: string, reason: string)
+	local wave = activeWave
+	if wave == nil or wave.Status ~= "running" then
+		return
+	end
+	wave.Status = status
+	if reason ~= "" then
+		wave.Reason = reason
+	end
+	table.insert(waveLog, wave)
+	while #waveLog > 12 do
+		table.remove(waveLog, 1)
+	end
+	activeWave = nil
+end
+
+local function noteWave(nextPlan: SmartSummonPolicy.Plan)
+	if nextPlan.Id == nil or nextPlan.BodyCount == nil or nextPlan.Purpose ~= "wave" then
+		return
+	end
+	if activeWave ~= nil and activeWave.Id == nextPlan.Id then
+		return
+	end
+	if activeWave ~= nil then
+		finishWave("replaced", "replan")
+	end
+	activeWave = {
+		Id = nextPlan.Id,
+		Orders = #nextPlan.Orders,
+		Bodies = nextPlan.BodyCount,
+		OrdersDone = 0,
+		BodiesDone = 0,
+		Status = "running",
+		Reason = nextPlan.LaunchReason or nextPlan.Purpose or "wave",
+	}
+	if nextPlan.Id >= nextPlanId then
+		nextPlanId = nextPlan.Id + 1
+	end
+end
 
 local function trace(message: string)
 	local current = context
@@ -145,6 +202,11 @@ local function resetMatch(current: SmartSummonContext, now: number)
 	discardedEnergy = 0
 	lastTraceKey = ""
 	summonLock = false
+	nextPlanId = 1
+	table.clear(waveLog)
+	activeWave = nil
+	table.clear(elementalReservations)
+	latestSnapshot = nil
 	rolesById = SmartSummonPolicy.classifyUnits(current.Units)
 	table.clear(allowed)
 	local seen: { [number]: boolean } = {}
@@ -205,6 +267,9 @@ local function executeSummon(unitId: number, decision: SmartSummonPolicy.Decisio
 		return
 	end
 	energyState = spent
+	if decision.Plan ~= nil then
+		noteWave(decision.Plan)
+	end
 	summonLock = true
 	local callOk, result = pcall(function()
 		return current.spawnOrder(unitId, role.SummonUnitCount, token)
@@ -224,6 +289,10 @@ local function executeSummon(unitId: number, decision: SmartSummonPolicy.Decisio
 		failedUntil[unitId] = now + SmartSummonConfig.FailedCandidateRetrySeconds
 		lastFailure = if callOk and result ~= nil then (result :: any).Failure or "spawn-failed" else "exception"
 		lastReason = lastFailure or "spawn-failed"
+		if decision.Plan ~= nil and decision.Plan.Purpose == "wave" then
+			finishWave("failed", lastReason)
+			plan = nil
+		end
 		trace(`fail unit={unitId} reason={lastReason} refunds={refundCount} energy={energyState.Energy}`)
 		publish()
 		return
@@ -238,6 +307,10 @@ local function executeSummon(unitId: number, decision: SmartSummonPolicy.Decisio
 	local spawnedIds = (result :: any).SpawnedIds
 	if decision.AdvancePlan and decision.Plan ~= nil then
 		plan = decision.Plan
+		if plan.Purpose == "wave" then
+			plan.Kind = "Wave"
+			plan.Launching = true
+		end
 		if plan.LeaderUnitId == unitId and plan.LeaderInstanceId == nil and spawnedIds ~= nil and spawnedIds[1] ~= nil then
 			plan.LeaderInstanceId = spawnedIds[1]
 		end
@@ -248,31 +321,66 @@ local function executeSummon(unitId: number, decision: SmartSummonPolicy.Decisio
 	else
 		plan = decision.Plan
 	end
+	if activeWave ~= nil and decision.Plan ~= nil and activeWave.Id == decision.Plan.Id then
+		activeWave.OrdersDone += 1
+		activeWave.BodiesDone += role.SummonUnitCount
+	end
+	if plan == nil and activeWave ~= nil then
+		finishWave("complete", activeWave.Reason)
+	end
+	if SmartSummonConfig.isDefensiveElemental(unitId) and decision.Reason == "defend" and latestSnapshot ~= nil then
+		local snapshot = latestSnapshot
+		table.insert(elementalReservations, {
+			UnitId = unitId,
+			Zone = if snapshot.RedTowerAttackers > 0 then "tower" else "defense",
+			At = now,
+			Expires = now + SmartSummonConfig.ElementalReserveSeconds,
+			EnemyCount = snapshot.DefenseEnemyCount,
+			TowerAttackers = snapshot.RedTowerAttackers,
+			Seen = false,
+		})
+	end
 	lastReason = decision.Reason
 	trace(`summon unit={unitId} count={role.SummonUnitCount} cost={role.ReqEnergy} energy={energyState.Energy} reason={decision.Reason}`)
 	publish()
 end
 
-local function bundleReady(now: number): boolean
+local function bundleReady(now: number, snapshot: SmartSummonPolicy.Snapshot): (boolean, string?)
 	if plan == nil or energyState == nil then
-		return false
+		return false, nil
 	end
 	local saveReady = plan.Kind == "Save" and plan.TargetCost ~= nil and energyState.Energy >= plan.TargetCost
 	if plan.NextIndex <= 1 and not saveReady then
-		return false
+		return false, nil
 	end
 	local order = plan.Orders[plan.NextIndex]
 	if order == nil then
-		return false
+		return false, nil
 	end
 	local role = rolesById[order.UnitId]
 	if role == nil or energyState.Energy < role.ReqEnergy then
-		return false
+		return false, nil
 	end
-	if lastSummonAt >= 0 and now - lastSummonAt < SmartSummonConfig.BundleInterval then
-		return false
+	if failedUntil[order.UnitId] ~= nil and now < failedUntil[order.UnitId] then
+		return false, nil
 	end
-	return true
+	if snapshot.RedCount + role.SummonUnitCount > SmartSummonConfig.MaxRedAliveUnits then
+		return false, nil
+	end
+	if SmartSummonConfig.isDefensiveElemental(order.UnitId) and plan.LaunchReason ~= "elemental-only-roster" and plan.Exception ~= "native-multi-spawn" then
+		local threatened = snapshot.RedTowerAttackers > 0 or snapshot.DefenseEnemyCount > 0
+		if not threatened then
+			return false, "threat-cleared"
+		end
+	end
+	local gap = SmartSummonConfig.BundleInterval
+	if plan.Purpose == "wave" or plan.Kind == "Wave" then
+		gap = math.max(order.Delay, SmartSummonConfig.WaveOrderGap)
+	end
+	if lastSummonAt >= 0 and now - lastSummonAt < gap then
+		return false, nil
+	end
+	return true, nil
 end
 
 local function lethalThreat(snapshot: SmartSummonPolicy.Snapshot): boolean
@@ -308,6 +416,25 @@ function SmartSummonService.step(now: number)
 	local snapshotStarted = os.clock()
 	local snapshot = SmartSummonPolicy.buildSnapshot(battlefield.Units, battlefield.RedTower, battlefield.BlueTower, rolesById, now)
 	local snapshotMs = math.max(0, (os.clock() - snapshotStarted) * 1000)
+	latestSnapshot = snapshot
+	local keptReservations: { SmartSummonPolicy.ElementalReservation } = {}
+	local aliveTypes: { [number]: boolean } = {}
+	for _, unit in battlefield.Units do
+		if unit.Team == "Red" and unit.Health > 0 then
+			aliveTypes[unit.UnitType] = true
+		end
+	end
+	for _, reservation in elementalReservations do
+		if now < reservation.Expires then
+			if aliveTypes[reservation.UnitId] == true then
+				reservation.Seen = true
+				table.insert(keptReservations, reservation)
+			elseif reservation.Seen ~= true then
+				table.insert(keptReservations, reservation)
+			end
+		end
+	end
+	elementalReservations = keptReservations
 	rememberSnapshot(snapshot, now)
 
 	local abilityProfile = SmartSummonConfig.getProfile(current.Ability)
@@ -318,7 +445,12 @@ function SmartSummonService.step(now: number)
 		dirty = true
 	end
 	previousAttackers = snapshot.RedTowerAttackers
-	if not dirty and bundleReady(now) and plan ~= nil then
+	local bundleOk, bundleCancel = bundleReady(now, snapshot)
+	if bundleCancel ~= nil then
+		finishWave("interrupted", bundleCancel)
+		plan = nil
+		dirty = true
+	elseif not dirty and bundleOk and plan ~= nil then
 		local order = plan.Orders[plan.NextIndex]
 		if order ~= nil then
 			executeSummon(order.UnitId, {
@@ -371,6 +503,8 @@ function SmartSummonService.step(now: number)
 		MatchRemaining = battlefield.Remaining,
 		AdvantageDamageRate = current.AdvantageDamageRate,
 		LightDarkDamageRate = current.LightDarkDamageRate,
+		ElementalReservations = elementalReservations,
+		NextPlanId = nextPlanId,
 	})
 	lastDecisionMs = snapshotMs + math.max(0, (os.clock() - started) * 1000)
 	decisionCount += 1
@@ -387,9 +521,15 @@ function SmartSummonService.step(now: number)
 	if decision.PlanCancelled ~= nil then
 		lastCancel = decision.PlanCancelled
 		trace(`cancel {decision.PlanCancelled}`)
+		if decision.PlanCancelled == "emergency" or decision.PlanCancelled == "threat-cleared" then
+			finishWave("interrupted", decision.PlanCancelled)
+		end
 	end
 	if decision.Action ~= "Summon" then
 		plan = decision.Plan
+		if plan ~= nil then
+			noteWave(plan)
+		end
 		lastReason = decision.Reason
 		if decision.Reason == "save" or decision.Reason == "waiting-for-energy" or decision.Reason == "no-legal-candidate" then
 			trace(`{decision.Reason} energy={energyState.Energy}/{SmartSummonConfig.RedMaxEnergy} target={decision.SaveTargetCost} deadline={decision.SaveDeadline} state={decision.State}`)
@@ -478,6 +618,8 @@ function SmartSummonService.getDebugState(): DebugState
 		LastDecisionMs = lastDecisionMs,
 		RefundCount = refundCount,
 		DiscardedEnergy = discardedEnergy,
+		WaveLog = waveLog,
+		ActiveWave = activeWave,
 	}
 end
 

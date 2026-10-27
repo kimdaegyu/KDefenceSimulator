@@ -204,7 +204,7 @@ IngameConstants.Fly = {
 	MovePitchDegrees = -30,
 } :: FlyConstants
 
--- Normal / Event 는 같은 낮 조명입니다. Element 는 같은 낮 조명에 ClockTime 만 0 입니다.
+-- Normal / Event 는 같은 낮 조명입니다. Element 는 같은 낮 조명에 ClockTime 0, Brightness 7 입니다.
 -- Night 는 나이트 모드 조명입니다.
 local DAY_AREA_LIGHTING: AreaLightingPreset = {
 	ClockTime = 14.5,
@@ -219,7 +219,7 @@ local DAY_AREA_LIGHTING: AreaLightingPreset = {
 
 local ELEMENT_AREA_LIGHTING: AreaLightingPreset = {
 	ClockTime = 0,
-	Brightness = DAY_AREA_LIGHTING.Brightness,
+	Brightness = 7,
 	ExposureCompensation = DAY_AREA_LIGHTING.ExposureCompensation,
 	Ambient = DAY_AREA_LIGHTING.Ambient,
 	OutdoorAmbient = DAY_AREA_LIGHTING.OutdoorAmbient,
@@ -267,8 +267,8 @@ IngameConstants.Boss = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 1004,
-	Stage = 4,
+	AreaId = 1005,
+	Stage = 1,
 } :: StudioTestConstants
 
 IngameConstants.PlayerCharacter = {
