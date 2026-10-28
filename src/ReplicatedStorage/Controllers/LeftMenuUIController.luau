@@ -21,10 +21,14 @@ local PassProgress = require(Shared:WaitForChild("PassProgress"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
+local UIIconIds = require(Util:WaitForChild("UIIconIds"))
+local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local DeckScreenState = require(Util:WaitForChild("DeckScreenState"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local NoticeBadgeUtil = require(Util:WaitForChild("NoticeBadgeUtil"))
+local TitlePopupController = require(Controllers:WaitForChild("TitlePopupController"))
+local TitleProgress = require(Shared:WaitForChild("TitleProgress"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -36,6 +40,7 @@ local ITEM_ID_DECK = 10008
 local ITEM_ID_SUMMON = 10039
 local ITEM_ID_PASS = 10069
 local ITEM_ID_CHEVRON = 10053
+local ACTIVATED_BOUND_ATTRIBUTE = "LeftMenuActivatedBound"
 
 type MenuButtonRefs = {
 	Button: ImageButton,
@@ -52,11 +57,24 @@ type CurrencyInfoRefs = {
 	AmountLabel: TextLabel,
 }
 
+type ShortcutButtonRefs = {
+	Button: ImageButton,
+	Icon: ImageLabel,
+	Label: TextLabel,
+	Key: string,
+	Fallback: string,
+	ItemId: number,
+	Badge: NoticeBadgeUtil.BadgeRefs?,
+}
+
 type LeftMenuUIRefs = {
 	DeckButton: MenuButtonRefs,
 	GoldInfo: CurrencyInfoRefs,
 	SummonButton: MenuButtonRefs,
 	PassButton: MenuButtonRefs,
+	ArenaButton: ShortcutButtonRefs,
+	PartyButton: ShortcutButtonRefs,
+	TitleButton: ShortcutButtonRefs,
 }
 
 local LeftMenuUIController = {}
@@ -83,6 +101,16 @@ local function fixedText(key: string, fallback: string): string
 		return fallback
 	end
 	return text
+end
+
+local SHORTCUT_TEXT_SIZE = 18
+
+local function applyShortcutLabel(label: TextLabel, value: string)
+	label.Text = value
+	label.TextScaled = false
+	label.TextTruncate = Enum.TextTruncate.None
+	label.TextWrapped = false
+	label.TextSize = SHORTCUT_TEXT_SIZE
 end
 
 local function resolveMenuButton(button: Instance, key: string, fallback: string): MenuButtonRefs?
@@ -114,6 +142,41 @@ local function resolveMenuButton(button: Instance, key: string, fallback: string
 		Badge = NoticeBadgeUtil.create(button),
 		Key = key,
 		Fallback = fallback,
+	}
+end
+
+local function resolveShortcutButton(button: Instance, key: string, fallback: string, itemId: number): ShortcutButtonRefs?
+	if not button:IsA("ImageButton") then
+		warn(`[LeftMenuUIController] {button.Name} ImageButton 형식이 올바르지 않습니다.`)
+		return nil
+	end
+
+	local icon = resolveIcon(button, button.Name)
+	local label = button:FindFirstChild("Label")
+	if icon == nil then
+		return nil
+	end
+	if label == nil or not label:IsA("TextLabel") then
+		warn(`[LeftMenuUIController] {button.Name} Label(TextLabel) 을 찾지 못했습니다.`)
+		return nil
+	end
+
+	label.AutoLocalize = false
+	label.TextTruncate = Enum.TextTruncate.None
+	label.TextWrapped = false
+	label.TextScaled = false
+	button.AutoButtonColor = true
+	icon.ScaleType = Enum.ScaleType.Fit
+	icon.BackgroundTransparency = 1
+	MintTextStyle.showOnDark(label)
+	return {
+		Button = button,
+		Icon = icon,
+		Label = label,
+		Key = key,
+		Fallback = fallback,
+		ItemId = itemId,
+		Badge = nil,
 	}
 end
 
@@ -152,6 +215,9 @@ local function resolveLeftMenuUI(root: Instance): LeftMenuUIRefs?
 	local goldInfoFrame = if topBar ~= nil then topBar:WaitForChild("GoldInfoFrame", 5) else nil
 	local summonButton = leftMenuFrame:WaitForChild("SummonButton", 5)
 	local passButton = leftMenuFrame:WaitForChild("PassButton", 5)
+	local arenaButton = leftMenuFrame:FindFirstChild("ArenaButton", true)
+	local partyButton = leftMenuFrame:FindFirstChild("PartyButton", true)
+	local titleButton = leftMenuFrame:FindFirstChild("TitleButton", true)
 	if deckButton == nil or goldInfoFrame == nil or summonButton == nil or passButton == nil then
 		local missing = {}
 		if deckButton == nil then
@@ -169,12 +235,35 @@ local function resolveLeftMenuUI(root: Instance): LeftMenuUIRefs?
 		warn(`[LeftMenuUIController] LeftMenuFrame 필수 자식 요소를 찾지 못했습니다: {table.concat(missing, ", ")}`)
 		return nil
 	end
+	if arenaButton == nil or partyButton == nil or titleButton == nil then
+		local missingShortcuts = {}
+		if arenaButton == nil then
+			table.insert(missingShortcuts, "ArenaButton")
+		end
+		if partyButton == nil then
+			table.insert(missingShortcuts, "PartyButton")
+		end
+		if titleButton == nil then
+			table.insert(missingShortcuts, "TitleButton")
+		end
+		warn(`[LeftMenuUIController] LeftMenuFrame 원형 버튼을 찾지 못했습니다: {table.concat(missingShortcuts, ", ")}`)
+		return nil
+	end
 
 	local deckButtonRefs = resolveMenuButton(deckButton, LocalizationKeys.UI.LeftMenu.UnitDeck, "Units · Deck")
 	local goldInfoRefs = resolveCurrencyInfo(goldInfoFrame)
 	local summonButtonRefs = resolveMenuButton(summonButton, LocalizationKeys.UI.LeftMenu.Summon, "Summon")
 	local passButtonRefs = resolveMenuButton(passButton, LocalizationKeys.UI.LeftMenu.Pass, "Pass")
+	local arenaButtonRefs = resolveShortcutButton(arenaButton, LocalizationKeys.UI.LeftMenu.Arena, "Arena", UIIconIds.Arena)
+	local partyButtonRefs = resolveShortcutButton(partyButton, LocalizationKeys.UI.LeftMenu.Party, "Party", UIIconIds.Party)
+	local titleButtonRefs = resolveShortcutButton(titleButton, LocalizationKeys.UI.LeftMenu.Title, "Title", UIIconIds.Title)
+	if titleButtonRefs ~= nil then
+		titleButtonRefs.Badge = NoticeBadgeUtil.create(titleButtonRefs.Button)
+	end
 	if deckButtonRefs == nil or goldInfoRefs == nil or summonButtonRefs == nil or passButtonRefs == nil then
+		return nil
+	end
+	if arenaButtonRefs == nil or partyButtonRefs == nil or titleButtonRefs == nil then
 		return nil
 	end
 
@@ -183,6 +272,9 @@ local function resolveLeftMenuUI(root: Instance): LeftMenuUIRefs?
 		GoldInfo = goldInfoRefs,
 		SummonButton = summonButtonRefs,
 		PassButton = passButtonRefs,
+		ArenaButton = arenaButtonRefs,
+		PartyButton = partyButtonRefs,
+		TitleButton = titleButtonRefs,
 	}
 end
 
@@ -230,6 +322,15 @@ local function applyStaticSection(refs: LeftMenuUIRefs)
 	applyItemIcon(refs.PassButton.Icon, ITEM_ID_PASS, "PassButton")
 	refs.PassButton.Label.Text = fixedText(refs.PassButton.Key, refs.PassButton.Fallback)
 	applyChevron(refs.PassButton.Button)
+
+	for _, shortcut in { refs.ArenaButton, refs.PartyButton, refs.TitleButton } do
+		applyItemIcon(shortcut.Icon, shortcut.ItemId, shortcut.Button.Name)
+		shortcut.Icon.ScaleType = Enum.ScaleType.Fit
+		shortcut.Label.TextScaled = false
+		shortcut.Label.TextTruncate = Enum.TextTruncate.None
+		applyShortcutLabel(shortcut.Label, fixedText(shortcut.Key, shortcut.Fallback))
+		MintTextStyle.showOnDark(shortcut.Label)
+	end
 end
 
 local function applyCurrencySection(refs: LeftMenuUIRefs, data: PlayerData)
@@ -246,6 +347,10 @@ local function applyNotices(refs: LeftMenuUIRefs, data: PlayerData)
 	NoticeBadgeUtil.apply(refs.DeckButton.Badge, DeckScreenState.countUpgradeableUnits(data))
 	NoticeBadgeUtil.apply(refs.SummonButton.Badge, math.max(0, math.floor(data.Items.NormalSummonTicket)))
 	NoticeBadgeUtil.apply(refs.PassButton.Badge, if passId ~= nil then PassProgress.countActionableClaims(data, passId) else 0)
+	local titleBadge = refs.TitleButton.Badge
+	if titleBadge ~= nil then
+		NoticeBadgeUtil.apply(titleBadge, TitleProgress.unseenCount(data))
+	end
 end
 
 local function applyPlayerData(data: PlayerData)
@@ -276,16 +381,38 @@ local function bindPlayerData(refs: LeftMenuUIRefs)
 	end)
 end
 
+local function bindActivated(button: GuiButton, handler: () -> ())
+	if button:GetAttribute(ACTIVATED_BOUND_ATTRIBUTE) == true then
+		return
+	end
+	button:SetAttribute(ACTIVATED_BOUND_ATTRIBUTE, true)
+	button.Activated:Connect(handler)
+end
+
+-- 콘텐츠 화면은 이후 작업에서 연결합니다. 지금은 입력 지점만 둡니다.
+local function onArenaActivated()
+end
+
+local function onPartyActivated()
+end
+
+local function onTitleActivated()
+	TitlePopupController.open()
+end
+
 local function bindInteractions(refs: LeftMenuUIRefs)
-	refs.DeckButton.Button.Activated:Connect(function()
+	bindActivated(refs.DeckButton.Button, function()
 		GuiController.showDeck()
 	end)
-	refs.SummonButton.Button.Activated:Connect(function()
+	bindActivated(refs.SummonButton.Button, function()
 		GuiController.showGacha()
 	end)
-	refs.PassButton.Button.Activated:Connect(function()
+	bindActivated(refs.PassButton.Button, function()
 		GuiController.showSeasonPass()
 	end)
+	bindActivated(refs.ArenaButton.Button, onArenaActivated)
+	bindActivated(refs.PartyButton.Button, onPartyActivated)
+	bindActivated(refs.TitleButton.Button, onTitleActivated)
 end
 
 function LeftMenuUIController.getGoldIcon(): GuiObject?

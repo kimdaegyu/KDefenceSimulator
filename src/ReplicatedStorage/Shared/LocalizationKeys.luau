@@ -6,6 +6,10 @@
 ]]
 
 local LocalizationKeys = {
+		Achievement = {
+			Title1 = "Achievement.Title1",
+			Title2 = "Achievement.Title2",
+		},
 		Area = {
 			Area1 = {
 				ClearedName = "Area.Area1.ClearedName",
@@ -587,9 +591,12 @@ local LocalizationKeys = {
 			},
 			LeftMenu = {
 				Achievement = "UI.LeftMenu.Achievement",
+				Arena = "UI.LeftMenu.Arena",
 				Deck = "UI.LeftMenu.Deck",
+				Party = "UI.LeftMenu.Party",
 				Pass = "UI.LeftMenu.Pass",
 				Summon = "UI.LeftMenu.Summon",
+				Title = "UI.LeftMenu.Title",
 				UnitDeck = "UI.LeftMenu.UnitDeck",
 			},
 			Loading = {
@@ -717,6 +724,7 @@ local LocalizationKeys = {
 				StageClear = "UI.Result.StageClear",
 				StarReward = "UI.Result.StarReward",
 				Stars = "UI.Result.Stars",
+				TitleReward = "UI.Result.TitleReward",
 			},
 			RewardFly = {
 				Gain = "UI.RewardFly.Gain",
@@ -749,6 +757,40 @@ local LocalizationKeys = {
 				ReasonPurchase = "UI.Shop.ReasonPurchase",
 				Title = "UI.Shop.Title",
 			},
+			Title = {
+				Achieved = "UI.Title.Achieved",
+				Busy = "UI.Title.Busy",
+				Close = "UI.Title.Close",
+				Condition = "UI.Title.Condition",
+				ConditionUnknown = "UI.Title.ConditionUnknown",
+				CurrentEquipped = "UI.Title.CurrentEquipped",
+				CurrentNone = "UI.Title.CurrentNone",
+				Empty = "UI.Title.Empty",
+				Equip = "UI.Title.Equip",
+				Equipped = "UI.Title.Equipped",
+				Failed = "UI.Title.Failed",
+				FilterAll = "UI.Title.FilterAll",
+				FilterOwned = "UI.Title.FilterOwned",
+				FirstClear = "UI.Title.FirstClear",
+				List = "UI.Title.List",
+				Loading = "UI.Title.Loading",
+				NameUnset = "UI.Title.NameUnset",
+				New = "UI.Title.New",
+				NotAchieved = "UI.Title.NotAchieved",
+				Owned = "UI.Title.Owned",
+				OwnedCount = "UI.Title.OwnedCount",
+				PopupTitle = "UI.Title.PopupTitle",
+				Preview = "UI.Title.Preview",
+				PreviewLoading = "UI.Title.PreviewLoading",
+				Reward = "UI.Title.Reward",
+				RewardGranted = "UI.Title.RewardGranted",
+				RewardLine = "UI.Title.RewardLine",
+				RewardMissing = "UI.Title.RewardMissing",
+				RewardPending = "UI.Title.RewardPending",
+				Unequip = "UI.Title.Unequip",
+				UnlockHint = "UI.Title.UnlockHint",
+				Unowned = "UI.Title.Unowned",
+			},
 			TowerTier = {
 				Attack = "UI.TowerTier.Attack",
 				AttackSpeed = "UI.TowerTier.AttackSpeed",
@@ -757,7 +799,6 @@ local LocalizationKeys = {
 				EnergyValue = "UI.TowerTier.EnergyValue",
 				Health = "UI.TowerTier.Health",
 				MoveSpeed = "UI.TowerTier.MoveSpeed",
-				MoveSpeedHint = "UI.TowerTier.MoveSpeedHint",
 				NoticeTitle = "UI.TowerTier.NoticeTitle",
 				Seconds = "UI.TowerTier.Seconds",
 			},

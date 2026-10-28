@@ -270,6 +270,20 @@
       "label": "파티 및 대기방 나가기 문과 화살표",
       "kind": "symbol",
       "source": "assets/item-icons/source/10078.png"
+    },
+    {
+      "id": 10079,
+      "key": "Arena",
+      "label": "결투장 교차한 두 검",
+      "kind": "symbol",
+      "source": "assets/item-icons/source/10079.png"
+    },
+    {
+      "id": 10080,
+      "key": "Title",
+      "label": "타이틀 리본형 명패",
+      "kind": "symbol",
+      "source": "assets/item-icons/source/10080.png"
     }
   ]
 }

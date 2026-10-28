@@ -1,1 +1,3 @@
-Id,NameKey,DescKey,TitleKey,AreaId,Stage,ClearRemainSec,RewardId
+Id,TitleKey,Stage,RewardId,Desc
+1,Achievement.Title1,803,"1603",삶을 마주한 자
+2,Achievement.Title2,1203,"1603",나아가는 자

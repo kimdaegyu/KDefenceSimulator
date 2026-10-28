@@ -1239,13 +1239,10 @@ function DataLoader.loadItemRows(): { [number]: {
 end
 
 function DataLoader.loadAchievementRows(): { [number]: {
-	NameKey: string,
-	DescKey: string,
 	TitleKey: string,
-	AreaId: number,
 	Stage: number,
-	ClearRemainSec: number,
 	RewardId: number,
+	Desc: string,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Achievement)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -1254,15 +1251,15 @@ function DataLoader.loadAchievementRows(): { [number]: {
 	for _, row in parsedRows do
 		local id = parseId(requireField(row, "Id", "unknown"), "Id", "unknown")
 		local rowId = tostring(id)
+		if achievements[id] ~= nil then
+			error(`[DataLoader] Duplicate Achievement Id '{rowId}'.`)
+		end
 
 		achievements[id] = {
-			NameKey = requireField(row, "NameKey", rowId),
-			DescKey = requireField(row, "DescKey", rowId),
-			TitleKey = requireField(row, "TitleKey", rowId),
-			AreaId = parseId(requireField(row, "AreaId", rowId), "AreaId", rowId),
-			Stage = parseNonNegative(requireField(row, "Stage", rowId), "Stage", rowId),
-			ClearRemainSec = parseNonNegative(requireField(row, "ClearRemainSec", rowId), "ClearRemainSec", rowId),
-			RewardId = parseId(requireField(row, "RewardId", rowId), "RewardId", rowId),
+			TitleKey = parseOptionalString(row.TitleKey or "") or "",
+			Stage = parsePositiveInteger(requireField(row, "Stage", rowId), "Stage", rowId),
+			RewardId = parsePositiveInteger(requireField(row, "RewardId", rowId), "RewardId", rowId),
+			Desc = parseOptionalString(row.Desc or "") or "",
 		}
 	end
 

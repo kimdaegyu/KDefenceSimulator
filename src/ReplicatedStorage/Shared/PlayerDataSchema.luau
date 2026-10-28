@@ -70,8 +70,15 @@ export type ItemsData = {
 }
 
 export type AchievementsData = {
-	-- ClearIds[achievementId] = 달성 시각(Unix Timestamp)
+	-- ClearIds[achievementId] = 달성 시각(Unix Timestamp). 타이틀 보유 기록입니다.
 	ClearIds: CountMap,
+	-- RewardGranted[achievementId] = 그 타이틀의 최초 보상 지급이 끝났는지.
+	-- RewardId 가 같아도 타이틀마다 따로 기록합니다.
+	RewardGranted: FlagMap,
+	-- Unseen[achievementId] = 팝업에서 아직 직접 확인하지 않은 보유 타이틀.
+	Unseen: FlagMap,
+	-- Pending[achievementId] = 첫 클리어 정산에서 보상이 끝나지 않아 다음 정산에서 다시 시도.
+	Pending: FlagMap,
 }
 
 export type UnitRecord = {
@@ -650,6 +657,9 @@ function PlayerDataSchema.createDefault(): PlayerData
 		},
 		Achievements = {
 			ClearIds = {},
+			RewardGranted = {},
+			Unseen = {},
+			Pending = {},
 		},
 		Units = {},
 		Areas = {},
@@ -1367,6 +1377,9 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 		},
 		Achievements = {
 			ClearIds = toCountMap(achievements.ClearIds),
+			RewardGranted = toFlagMap(achievements.RewardGranted),
+			Unseen = toFlagMap(achievements.Unseen),
+			Pending = toFlagMap(achievements.Pending),
 		},
 		Units = toUnitsData(source.Units),
 		Areas = toAreasData(normalizeAreasSource(source)),

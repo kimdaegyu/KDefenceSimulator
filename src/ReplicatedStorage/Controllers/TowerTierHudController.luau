@@ -57,7 +57,6 @@ local STROKE_COLOR = Color3.fromRGB(118, 91, 159)
 local MINT_STROKE = Color3.fromRGB(94, 232, 196)
 local MINT = Color3.fromRGB(126, 240, 198)
 local TEXT = Color3.fromRGB(244, 246, 252)
-local MUTED = Color3.fromRGB(186, 178, 214)
 local STROKE_TEXT = Color3.fromRGB(18, 10, 32)
 
 local TITLE_FONT = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.ExtraBold)
@@ -104,7 +103,6 @@ local noticeTierNew: TextLabel? = nil
 local noticeDecor: { GuiObject } = {}
 local detailRows: { [string]: StatRow } = {}
 local noticeRows: { [string]: StatRow } = {}
-local detailMoveHint: TextLabel? = nil
 local bodyLabels: { TextLabel } = {}
 local phase: Phase = "idle"
 local showing: Card? = nil
@@ -715,9 +713,6 @@ local function layoutDetail()
 	local textSize = if width < 760 then 15 else 18
 	local panelWidth = math.min(420, math.max(280, width - 16))
 	layoutStatRows(detailRows, panelWidth, textSize)
-	if detailMoveHint ~= nil then
-		detailMoveHint.TextSize = textSize
-	end
 	panel.Size = UDim2.fromOffset(panelWidth, 0)
 
 	local origin = screen.AbsolutePosition
@@ -852,13 +847,6 @@ local function refreshStaticLabels()
 	}
 	for name, row in detailRows do
 		row.Label.Text = translated(keys[name], nil, fallbacks[name])
-	end
-	if detailMoveHint ~= nil then
-		detailMoveHint.Text = translated(
-			LocalizationKeys.UI.TowerTier.MoveSpeedHint,
-			nil,
-			"로비·전투 공통 기본 이동속도"
-		)
 	end
 	for name, row in noticeRows do
 		if keys[name] ~= nil then
@@ -1138,12 +1126,6 @@ local function buildDetail(screen: ScreenGui)
 	detailRows.Attack = makeRow(content, "Attack", 4, ITEM_ATTACK, false)
 	detailRows.AttackSpeed = makeRow(content, "AttackSpeed", 5, ITEM_ATTACK_SPEED, false)
 	detailRows.MoveSpeed = makeRow(content, "MoveSpeed", 6, ITEM_MOVE_SPEED, false)
-	local hint = makeLabel(content, "MoveSpeedHint", UDim2.new(1, 0, 0, 0), 7)
-	hint.AutomaticSize = Enum.AutomaticSize.Y
-	hint.TextWrapped = true
-	hint.TextYAlignment = Enum.TextYAlignment.Top
-	readable(hint, MUTED)
-	detailMoveHint = hint
 	detailFrame = panel
 end
 

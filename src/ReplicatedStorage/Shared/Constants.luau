@@ -114,6 +114,11 @@ export type TowerTierNoticeConstants = {
 	BurstTravel: number,
 }
 
+export type TitleOverheadConstants = {
+	-- 기본 자세의 머리 중심에서 이름 하단까지의 거리(스터드). 작을수록 몸통에 가깝습니다.
+	BodyClearance: number,
+}
+
 export type LoadingConstants = {
 	FadeOutSeconds: number,
 	LobbyDataTimeoutSeconds: number,
@@ -231,6 +236,11 @@ Constants.TowerTierNotice = {
 	BurstMaxSize = 54,
 	BurstTravel = 252,
 } :: TowerTierNoticeConstants
+
+-- 로비 머리 위 이름·타이틀. 몸통 기본 자세의 머리 중심에서 이름까지 띄우는 거리입니다.
+Constants.TitleOverhead = {
+	BodyClearance = 1.5,
+} :: TitleOverheadConstants
 
 -- ItemDataSheet.Id
 Constants.ItemId = {

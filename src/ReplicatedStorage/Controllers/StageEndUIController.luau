@@ -22,10 +22,13 @@ local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local AreaReward = require(Shared:WaitForChild("AreaReward"))
 local AreaData = require(Data:WaitForChild("AreaData"))
+local AchievementData = require(Data:WaitForChild("AchievementData"))
 local AreaDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("AreaDisplayTextUtil"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
+local TitleRules = require(Shared:WaitForChild("TitleRules"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
+local UnitIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitIconUtil"))
 local MintTextStyle = require(Shared:WaitForChild("Util"):WaitForChild("MintTextStyle"))
 local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 
@@ -82,6 +85,8 @@ type StageEndUIRefs = {
 	OrbShortageLabel: TextLabel,
 	RewardScroll: ScrollingFrame,
 	RewardFrame: Frame,
+	TitleRewardFrame: Frame,
+	TitleRewardScroll: ScrollingFrame,
 	ButtonFrame: Frame,
 	ButtonTemplate: TextButton,
 	StarFrame: Frame?,
@@ -98,6 +103,8 @@ local rewardRefreshBound = false
 local layoutBound = false
 local buttonConnections: { RBXScriptConnection } = {}
 local rewardCells: { Frame } = {}
+local titleRewardCells: { Frame } = {}
+local titleRewardRows = 0
 local isTeleportingToGame = false
 local isReturningToLobby = false
 local gameTeleportRemote: RemoteEvent? = nil
@@ -545,7 +552,7 @@ local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 	end
 	rewardFrame.Size = UDim2.new(1, 0, 0, rewardGrid.AbsoluteContentSize.Y)
 
-	buttonFrame.LayoutOrder = 6
+	buttonFrame.LayoutOrder = 7
 	buttonFrame.AnchorPoint = Vector2.zero
 	buttonFrame.BackgroundTransparency = 1
 	buttonFrame.Size = UDim2.new(1, 0, 0, 48)
@@ -578,6 +585,104 @@ local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 	buttonTemplate.TextScaled = false
 	applyCorner(buttonTemplate, 12)
 
+	local titleRewardInstance = mainPanel:FindFirstChild("TitleRewardFrame")
+	if titleRewardInstance ~= nil and not titleRewardInstance:IsA("Frame") then
+		titleRewardInstance:Destroy()
+		titleRewardInstance = nil
+	end
+	local titleRewardFrame: Frame = if titleRewardInstance ~= nil and titleRewardInstance:IsA("Frame")
+		then titleRewardInstance
+		else Instance.new("Frame")
+	if titleRewardFrame.Parent == nil then
+		titleRewardFrame.Name = "TitleRewardFrame"
+		titleRewardFrame.Parent = mainPanel
+	end
+	titleRewardFrame.LayoutOrder = 6
+	titleRewardFrame.BackgroundColor3 = COLOR_RAISED
+	titleRewardFrame.BackgroundTransparency = 0.2
+	titleRewardFrame.BorderSizePixel = 0
+	titleRewardFrame.AutomaticSize = Enum.AutomaticSize.Y
+	titleRewardFrame.Size = UDim2.new(1, 0, 0, 0)
+	titleRewardFrame.Visible = false
+	applyCorner(titleRewardFrame, 14)
+	local titlePadding = titleRewardFrame:FindFirstChild("ResultPadding")
+	if titlePadding == nil then
+		titlePadding = Instance.new("UIPadding")
+		titlePadding.Name = "ResultPadding"
+		titlePadding.Parent = titleRewardFrame
+	end
+	if titlePadding:IsA("UIPadding") then
+		titlePadding.PaddingTop = UDim.new(0, REWARD_FRAME_PADDING)
+		titlePadding.PaddingBottom = UDim.new(0, REWARD_FRAME_PADDING)
+		titlePadding.PaddingLeft = UDim.new(0, REWARD_FRAME_PADDING)
+		titlePadding.PaddingRight = UDim.new(0, REWARD_FRAME_PADDING)
+	end
+	local titleLayout = titleRewardFrame:FindFirstChild("ResultLayout")
+	if titleLayout == nil or not titleLayout:IsA("UIListLayout") then
+		if titleLayout ~= nil then
+			titleLayout:Destroy()
+		end
+		titleLayout = Instance.new("UIListLayout")
+		titleLayout.Name = "ResultLayout"
+		titleLayout.Parent = titleRewardFrame
+	end
+	if titleLayout:IsA("UIListLayout") then
+		titleLayout.FillDirection = Enum.FillDirection.Vertical
+		titleLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		titleLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		titleLayout.Padding = UDim.new(0, 8)
+	end
+	local titleHeading = ensureTextLabel(titleRewardFrame, "TitleRewardHeading", 1)
+	styleText(titleHeading, 16, COLOR_MINT)
+	titleHeading.Size = UDim2.new(1, 0, 0, 24)
+	local titleScrollInstance = titleRewardFrame:FindFirstChild("TitleRewardScroll")
+	if titleScrollInstance ~= nil and not titleScrollInstance:IsA("ScrollingFrame") then
+		titleScrollInstance:Destroy()
+		titleScrollInstance = nil
+	end
+	local titleScroll: ScrollingFrame = if titleScrollInstance ~= nil and titleScrollInstance:IsA("ScrollingFrame")
+		then titleScrollInstance
+		else Instance.new("ScrollingFrame")
+	if titleScroll.Parent == nil then
+		titleScroll.Name = "TitleRewardScroll"
+		titleScroll.Parent = titleRewardFrame
+	end
+	titleScroll.LayoutOrder = 2
+	titleScroll.BackgroundTransparency = 1
+	titleScroll.BorderSizePixel = 0
+	titleScroll.Size = UDim2.new(1, 0, 0, REWARD_SCROLL_HEIGHT)
+	titleScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	titleScroll.CanvasSize = UDim2.fromOffset(0, 0)
+	titleScroll.ScrollBarThickness = 4
+	titleScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+	titleScroll.ElasticBehavior = Enum.ElasticBehavior.Never
+	local titleContentInstance = titleScroll:FindFirstChild("TitleRewardContent")
+	if titleContentInstance ~= nil and not titleContentInstance:IsA("Frame") then
+		titleContentInstance:Destroy()
+		titleContentInstance = nil
+	end
+	local titleContent: Frame = if titleContentInstance ~= nil and titleContentInstance:IsA("Frame")
+		then titleContentInstance
+		else Instance.new("Frame")
+	if titleContent.Parent == nil then
+		titleContent.Name = "TitleRewardContent"
+		titleContent.Parent = titleScroll
+	end
+	titleContent.BackgroundTransparency = 1
+	titleContent.Size = UDim2.new(1, 0, 0, 0)
+	titleContent.AutomaticSize = Enum.AutomaticSize.Y
+	local titleGrid = titleContent:FindFirstChildOfClass("UIGridLayout")
+	if titleGrid == nil then
+		titleGrid = Instance.new("UIGridLayout")
+		titleGrid.Parent = titleContent
+	end
+	titleGrid.FillDirection = Enum.FillDirection.Horizontal
+	titleGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	titleGrid.SortOrder = Enum.SortOrder.LayoutOrder
+	titleGrid.CellSize = UDim2.fromOffset(REWARD_CELL_WIDTH, REWARD_CELL_HEIGHT)
+	titleGrid.CellPadding = UDim2.fromOffset(REWARD_CELL_PADDING, REWARD_CELL_PADDING)
+	titleGrid.FillDirectionMaxCells = REWARD_COLUMNS
+
 	return {
 		ScreenGui = root,
 		MainPanel = mainPanel,
@@ -587,6 +692,8 @@ local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 		OrbShortageLabel = orbShortageLabel,
 		RewardScroll = rewardScroll,
 		RewardFrame = rewardFrame,
+		TitleRewardFrame = titleRewardFrame,
+		TitleRewardScroll = titleScroll,
 		ButtonFrame = buttonFrame,
 		ButtonTemplate = buttonTemplate,
 		StarFrame = starFrame,
@@ -669,6 +776,10 @@ local function layoutResult(refs: StageEndUIRefs)
 	local chromeHeight = if shownVictory == false then 180 else 286
 	if shownVictory ~= false and refs.OrbShortageLabel.Visible then
 		chromeHeight += ORB_SHORTAGE_LABEL_HEIGHT + 8
+	end
+	if shownVictory ~= false and titleRewardRows > 0 then
+		local visibleRows = math.min(2, titleRewardRows)
+		chromeHeight += 36 + visibleRows * (REWARD_CELL_HEIGHT + REWARD_CELL_PADDING)
 	end
 	local widthScale = safeSize.X / (PANEL_DESIGN_WIDTH + 24)
 	local heightScale = safeSize.Y / (chromeHeight + REWARD_SCROLL_HEIGHT + 24)
@@ -764,7 +875,9 @@ local function mountRewardCell(
 	name: string,
 	layoutOrder: number,
 	caption: string,
-	fill: (ImageLabel, TextLabel, UIStroke?) -> ()
+	fill: (ImageLabel, TextLabel, UIStroke?) -> (),
+	parent: Frame?,
+	bucket: { Frame }?
 )
 	local refs = uiRefs
 	local template = rewardTemplate
@@ -778,7 +891,7 @@ local function mountRewardCell(
 	cell.BackgroundTransparency = 0.1
 	cell.BorderSizePixel = 0
 	cell.LayoutOrder = layoutOrder
-	cell.Parent = refs.RewardFrame
+	cell.Parent = parent or refs.RewardFrame
 	applyCorner(cell, 12)
 
 	local captionLabel = TextLabelUtil.create()
@@ -819,7 +932,7 @@ local function mountRewardCell(
 
 	local stroke = slot:FindFirstChildOfClass("UIStroke")
 	fill(icon, count, stroke)
-	table.insert(rewardCells, cell)
+	table.insert(bucket or rewardCells, cell)
 end
 
 local function populateItemReward(name: string, itemId: number, amount: number, layoutOrder: number, caption: string)
@@ -929,6 +1042,72 @@ local function applyClearRewardFrame(isVictory: boolean, player: Player)
 	end
 	refs.RewardScroll.Visible = not orbShortage or #rewardCells > 0
 	layoutResult(refs)
+end
+
+local function clearTitleRewardDisplay()
+	for _, cell in titleRewardCells do
+		cell:Destroy()
+	end
+	table.clear(titleRewardCells)
+	titleRewardRows = 0
+end
+
+local function applyTitleRewardIcon(icon: ImageLabel, kind: string, entryId: number, contextName: string)
+	local applied = if kind == "Item" then ItemIconUtil.apply(icon, entryId) else UnitIconUtil.apply(icon, entryId)
+	if not applied then
+		warn(`[StageEndUIController] {contextName} 보상 아이콘({kind} {entryId}) 적용에 실패했습니다.`)
+	end
+	icon.ScaleType = Enum.ScaleType.Fit
+	icon.ImageTransparency = if applied then 0 else 1
+end
+
+local function applyTitleRewardFrame(isVictory: boolean, player: Player)
+	local refs = uiRefs
+	if refs == nil then
+		return
+	end
+	clearTitleRewardDisplay()
+	local titleFrame = refs.TitleRewardFrame
+	local function finish(visible: boolean)
+		titleFrame.Visible = visible
+		layoutResult(refs)
+	end
+	if not isVictory then
+		finish(false)
+		return
+	end
+
+	local lines = TitleRules.parseGrants(player:GetAttribute(TitleRules.RESULT_ATTRIBUTE))
+	if #lines == 0 then
+		finish(false)
+		return
+	end
+
+	local content = refs.TitleRewardScroll:FindFirstChild("TitleRewardContent")
+	if content == nil or not content:IsA("Frame") then
+		finish(false)
+		return
+	end
+	local heading = titleFrame:FindFirstChild("TitleRewardHeading")
+	if heading ~= nil and heading:IsA("TextLabel") then
+		heading.Text = Localization.getTextAsync(LocalizationKeys.UI.Result.TitleReward, player)
+	end
+
+	for index, grantLine in lines do
+		local caption = AchievementData.getDisplayTitle(grantLine.TitleId, player)
+		mountRewardCell(`TitleReward_{grantLine.TitleId}_{index}`, index, caption, function(icon, count, _stroke)
+			count.Visible = true
+			count.Text = `x{grantLine.Amount}`
+			applyTitleRewardIcon(icon, grantLine.Kind, grantLine.Id, "TitleReward")
+		end, content, titleRewardCells)
+	end
+
+	titleRewardRows = math.max(1, math.ceil(#titleRewardCells / REWARD_COLUMNS))
+	local visibleRows = math.min(2, titleRewardRows)
+	refs.TitleRewardScroll.Size = UDim2.new(1, 0, 0, visibleRows * (REWARD_CELL_HEIGHT + REWARD_CELL_PADDING))
+	refs.TitleRewardScroll.ScrollingEnabled = titleRewardRows > 2
+	refs.TitleRewardScroll.ScrollBarThickness = if titleRewardRows > 2 then 4 else 0
+	finish(#titleRewardCells > 0)
 end
 
 local function applyStarFrame(isVictory: boolean, player: Player)
@@ -1245,6 +1424,10 @@ function StageEndUIController.hide()
 
 	clearResultButtons(refs)
 	clearRewardDisplay()
+	clearTitleRewardDisplay()
+	if refs.TitleRewardFrame ~= nil then
+		refs.TitleRewardFrame.Visible = false
+	end
 	refs.ScreenGui.Enabled = false
 end
 
@@ -1275,6 +1458,7 @@ function StageEndUIController.show(isVictory: boolean, player: Player)
 	refs.TitleLabel.BackgroundColor3 = if isVictory then COLOR_PURPLE else COLOR_RAISED
 	applyInfoLabel(player)
 	applyClearRewardFrame(isVictory, player)
+	applyTitleRewardFrame(isVictory, player)
 	applyStarFrame(isVictory, player)
 	populateButtons(isVictory, player)
 	layoutResult(refs)
@@ -1321,6 +1505,7 @@ local function bindRewardRefresh(player: Player)
 			return
 		end
 		applyClearRewardFrame(true, player)
+		applyTitleRewardFrame(true, player)
 		applyStarFrame(true, player)
 	end
 
@@ -1331,6 +1516,7 @@ local function bindRewardRefresh(player: Player)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_REWARD_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_AREA_REWARD_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_FIRST_REWARD_ATTRIBUTE):Connect(refresh)
+	player:GetAttributeChangedSignal(TitleRules.RESULT_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(MATCH_EARNED_STARS_ATTRIBUTE):Connect(refresh)
 	player:GetAttributeChangedSignal(STAGE_CLEAR_LOBBY_ONLY_ATTRIBUTE):Connect(function()
 		local refs = uiRefs

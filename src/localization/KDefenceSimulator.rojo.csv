@@ -1,4 +1,6 @@
 Key,Source,Context,Example,ko-kr
+Achievement.Title1,Beyond Pride,Title awarded for first clearing Area 8 Mausoleum of Pride,,오만을 넘어선 자
+Achievement.Title2,Embracer of the World,Title awarded for first clearing Area 12 Sanctuary of Acceptance,,세상을 품은 자
 Area.Area1.ClearedName,Desert,Lobby area name after clearing stage 10,,사막
 Area.Area1.Name,Desert of Shame,,,수치심의 사막
 Area.Area10.ClearedName,Cathedral,Lobby area name after clearing stage 10,,대성당
@@ -82,7 +84,7 @@ Grade.Epic.Name,Epic,Grade display name,,영웅
 Grade.Legendary.Name,Legendary,Grade display name,,전설
 Grade.Rare.Name,Rare,Grade display name,,희귀
 Item.AuraShard.Desc,Item.AuraShard.Desc,,,Item.AuraShard.Desc
-Item.AuraShard.Name,Item.AuraShard.Name,,,Item.AuraShard.Name
+Item.AuraShard.Name,Aura Shard,,,오오라 조각
 Item.Gold.Desc,Standard currency for shop purchases and unit level up,Item description,,일반적인 게임 재화. 상점 상품 구입 및 유닛 레벨업에 사용합니다.
 Item.Gold.Name,Gold,Item display name,,골드
 Item.NormalSummonTicket.Desc,Summons Common Rare or Epic grade units,Item description,,유닛 소환에서 Common Rare Epic 등급 유닛이 나옵니다.
@@ -372,9 +374,12 @@ UI.HUD.TowerTier,Tower Tier,Lobby tower tier label,,타워 티어
 UI.HUD.Upgrade,Upgrade,In-game energy cap upgrade button,,강화
 UI.HUD.Wave,Wave,HUD wave label,,웨이브
 UI.LeftMenu.Achievement,Achievement,Left menu achievement button,,업적
+UI.LeftMenu.Arena,Arena,Left menu arena button,,결투장
 UI.LeftMenu.Deck,Deck,Left menu deck button,,덱
+UI.LeftMenu.Party,Party,Left menu party button,,파티
 UI.LeftMenu.Pass,Pass,Left menu pass button,,패스
 UI.LeftMenu.Summon,Summon,Left menu summon button,,소환
+UI.LeftMenu.Title,Title,Left menu title button,,타이틀
 UI.LeftMenu.UnitDeck,Units · Deck,Left menu unit and deck button,,유닛 · 덱
 UI.Loading.ErrorCode,Error code {code},Loading failure,,오류 코드 {code}
 UI.Loading.Failed,Could not finish loading,Loading failure,,불러오기를 마치지 못했습니다
@@ -394,7 +399,7 @@ UI.LobbyPlayers.Header,Players({count}/{max}),Lobby player list header with play
 UI.LobbyPlayers.Hint,Drag to scroll · Select a player,Lobby player list footer hint,,끌어서 스크롤 · 플레이어 선택
 UI.LobbyPlayers.HintShort,Select a player,Short lobby player list footer hint when the full hint does not fit,,플레이어 선택
 UI.LobbyPlayers.Loading,Loading players...,Lobby player list loading status,,플레이어 정보를 불러오는 중...
-UI.LobbyPlayers.PartyInvite,+ Party Invite,Disabled party invite button in the lobby player profile,,＋ 파티 초대
+UI.LobbyPlayers.PartyInvite,#NAME?,Disabled party invite button in the lobby player profile,,#NAME?
 UI.LobbyPlayers.ProfileFailed,Couldn't load this player,Lobby player profile data load failure,,이 플레이어 정보를 불러오지 못했습니다
 UI.LobbyPlayers.ProfileLoading,Loading profile...,Lobby player profile data still loading,,프로필을 불러오는 중...
 UI.LobbyPlayers.ProfileTitle,Player Profile,Lobby player profile title,,플레이어 프로필
@@ -488,6 +493,7 @@ UI.Result.Rewards,Rewards,Stage result reward section title,,획득 보상
 UI.Result.StageClear,Stage Clear,Match victory title,,스테이지 클리어
 UI.Result.StarReward,Star Reward,Stage result cumulative star reward caption,,별 보상
 UI.Result.Stars,Stars,Stage result earned star label,,획득 별
+UI.Result.TitleReward,Title Reward,Stage result section for a newly earned title and its reward,,타이틀 보상
 UI.RewardFly.Gain,+{amount},Reward fly gained amount label,,+{amount}
 UI.RewardFly.PassGain,Pass XP +{amount},Reward fly pass XP label,,Pass XP +{amount}
 UI.RewardFly.TestBanner,연출 테스트 · 실제 지급 없음,Studio-only reward fly banner,,연출 테스트 · 실제 지급 없음
@@ -513,6 +519,38 @@ UI.Shop.Product.OrbTreasureBox,Orb Treasure Box,Shop product name,,구슬 보물
 UI.Shop.Purchasing,Purchasing,Purchase prompt is open,,구매 진행 중
 UI.Shop.ReasonPurchase,Shop Purchase,Reward popup subtitle for shop purchases,,상점 구매
 UI.Shop.Title,Shop,Unified currency shop title,,상점
+UI.Title.Achieved,Achieved,Title condition met,,달성
+UI.Title.Busy,Working,Title equip or acknowledge request in progress,,처리 중
+UI.Title.Close,Close,Title popup close button,,닫기
+UI.Title.Condition,Unlock,Title unlock condition label,,획득 조건
+UI.Title.ConditionUnknown,Condition unavailable,Title stage reference could not be resolved,,조건 확인 불가
+UI.Title.CurrentEquipped,Equipped: {name},Currently equipped title,,현재 착용: {name}
+UI.Title.CurrentNone,Equipped: None,No title is equipped,,현재 착용: 없음
+UI.Title.Empty,No titles to show,Title list is empty for the current filter,,표시할 타이틀이 없습니다
+UI.Title.Equip,Equip,Equip the selected owned title,,착용
+UI.Title.Equipped,Equipped,Selected title is currently equipped,,착용 중
+UI.Title.Failed,Could not complete that request. Please try again.,Title request failed and can be retried,,요청을 처리하지 못했습니다. 다시 시도해 주세요.
+UI.Title.FilterAll,All,Show every title,,전체
+UI.Title.FilterOwned,Owned,Show owned titles,,보유
+UI.Title.FirstClear,{area}-{stage} first clear,Title unlock condition. area and stage are the area number and stage number,,{area}-{stage} 첫 클리어
+UI.Title.List,Title List,Title popup list heading,,타이틀 목록
+UI.Title.Loading,Loading,Title data is not ready,,불러오는 중
+UI.Title.NameUnset,Name not set,Shown when a title key or translation is missing,,이름 미설정
+UI.Title.New,NEW,Unacknowledged owned title,,NEW
+UI.Title.NotAchieved,Not achieved,Title condition is not met,,미달성
+UI.Title.Owned,Owned,Player owns this title,,보유
+UI.Title.OwnedCount,Owned {owned} / {total},Owned title count over the full list,,획득 {owned} / {total}
+UI.Title.PopupTitle,Titles,Title popup heading,,타이틀
+UI.Title.Preview,Equip Preview,Preview of the title above the character,,착용 미리보기
+UI.Title.PreviewLoading,Loading character,Character preview is not ready,,캐릭터를 불러오는 중
+UI.Title.Reward,Reward,Title reward label,,획득 보상
+UI.Title.RewardGranted,Granted,Title reward was already granted,,지급 완료
+UI.Title.RewardLine,{name} × {count},Title reward item and amount,,{name} × {count}
+UI.Title.RewardMissing,Reward info unavailable,Title reward reference could not be resolved,,보상 정보를 찾지 못했습니다
+UI.Title.RewardPending,Granted on unlock,Reward that will be granted when the title is first earned,,획득 시 지급
+UI.Title.Unequip,Unequip,Remove the equipped title,,해제
+UI.Title.UnlockHint,{area}-{stage} first clear to earn,Hint under the locked title button,,{area}-{stage} 첫 클리어 시 획득
+UI.Title.Unowned,Locked,Title is not owned yet,,미획득
 UI.TowerTier.Attack,Tower Attack,Tower tier detail and notice row,,타워 공격력
 UI.TowerTier.AttackSpeed,Tower Attack Speed,Tower tier detail row,,타워 공격 속도
 UI.TowerTier.AttackSpeedValue,{seconds}s / hit,Seconds for one full attack,,{seconds}초 / 회
@@ -520,7 +558,6 @@ UI.TowerTier.Energy,Energy Gain Time,Tower tier detail and notice row,,에너지
 UI.TowerTier.EnergyValue,1 gain / {seconds}s,One energy gain and the seconds required,,1 획득 / {seconds}초
 UI.TowerTier.Health,Tower Health,Tower tier detail and notice row,,타워 체력
 UI.TowerTier.MoveSpeed,Player Move Speed,Tower tier detail and notice row,,플레이어 이동속도
-UI.TowerTier.MoveSpeedHint,Base move speed in Lobby and Battle,Tower tier detail caption,,로비·전투 공통 기본 이동속도
 UI.TowerTier.NoticeTitle,Tower Tier Up!,Lobby notice when the tower tier increases,,타워 티어 상승!
 UI.TowerTier.Seconds,{seconds}s,Seconds shown on the tier notice,,{seconds}초
 Unit1.Name,Unit.MainTower.Name,,,Unit.MainTower.Name

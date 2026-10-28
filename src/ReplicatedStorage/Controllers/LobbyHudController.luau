@@ -252,6 +252,22 @@ local function bottomClearance(height: number, compact: boolean): number
 	return 64
 end
 
+-- 조이스틱 프레임이 화면의 대부분이면 아래쪽 조작 영역만 비웁니다.
+local function movementZoneTop(screen: ScreenGui): number?
+	if not UserInputService.TouchEnabled then
+		return nil
+	end
+	local width = screen.AbsoluteSize.X
+	local height = screen.AbsoluteSize.Y
+	local reserve = math.clamp(math.min(width, height) * 0.36, 124, 172)
+	local zoneTop = height - reserve
+	local stick = findTouchControl("DynamicThumbstickFrame") or findTouchControl("ThumbstickFrame")
+	if stick ~= nil and stick.AbsoluteSize.Y > 0 and stick.AbsoluteSize.Y <= height * 0.45 then
+		zoneTop = stick.AbsolutePosition.Y - screen.AbsolutePosition.Y
+	end
+	return zoneTop
+end
+
 local function placeDetail()
 	local screen = screenGui
 	local detail = detailFrame
@@ -468,6 +484,25 @@ local function applyLayout(screen: ScreenGui)
 		local visualMenuRight = edge + menuW * menuScale
 		if visualMenuRight > topLeft - MENU_TOP_GAP then
 			menuY = topY + topH * topScale + MENU_TOP_GAP
+		end
+	end
+	-- 터치 이동 영역과 겹치면 메뉴를 먼저 위로 올리고, 같은 HudScale 만 줄입니다.
+	local zoneTop = movementZoneTop(screen)
+	if zoneTop ~= nil then
+		local limit = zoneTop - CONTROL_GAP
+		local minY = belowMenu + MENU_TOP_GAP
+		local visualH = menuH * menuScale
+		if menuY + visualH > limit then
+			local raised = limit - visualH
+			if raised >= minY then
+				menuY = raised
+			else
+				menuY = minY
+				local available = limit - menuY
+				if available > 0 then
+					menuScale = math.min(menuScale, available / menuH)
+				end
+			end
 		end
 	end
 	setGroupScale(menu, menuScale)

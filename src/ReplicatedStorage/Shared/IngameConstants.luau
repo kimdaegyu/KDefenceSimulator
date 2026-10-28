@@ -267,7 +267,7 @@ IngameConstants.Boss = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 1,
+	AreaId = 11,
 	Stage = 3,
 } :: StudioTestConstants
 

@@ -8,12 +8,16 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Data = Shared:WaitForChild("Data")
 local AreaReward = require(Shared:WaitForChild("AreaReward"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local RewardFlyLedger = require(Shared:WaitForChild("RewardFlyLedger"))
 local StageFirstClearReward = require(Shared:WaitForChild("StageFirstClearReward"))
+local TitleProgress = require(Shared:WaitForChild("TitleProgress"))
+local TitleRules = require(Shared:WaitForChild("TitleRules"))
+local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -33,15 +37,22 @@ function AreaRewardService.grantAfterStageClear(
 	local areaKey = PlayerDataSchema.areaKey(areaId)
 	local grantedRewardIds: { number } = {}
 	local firstClearRewardIds: { number } = {}
+	local titleRewards: { TitleRules.GrantLine } = {}
 	local lobbyOnly = false
+	local stageEntry = AreaStageData.getStage(areaId, stage)
 	player:SetAttribute(STAGE_CLEAR_FIRST_REWARD_ATTRIBUTE, "")
 	player:SetAttribute(STAGE_CLEAR_LOBBY_ONLY_ATTRIBUTE, false)
+	player:SetAttribute(TitleRules.RESULT_ATTRIBUTE, "")
 
 	local updated = PlayerDataService.update(player, function(data)
 		local goldBefore, orbBefore = RewardFlyLedger.capture(data)
 		-- 별 기록 전에 판단해야 이번 클리어를 최초로 봅니다.
 		lobbyOnly = AreaProgress.isFirstNormalAreaFinaleClear(data, areaId, stage)
 		firstClearRewardIds = StageFirstClearReward.grant(data, areaId, stage)
+		if stageEntry ~= nil and TitleProgress.shouldGrantForClear(data, areaId, stage, stageEntry.Id) then
+			-- 같은 갱신에서 타이틀과 보상을 함께 기록합니다. 시트 Id 는 이번 매치의 지역·스테이지입니다.
+			titleRewards = TitleProgress.grantForClearedStage(data, stageEntry.Id)
+		end
 		AreaStageStars.grantEarnedStars(data, areaKey, stage, earnedStars)
 		grantedRewardIds = AreaReward.grantEligibleRewards(data, areaId)
 		if #grantedRewardIds > 0 then
@@ -80,6 +91,18 @@ function AreaRewardService.grantAfterStageClear(
 			STAGE_CLEAR_FIRST_REWARD_ATTRIBUTE,
 			AreaReward.formatGrantedRewardIdsAttribute(firstClearRewardIds)
 		)
+	end
+
+	if updated ~= nil and #titleRewards > 0 then
+		local titleIds = {}
+		for _, line in titleRewards do
+			table.insert(titleIds, tostring(line.TitleId))
+		end
+		print(
+			`[AreaRewardService] {player.Name} Area {areaId} Stage {stage} 타이틀 획득: `
+				.. table.concat(titleIds, ", ")
+		)
+		player:SetAttribute(TitleRules.RESULT_ATTRIBUTE, TitleRules.formatGrants(titleRewards))
 	end
 
 	return grantedRewardIds

@@ -123,7 +123,7 @@ CloseItem
 Open "Frame" "LeftMenuFrame"
 Anchor 0 0.5
 Pos 0 16 0.45 0
-UDim2 0 240 0 212
+UDim2 0 240 0 294
 Num "BackgroundTransparency" 1
 Int "ZIndex" 3
 CloseProps
@@ -187,6 +187,74 @@ function MenuButton([string]$name, [string]$label, [int]$order) {
 MenuButton "DeckButton" (U "C720 B2DB 0020 00B7 0020 B371") 1
 MenuButton "SummonButton" (U "C18C D658") 2
 MenuButton "PassButton" (U "D328 C2A4") 3
+Open "Frame" "ShortcutRow"
+UDim2 1 0 0 72
+Int "LayoutOrder" 4
+Num "BackgroundTransparency" 1
+Bool "AutoLocalize" $false
+CloseProps
+List 0 0 0 12
+function ShortcutButton([string]$name, [string]$label, [int]$order) {
+	Open "Frame" "$($name)Slot"
+	UDim2 0 72 0 72
+	Int "LayoutOrder" $order
+	Num "BackgroundTransparency" 1
+	Bool "AutoLocalize" $false
+	CloseProps
+	Open "ImageButton" $name
+	Pos 0 16 0 0
+	UDim2 0 40 0 40
+	Color "BackgroundColor3" $cardR $cardG $cardB
+	Num "BackgroundTransparency" 0.15
+	Bool "AutoButtonColor" $true
+	Bool "Active" $true
+	Bool "AutoLocalize" $false
+	CloseProps
+	Open "UICorner" "UICorner"
+	A "			<UDim name=`"CornerRadius`"><S>0.5</S><O>0</O></UDim>"
+	CloseProps
+	CloseItem
+	Aspect 1
+	Stroke $purpleR $purpleG $purpleB 1.5
+	Open "ImageLabel" "Icon"
+	Anchor 0.5 0.5
+	Pos 0.5 0 0.5 0
+	UDim2 0 22 0 22
+	Num "BackgroundTransparency" 1
+	Tok "ScaleType" 3
+	Bool "AutoLocalize" $false
+	CloseProps
+	CloseItem
+	Open "TextLabel" "Label"
+	Pos 0 -16 0 40
+	UDim2 0 72 0 22
+	Num "BackgroundTransparency" 1
+	Str "Text" $label
+	Color "TextColor3" $textR $textG $textB
+	Tok "TextXAlignment" 2
+	Tok "TextYAlignment" 0
+	Bool "TextScaled" $false
+	Num "TextSize" 18
+	Bool "TextWrapped" $false
+	Tok "TextTruncate" 0
+	Font 700
+	Bool "AutoLocalize" $false
+	CloseProps
+	Open "UIStroke" "TextStroke"
+	Tok "ApplyStrokeMode" 0
+	Color "Color" 0 0 0
+	Num "Thickness" 1
+	Num "Transparency" 0.35
+	CloseProps
+	CloseItem
+	CloseItem
+	CloseItem
+	CloseItem
+}
+ShortcutButton "ArenaButton" "Arena" 1
+ShortcutButton "PartyButton" "Party" 2
+ShortcutButton "TitleButton" "Title" 3
+CloseItem
 CloseItem
 
 # Top bar
