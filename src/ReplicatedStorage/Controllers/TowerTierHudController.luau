@@ -3,7 +3,7 @@
 	TowerTierHudController (Client, Lobby)
 	역할: 하단 타워 티어를 버튼으로 열고, 메인 타워 기본 스탯을 보여 줍니다.
 	      티어가 오르면 유닛·덱, 소환, 패스가 닫힌 뒤에 상승 알림을 띄웁니다.
-	      알림은 입력 대상이 아니며, 정착 후 유지와 페이드가 끝난 목표 티어만 서버에 확인합니다.
+	      알림은 입력 대상이 아니며, 팝업이 보이는 순간 목표 티어를 서버에 확인해 다시 뜨지 않습니다.
 ]]
 
 local ContextActionService = game:GetService("ContextActionService")
@@ -940,6 +940,9 @@ local function stepNotice()
 		showing = card
 		refreshNoticeText(card)
 		startIntro()
+		if phase == "intro" then
+			completeNotice(card.toTier)
+		end
 		return
 	end
 
@@ -965,11 +968,9 @@ local function stepNotice()
 	end
 
 	if phase == "fade" and now >= phaseEndsAt then
-		local target = card.toTier
 		phase = "idle"
 		showing = nil
 		clearNoticeVisual()
-		completeNotice(target)
 	end
 end
 

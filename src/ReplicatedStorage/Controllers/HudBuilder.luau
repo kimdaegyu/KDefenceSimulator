@@ -161,7 +161,7 @@ export type BattleHud = {
 	setDeckCardsVisible: (boolean) -> (),
 	onCardActivated: ((index: number) -> ()) -> (),
 	onCardPressed: ((index: number, input: InputObject) -> ()) -> (),
-	setEnergyUpgrade: (cost: number, affordable: boolean) -> (),
+	setEnergyUpgrade: (cost: number, affordable: boolean, charge: boolean?) -> (),
 	hideEnergyUpgrade: () -> (),
 	dismissEnergyUpgrade: () -> (),
 	pulseEnergy: () -> (),
@@ -1805,7 +1805,9 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			cardSlots[index].Active = inputEnabled and slotSummonable[index] == true
 		end
 
-		upgradeButton.Active = inputEnabled and upgradeAvailable and upgradeAffordable
+		local upgradeEnabled = inputEnabled and upgradeAvailable and upgradeAffordable
+		upgradeButton.Active = upgradeEnabled
+		upgradeButton.Interactable = upgradeEnabled
 	end
 
 	local function scaleSlotStroke(row: UnitTemplateUtil.UnitCardRefs, isSelected: boolean)
@@ -1986,7 +1988,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		onCardPressed = function(callback: (number, InputObject) -> ())
 			cardPressed = callback
 		end,
-		setEnergyUpgrade = function(cost: number, affordable: boolean)
+		setEnergyUpgrade = function(cost: number, affordable: boolean, charge: boolean?)
 			local showAgain = not upgradeButton.Visible or upgradeScale.Scale < 1
 			upgradeDismissToken += 1
 			stopUpgradeShrink()
@@ -1999,6 +2001,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			upgradeButton.Visible = true
 			if upgradeCard ~= nil then
 				UnitTemplateUtil.setCardCost(upgradeCard, cost)
+				UnitTemplateUtil.setChargeSuppressed(upgradeCard, charge == false)
 				UnitTemplateUtil.applyAffordable(upgradeCard, affordable)
 			end
 			upgradeCaption.TextTransparency = if affordable then 0 else 0.35

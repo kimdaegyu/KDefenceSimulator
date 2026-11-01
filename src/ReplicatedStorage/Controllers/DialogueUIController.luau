@@ -25,7 +25,19 @@ local PresentationSlot = require(Shared:WaitForChild("PresentationSlot"))
 local UIImageUtil = require(Util:WaitForChild("UIImageUtil"))
 local TextLabelUtil = require(Util:WaitForChild("TextLabelUtil"))
 
-local DIALOGUE_SCALE = 1.2
+-- 1920x1080 에서 패널은 화면의 약 96%, 본문은 39px. 직전 크기 대비 1.5배입니다.
+local DESIGN_WIDTH = 1920
+local DESIGN_HEIGHT = 1080
+local SIZE_FACTOR = 1.5
+local PANEL_WIDTH_RATIO = 0.64 * SIZE_FACTOR
+local BODY_TEXT = 26 * SIZE_FACTOR
+local NAME_EXTRA = 6 * SIZE_FACTOR
+local BUTTON_TEXT_DELTA = 2 * SIZE_FACTOR
+local BUTTON_HEIGHT = 42 * SIZE_FACTOR
+local PORTRAIT_SIZE = 168 * SIZE_FACTOR
+local PANEL_PAD = 20 * SIZE_FACTOR
+local BOTTOM_MARGIN = 24
+local MAX_SCALE = 1.5
 local DIALOGUE_DISPLAY_ORDER = 80
 local DIM_DISPLAY_ORDER = 79
 local MATCH_STATE_NAME = "MatchState"
@@ -84,6 +96,9 @@ local hintKeycap: TextLabel? = nil
 local pageLabel: TextLabel? = nil
 local nextButton: TextButton? = nil
 local viewportConnection: RBXScriptConnection? = nil
+local screenSizeConnection: RBXScriptConnection? = nil
+local cameraConnection: RBXScriptConnection? = nil
+local layoutQueued = false
 local spaceBound = false
 local lastAdvanceAt = 0
 
@@ -116,6 +131,10 @@ local function applyDim()
 end
 
 local function currentViewport(): Vector2
+	local gui = screenGui
+	if gui ~= nil and gui.AbsoluteSize.X > 50 and gui.AbsoluteSize.Y > 50 then
+		return gui.AbsoluteSize
+	end
 	local camera = Workspace.CurrentCamera
 	if camera == nil then
 		return Vector2.new(1280, 720)
@@ -123,27 +142,39 @@ local function currentViewport(): Vector2
 	return camera.ViewportSize
 end
 
-local function uiScale(): number
-	return DIALOGUE_SCALE
+-- 높이가 낮으면 세로 비율이 이깁니다. ScreenGui 가 이미 안전 영역이므로 인셋을 다시 빼지 않습니다.
+local function dialogueScale(viewport: Vector2): number
+	if viewport.X < 1 or viewport.Y < 1 then
+		return 1
+	end
+	local scale = math.min(viewport.X / DESIGN_WIDTH, viewport.Y / DESIGN_HEIGHT, MAX_SCALE)
+	local margin = BOTTOM_MARGIN * 2
+	local targetWidth = DESIGN_WIDTH * PANEL_WIDTH_RATIO * scale
+	local maxWidth = math.max(160, viewport.X - margin)
+	if targetWidth > maxWidth then
+		scale *= maxWidth / targetWidth
+	end
+	return math.max(scale, 0.01)
 end
 
-local function layoutMetrics(viewport: Vector2, includePortrait: boolean): (number, number, number, number)
-	local scale = uiScale()
-	local margin = math.floor(24 * scale)
-	local maxWidth = math.floor(680 * scale)
-	local minWidth = math.min(math.floor(280 * scale), math.max(160, viewport.X - margin))
-	local width = math.clamp(viewport.X - margin, minWidth, maxWidth)
-	local compact = displayMode == "Toast" or viewport.Y < 520 or viewport.X < 420
-	local portraitBase = if compact then 84 else 112
-	local portraitSize = if includePortrait then math.floor(portraitBase * scale) else 0
-	local inner = width - math.floor(24 * scale)
-	local minColumn = math.floor((24 + 24 + 96) * scale)
-	if includePortrait and inner - portraitSize - 8 < minColumn then
-		portraitSize = math.max(math.floor(64 * scale), inner - 8 - minColumn)
+local function layoutMetrics(viewport: Vector2, includePortrait: boolean): (number, number, number, number, number)
+	local scale = dialogueScale(viewport)
+	local margin = math.floor(BOTTOM_MARGIN * scale)
+	local width = math.floor(DESIGN_WIDTH * PANEL_WIDTH_RATIO * scale)
+	width = math.min(width, math.max(32, viewport.X - margin))
+	local portraitSize = if includePortrait then math.floor(PORTRAIT_SIZE * scale) else 0
+	local inner = width - math.floor(PANEL_PAD * 2 * scale)
+	local columnGap = math.floor(8 * SIZE_FACTOR)
+	local minColumn = math.floor(160 * SIZE_FACTOR * scale)
+	if includePortrait and inner - portraitSize - columnGap < minColumn then
+		portraitSize = math.max(math.floor(72 * SIZE_FACTOR * scale), inner - columnGap - minColumn)
 	end
-	local textWidth = if includePortrait then math.max(math.floor(120 * scale), inner - portraitSize - 8) else math.max(math.floor(120 * scale), inner)
-	local textSize = math.floor((if viewport.Y < 520 or viewport.X < 420 or displayMode == "Toast" then 15 else 17) * scale)
-	return width, portraitSize, textWidth, textSize
+	local textWidth = if includePortrait
+		then math.max(math.floor(120 * SIZE_FACTOR * scale), inner - portraitSize - columnGap)
+		else math.max(math.floor(120 * SIZE_FACTOR * scale), inner)
+	local bodyDesign = if displayMode == "Toast" then BODY_TEXT - 2 * SIZE_FACTOR else BODY_TEXT
+	local textSize = math.max(1, math.floor(bodyDesign * scale + 0.5))
+	return width, portraitSize, textWidth, textSize, scale
 end
 
 local function applyPortrait(expression: string)
@@ -163,16 +194,14 @@ local function applyPortrait(expression: string)
 	image.AutoButtonColor = false
 end
 
-local function measureBody(text: string, textSize: number, innerWidth: number): (number, number)
+local function measureBody(text: string, textSize: number, innerWidth: number): number
 	local width = math.max(32, innerWidth)
+	local sample = if text == "" then "가" else text
 	local ok, bounds = pcall(function()
-		return TextService:GetTextSize(text, textSize, Enum.Font.Gotham, Vector2.new(width, 10000))
+		return TextService:GetTextSize(sample, textSize, Enum.Font.Gotham, Vector2.new(width, 10000))
 	end)
 	local height = if ok and typeof(bounds) == "Vector2" then bounds.Y else textSize * 2
-	local full = math.max(height, textSize + 4)
-	local viewport = currentViewport()
-	local maxHeight = math.max(textSize * 2, math.floor(viewport.Y * 0.32))
-	return math.min(full, maxHeight), full
+	return math.max(height, textSize + 4)
 end
 
 local function layout()
@@ -186,27 +215,30 @@ local function layout()
 	end
 
 	local includePortrait = holder.Visible
-	local width, portraitSize, textWidth, textSize = layoutMetrics(currentViewport(), includePortrait)
+	local viewport = currentViewport()
+	local width, portraitSize, textWidth, textSize, scale = layoutMetrics(viewport, includePortrait)
 	column.Size = UDim2.fromOffset(textWidth, 0)
+	body.TextScaled = false
+	body.TextWrapped = true
+	body.TextTruncate = Enum.TextTruncate.None
 	body.TextSize = textSize
 	if nameLabel ~= nil then
-		nameLabel.TextSize = textSize + 1
+		nameLabel.TextSize = textSize + NAME_EXTRA
 	end
 
-	local scale = uiScale()
-	local sidePad = math.max(24, math.floor(24 * scale))
+	local sidePad = math.max(4, math.floor(8 * SIZE_FACTOR * scale))
 	local rightPad = sidePad
-	local buttonHeight = math.floor(math.floor(36 * scale * 0.6) * 0.8)
-	local buttonText = math.floor(14 * scale)
+	local buttonHeight = math.max(textSize + 8, math.floor(BUTTON_HEIGHT * scale))
+	local buttonText = math.max(1, textSize - BUTTON_TEXT_DELTA)
 	if nextButton ~= nil then
 		nextButton.TextSize = buttonText
 		nextButton.Size = UDim2.fromOffset(0, buttonHeight)
 	end
 
 	local scrollWidth = math.max(32, textWidth - sidePad - rightPad)
-	local visibleHeight, fullHeight = measureBody(body.Text, textSize, scrollWidth)
-	local _, threeLineHeight = measureBody("가\n가\n가", textSize, scrollWidth)
-	visibleHeight = math.max(visibleHeight, threeLineHeight)
+	-- 출력 중 글자 수로 크기가 흔들리지 않게, 이미 들어 있는 전체 대사를 기준으로 높이를 잡습니다.
+	local fullHeight = measureBody(body.Text, textSize, scrollWidth)
+	local visibleHeight = fullHeight
 	scroll.Size = UDim2.fromOffset(scrollWidth, visibleHeight)
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.None
 	scroll.ScrollingEnabled = fullHeight > visibleHeight + 1
@@ -235,27 +267,27 @@ local function layout()
 			hintKeycap.Position = UDim2.fromOffset(prefix, 0)
 			prefix += keyWidth + 8
 		end
-		local _, hintFull = measureBody(hintLabel.Text, hintSize, math.max(32, scrollWidth - prefix))
+		local hintFull = measureBody(hintLabel.Text, hintSize, math.max(32, scrollWidth - prefix))
 		hintHeight = math.min(hintFull, hintSize * 3)
 		hintLabel.Position = UDim2.fromOffset(prefix, 0)
 		hintLabel.Size = UDim2.new(1, -prefix, 0, hintHeight)
 		local rowHeight = math.max(hintHeight, hintSize + 6)
 		hintRow.Size = UDim2.new(1, 0, 0, rowHeight)
-		hintHeight = rowHeight + math.floor(6 * scale)
+		hintHeight = rowHeight + math.floor(6 * SIZE_FACTOR * scale)
 	end
 
 	local header = column:FindFirstChild("Header")
 	local footer = column:FindFirstChild("Footer")
 	local nextVisible = nextButton ~= nil and nextButton.Visible
 	local nameVisible = nameLabel ~= nil and nameLabel.Visible
-	local nameRow = math.floor(22 * scale)
+	local nameRow = textSize + NAME_EXTRA + 4
 	if header ~= nil and header:IsA("Frame") then
 		header.Visible = nameVisible
 		header.Size = UDim2.new(1, 0, 0, if header.Visible then nameRow else 0)
 	end
 	if nameLabel ~= nil then
 		nameLabel.Size = UDim2.new(1, 0, 1, 0)
-		nameLabel.TextSize = textSize + 1
+		nameLabel.TextSize = textSize + NAME_EXTRA
 	end
 	if footer ~= nil and footer:IsA("Frame") then
 		footer.Visible = nextVisible
@@ -269,21 +301,40 @@ local function layout()
 		pageLabel.Size = UDim2.fromOffset(0, buttonHeight)
 	end
 
-	local nameHeight = if header ~= nil and header:IsA("GuiObject") and header.Visible then nameRow + math.floor(6 * scale) else 0
-	local buttonRow = if nextVisible then buttonHeight + math.floor(4 * scale) else 0
+	local nameHeight = if header ~= nil and header:IsA("GuiObject") and header.Visible then nameRow + math.floor(6 * SIZE_FACTOR * scale) else 0
+	local buttonRow = if nextVisible then buttonHeight + math.floor(4 * SIZE_FACTOR * scale) else 0
 	local textBlock = nameHeight + visibleHeight + hintHeight + buttonRow
-	holder.Size = UDim2.fromOffset(math.max(portraitSize, 0), math.max(portraitSize, textBlock))
-	local contentHeight = math.max(if includePortrait then portraitSize else 0, textBlock) + math.floor(24 * scale)
+	local pad = math.floor(PANEL_PAD * scale)
+	local contentHeight = math.max(if includePortrait then portraitSize else 0, textBlock) + pad * 2
+	local margin = math.floor(BOTTOM_MARGIN * scale)
+	local maxPanel = math.max(textSize * 3, viewport.Y - margin * 2)
+	if contentHeight > maxPanel then
+		local overflow = contentHeight - maxPanel
+		visibleHeight = math.max(textSize + 4, visibleHeight - overflow)
+		scroll.Size = UDim2.fromOffset(scrollWidth, visibleHeight)
+		scroll.ScrollingEnabled = fullHeight > visibleHeight + 1
+		textBlock = nameHeight + visibleHeight + hintHeight + buttonRow
+		contentHeight = math.max(if includePortrait then portraitSize else 0, textBlock) + pad * 2
+	end
+	holder.Size = UDim2.fromOffset(math.max(portraitSize, 0), math.max(portraitSize, 0))
 	local contentFrame = frame:FindFirstChild("Content")
 	if contentFrame ~= nil then
 		local contentPadding = contentFrame:FindFirstChildOfClass("UIPadding")
 		if contentPadding ~= nil then
-			local pad = math.floor(12 * scale)
 			contentPadding.PaddingTop = UDim.new(0, pad)
 			contentPadding.PaddingBottom = UDim.new(0, pad)
 			contentPadding.PaddingLeft = UDim.new(0, pad)
 			contentPadding.PaddingRight = UDim.new(0, pad)
 		end
+		local row = contentFrame:FindFirstChildOfClass("UIListLayout")
+		if row ~= nil then
+			row.Padding = UDim.new(0, math.max(4, math.floor(12 * SIZE_FACTOR * scale)))
+			row.VerticalAlignment = Enum.VerticalAlignment.Center
+		end
+	end
+	local textLayout = column:FindFirstChildOfClass("UIListLayout")
+	if textLayout ~= nil then
+		textLayout.Padding = UDim.new(0, math.max(4, math.floor(8 * SIZE_FACTOR * scale)))
 	end
 	local textPadding = column:FindFirstChildOfClass("UIPadding")
 	if textPadding ~= nil then
@@ -298,7 +349,7 @@ local function layout()
 			background.Visible = applied
 			background.ScaleType = Enum.ScaleType.Slice
 			background.SliceCenter = SLICE_CENTER
-			background.SliceScale = 1
+			background.SliceScale = scale
 			background.BackgroundTransparency = 1
 		else
 			background.Visible = false
@@ -322,11 +373,47 @@ local function layout()
 	end
 	frame.Size = UDim2.fromOffset(width, contentHeight)
 	frame.AnchorPoint = Vector2.new(0.5, 1)
-	frame.Position = UDim2.new(0.5, 0, 1, -8)
+	frame.Position = UDim2.new(0.5, 0, 1, -margin)
 	local content = frame:FindFirstChild("Content")
 	if content ~= nil and content:IsA("Frame") then
 		content.AutomaticSize = Enum.AutomaticSize.None
 		content.Size = UDim2.fromScale(1, 1)
+	end
+end
+
+local function requestLayout()
+	if not shown or layoutQueued then
+		return
+	end
+	layoutQueued = true
+	task.defer(function()
+		layoutQueued = false
+		if shown then
+			layout()
+		end
+	end)
+end
+
+local function bindCamera()
+	if viewportConnection ~= nil then
+		viewportConnection:Disconnect()
+		viewportConnection = nil
+	end
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil then
+		viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(requestLayout)
+	end
+end
+
+local function bindResize(gui: ScreenGui)
+	if screenSizeConnection == nil then
+		screenSizeConnection = gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(requestLayout)
+	end
+	if cameraConnection == nil then
+		cameraConnection = Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
+	end
+	if viewportConnection == nil then
+		bindCamera()
 	end
 end
 
@@ -900,14 +987,7 @@ local function ensureGui(): ScreenGui
 	pageLabel = page
 	nextButton = nextButtonLocal
 
-	local camera = Workspace.CurrentCamera
-	if camera ~= nil and viewportConnection == nil then
-		viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-			if shown then
-				layout()
-			end
-		end)
-	end
+	bindResize(gui)
 
 	return gui
 end

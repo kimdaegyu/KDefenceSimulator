@@ -177,6 +177,12 @@ local CONTROL_GAP = 8
 local MENU_TOP_GAP = 8
 local PHONE_MENU_FACTOR = 0.9
 local TOP_BAR_FACTOR = SafeHudPlacement.TopBarFactor
+-- 덱과 양옆 버튼 사이. 디자인 픽셀이며 그룹 배율과 함께 커집니다.
+local BOTTOM_GAP = 16
+-- 오오라 노티스가 버튼 밖으로 나가는 거리. NoticeBadgeUtil 과 같습니다.
+local BADGE_HANG = 4
+
+local layoutQueued = false
 
 -- ScreenGui 가 이미 기기 안전 영역 안에 있을 때, 그 위로 더 내려온 Roblox 상단 메뉴 높이.
 local function topbarOverflow(screen: ScreenGui): number
@@ -375,6 +381,45 @@ local function refreshOrb()
 	applyChargeText(data, pending)
 end
 
+local function designSpanX(gui: GuiObject): number
+	local width = math.max(gui.Size.X.Offset, 1)
+	local button = gui:FindFirstChildWhichIsA("GuiButton")
+	if button == nil then
+		return width
+	end
+	local origin = gui.Size.X.Offset * button.Position.X.Scale + button.Position.X.Offset
+	local left = origin - BADGE_HANG
+	local right = origin + button.Size.X.Offset + BADGE_HANG
+	return math.max(width, right, width - left)
+end
+
+local function buttonCenterFromTop(frame: GuiObject): number
+	local button = frame:FindFirstChildWhichIsA("GuiButton")
+	if button == nil then
+		return frame.Size.Y.Offset * 0.5
+	end
+	local top = frame.Size.Y.Offset * button.Position.Y.Scale + button.Position.Y.Offset
+	return top + button.Size.Y.Offset * 0.5
+end
+
+local function cardCenterFromTop(deck: GuiObject): number
+	local slot = deck:FindFirstChild("UnitSlotContainer")
+	if slot == nil or not slot:IsA("GuiObject") then
+		return deck.Size.Y.Offset * 0.5
+	end
+	local top = deck.Size.Y.Offset * slot.Position.Y.Scale + slot.Position.Y.Offset
+	local hostH = math.max(slot.Size.Y.Offset, 1)
+	local cardH = hostH
+	for _, child in slot:GetChildren() do
+		if child:IsA("GuiObject") and child.Size.Y.Offset > 0 then
+			cardH = child.Size.Y.Offset
+			break
+		end
+	end
+	local innerTop = top + math.max(0, hostH - cardH) * 0.5
+	return innerTop + cardH * 0.5
+end
+
 local function applyLayout(screen: ScreenGui)
 	local width = screen.AbsoluteSize.X
 	local height = screen.AbsoluteSize.Y
@@ -398,19 +443,19 @@ local function applyLayout(screen: ScreenGui)
 
 	-- 기준 화면 1400x780 에서 배율 1. 가로·세로는 같은 배율만 쓴다.
 	local edge = 16
-	local sideGap = 12
 	local deckW = math.max(deck.Size.X.Offset, 1)
 	local deckH = math.max(deck.Size.Y.Offset, 1)
 	local menuW = math.max(menu.Size.X.Offset, 1)
 	local menuH = math.max(menu.Size.Y.Offset, 1)
-	local shiftW = math.max(shift.Size.X.Offset, 1)
-	local auraW = math.max(aura.Size.X.Offset, 1)
+	local shiftW = designSpanX(shift)
+	local auraW = designSpanX(aura)
 	local topW = math.max(top.Size.X.Offset, 1)
 	local topH = math.max(top.Size.Y.Offset, 1)
-	local innerW = shiftW + deckW + auraW
+	-- 빠르게 걷기, 간격, 덱, 간격, 오오라. 간격도 같은 배율로 줄어듭니다.
+	local groupW = shiftW + BOTTOM_GAP + deckW + BOTTOM_GAP + auraW
 
 	local function fits(scale: number): boolean
-		local visualW = innerW * scale + sideGap * 2
+		local visualW = groupW * scale
 		if edge * 2 + visualW > width then
 			return false
 		end
@@ -427,11 +472,11 @@ local function applyLayout(screen: ScreenGui)
 
 	local leftLimit, rightLimit = controlLimits(screen)
 	local centerW = math.max(180, rightLimit - leftLimit)
-	local naturalW = innerW * scale + sideGap * 2
+	local naturalW = groupW * scale
 	local bottomScale = scale
 	local compact = UserInputService.TouchEnabled and naturalW > centerW
 	if compact then
-		bottomScale = math.max(0.42, (centerW - sideGap * 2) / innerW)
+		bottomScale = centerW / groupW
 	end
 	local clearance = bottomClearance(height, compact)
 	local belowMenu = topbarOverflow(screen)
@@ -447,7 +492,7 @@ local function applyLayout(screen: ScreenGui)
 	top.AnchorPoint = Vector2.new(1, 0)
 	top.Position = SafeHudPlacement.topRight()
 
-	local visualW = innerW * bottomScale + sideGap * 2
+	local visualW = groupW * bottomScale
 	local half = visualW / 2
 	local centerX = width / 2
 	if centerX - half < leftLimit then
@@ -456,15 +501,49 @@ local function applyLayout(screen: ScreenGui)
 	if centerX + half > rightLimit then
 		centerX = rightLimit - half
 	end
-	local flank = deckW * bottomScale / 2 + sideGap
-	deck.AnchorPoint = Vector2.new(0.5, 1)
-	deck.Position = UDim2.new(0, centerX, 1, -clearance)
-	shift.AnchorPoint = Vector2.new(1, 1)
-	shift.Position = UDim2.new(0, centerX - flank, 1, -clearance)
-	aura.AnchorPoint = Vector2.new(0, 1)
-	aura.Position = UDim2.new(0, centerX + flank, 1, -clearance)
+	local function placeCaption(frame: Frame)
+		local button = frame:FindFirstChildWhichIsA("GuiButton")
+		local caption = frame:FindFirstChild("Caption")
+		if button == nil or caption == nil or not caption:IsA("TextLabel") then
+			return
+		end
+		local top = frame.Size.Y.Offset * button.Position.Y.Scale + button.Position.Y.Offset + button.Size.Y.Offset + 2
+		caption.AnchorPoint = Vector2.zero
+		caption.Position = UDim2.fromOffset(0, top)
+		local remain = frame.Size.Y.Offset - top
+		if remain > 8 then
+			caption.Size = UDim2.fromOffset(frame.Size.X.Offset, remain)
+		end
+	end
+	placeCaption(shift)
+	placeCaption(aura)
 
-	local deckTop = height - clearance - deckH * bottomScale
+	local deckVisualW = deckW * bottomScale
+	local gap = BOTTOM_GAP * bottomScale
+	local deckBottom = height - clearance
+	local cardCenter = deckBottom - deckH * bottomScale + cardCenterFromTop(deck) * bottomScale
+	local function sideBottom(frame: Frame): number
+		local centerFromTop = buttonCenterFromTop(frame) * bottomScale
+		local frameH = frame.Size.Y.Offset * bottomScale
+		return cardCenter - centerFromTop + frameH
+	end
+	local shiftBottom = sideBottom(shift)
+	local auraBottom = sideBottom(aura)
+	local lowest = math.max(deckBottom, shiftBottom, auraBottom)
+	local lift = lowest - (height - clearance)
+	if lift > 0 then
+		deckBottom -= lift
+		shiftBottom -= lift
+		auraBottom -= lift
+	end
+	deck.AnchorPoint = Vector2.new(0.5, 1)
+	deck.Position = UDim2.fromOffset(centerX, deckBottom)
+	shift.AnchorPoint = Vector2.new(1, 1)
+	shift.Position = UDim2.fromOffset(centerX - deckVisualW / 2 - gap, shiftBottom)
+	aura.AnchorPoint = Vector2.new(0, 1)
+	aura.Position = UDim2.fromOffset(centerX + deckVisualW / 2 + gap, auraBottom)
+
+	local deckTop = deckBottom - deckH * bottomScale
 	local menuRight = edge + menuW * scale
 	local topLeft = width - SAFE_EDGE - topW * topScale
 	local bandTop = belowMenu + 8
@@ -509,6 +588,24 @@ local function applyLayout(screen: ScreenGui)
 	menu.AnchorPoint = Vector2.zero
 	menu.Position = UDim2.fromOffset(edge, menuY)
 	task.defer(placeDetail)
+end
+
+local function requestLayout()
+	local screen = screenGui
+	if screen == nil or layoutQueued then
+		return
+	end
+	layoutQueued = true
+	task.defer(function()
+		layoutQueued = false
+		if screen.Parent ~= nil then
+			applyLayout(screen)
+		end
+	end)
+end
+
+function LobbyHudController.relayout()
+	requestLayout()
 end
 
 local function applyIcon(image: Instance, itemId: number, contextName: string, tint: Color3?)
@@ -653,12 +750,10 @@ local function bindHud(screen: ScreenGui)
 	end)
 
 	applyLayout(screen)
-	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		applyLayout(screen)
-	end)
+	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(requestLayout)
 	task.delay(1, function()
 		if screen.Parent ~= nil then
-			applyLayout(screen)
+			requestLayout()
 		end
 	end)
 	local player = Players.LocalPlayer
@@ -666,16 +761,12 @@ local function bindHud(screen: ScreenGui)
 	if playerGui ~= nil then
 		playerGui.ChildAdded:Connect(function(child)
 			if child.Name == "TouchGui" then
-				task.defer(function()
-					applyLayout(screen)
-				end)
+				requestLayout()
 			end
 		end)
 	end
 	pcall(function()
-		UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
-			applyLayout(screen)
-		end)
+		UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(requestLayout)
 	end)
 	applyStaticDetail()
 	refreshOrb()

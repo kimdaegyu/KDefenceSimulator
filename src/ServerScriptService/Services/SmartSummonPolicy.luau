@@ -7,6 +7,7 @@
 
 local SmartSummonConfig = require(script.Parent:WaitForChild("SmartSummonConfig"))
 local ElementRules = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("ElementRules"))
+local IngameConstants = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("IngameConstants"))
 
 export type UnitRecord = {
 	Id: number,
@@ -139,6 +140,14 @@ export type Snapshot = {
 	RedRoleEnergy: { [string]: number },
 	RedInstanceIds: { [number]: boolean },
 	Zones: { [string]: ZoneSummary },
+	RedNearBlue: number,
+	BlueNearRed: number,
+	RedAttackingBlue: boolean,
+	Engaged: boolean,
+	EngagedAllies: number,
+	RedTowerHp: number,
+	FrontSiege: number,
+	FrontRanged: number,
 }
 
 export type PlanOrder = {
@@ -161,6 +170,18 @@ export type Plan = {
 	Launching: boolean?,
 	LaunchReason: string?,
 	Exception: string?,
+	ReleaseTogether: boolean?,
+	Tactical: string?,
+	FollowUp: Plan?,
+	FollowUpAt: number?,
+	ReservedCost: number?,
+	PathStraight: boolean?,
+	SiegeBodies: number?,
+	RangedBodies: number?,
+	MeleeBodies: number?,
+	FrontSiege: number?,
+	FrontRanged: number?,
+	MixReason: string?,
 }
 
 export type ElementalReservation = {
@@ -183,6 +204,23 @@ export type WaveRequest = {
 	AliveRedUnits: number,
 	NextPlanId: number?,
 	SaveExpired: boolean?,
+	Tactical: string?,
+	OpeningDone: boolean?,
+	Lethal: boolean?,
+	PushAlive: boolean?,
+	EngagedAllies: number?,
+	TowerDistance: number?,
+	TowerHold: number?,
+	MatchRemaining: number?,
+	FlyThreat: boolean?,
+	GroundThreat: boolean?,
+	FrontSiege: number?,
+	FrontRanged: number?,
+	InboundRanged: number?,
+	BlueCount: number?,
+	BlueHp: number?,
+	BlueFlyDps: number?,
+	BlueGroundDps: number?,
 }
 
 export type DecideInput = {
@@ -210,6 +248,10 @@ export type DecideInput = {
 	LightDarkDamageRate: number?,
 	ElementalReservations: { ElementalReservation }?,
 	NextPlanId: number?,
+	OpeningAttackDone: boolean?,
+	TacticalState: string?,
+	TacticalStateEntered: number?,
+	InboundRanged: number?,
 }
 
 export type Decision = {
@@ -743,6 +785,14 @@ function SmartSummonPolicy.buildSnapshot(
 		RedRoleEnergy = { Frontline = 0, Firepower = 0, Support = 0 },
 		RedInstanceIds = {},
 		Zones = zones,
+		RedNearBlue = 0,
+		BlueNearRed = 0,
+		RedAttackingBlue = false,
+		Engaged = false,
+		EngagedAllies = 0,
+		RedTowerHp = if redTower ~= nil then redTower.Hp else 0,
+		FrontSiege = 0,
+		FrontRanged = 0,
 	}
 
 	local redX, redZ = 0, 0
@@ -763,6 +813,11 @@ function SmartSummonPolicy.buildSnapshot(
 	local frontProgress = -math.huge
 	local frontSpeed = math.huge
 	local sawFront = false
+	local blueTowerId = if blueTower ~= nil then blueTower.Id else 0
+	local nearBlue = 1 - SmartSummonConfig.TowerProximityRatio
+	local spots: { { Id: number, Team: string, X: number, Z: number, TargetId: number?, Range: number } } = {}
+	local siegeProgress: { number } = {}
+	local rangedSpots: { { Progress: number, Speed: number } } = {}
 
 	for _, unit in units do
 		if unit.IsTower then
@@ -778,6 +833,24 @@ function SmartSummonPolicy.buildSnapshot(
 		local power = unitPower(unit)
 		local role = rolesById[unit.UnitType]
 		addBucket(zones[zone][moveBucket], unit.Health, dps, power, unit.ElementType)
+		if unit.Health > 0 then
+			table.insert(spots, {
+				Id = unit.Id,
+				Team = unit.Team,
+				X = unit.X,
+				Z = unit.Z,
+				TargetId = unit.TargetId,
+				Range = if role ~= nil then role.Range else 6,
+			})
+			if unit.Team == "Red" and progress >= nearBlue then
+				snapshot.RedNearBlue += 1
+				if unit.TargetId == blueTowerId or unit.MoveSpeed > 0 then
+					snapshot.RedAttackingBlue = true
+				end
+			elseif unit.Team == "Blue" and (progress <= SmartSummonConfig.TowerProximityRatio or unit.TargetId == redTowerId) then
+				snapshot.BlueNearRed += 1
+			end
+		end
 
 		if unit.Team == "Red" then
 			snapshot.RedCount += 1
@@ -807,6 +880,11 @@ function SmartSummonPolicy.buildSnapshot(
 				if role.PrimaryRole == "RangedDamage" or role.PrimaryRole == "FireSupport" then
 					snapshot.RedRearCount += 1
 					table.insert(rearProgress, progress)
+				end
+				if unit.Health > 0 and role.AttackType == "Tower" then
+					table.insert(siegeProgress, progress)
+				elseif unit.Health > 0 and SmartSummonPolicy.isSupportRanged(role) then
+					table.insert(rangedSpots, { Progress = progress, Speed = unit.MoveSpeed })
 				end
 			end
 		elseif unit.Team == "Blue" then
@@ -858,6 +936,48 @@ function SmartSummonPolicy.buildSnapshot(
 			if count > snapshot.MaxEnemyCellCount then
 				snapshot.MaxEnemyCellCount = count
 			end
+		end
+	end
+
+	for _, left in spots do
+		if left.Team == "Red" then
+			for _, right in spots do
+				if right.Team == "Blue" then
+					local linked = left.TargetId == right.Id or right.TargetId == left.Id
+					local dx = left.X - right.X
+					local dz = left.Z - right.Z
+					local reach = math.max(left.Range, right.Range, 6)
+					if linked and dx * dx + dz * dz <= reach * reach then
+						snapshot.Engaged = true
+						snapshot.EngagedAllies += 1
+						break
+					end
+				end
+			end
+		end
+	end
+
+	local frontAnchor = 0
+	local sawSiege = false
+	for _, progress in siegeProgress do
+		if not sawSiege or progress > frontAnchor then
+			frontAnchor = progress
+			sawSiege = true
+		end
+	end
+	if not sawSiege and sawFront then
+		frontAnchor = frontProgress
+	end
+	for _, progress in siegeProgress do
+		if progress >= nearBlue or progress >= frontAnchor - 0.15 then
+			snapshot.FrontSiege += 1
+		end
+	end
+	for _, spot in rangedSpots do
+		local gap = math.max(0, frontAnchor - spot.Progress) * snapshot.TowerDistance
+		local eta = if spot.Speed > 0 then gap / spot.Speed else math.huge
+		if eta <= SmartSummonConfig.SupportJoinSeconds then
+			snapshot.FrontRanged += 1
 		end
 	end
 
@@ -940,6 +1060,14 @@ function SmartSummonPolicy.cloneSnapshot(source: Snapshot): Snapshot
 		ThreatGroundElements = groundElements,
 		RedRoleEnergy = roleEnergy,
 		RedInstanceIds = ids,
+		RedNearBlue = source.RedNearBlue,
+		BlueNearRed = source.BlueNearRed,
+		RedAttackingBlue = source.RedAttackingBlue,
+		Engaged = source.Engaged,
+		EngagedAllies = source.EngagedAllies,
+		RedTowerHp = source.RedTowerHp,
+		FrontSiege = source.FrontSiege,
+		FrontRanged = source.FrontRanged,
 		Zones = {
 			Defense = copyZone(source.Zones.Defense),
 			Mid = copyZone(source.Zones.Mid),
@@ -950,6 +1078,13 @@ end
 
 local function threatOf(snapshot: Snapshot): (boolean, boolean)
 	return snapshot.ThreatFlyDps > 0 or snapshot.AttackerFlyDps > 0, snapshot.ThreatGroundDps > 0 or snapshot.AttackerGroundDps > 0
+end
+
+function SmartSummonPolicy.isSupportRanged(profile: UnitRoleProfile): boolean
+	return profile.AttackType ~= "Tower"
+		and profile.RangeType == "Ranged"
+		and profile.CanAttackUnits
+		and not SmartSummonConfig.isDefensiveElemental(profile.Id)
 end
 
 function SmartSummonPolicy.isDefenseCandidate(profile: UnitRoleProfile, flyThreat: boolean, groundThreat: boolean): boolean
@@ -1000,6 +1135,18 @@ local function copyPlan(plan: Plan?): Plan?
 		Launching = plan.Launching,
 		LaunchReason = plan.LaunchReason,
 		Exception = plan.Exception,
+		ReleaseTogether = plan.ReleaseTogether,
+		Tactical = plan.Tactical,
+		FollowUp = if plan.FollowUp ~= nil then copyPlan(plan.FollowUp) else nil,
+		FollowUpAt = plan.FollowUpAt,
+		ReservedCost = plan.ReservedCost,
+		PathStraight = plan.PathStraight,
+		SiegeBodies = plan.SiegeBodies,
+		RangedBodies = plan.RangedBodies,
+		MeleeBodies = plan.MeleeBodies,
+		FrontSiege = plan.FrontSiege,
+		FrontRanged = plan.FrontRanged,
+		MixReason = plan.MixReason,
 	}
 end
 
@@ -1522,7 +1669,603 @@ local function withSave(plan: Plan, energy: number, now: number, energyGetSec: n
 	return plan
 end
 
+function SmartSummonPolicy.travelTime(distance: number, range: number, speed: number): number
+	if speed <= 0 then
+		return math.huge
+	end
+	return math.max(0, distance - math.max(range, 0)) / speed
+end
+
+function SmartSummonPolicy.tacticalState(snapshot: Snapshot, openingDone: boolean): (string, boolean)
+	local attackerDps = snapshot.AttackerFlyDps + snapshot.AttackerGroundDps
+	local hold = if attackerDps > 0 then snapshot.RedTowerHp / attackerDps else math.huge
+	local imminent = (snapshot.RedTowerAttackers > 0 or snapshot.BlueNearRed > 0)
+		and hold <= SmartSummonConfig.EmergencyEtaSeconds + SmartSummonConfig.DefenseSafetyMargin
+	if imminent then
+		return "Defend", true
+	end
+	if snapshot.BlueNearRed > 0 or snapshot.RedTowerAttackers > 0 then
+		return "Defend", false
+	end
+	if snapshot.RedNearBlue > 0 and snapshot.RedAttackingBlue then
+		return "Push", false
+	end
+	if not openingDone then
+		return "Opening", false
+	end
+	if snapshot.Engaged then
+		return "Engaged", false
+	end
+	return "Regroup", false
+end
+
+function SmartSummonPolicy.buildTacticalPlan(allowed: { UnitRoleProfile }, ability: number, request: WaveRequest): Plan?
+	if not SmartSummonConfig.getFeatures(ability).WaveBundle or request.Tactical == nil then
+		return nil
+	end
+	local byId: { [number]: UnitRoleProfile } = {}
+	local normals: { UnitRoleProfile } = {}
+	local elementals: { UnitRoleProfile } = {}
+	for _, unit in allowed do
+		byId[unit.Id] = unit
+		if SmartSummonConfig.isDefensiveElemental(unit.Id) then
+			table.insert(elementals, unit)
+		elseif unit.CanAttackUnits or unit.AttackType == "Tower" then
+			table.insert(normals, unit)
+		end
+	end
+	local elementalOnly = #normals == 0 and #elementals > 0
+	local function saveCap(): number
+		local cap = SmartSummonConfig.SaveDeadlineCap
+		if request.MatchRemaining ~= nil then
+			cap = math.min(cap, math.max(0, request.MatchRemaining))
+		end
+		if request.Safe ~= false and request.MatchRemaining ~= nil and request.MatchRemaining > SmartSummonConfig.SaveDeadlineCap then
+			cap = math.min(request.MatchRemaining, SmartSummonConfig.FocusSaveMax)
+		end
+		if request.Tactical == "Defend" and request.TowerHold ~= nil then
+			local room = request.TowerHold - SmartSummonConfig.DefenseSafetyMargin
+			if room < cap then
+				cap = math.max(0, room)
+			end
+		end
+		return cap
+	end
+	local function measure(orders: { PlanOrder }): (number, number)
+		local cost = planCost(orders, byId)
+		local bodies = 0
+		for _, order in orders do
+			local profile = byId[order.UnitId]
+			if profile ~= nil then
+				bodies += profile.SummonUnitCount
+			end
+		end
+		return cost, bodies
+	end
+	local function fits(orders: { PlanOrder }): boolean
+		if #orders == 0 or #orders > SmartSummonConfig.FocusOrderCap then
+			return false
+		end
+		local cost, bodies = measure(orders)
+		local first = byId[orders[1].UnitId]
+		local native = #orders == 1 and first ~= nil and first.SummonUnitCount > SmartSummonConfig.FocusBodyCap and bodies == first.SummonUnitCount
+		if bodies <= 0 or (bodies > SmartSummonConfig.FocusBodyCap and not native) then
+			return false
+		end
+		if cost > SmartSummonConfig.RedMaxEnergy then
+			return false
+		end
+		if request.AliveRedUnits + bodies > SmartSummonConfig.MaxRedAliveUnits then
+			return false
+		end
+		local wait = math.max(0, cost - request.Energy) * request.EnergyGetSec
+		return wait <= saveCap()
+	end
+	local function make(orders: { PlanOrder }, reason: string?, exception: string?, leaderId: number?, follow: Plan?, followAt: number?, reserved: number?): Plan?
+		if not fits(orders) then
+			return nil
+		end
+		local cost, bodies = measure(orders)
+		local missing = math.max(0, cost - request.Energy)
+		local launching = missing <= 0
+		local leader = byId[orders[1].UnitId]
+		local siegeBodies, rangedBodies, meleeBodies = 0, 0, 0
+		for _, order in orders do
+			local profile = byId[order.UnitId]
+			if profile ~= nil then
+				local count = profile.SummonUnitCount
+				if profile.AttackType == "Tower" then
+					siegeBodies += count
+				elseif SmartSummonPolicy.isSupportRanged(profile) then
+					rangedBodies += count
+				elseif profile.RangeType == "Melee" then
+					meleeBodies += count
+				end
+			end
+		end
+		return {
+			Kind = if launching then "Wave" else "Save",
+			Orders = orders,
+			NextIndex = 1,
+			LeaderInstanceId = nil,
+			LeaderUnitId = leaderId or (if leader ~= nil then leader.Id else nil),
+			Purpose = "wave",
+			TargetCost = cost,
+			Deadline = if launching then nil else request.Now + math.min(saveCap(), missing * request.EnergyGetSec + 2),
+			Id = request.NextPlanId or (math.floor(request.Now * 10) + 1),
+			BodyCount = bodies,
+			Launching = launching,
+			LaunchReason = reason,
+			Exception = exception,
+			ReleaseTogether = false,
+			Tactical = request.Tactical,
+			FollowUp = follow,
+			FollowUpAt = followAt,
+			ReservedCost = reserved,
+			PathStraight = true,
+			SiegeBodies = siegeBodies,
+			RangedBodies = rangedBodies,
+			MeleeBodies = meleeBodies,
+			FrontSiege = request.FrontSiege or 0,
+			FrontRanged = (request.FrontRanged or 0) + (request.InboundRanged or 0),
+		}
+	end
+	local function repeatOrders(unit: UnitRoleProfile, copies: number): { PlanOrder }
+		local orders: { PlanOrder } = {}
+		for _ = 1, copies do
+			table.insert(orders, { UnitId = unit.Id, Category = budgetCategory(unit.PrimaryRole), Delay = 0 })
+		end
+		return orders
+	end
+	local function maxCopies(unit: UnitRoleProfile): number
+		local roomBodies = SmartSummonConfig.FocusBodyCap
+		local roomAlive = SmartSummonConfig.MaxRedAliveUnits - request.AliveRedUnits
+		local roomOrders = SmartSummonConfig.FocusOrderCap
+		local byBody = math.floor(math.min(roomBodies, math.max(roomAlive, 0)) / math.max(unit.SummonUnitCount, 1))
+		local byCost = math.floor(SmartSummonConfig.RedMaxEnergy / math.max(unit.ReqEnergy, 1))
+		if byBody < 1 and unit.SummonUnitCount > SmartSummonConfig.FocusBodyCap and roomAlive >= unit.SummonUnitCount and unit.ReqEnergy <= SmartSummonConfig.RedMaxEnergy then
+			return 1
+		end
+		return math.max(0, math.min(byBody, byCost, roomOrders))
+	end
+	local function grow(unit: UnitRoleProfile, minimum: number): { PlanOrder }?
+		local cap = maxCopies(unit)
+		if cap < 1 then
+			return nil
+		end
+		local function ordersFor(copies: number): { PlanOrder }?
+			if copies < 1 or not fits(repeatOrders(unit, copies)) then
+				return nil
+			end
+			return repeatOrders(unit, copies)
+		end
+		local band: { PlanOrder }? = nil
+		for copies = minimum, cap do
+			local orders = ordersFor(copies)
+			if orders ~= nil then
+				local cost = planCost(orders, byId)
+				if cost >= SmartSummonConfig.FocusEnergyMin and cost <= SmartSummonConfig.FocusEnergyMax then
+					band = orders
+					break
+				end
+			end
+		end
+		if band ~= nil then
+			return band
+		end
+		for copies = cap, 1, -1 do
+			local orders = ordersFor(copies)
+			if orders ~= nil then
+				return orders
+			end
+		end
+		return nil
+	end
+
+	local siege: UnitRoleProfile? = nil
+	local ranged: UnitRoleProfile? = nil
+	local melee: UnitRoleProfile? = nil
+	local supportCandidates: { UnitRoleProfile } = {}
+	for _, unit in normals do
+		if unit.AttackType == "Tower" and (siege == nil or unit.ReqEnergy < siege.ReqEnergy) then
+			siege = unit
+		end
+		if unit.AttackType ~= "Tower" and unit.RangeType == "Ranged" and (ranged == nil or unit.Speed < ranged.Speed or (unit.Speed == ranged.Speed and unit.Id < ranged.Id)) then
+			ranged = unit
+		end
+		if unit.AttackType ~= "Tower" and unit.RangeType == "Melee" and (melee == nil or unit.Speed > melee.Speed or (unit.Speed == melee.Speed and unit.Id < melee.Id)) then
+			melee = unit
+		end
+		if SmartSummonPolicy.isSupportRanged(unit) then
+			table.insert(supportCandidates, unit)
+		end
+	end
+	local distance = request.TowerDistance or 0
+	if distance <= 0 then
+		distance = 80
+	end
+	local flyEnemies = request.FlyThreat == true or (request.BlueFlyDps or 0) > 0
+	local groundEnemies = request.GroundThreat == true or (request.BlueGroundDps or 0) > 0
+	local function supportAnswers(unit: UnitRoleProfile): boolean
+		if flyEnemies and not groundEnemies then
+			return unit.CanAttackFly
+		end
+		if flyEnemies and groundEnemies then
+			return unit.CanAttackFly or unit.CanAttackGround
+		end
+		return unit.CanAttackUnits
+	end
+	local function supportScore(unit: UnitRoleProfile): number
+		local score = unit.DPSPerEnergy
+		local blueCount = request.BlueCount or 0
+		local average = if blueCount > 0 then (request.BlueHp or 0) / blueCount else 0
+		local splash = unit.ProjectileDamageRange > 0 or unit.DamageType == "Multi" or unit.DamageType == "TargetMulti"
+		if blueCount >= 4 and average > 0 and average <= 100 and splash then
+			score += 3
+		elseif average >= 180 and not splash then
+			score += 1
+		end
+		if flyEnemies and unit.CanAttackFly then
+			score += 2
+		end
+		local eta = SmartSummonPolicy.travelTime(distance, unit.Range, unit.Speed)
+		if eta < math.huge then
+			score += math.clamp(8 / math.max(eta, 0.5), 0, 1.5)
+		end
+		return score
+	end
+	local support: UnitRoleProfile? = nil
+	for _, unit in supportCandidates do
+		if supportAnswers(unit) and (support == nil or supportScore(unit) > supportScore(support) or (supportScore(unit) == supportScore(support) and unit.Id < support.Id)) then
+			support = unit
+		end
+	end
+	local function supportNeed(frontSiege: number): number
+		local pressure = (request.BlueCount or 0) >= 3 or (request.BlueHp or 0) >= 400 or flyEnemies
+		if frontSiege <= 0 then
+			return if pressure then SmartSummonConfig.PreferredRangedBodies else SmartSummonConfig.MinimumRangedBodies
+		end
+		local minimum = math.max(SmartSummonConfig.MinimumRangedBodies, math.ceil(frontSiege / SmartSummonConfig.SiegePerSupport))
+		if not pressure then
+			return minimum
+		end
+		local preferred = math.ceil(frontSiege * SmartSummonConfig.PreferredRangedBodies / SmartSummonConfig.OpeningSiegeBodies)
+		return math.max(minimum, preferred)
+	end
+	local function withMix(plan: Plan?, reason: string?): Plan?
+		if plan ~= nil then
+			plan.MixReason = reason
+		end
+		return plan
+	end
+	local function scheduleArrival(orders: { PlanOrder }, siegeUnit: UnitRoleProfile, supportUnit: UnitRoleProfile): { PlanOrder }
+		local siegeOrders: { PlanOrder } = {}
+		local supportOrders: { PlanOrder } = {}
+		local others: { PlanOrder } = {}
+		for _, order in orders do
+			local copy = { UnitId = order.UnitId, Category = order.Category, Delay = 0 }
+			if order.UnitId == supportUnit.Id then
+				table.insert(supportOrders, copy)
+			elseif order.UnitId == siegeUnit.Id then
+				table.insert(siegeOrders, copy)
+			else
+				table.insert(others, copy)
+			end
+		end
+		if #siegeOrders == 0 or #supportOrders == 0 then
+			return orders
+		end
+		local siegeEta = SmartSummonPolicy.travelTime(distance, siegeUnit.Range, siegeUnit.Speed)
+		local supportEta = SmartSummonPolicy.travelTime(distance, supportUnit.Range, supportUnit.Speed)
+		local supportLeads = supportEta > siegeEta
+		local lead = if supportLeads then supportOrders else siegeOrders
+		local trail = if supportLeads then siegeOrders else supportOrders
+		local interval = IngameConstants.Summon.MinSpawnIntervalSeconds
+		local spent = math.max(0, #lead - 1) * interval
+		local wait = math.max(0, math.abs(supportEta - siegeEta) - spent)
+		trail[1].Delay = wait
+		local merged: { PlanOrder } = {}
+		for _, order in lead do
+			table.insert(merged, order)
+		end
+		for _, order in trail do
+			table.insert(merged, order)
+		end
+		for _, order in others do
+			table.insert(merged, order)
+		end
+		return merged
+	end
+	local function rangedReinforce(unit: UnitRoleProfile, bodies: number, mix: string): Plan?
+		local wanted = math.max(1, math.ceil(bodies / math.max(unit.SummonUnitCount, 1)))
+		wanted = math.min(wanted, math.max(maxCopies(unit), 0))
+		local affordable = math.floor(request.Energy / math.max(unit.ReqEnergy, 1))
+		local copies = math.min(wanted, affordable)
+		if copies >= 1 then
+			return withMix(make(repeatOrders(unit, copies), "ranged-reinforce", nil, unit.Id, nil, nil, nil), mix)
+		end
+		local one = repeatOrders(unit, 1)
+		if fits(one) then
+			return withMix(make(one, "ranged-reinforce", nil, unit.Id, nil, nil, nil), mix)
+		end
+		return nil
+	end
+	local frontSiege = request.FrontSiege or 0
+	local frontSupport = (request.FrontRanged or 0) + (request.InboundRanged or 0)
+	local reinforcing = (request.Tactical == "Push" and request.PushAlive == true) or (request.Tactical == "Engaged" and (request.EngagedAllies or 0) > 0)
+	if reinforcing and not request.Lethal and support ~= nil and frontSupport < supportNeed(frontSiege) then
+		local gap = supportNeed(frontSiege) - frontSupport
+		local reinforced = rangedReinforce(support, gap, "support-short")
+		if reinforced ~= nil then
+			return reinforced
+		end
+	end
+
+	if request.Tactical == "Push" and request.PushAlive == true and siege ~= nil and not request.Lethal then
+		local orders = repeatOrders(siege, 1)
+		if fits(orders) then
+			local mix = if #supportCandidates == 0 then "no-ranged-candidate" elseif support == nil then "no-ranged-answer" elseif (request.InboundRanged or 0) > 0 and (request.FrontRanged or 0) < supportNeed(frontSiege) then "support-inbound" else "support-sufficient"
+			return withMix(make(orders, "push-reinforce", nil, siege.Id, nil, nil, nil), mix)
+		end
+	end
+
+	if request.Tactical == "Engaged" and (request.EngagedAllies or 0) > 0 and melee ~= nil and not elementalOnly then
+		local copies = if request.Energy >= melee.ReqEnergy * 2 and maxCopies(melee) >= 2 then 2 else 1
+		local orders = repeatOrders(melee, copies)
+		if fits(orders) and planCost(orders, byId) <= request.Energy then
+			return make(orders, "engaged-reinforce", nil, melee.Id, nil, nil, nil)
+		end
+	end
+
+	local defendNow = request.Tactical == "Defend" or request.Lethal == true
+	if defendNow then
+		local function canAnswer(unit: UnitRoleProfile): boolean
+			return SmartSummonPolicy.isDefenseCandidate(unit, request.FlyThreat == true, request.GroundThreat == true)
+		end
+		local answer: UnitRoleProfile? = nil
+		local function consider(unit: UnitRoleProfile?)
+			if unit ~= nil and canAnswer(unit) and (answer == nil or unit.DPSPerEnergy > answer.DPSPerEnergy or (unit.DPSPerEnergy == answer.DPSPerEnergy and unit.ReqEnergy < answer.ReqEnergy)) then
+				answer = unit
+			end
+		end
+		for _, unit in normals do
+			consider(unit)
+		end
+		for _, unit in elementals do
+			consider(unit)
+		end
+		if answer == nil and elementalOnly and #elementals > 0 and canAnswer(elementals[1]) then
+			answer = elementals[1]
+		end
+		if answer == nil then
+			return nil
+		end
+		local urgent = request.Lethal == true or saveCap() < SmartSummonConfig.SaveDeadlineCap
+		local minimum = if urgent then 1 else SmartSummonConfig.OpeningSiegeBodies
+		local orders = grow(answer, minimum)
+		if orders == nil then
+			orders = grow(answer, 1)
+		end
+		if orders == nil then
+			return nil
+		end
+		local cost = planCost(orders, byId)
+		local reason = if urgent or cost < SmartSummonConfig.FocusEnergyMin then "defense-urgent" else nil
+		if urgent and cost > request.Energy then
+			local affordable = math.min(maxCopies(answer), math.floor(request.Energy / math.max(answer.ReqEnergy, 1)))
+			if affordable >= 1 then
+				orders = repeatOrders(answer, affordable)
+				reason = "defense-urgent"
+			end
+		end
+		return make(orders, reason, nil, answer.Id, nil, nil, nil)
+	end
+
+	if siege ~= nil and (request.Tactical == "Opening" or request.Tactical == "Push" or request.Tactical == "Regroup") then
+		local minimum = SmartSummonConfig.OpeningSiegeBodies
+		local cap = maxCopies(siege)
+		if cap < 1 then
+			return nil
+		end
+		local function siegeReason(unit: UnitRoleProfile, bodies: number, cost: number): string?
+			if request.AliveRedUnits + unit.SummonUnitCount * minimum > SmartSummonConfig.MaxRedAliveUnits and bodies < minimum then
+				return "alive-cap"
+			end
+			if bodies < minimum and unit.ReqEnergy * 2 > SmartSummonConfig.RedMaxEnergy then
+				return "energy-cap"
+			end
+			if bodies < minimum then
+				return "siege-cap"
+			end
+			if cost < SmartSummonConfig.FocusEnergyMin then
+				return "focus-shrink"
+			end
+			return nil
+		end
+		local copies = math.min(cap, minimum)
+		local orders = repeatOrders(siege, copies)
+		while copies > 1 and not fits(orders) do
+			copies -= 1
+			orders = repeatOrders(siege, copies)
+		end
+		if not fits(orders) then
+			return nil
+		end
+		local function rangedBodiesOf(list: { PlanOrder }): number
+			local escort = support
+			if escort == nil then
+				return 0
+			end
+			local total = 0
+			for _, order in list do
+				if order.UnitId == escort.Id then
+					total += escort.SummonUnitCount
+				end
+			end
+			return total
+		end
+		local function addSupport(list: { PlanOrder }, bodies: number): { PlanOrder }
+			local escort = support
+			if escort == nil or bodies <= 0 then
+				return list
+			end
+			local nextOrders = table.clone(list)
+			local added = rangedBodiesOf(nextOrders)
+			local guard = 0
+			while added < bodies and guard < SmartSummonConfig.FocusOrderCap do
+				guard += 1
+				local trial = table.clone(nextOrders)
+				table.insert(trial, { UnitId = escort.Id, Category = budgetCategory(escort.PrimaryRole), Delay = 0 })
+				if not fits(trial) then
+					break
+				end
+				nextOrders = trial
+				added += escort.SummonUnitCount
+			end
+			return nextOrders
+		end
+		local mixReason: string? = nil
+		if support ~= nil then
+			local preferred = addSupport(orders, SmartSummonConfig.PreferredRangedBodies)
+			local minimumSupport = addSupport(orders, SmartSummonConfig.MinimumRangedBodies)
+			if rangedBodiesOf(preferred) >= SmartSummonConfig.PreferredRangedBodies then
+				orders = preferred
+				mixReason = "mixed"
+			elseif rangedBodiesOf(minimumSupport) >= SmartSummonConfig.MinimumRangedBodies then
+				orders = minimumSupport
+				mixReason = "mixed"
+			else
+				mixReason = "opening-escort-unaffordable"
+			end
+			local siegeBodies = copies * siege.SummonUnitCount
+			local supportBodies = rangedBodiesOf(orders)
+			while copies < cap and planCost(orders, byId) < SmartSummonConfig.FocusEnergyMin and supportBodies > 0 and (copies + 1) * siege.SummonUnitCount <= supportBodies * SmartSummonConfig.SiegePerSupport do
+				local more = table.clone(orders)
+				table.insert(more, { UnitId = siege.Id, Category = budgetCategory(siege.PrimaryRole), Delay = 0 })
+				if not fits(more) or planCost(more, byId) > SmartSummonConfig.FocusEnergyMax then
+					break
+				end
+				copies += 1
+				orders = more
+				siegeBodies = copies * siege.SummonUnitCount
+			end
+			if supportBodies >= SmartSummonConfig.MinimumRangedBodies and planCost(orders, byId) < SmartSummonConfig.FocusEnergyMin and melee ~= nil and melee.Id ~= siege.Id and melee.Id ~= support.Id then
+				local withMelee = table.clone(orders)
+				table.insert(withMelee, { UnitId = melee.Id, Category = budgetCategory(melee.PrimaryRole), Delay = 0 })
+				if fits(withMelee) and planCost(withMelee, byId) <= SmartSummonConfig.FocusEnergyMax then
+					orders = withMelee
+				end
+			end
+			orders = scheduleArrival(orders, siege, support)
+		else
+			if #supportCandidates > 0 then
+				mixReason = "no-ranged-answer"
+			end
+			if melee ~= nil and melee.Id ~= siege.Id then
+				while planCost(orders, byId) < SmartSummonConfig.FocusEnergyMin do
+					local nextOrders = table.clone(orders)
+					table.insert(nextOrders, { UnitId = melee.Id, Category = budgetCategory(melee.PrimaryRole), Delay = 0 })
+					local nextCost = planCost(nextOrders, byId)
+					if not fits(nextOrders) or nextCost > SmartSummonConfig.FocusEnergyMax then
+						break
+					end
+					orders = nextOrders
+				end
+			end
+			while copies < cap and planCost(orders, byId) < SmartSummonConfig.FocusEnergyMin do
+				local more = repeatOrders(siege, copies + 1)
+				if not fits(more) or planCost(more, byId) > SmartSummonConfig.FocusEnergyMax then
+					break
+				end
+				copies += 1
+				orders = more
+			end
+		end
+		local cost, bodies = measure(orders)
+		if support == nil and cost < SmartSummonConfig.FocusEnergyMin and copies < cap then
+			local band = grow(siege, minimum)
+			if band ~= nil then
+				orders = band
+				cost, bodies = measure(orders)
+			end
+		end
+		local siegeBodiesNow = 0
+		for _, order in orders do
+			if order.UnitId == siege.Id then
+				siegeBodiesNow += siege.SummonUnitCount
+			end
+		end
+		local reason = siegeReason(siege, siegeBodiesNow, cost)
+		if support ~= nil and (siegeBodiesNow < minimum or rangedBodiesOf(orders) < SmartSummonConfig.MinimumRangedBodies) then
+			reason = "opening-escort-unaffordable"
+		elseif mixReason == "no-ranged-answer" or reason == nil then
+			reason = mixReason
+		end
+		return withMix(make(orders, reason, if reason == "opening-escort-unaffordable" or reason == "no-ranged-answer" then reason else nil, nil, nil, nil, nil), reason)
+	end
+
+	if not elementalOnly and ranged ~= nil and melee ~= nil and melee.Speed > ranged.Speed and (request.Tactical == "Opening" or request.Tactical == "Regroup") then
+		local rangedOrders = grow(ranged, 2)
+		local rangedBodies = 0
+		if rangedOrders ~= nil then
+			_, rangedBodies = measure(rangedOrders)
+		end
+		if rangedOrders ~= nil and rangedBodies >= 2 then
+			local rangedCost = planCost(rangedOrders, byId)
+			local rangedTravel = SmartSummonPolicy.travelTime(distance, ranged.Range, ranged.Speed)
+			local meleeTravel = SmartSummonPolicy.travelTime(distance, melee.Range, melee.Speed)
+			local followAt = request.Now + math.max(0, rangedTravel - meleeTravel - SmartSummonConfig.JoinLeadSeconds)
+			local meleeOrders = repeatOrders(melee, 1)
+			local meleeCost = planCost(meleeOrders, byId)
+			local after = request.Energy - rangedCost
+			local gainTime = math.max(0, meleeCost - after) * request.EnergyGetSec
+			if gainTime <= math.max(0, followAt - request.Now) and fits(meleeOrders) then
+				local follow = make(meleeOrders, "join-melee", nil, melee.Id, nil, nil, nil)
+				local reason = if rangedCost < SmartSummonConfig.FocusEnergyMin then "focus-shrink" else nil
+				return make(rangedOrders, reason, nil, ranged.Id, follow, followAt, meleeCost)
+			end
+		end
+	end
+
+	local filler = melee or ranged or (if elementalOnly then elementals[1] else nil)
+	if filler == nil then
+		return nil
+	end
+	local minimumBodies = if filler.SummonUnitCount > SmartSummonConfig.FocusBodyCap then 1 else SmartSummonConfig.OpeningSiegeBodies
+	local orders = grow(filler, minimumBodies)
+	if orders == nil then
+		orders = grow(filler, 1)
+	end
+	if orders == nil then
+		return nil
+	end
+	local cost, bodies = measure(orders)
+	local neededCopies = math.max(1, math.ceil(SmartSummonConfig.OpeningSiegeBodies / math.max(filler.SummonUnitCount, 1)))
+	local neededBodies = filler.SummonUnitCount * neededCopies
+	local reason = nil
+	if elementalOnly then
+		reason = "elemental-only-roster"
+	elseif filler.SummonUnitCount > SmartSummonConfig.FocusBodyCap then
+		reason = "native-multi-spawn"
+	elseif request.MatchRemaining ~= nil and request.MatchRemaining <= SmartSummonConfig.SaveDeadlineCap and cost < SmartSummonConfig.FocusEnergyMin then
+		reason = "match-ending"
+	elseif bodies < SmartSummonConfig.OpeningSiegeBodies and request.AliveRedUnits + neededBodies > SmartSummonConfig.MaxRedAliveUnits then
+		reason = "alive-cap"
+	elseif bodies < SmartSummonConfig.OpeningSiegeBodies and filler.ReqEnergy * neededCopies > SmartSummonConfig.RedMaxEnergy then
+		reason = "energy-cap"
+	elseif bodies >= SmartSummonConfig.FocusBodyCap and cost < SmartSummonConfig.FocusEnergyMin then
+		reason = "body-cap"
+	elseif cost < SmartSummonConfig.FocusEnergyMin then
+		reason = "focus-shrink"
+	end
+	local exception = if reason == "native-multi-spawn" then "native-multi-spawn" else nil
+	return make(orders, reason, exception, filler.Id, nil, nil, nil)
+end
+
 function SmartSummonPolicy.buildWavePlan(allowed: { UnitRoleProfile }, ability: number, request: WaveRequest): Plan?
+	if request.Tactical ~= nil then
+		return SmartSummonPolicy.buildTacticalPlan(allowed, ability, request)
+	end
 	if not SmartSummonConfig.getFeatures(ability).WaveBundle then
 		return nil
 	end
@@ -1588,17 +2331,23 @@ function SmartSummonPolicy.buildWavePlan(allowed: { UnitRoleProfile }, ability: 
 		}, reason, exception)
 	end
 
-	if request.BlueTowerHpRatio <= SmartSummonConfig.WaveFinishTowerHpRatio then
+	if request.BlueTowerHpRatio <= SmartSummonConfig.WaveFinishTowerHpRatio and request.PushAlive == true then
 		local siege: UnitRoleProfile? = nil
+		local rangedAnswer = false
 		for _, unit in pool do
 			if unit.AttackType == "Tower" or unit.PrimaryRole == "Siege" then
 				if siege == nil or unit.ReqEnergy < siege.ReqEnergy or (unit.ReqEnergy == siege.ReqEnergy and unit.Id < siege.Id) then
 					siege = unit
 				end
 			end
+			if SmartSummonPolicy.isSupportRanged(unit) and (request.FlyThreat ~= true or unit.CanAttackFly) then
+				rangedAnswer = true
+			end
 		end
-		if siege ~= nil then
-			local plan = single(siege, "tower-finish", nil)
+		local haveSupport = (request.FrontRanged or 0) + (request.InboundRanged or 0)
+		local needSupport = math.max(SmartSummonConfig.MinimumRangedBodies, math.ceil(math.max(request.FrontSiege or 0, 1) / SmartSummonConfig.SiegePerSupport))
+		if siege ~= nil and (not rangedAnswer or haveSupport >= needSupport) then
+			local plan = single(siege, "tower-finish", if rangedAnswer then "support-sufficient" else "no-ranged-candidate")
 			if plan ~= nil then
 				return plan
 			end
@@ -1818,7 +2567,8 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 			end
 			return nil, seed, "no-legal-candidate"
 		end
-		if not gapReady(input.Now, input.LastSummonAt, SmartSummonConfig.MinSummonGap) then
+		local decisionGap = if input.Ability >= SmartSummonConfig.WaveBundleMinAbility then 0 else SmartSummonConfig.MinSummonGap
+		if decisionGap > 0 and not gapReady(input.Now, input.LastSummonAt, decisionGap) then
 			return nil, seed, "min-gap"
 		end
 		local neededDelay = 0
@@ -1963,16 +2713,48 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 			and wavePlan.Orders[wavePlan.NextIndex] ~= nil
 			and cancelled ~= "save-expired"
 		if not held then
-			local built = SmartSummonPolicy.buildWavePlan(input.Allowed, input.Ability, {
+			local tactical, lethal = SmartSummonPolicy.tacticalState(snapshot, input.OpeningAttackDone == true)
+			if not lethal and input.TacticalState ~= nil and input.TacticalState ~= "" and input.TacticalState ~= tactical then
+				local entered = input.TacticalStateEntered or input.Now
+				if input.Now - entered < SmartSummonConfig.TacticalStateHold then
+					tactical = input.TacticalState
+				end
+			end
+			local attackerDps = snapshot.AttackerFlyDps + snapshot.AttackerGroundDps
+			local flyThreat, groundThreat = threatOf(snapshot)
+			local waveAllowed: { UnitRoleProfile } = {}
+			for _, unit in input.Allowed do
+				if not (SmartSummonConfig.isDefensiveElemental(unit.Id) and elementalReserved(unit, snapshot)) then
+					table.insert(waveAllowed, unit)
+				end
+			end
+			local built = SmartSummonPolicy.buildWavePlan(waveAllowed, input.Ability, {
 				Now = input.Now,
 				Energy = input.Energy,
 				EnergyGetSec = input.EnergyGetSec,
-				Safe = snapshot.DefenseEnemyCount == 0 and snapshot.RedTowerAttackers == 0,
+				Safe = snapshot.DefenseEnemyCount == 0 and snapshot.RedTowerAttackers == 0 and snapshot.BlueNearRed == 0,
 				FrontlineAlive = snapshot.RedFrontlineAlive,
 				BlueTowerHpRatio = snapshot.BlueTowerHpRatio,
 				AliveRedUnits = input.AliveRedUnits,
 				NextPlanId = input.NextPlanId,
 				SaveExpired = cancelled == "save-expired",
+				Tactical = tactical,
+				OpeningDone = input.OpeningAttackDone == true,
+				Lethal = lethal,
+				PushAlive = snapshot.RedNearBlue > 0 and snapshot.RedAttackingBlue,
+				EngagedAllies = snapshot.EngagedAllies,
+				TowerDistance = snapshot.TowerDistance,
+				TowerHold = if attackerDps > 0 then snapshot.RedTowerHp / attackerDps else math.huge,
+				MatchRemaining = input.MatchRemaining,
+				FlyThreat = flyThreat,
+				GroundThreat = groundThreat,
+				FrontSiege = snapshot.FrontSiege,
+				FrontRanged = snapshot.FrontRanged,
+				InboundRanged = input.InboundRanged,
+				BlueCount = snapshot.BlueCount,
+				BlueHp = snapshot.BlueHp,
+				BlueFlyDps = snapshot.BlueFlyDps,
+				BlueGroundDps = snapshot.BlueGroundDps,
 			})
 			if cancelled == "save-expired" and (built == nil or built.Kind ~= "Wave") then
 				return makeDecision("Observe", input.Now, "Wait", nil, "waiting-for-energy", nil, cancelled, false, seed, nil, defendExitAt, input)
@@ -2005,7 +2787,16 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 
 	if not input.HistoryReady then
 		if features.WaveBundle then
-			return commitWave(input.Live, input.LastDefendExitAt)
+			local live = input.Live
+			local liveLethal = live.RedTowerAttackers > 0
+				or (live.DefenseEnemyCount > 0 and live.DefenseEnemyEta <= SmartSummonConfig.EmergencyEtaSeconds and live.RedTowerHpRatio <= SmartSummonConfig.EmergencyTowerHpRatio)
+			if liveLethal and activePlan ~= nil and activePlan.Tactical ~= "Defend" then
+				cancelled = cancelled or "emergency"
+				activePlan = nil
+			end
+			local decision = commitWave(input.Live, input.LastDefendExitAt)
+			decision.PlanCancelled = cancelled or decision.PlanCancelled
+			return decision
 		end
 		local openingPlan = activePlan or SmartSummonPolicy.buildPlan(input.Allowed, input.Ability, "BuildPush", nil)
 		if features.UniformLegal then
@@ -2032,6 +2823,17 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 		end
 		if #defenders == 0 then
 			cancelled = cancelled or "no-defense-answer"
+			if features.WaveBundle then
+				return makeDecision("Observe", input.Now, "Wait", nil, "no-defense-answer", nil, cancelled, false, seed, nil, input.LastDefendExitAt, input)
+			end
+		elseif features.WaveBundle then
+			if activePlan ~= nil and activePlan.Tactical ~= "Defend" then
+				cancelled = cancelled or "emergency"
+				activePlan = nil
+			end
+			local decision = commitWave(view, input.LastDefendExitAt)
+			decision.PlanCancelled = cancelled or decision.PlanCancelled
+			return decision
 		else
 			if activePlan ~= nil and activePlan.Kind ~= "Defend" then
 				cancelled = cancelled or "emergency"
@@ -2066,35 +2868,7 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 		if recoverPlan ~= nil then
 			local nextProfile = byId[recoverPlan.Orders[1].UnitId]
 			if features.WaveBundle then
-				local front: UnitRoleProfile? = nil
-				for _, unit in input.Allowed do
-					if unit.PrimaryRole == "Frontline" and not SmartSummonConfig.isDefensiveElemental(unit.Id) then
-						if front == nil or unit.HPPerEnergy > front.HPPerEnergy then
-							front = unit
-						end
-					end
-				end
-				if front ~= nil then
-					recoverPlan = {
-						Kind = "Wave",
-						Orders = { { UnitId = front.Id, Category = budgetCategory(front.PrimaryRole), Delay = 0 } },
-						NextIndex = 1,
-						LeaderInstanceId = nil,
-						LeaderUnitId = front.Id,
-						Purpose = "frontline-refill",
-						TargetCost = front.ReqEnergy,
-						Deadline = nil,
-						Id = input.NextPlanId,
-						BodyCount = front.SummonUnitCount,
-						Launching = true,
-						LaunchReason = "frontline-refill",
-						Exception = nil,
-					}
-					nextProfile = front
-					local decision = summon("Recover", { front }, view, false, recoverPlan, "frontline-refill", true, false)
-					decision.PlanCancelled = cancelled
-					return decision
-				end
+				-- Ability 10 uses the tactical focus planner instead of a one-body refill.
 			else
 				local decision = summon("Recover", if nextProfile ~= nil then { nextProfile } else input.Allowed, view, false, recoverPlan, "recover", true, false)
 				decision.PlanCancelled = cancelled
@@ -2111,33 +2885,6 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 			local nextProfile = byId[counterPlan.Orders[counterPlan.NextIndex].UnitId]
 			if nextProfile ~= nil and nextProfile.PrimaryRole ~= "Frontline" then
 				return summon("CounterPush", { nextProfile }, view, false, counterPlan, "counter-push", true, false)
-			end
-		elseif features.WaveBundle then
-			local follow: UnitRoleProfile? = nil
-			for _, unit in input.Allowed do
-				if not SmartSummonConfig.isDefensiveElemental(unit.Id) and unit.PrimaryRole ~= "Frontline" and unit.CanAttackUnits then
-					if follow == nil or unit.DPSPerEnergy > follow.DPSPerEnergy or (unit.DPSPerEnergy == follow.DPSPerEnergy and unit.Id < follow.Id) then
-						follow = unit
-					end
-				end
-			end
-			if follow ~= nil then
-				local counterWave: Plan = {
-					Kind = "Wave",
-					Orders = { { UnitId = follow.Id, Category = budgetCategory(follow.PrimaryRole), Delay = 0 } },
-					NextIndex = 1,
-					LeaderInstanceId = nil,
-					LeaderUnitId = nil,
-					Purpose = "counter-push",
-					TargetCost = follow.ReqEnergy,
-					Deadline = nil,
-					Id = input.NextPlanId,
-					BodyCount = follow.SummonUnitCount,
-					Launching = true,
-					LaunchReason = "counter-push",
-					Exception = nil,
-				}
-				return summon("CounterPush", { follow }, view, false, counterWave, "counter-push", true, false)
 			end
 		end
 	end

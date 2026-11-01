@@ -66,6 +66,8 @@ local function rollback(hooks: SpawnHooks, created: { SpawnedRecord })
 	end
 end
 
+-- One call registers every body it is asked for immediately.
+-- The match reveals Red bodies one at a time, so SmartSummon passes a count of 1 and keeps the minimum interval.
 function StageUnitSpawnService.spawnBundle(request: SpawnRequest): SpawnResult
 	if spawnBusy then
 		return { Ok = false, SpawnedIds = {}, Failure = "locked" }

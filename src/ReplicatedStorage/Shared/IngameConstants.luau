@@ -116,6 +116,12 @@ export type ProjectileConstants = {
 	TrailMaxLength: number,
 }
 
+export type SummonConstants = {
+	-- 한 매치에서 RedTeam 개체가 실제로 공개되는 최소 간격(초).
+	-- 주문 사이, 한 주문의 여러 개체, 묶음 사이에 공통으로 적용합니다.
+	MinSpawnIntervalSeconds: number,
+}
+
 export type CombatBalanceConstants = {
 	-- Collision 이 공중 대상에게 주는 추가 피해. 30 은 30% 이며 계산할 때 100 으로 나눕니다.
 	CollisionVsAirDamageBonusPercent: number,
@@ -219,10 +225,10 @@ local DAY_AREA_LIGHTING: AreaLightingPreset = {
 
 local ELEMENT_AREA_LIGHTING: AreaLightingPreset = {
 	ClockTime = 0,
-	Brightness = 7,
+	Brightness = 3.5,
 	ExposureCompensation = DAY_AREA_LIGHTING.ExposureCompensation,
-	Ambient = DAY_AREA_LIGHTING.Ambient,
-	OutdoorAmbient = DAY_AREA_LIGHTING.OutdoorAmbient,
+	Ambient = Color3.fromRGB(200, 200, 200),
+	OutdoorAmbient = Color3.fromRGB(180, 180, 180),
 	Saturation = DAY_AREA_LIGHTING.Saturation,
 	Contrast = DAY_AREA_LIGHTING.Contrast,
 	TintColor = DAY_AREA_LIGHTING.TintColor,
@@ -230,9 +236,9 @@ local ELEMENT_AREA_LIGHTING: AreaLightingPreset = {
 
 local NIGHT_AREA_LIGHTING: AreaLightingPreset = {
 	ClockTime = 2,
-	Brightness = 1.5,
+	Brightness = 0,
 	ExposureCompensation = -0.1,
-	Ambient = Color3.fromRGB(75, 85, 115),
+	Ambient = Color3.fromRGB(10, 10, 10),
 	OutdoorAmbient = Color3.fromRGB(95, 110, 145),
 	Saturation = -0.08,
 	Contrast = 0.05,
@@ -268,13 +274,17 @@ IngameConstants.Boss = {
 IngameConstants.StudioTest = {
 	Enabled = true,
 	AreaId = 11,
-	Stage = 3,
+	Stage = 1,
 } :: StudioTestConstants
 
 IngameConstants.PlayerCharacter = {
 	BodyTransparency = 0.99,
 	OutlineTransparency = 0.425,
 } :: PlayerCharacterConstants
+
+IngameConstants.Summon = {
+	MinSpawnIntervalSeconds = 0.2,
+} :: SummonConstants
 
 IngameConstants.Combat = {
 	CollisionVsAirDamageBonusPercent = 30,

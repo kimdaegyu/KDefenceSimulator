@@ -8,9 +8,9 @@
 	      나이트 지역은 ServerStorage.AreaAssets 에서 (AreaId - 100) 폴더를 사용합니다.
 	      Lighting / ColorCorrection 은 AreaType 별 IngameConstants.AreaLighting 을 적용합니다.
 	      속성 던전은 Lighting.ClockTime 을 0 으로 둡니다.
-	      AreaType 이 Element 이면 Ground 를 숨기고 양 진영 MainTower 를 반투명으로 두며,
-	      배치한 AreaAssets.AreaN 의 Union 과 Base 색은 ElementDataSheet 색을 씁니다.
-	      속성 던전은 AreaNTower 폴더가 없으므로 타워 외형 복제는 하지 않습니다.
+	      AreaType 이 Element 이면 Ground 를 숨기고, 양 진영 MainTower 는 일반 던전과 같이 투명도 1 로 둔 뒤 AreaNTower 를 복제해 배치합니다.
+	      배치한 AreaN.Side 와 Circle180 하위 MeshPart 색은 ElementDataSheet.ColorHex 입니다.
+	      AreaN.Probs 안 Model 의 Mesh 는 ForceField 재질과 같은 ColorHex 를 씁니다.
 	      속성 던전은 GameplayCore.Wall 의 모든 Part Y 를 -50 으로 내립니다.
 ]]
 
@@ -36,10 +36,10 @@ local MAP_ORIGIN_NAME = "MapOrigin"
 local PLACED_FOLDER_NAME = "AreaVisuals"
 local MAIN_TOWER_NAME = "MainTower"
 local GROUND_PART_NAME = "Ground"
-local AREA_UNION_NAME = "Union"
-local AREA_BASE_NAME = "Base"
+local AREA_SIDE_NAME = "Side"
+local AREA_CIRCLE_NAME = "Circle180"
+local AREA_PROBS_NAME = "Probs"
 local ELEMENT_GROUND_TRANSPARENCY = 1
-local ELEMENT_MAIN_TOWER_TRANSPARENCY = 0.5
 local WALL_FOLDER_NAME = "Wall"
 local ELEMENT_WALL_Y = -50
 local BACKGROUND_PART_NAME = "Background"
@@ -315,14 +315,14 @@ local function paintColor(target: Instance, color: Color3): boolean
 	return painted
 end
 
-local function elementColor(areaId: number, element: Enums.ElementType): Color3?
+local function elementVisual(areaId: number, element: Enums.ElementType): VFXData.Element?
 	local visual = VFXData.Element[element]
 	if visual == nil then
 		warn(`[AreaVisualService] Area {areaId} 속성 {element} 색을 ElementDataSheet 에서 찾지 못했습니다.`)
 		return nil
 	end
 
-	return visual.Color
+	return visual
 end
 
 local function lowerElementWalls(gameplayCore: Instance)
@@ -356,7 +356,7 @@ local function lowerElementWalls(gameplayCore: Instance)
 	end
 end
 
--- 속성 던전만 Ground 를 숨기고, 진영 마커를 반투명으로 남기며, 지역 장식 색을 속성 색으로 맞춥니다.
+-- 속성 던전만 Ground 를 숨기고, 지역 장식의 색과 재질을 시트 값으로 맞춥니다.
 local function applyElementDungeonVisual(gameplayCore: Instance, areaRoot: Instance?, areaId: number, element: Enums.ElementType)
 	lowerElementWalls(gameplayCore)
 
@@ -365,26 +365,54 @@ local function applyElementDungeonVisual(gameplayCore: Instance, areaRoot: Insta
 		warn(`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME}.{GROUND_PART_NAME} 투명도를 적용하지 못했습니다.`)
 	end
 
-	for _, factionName in { "BlueFaction", "RedFaction" } do
-		local faction = gameplayCore:FindFirstChild(factionName)
-		local marker = if faction ~= nil then faction:FindFirstChild(MAIN_TOWER_NAME) else nil
-		if marker == nil or not setTransparency(marker, ELEMENT_MAIN_TOWER_TRANSPARENCY) then
-			warn(
-				`[AreaVisualService] Workspace.Map.{GAMEPLAY_CORE_NAME}.{factionName}.{MAIN_TOWER_NAME} 투명도를 적용하지 못했습니다.`
-			)
-		end
-	end
-
-	local color = elementColor(areaId, element)
-	if color == nil or areaRoot == nil then
+	if areaRoot == nil then
 		return
 	end
 
-	for _, partName in { AREA_UNION_NAME, AREA_BASE_NAME } do
-		local part = areaRoot:FindFirstChild(partName)
-		if part == nil or not paintColor(part, color) then
-			warn(`[AreaVisualService] AreaAssets.{areaRoot.Name}.{partName} 색을 적용하지 못했습니다.`)
+	local visual = elementVisual(areaId, element)
+	local side = areaRoot:FindFirstChild(AREA_SIDE_NAME)
+	if visual == nil or side == nil or not paintColor(side, visual.Color) then
+		warn(`[AreaVisualService] AreaAssets.{areaRoot.Name}.{AREA_SIDE_NAME} 색을 적용하지 못했습니다.`)
+	end
+
+	local circle = areaRoot:FindFirstChild(AREA_CIRCLE_NAME)
+	local paintedCircle = false
+	if visual ~= nil and circle ~= nil then
+		for _, descendant in circle:GetDescendants() do
+			if descendant:IsA("MeshPart") then
+				descendant.Color = visual.Color
+				paintedCircle = true
+			end
 		end
+	end
+	if not paintedCircle then
+		warn(`[AreaVisualService] AreaAssets.{areaRoot.Name}.{AREA_CIRCLE_NAME} 하위 MeshPart 색을 적용하지 못했습니다.`)
+	end
+
+	local probs = areaRoot:FindFirstChild(AREA_PROBS_NAME)
+	if visual == nil or probs == nil then
+		warn(`[AreaVisualService] AreaAssets.{areaRoot.Name}.{AREA_PROBS_NAME} 색을 적용하지 못했습니다.`)
+		return
+	end
+
+	local paintedMesh = false
+	for _, descendant in probs:GetDescendants() do
+		if not descendant:IsA("BasePart") then
+			continue
+		end
+		if not descendant:IsA("MeshPart") and descendant.Name ~= "Mesh" then
+			continue
+		end
+		local model = descendant:FindFirstAncestorOfClass("Model")
+		if model == nil or not model:IsDescendantOf(probs) then
+			continue
+		end
+		descendant.Material = Enum.Material.ForceField
+		descendant.Color = visual.Color
+		paintedMesh = true
+	end
+	if not paintedMesh then
+		warn(`[AreaVisualService] AreaAssets.{areaRoot.Name}.{AREA_PROBS_NAME} 에서 Model 하위 Mesh 를 찾지 못했습니다.`)
 	end
 end
 
@@ -503,22 +531,16 @@ function AreaVisualService.apply(areaId: number): boolean
 	if areaFolder == nil then
 		return false
 	end
-	-- 속성 던전 에셋에는 Area{N}Tower 가 없습니다. 없는 폴더를 찾지 않고 복제도 건너뜁니다.
-	local isElementDungeon = area ~= nil and area.AreaType == Enums.AreaType.Element
-	local towerFolder: Folder? = nil
-	local towerTemplate: Model? = nil
-	if not isElementDungeon then
-		towerFolder = getTowerFolder(areaFolder, assetAreaId)
-		if towerFolder == nil then
-			return false
-		end
-		local foundTemplate = towerFolder:FindFirstChild(TOWER_MODEL_NAME)
-		if foundTemplate == nil or not foundTemplate:IsA("Model") then
-			warn(`[AreaVisualService] {towerFolder:GetFullName()}.{TOWER_MODEL_NAME} Model 을 찾지 못했습니다.`)
-			return false
-		end
-		towerTemplate = foundTemplate
+	local towerFolder = getTowerFolder(areaFolder, assetAreaId)
+	if towerFolder == nil then
+		return false
 	end
+	local foundTemplate = towerFolder:FindFirstChild(TOWER_MODEL_NAME)
+	if foundTemplate == nil or not foundTemplate:IsA("Model") then
+		warn(`[AreaVisualService] {towerFolder:GetFullName()}.{TOWER_MODEL_NAME} Model 을 찾지 못했습니다.`)
+		return false
+	end
+	local towerTemplate = foundTemplate
 
 	AreaVisualService.clear()
 	local parent = getOrCreatePlacedFolder(map)

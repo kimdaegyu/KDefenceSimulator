@@ -26,6 +26,7 @@ local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
+local UnitDeckGuiLayout = require(Controllers:WaitForChild("UnitDeckGuiLayout"))
 local AuraUIUtil = require(Util:WaitForChild("AuraUIUtil"))
 local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
@@ -50,6 +51,8 @@ local POWER_UP_FRAME_NAME = "PowerUP"
 local SELECTED_ROW_SCROLL_TOP_GAP = 8
 local PANEL_WIDTH = 960
 local PANEL_HEIGHT = 540
+local FONT_SCALE = 1.3
+local FONT_SCALED_ATTRIBUTE = "AuraFontScaled"
 local MINT = Color3.fromRGB(98, 234, 212)
 local MINT_HEX = "62EAD4"
 
@@ -1452,6 +1455,26 @@ local function readSafeRect(viewport: Vector2): (Vector2, Vector2)
 	)
 end
 
+local function applyFontScale(root: Instance)
+	if root:GetAttribute(FONT_SCALED_ATTRIBUTE) == true then
+		return
+	end
+	root:SetAttribute(FONT_SCALED_ATTRIBUTE, true)
+	for _, descendant in root:GetDescendants() do
+		if descendant:IsA("TextLabel") or descendant:IsA("TextButton") or descendant:IsA("TextBox") then
+			if not descendant.TextScaled then
+				descendant.TextSize = math.max(1, math.floor(descendant.TextSize * FONT_SCALE + 0.5))
+			end
+			local constraint = descendant:FindFirstChildOfClass("UITextSizeConstraint")
+			if constraint ~= nil then
+				local minSize = math.max(1, math.floor(constraint.MinTextSize * FONT_SCALE + 0.5))
+				constraint.MinTextSize = minSize
+				constraint.MaxTextSize = math.max(minSize, math.floor(constraint.MaxTextSize * FONT_SCALE + 0.5))
+			end
+		end
+	end
+end
+
 local function layoutAura(refs: AuraGuiUIRefs)
 	local camera = Workspace.CurrentCamera
 	local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(1280, 720)
@@ -1467,8 +1490,20 @@ local function layoutAura(refs: AuraGuiUIRefs)
 	local margin = 16
 	local availW = math.max(1, safeW - margin * 2)
 	local availH = math.max(1, safeH - margin * 2)
+	applyFontScale(refs.MainPanel)
+	-- 세로는 기존 540 디자인을 유지하고, 가로는 유닛·덱 패널의 화면 폭에 맞춘다.
+	local deck = UnitDeckGuiLayout.compute(safeW, safeH)
+	local deckVisualW = deck.Scale * UnitDeckGuiLayout.DESIGN_WIDTH
+	local heightScale = math.min(1, availH / PANEL_HEIGHT)
+	if heightScale <= 0 then
+		heightScale = 1
+	end
+	local currentVisualW = PANEL_WIDTH * math.min(heightScale, availW / PANEL_WIDTH)
+	local targetVisualW = math.min(availW, math.max(currentVisualW, deckVisualW))
+	local designW = math.max(PANEL_WIDTH, targetVisualW / heightScale)
+	refs.MainPanel.Size = UDim2.fromOffset(designW, PANEL_HEIGHT)
 	if refs.Scale ~= nil then
-		refs.Scale.Scale = math.min(1, availW / PANEL_WIDTH, availH / PANEL_HEIGHT)
+		refs.Scale.Scale = math.min(heightScale, availW / designW)
 	end
 
 	local origin = refs.ScreenGui.AbsolutePosition

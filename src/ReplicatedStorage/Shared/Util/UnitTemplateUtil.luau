@@ -78,6 +78,7 @@ export type UnitCardRefs = {
 	ReqEnergy: number,
 	ChargeClip: Frame?,
 	ChargeFill: Frame?,
+	ChargeSuppressed: boolean?,
 }
 
 export type CreateCardOptions = {
@@ -623,8 +624,9 @@ local function updateChargeFill(row: UnitCardRefs, predictedEnergy: number)
 		return
 	end
 
-	if row.IsAffordable or row.ReqEnergy <= 0 then
+	if row.ChargeSuppressed or row.IsAffordable or row.ReqEnergy <= 0 then
 		clip.Visible = false
+		setChargeFillRatio(row, 0)
 		return
 	end
 
@@ -908,6 +910,11 @@ function UnitTemplateUtil.bindPlacedCard(
 		rowRefs.Frame.Active = active
 	end
 	return rowRefs
+end
+
+function UnitTemplateUtil.setChargeSuppressed(row: UnitCardRefs, suppressed: boolean)
+	row.ChargeSuppressed = suppressed
+	updateChargeFill(row, getPredictedEnergy())
 end
 
 function UnitTemplateUtil.setCardCost(row: UnitCardRefs, cost: number)

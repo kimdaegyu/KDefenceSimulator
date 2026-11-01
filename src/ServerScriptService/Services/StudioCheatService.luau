@@ -115,19 +115,20 @@ end
 
 local function resetToFirstJoin(data: PlayerDataSchema.PlayerData)
 	local fresh = PlayerDataSchema.createDefault()
-	data.Version = fresh.Version
-	data.Account = fresh.Account
-	data.Items = fresh.Items
-	data.Achievements = fresh.Achievements
-	data.Units = fresh.Units
-	data.Areas = fresh.Areas
-	data.Pass = fresh.Pass
-	data.Shop = fresh.Shop
-	data.RewardFly = fresh.RewardFly
-	data.RewardReveal = fresh.RewardReveal
-	data.Settings = fresh.Settings
-	data.Dialogue = fresh.Dialogue
-	data.Deck = fresh.Deck
+	local draft = data :: { [string]: any }
+	local source = fresh :: { [string]: any }
+	local staleKeys: { string } = {}
+	for key in draft do
+		if source[key] == nil then
+			table.insert(staleKeys, key)
+		end
+	end
+	for key, value in source do
+		draft[key] = value
+	end
+	for _, key in staleKeys do
+		draft[key] = nil
+	end
 
 	PlayerDataSchema.grantStarterContent(data)
 	Orb.grantDefaultFreeOrb(data)
@@ -430,6 +431,14 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 
 		player:SetAttribute("AuraPower", updated.Account.AuraPower)
 		player:SetAttribute("AuraType", updated.Account.AuraType)
+		player:SetAttribute("StageClearRewardGold", 0)
+		player:SetAttribute("StageClearPassXP", 0)
+		player:SetAttribute("StageClearRewardOrb", 0)
+		player:SetAttribute("StageClearOrbShortage", 0)
+		player:SetAttribute("StageClearDailyRewardId", 0)
+		player:SetAttribute("StageClearFirstRewardIds", "")
+		player:SetAttribute("StageClearAreaRewardIds", "")
+		player:SetAttribute("StageClearLobbyOnly", false)
 		return result(true, "최초 접속 계정 상태로 초기화했습니다.")
 	elseif cheatId == "F" then
 		local ProjectileTestService = require(Services:WaitForChild("ProjectileTestService"))

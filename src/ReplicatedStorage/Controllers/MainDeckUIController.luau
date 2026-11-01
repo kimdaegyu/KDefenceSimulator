@@ -30,11 +30,9 @@ local EXP_BACKGROUND_NAME = "ExpBackground"
 local EXP_FILL_NAME = "ExpFill"
 local UNIT_SLOT_CONTAINER_NAME = "UnitSlotContainer"
 local UNIT_SLOT_COUNT = DeckDataUtil.SLOT_COUNT
--- 8칸이 화면 너비를 넘지 않도록 74 이하로 맞춥니다.
+-- 슬롯 크기는 디자인 픽셀로 고정합니다. 화면 맞춤은 LobbyHud 의 공통 배율만 담당합니다.
 local SLOT_PIXEL_SIZE = 74
-local SLOT_MIN_SIZE = 28
 local SLOT_GAP = 8
-local SIDE_BUTTON_GAP = 8
 -- 양끝 슬롯과 프레임 외곽선 사이 여백.
 local FRAME_SIDE_PADDING = 14
 -- 프리팹 LevelLabel 크기. 화면에는 가로 배율 후 20%를 더하고, 늘어난 픽셀만큼 게이지를 줄입니다.
@@ -198,7 +196,7 @@ local function waitForMainDeckUI(): MainDeckUIRefs?
 	return refs
 end
 
-layoutLobbyDeck = function(screen: ScreenGui, refs: MainDeckUIRefs)
+layoutLobbyDeck = function(_screen: ScreenGui, refs: MainDeckUIRefs)
 	local panel = refs.ExpGaugeContainer.Parent
 	local firstSlot = refs.UnitSlots[1]
 	if panel == nil or not panel:IsA("GuiObject") or firstSlot == nil then
@@ -216,14 +214,8 @@ layoutLobbyDeck = function(screen: ScreenGui, refs: MainDeckUIRefs)
 		list.Padding = UDim.new(0, SLOT_GAP)
 	end
 
-	local viewportX = screen.AbsoluteSize.X
-	if viewportX < 8 then
-		local camera = workspace.CurrentCamera
-		viewportX = if camera ~= nil then camera.ViewportSize.X else 640
-	end
-	local available = math.max(160, viewportX - FRAME_SIDE_PADDING * 2 - 16)
 	local gaps = math.max(UNIT_SLOT_COUNT - 1, 0) * SLOT_GAP
-	local slotSize = math.clamp(math.floor((available - gaps) / UNIT_SLOT_COUNT), SLOT_MIN_SIZE, SLOT_PIXEL_SIZE)
+	local slotSize = SLOT_PIXEL_SIZE
 
 	for _, slot in refs.UnitSlots do
 		slot.Frame.Size = UDim2.fromOffset(slotSize, slotSize)
@@ -256,16 +248,14 @@ layoutLobbyDeck = function(screen: ScreenGui, refs: MainDeckUIRefs)
 	stretchGauge(EXP_BACKGROUND_NAME)
 	stretchGauge("ExpLabel")
 
-	local function placeSideButton(name: string, side: number)
-		local button = screen:FindFirstChild(name)
-		if button == nil or not button:IsA("GuiObject") then
-			return
+	-- 버튼 좌표는 여기서 쓰지 않습니다. 덱 폭이 바뀐 뒤 LobbyHud 가 같은 배율로 다시 놓습니다.
+	local hudModule = Controllers:FindFirstChild("LobbyHudController")
+	if hudModule ~= nil and hudModule:IsA("ModuleScript") then
+		local ok, hud = pcall(require, hudModule)
+		if ok and type(hud) == "table" and type(hud.relayout) == "function" then
+			hud.relayout()
 		end
-		button.Position = UDim2.new(0.5, side * (panelWidth * 0.5 + SIDE_BUTTON_GAP), button.Position.Y.Scale, button.Position.Y.Offset)
 	end
-
-	placeSideButton("Shift", -1)
-	placeSideButton("Aura", 1)
 end
 
 local function liveLevelLabel(refs: MainDeckUIRefs): TextLabel?

@@ -1,5 +1,5 @@
 Id,NameKey,ColorHex,OpenPower,DescKey
 HealthRegen,Aura.HealthRegen.Name,#4CAF50,1,Aura.HealthRegen.Desc
-DamageReduction,Aura.DamageReduction.Name,#2196F3,5,Aura.DamageReduction.Desc
-AttackBonus,Aura.AttackBonus.Name,#E53935,10,Aura.AttackBonus.Desc
-AttackSpeedBonus,Aura.AttackSpeedBonus.Name,#FFFFFF,12,Aura.AttackSpeedBonus.Desc
+DamageReduction,Aura.DamageReduction.Name,#2196F3,3,Aura.DamageReduction.Desc
+AttackBonus,Aura.AttackBonus.Name,#E53935,5,Aura.AttackBonus.Desc
+AttackSpeedBonus,Aura.AttackSpeedBonus.Name,#FFFFFF,7,Aura.AttackSpeedBonus.Desc

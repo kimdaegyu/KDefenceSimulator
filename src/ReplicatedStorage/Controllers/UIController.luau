@@ -90,7 +90,6 @@ local resetSummonPresentation: () -> ()
 local beginSlotReplacement: (player: Player, slotIndex: number, arrivedUnitId: number) -> ()
 local upgradeRequestLevel: number? = nil
 local upgradeDismissed = false
-local seenUpgradeLevel: number? = nil
 local seenMaxEnergy: number? = nil
 local energyUpgradeRemote: RemoteEvent? = nil
 
@@ -197,19 +196,13 @@ local function refreshEnergyUpgrade(player: Player)
 	end
 
 	local level = readUpgradeLevel(player)
-	local previousLevel = seenUpgradeLevel
-	seenUpgradeLevel = level
 	local offer = EnergyUpgradeData.getOffer(level)
 	if offer == nil then
-		if not upgradeDismissed then
-			upgradeDismissed = true
-			if previousLevel ~= nil and previousLevel < EnergyUpgradeData.MaxLevel then
-				currentHud.dismissEnergyUpgrade()
-			else
-				currentHud.hideEnergyUpgrade()
-			end
-		end
+		upgradeDismissed = true
 		upgradeWasAvailable = false
+		local lastOffer = EnergyUpgradeData.getOffer(EnergyUpgradeData.MaxLevel - 1)
+		local cost = if lastOffer ~= nil then lastOffer.Cost else 0
+		currentHud.setEnergyUpgrade(cost, false, false)
 		return
 	end
 
@@ -1096,7 +1089,6 @@ function UIController.init()
 	kickoffGeneration += 1
 	upgradeRequestLevel = nil
 	upgradeDismissed = false
-	seenUpgradeLevel = nil
 	seenMaxEnergy = nil
 	lastSeenEnergy = nil
 	resetSummonPresentation()

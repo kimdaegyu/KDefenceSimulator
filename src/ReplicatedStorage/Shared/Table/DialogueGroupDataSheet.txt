@@ -1,19 +1,19 @@
 Id,GroupDesc,LastClearedAreaId,LastClearedStageId,Place,TriggerTiming,TriggerAreaId,TriggerStageId,PresentationGate,DisplayMode,MilestoneType,OncePerPlayer,AllowSkip,BlockInput,ReplayOnReconnect,Priority,StartDelaySec,ConditionDesc
-1,첫 로비 방문,"0","0",Lobby,PlaceEntered,"0","0",LobbyReady,Dialogue,None,1,1,0,0,10,2,일반 모드 클리어 기록 없음; 진행도·캐릭터·로비 UI 준비 및 스폰/카메라 초기 배치 완료 후 2초; 최초 1회
-2,1지역 첫 입장,"0","0",Game,PlaceEntered,"1","1",StageReady,Toast,None,1,1,0,0,10,0.5,해당 일반 지역 1스테이지 최초 입장; 이전 지역 완료 확인; 전투 시작을 지연하지 않음
-3,첫 스테이지 완료,"1","1",Game,StageCleared,"1","1",RewardPresented,Toast,None,1,1,0,0,10,0.5,일반 모드 해당 스테이지 최초 클리어 이벤트; 보상 지급 후; 전투 중 재생 금지
-4,1지역 해방,"1","3",Lobby,PlaceEntered,"1","0",LobbyReady,Dialogue,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
-5,2지역 해방,"2","3",Lobby,PlaceEntered,"2","0",LobbyReady,Toast,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
-6,3지역 해방,"3","3",Lobby,PlaceEntered,"3","0",LobbyReady,Toast,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
-7,4지역 해방,"4","3",Lobby,PlaceEntered,"4","0",LobbyReady,Toast,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
-8,5지역 첫 입장,"4","3",Game,PlaceEntered,"5","1",StageReady,Toast,None,1,1,0,0,10,0.5,해당 일반 지역 1스테이지 최초 입장; 이전 지역 완료 확인; 전투 시작을 지연하지 않음
-9,5지역 해방,"5","3",Lobby,PlaceEntered,"5","0",LobbyReady,Toast,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
-10,6지역 해방,"6","3",Lobby,PlaceEntered,"6","0",LobbyReady,Toast,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
-11,7지역 해방,"7","3",Lobby,PlaceEntered,"7","0",LobbyReady,Toast,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
-12,8지역 해방,"8","3",Lobby,PlaceEntered,"8","0",LobbyReady,Dialogue,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
-13,9지역 첫 입장,"8","3",Game,PlaceEntered,"9","1",StageReady,Toast,None,1,1,0,0,10,0.5,해당 일반 지역 1스테이지 최초 입장; 이전 지역 완료 확인; 전투 시작을 지연하지 않음
-14,9지역 도달,"9","3",Lobby,PlaceEntered,"9","0",LobbyReady,Dialogue,Arrival,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
-15,10지역 도달,"10","3",Lobby,PlaceEntered,"10","0",LobbyReady,Toast,Arrival,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
-16,11지역 도달,"11","3",Lobby,PlaceEntered,"11","0",LobbyReady,Toast,Arrival,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
-17,12지역 첫 입장,"11","3",Game,PlaceEntered,"12","1",StageReady,Toast,None,1,1,0,0,10,0.5,해당 일반 지역 1스테이지 최초 입장; 이전 지역 완료 확인; 전투 시작을 지연하지 않음
-18,12지역 3스테이지 도달과 마무리,"12","3",Game,StageCleared,"12","3",RewardPresented,Dialogue,Arrival,1,1,0,0,100,1,일반 모드 해당 스테이지 최초 클리어 이벤트; 보상 지급 후; 전투 중 재생 금지
+1,첫 로비 방문 - 자칭 최고의 안내자,"0","0",Lobby,PlaceEntered,"0","0",LobbyReady,Dialogue,None,1,1,0,0,10,2,일반 모드 클리어 기록 없음; 진행도·캐릭터·로비 UI 준비 및 스폰/카메라 초기 배치 완료 후 2초; 최초 1회
+2,1지역 첫 입장 - 소개부터 민망한 진,"0","0",Game,PlaceEntered,"1","1",StageReady,Toast,None,1,1,0,0,10,0.5,해당 일반 지역 1스테이지 최초 입장; 이전 지역 완료 확인; 전투 시작을 지연하지 않음
+3,첫 스테이지 완료 - 공로를 탐내다 인정,"1","1",Game,StageCleared,"1","1",RewardPresented,Toast,None,1,1,0,0,10,0.5,일반 모드 해당 스테이지 최초 클리어 이벤트; 보상 지급 후; 전투 중 재생 금지
+4,1지역 해방 - 박수와 민망한 소개 수습,"1","3",Lobby,PlaceEntered,"1","0",LobbyReady,Dialogue,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
+5,2지역 해방 - 허세 대신 사과,"2","3",Lobby,PlaceEntered,"2","0",LobbyReady,Toast,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
+6,3지역 해방 - 안내자도 충전 필요,"3","3",Lobby,PlaceEntered,"3","0",LobbyReady,Toast,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
+7,4지역 해방 - 농담 대신 곁에 있기,"4","3",Lobby,PlaceEntered,"4","0",LobbyReady,Toast,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
+8,5지역 첫 입장 - 겁 없는 척하다 들킴,"4","3",Game,PlaceEntered,"5","1",StageReady,Toast,None,1,1,0,0,10,0.5,해당 일반 지역 1스테이지 최초 입장; 이전 지역 완료 확인; 전투 시작을 지연하지 않음
+9,5지역 해방 - 무서워도 끝까지,"5","3",Lobby,PlaceEntered,"5","0",LobbyReady,Toast,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
+10,6지역 해방 - 마지막 보물은 또 마지막,"6","3",Lobby,PlaceEntered,"6","0",LobbyReady,Toast,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
+11,7지역 해방 - 침착하다는 진의 변명,"7","3",Lobby,PlaceEntered,"7","0",LobbyReady,Toast,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
+12,8지역 해방 - 다 아는 척을 내려놓음,"8","3",Lobby,PlaceEntered,"8","0",LobbyReady,Dialogue,Liberation,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
+13,9지역 첫 입장 - 앞장 대신 나란히,"8","3",Game,PlaceEntered,"9","1",StageReady,Toast,None,1,1,0,0,10,0.5,해당 일반 지역 1스테이지 최초 입장; 이전 지역 완료 확인; 전투 시작을 지연하지 않음
+14,9지역 도달 - 함께 간 용기,"9","3",Lobby,PlaceEntered,"9","0",LobbyReady,Dialogue,Arrival,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
+15,10지역 도달 - 다른 방법도 인정,"10","3",Lobby,PlaceEntered,"10","0",LobbyReady,Toast,Arrival,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
+16,11지역 도달 - 스스로 원하는 다음 여행,"11","3",Lobby,PlaceEntered,"11","0",LobbyReady,Toast,Arrival,1,1,0,0,10,2,해당 일반 지역 최초 완료의 미소비 신호와 서버 진행도 확인; 로비 준비 및 스폰/카메라 초기 배치 완료 후 2초; 간판 연출 대기 없음
+17,12지역 첫 입장 - 마지막 문 앞의 두 마음,"11","3",Game,PlaceEntered,"12","1",StageReady,Toast,None,1,1,0,0,10,0.5,해당 일반 지역 1스테이지 최초 입장; 이전 지역 완료 확인; 전투 시작을 지연하지 않음
+18,12지역 3스테이지 마무리 - 공로 인정과 안내자 교대,"12","3",Game,StageCleared,"12","3",RewardPresented,Dialogue,Arrival,1,1,0,0,100,1,일반 모드 해당 스테이지 최초 클리어 이벤트; 보상 지급 후; 전투 중 재생 금지
