@@ -23,6 +23,7 @@ local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitT
 local MintTextStyle = require(Shared:WaitForChild("Util"):WaitForChild("MintTextStyle"))
 local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 local BossRules = require(Shared:WaitForChild("Util"):WaitForChild("BossRules"))
+local SoundManager = require(ReplicatedStorage:WaitForChild("Controllers"):WaitForChild("SoundManager"))
 local SummonFeedbackData = require(Shared:WaitForChild("Data"):WaitForChild("SummonFeedbackData"))
 
 local CARD_SLOT_COUNT = Constants.Deck.HandSlotCount
@@ -1133,6 +1134,25 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 	local function playBossCallout(getElapsed: () -> number)
 		bossCalloutToken += 1
 		local token = bossCalloutToken
+		-- 문구 시각은 서버 경과를 따르고, 효과음은 이 순간부터 클라이언트 시계로만 진행합니다.
+		local bossSfx = {
+			-- { Delay = 0, Key = "BossSpawned2" },
+			-- { Delay = BossRules.CalloutStepSeconds, Key = "BossSpawned1" },
+			{ Delay = BossRules.CalloutStepSeconds + 0.6, Key = "BossSpawned" },
+		}
+		for _, cue in bossSfx do
+			local function playCue()
+				if bossCalloutToken ~= token then
+					return
+				end
+				SoundManager.playSfx(cue.Key)
+			end
+			if cue.Delay <= 0 then
+				playCue()
+			else
+				task.delay(cue.Delay, playCue)
+			end
+		end
 		task.spawn(function()
 			local shown: string? = nil
 			while bossCalloutToken == token do

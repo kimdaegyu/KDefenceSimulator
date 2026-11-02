@@ -11,6 +11,7 @@ local Players = game:GetService("Players")
 local PathfindingService = game:GetService("PathfindingService")
 local ContextActionService = game:GetService("ContextActionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
@@ -24,6 +25,7 @@ local PlayerCharacterController = {}
 
 local MATCH_STATE_NAME = "MatchState"
 local PLASMA_ATTRIBUTE = "PlayerPlasma"
+local TRANSPARENCY_RENDER_STEP = "PlayerCharacterTransparency"
 
 local TEXTURE_PLASMA = "rbxasset://textures/particles/sparkles_main.dds"
 local TEXTURE_WISP = "rbxasset://textures/particles/fire_main.dds"
@@ -288,6 +290,23 @@ local function onCharacterAdded(character: Model)
 			applyPartTransparency(descendant)
 		end
 	end)
+end
+
+-- 아바타 파츠가 Ready/Go 이후에 붙거나 LocalTransparencyModifier 가 되돌아가도
+-- 다음 그리기 전에 다시 숨깁니다.
+local function enforceCharacterTransparency()
+	local character = player.Character
+	if character == nil then
+		return
+	end
+	if activeCharacter ~= character then
+		onCharacterAdded(character)
+		return
+	end
+	applyCharacterTransparency(character)
+	if isMatchActive then
+		attachPlasmaEffect(character)
+	end
 end
 
 local function onCharacterRemoving()
@@ -677,6 +696,12 @@ function PlayerCharacterController.init()
 	if player.Character then
 		onCharacterAdded(player.Character)
 	end
+
+	RunService:BindToRenderStep(
+		TRANSPARENCY_RENDER_STEP,
+		Enum.RenderPriority.Last.Value,
+		enforceCharacterTransparency
+	)
 
 	task.defer(bindMatchState)
 end

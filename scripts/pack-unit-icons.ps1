@@ -115,8 +115,13 @@ function Expand-EdgePadding {
 		}
 
 		$stride = $data.Stride
-		$bytes = New-Object byte[] ($stride * $cellSize)
-		[System.Runtime.InteropServices.Marshal]::Copy($data.Scan0, $bytes, 0, $bytes.Length)
+		$rowBytes = $cellSize * 4
+		$bytes = New-Object byte[] ($rowBytes * $cellSize)
+		for ($y = 0; $y -lt $cellSize; $y++) {
+			$srcPtr = [IntPtr]::Add($data.Scan0, $y * $stride)
+			[System.Runtime.InteropServices.Marshal]::Copy($srcPtr, $bytes, ($y * $rowBytes), $rowBytes)
+		}
+		$stride = $rowBytes
 
 		$contentEnd = $padding + $contentSize - 1
 		for ($y = 0; $y -lt $cellSize; $y++) {
@@ -139,7 +144,10 @@ function Expand-EdgePadding {
 			}
 		}
 
-		[System.Runtime.InteropServices.Marshal]::Copy($bytes, 0, $data.Scan0, $bytes.Length)
+		for ($y = 0; $y -lt $cellSize; $y++) {
+			$dstPtr = [IntPtr]::Add($data.Scan0, $y * $data.Stride)
+			[System.Runtime.InteropServices.Marshal]::Copy($bytes, ($y * $rowBytes), $dstPtr, $rowBytes)
+		}
 	}
 	finally {
 		$Bitmap.UnlockBits($data)
@@ -228,11 +236,15 @@ function Assert-CellTransparent {
 	$data = $Bitmap.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::ReadOnly, $pixelFormat)
 	try {
 		$stride = $data.Stride
-		$bytes = New-Object byte[] ($stride * $cellSize)
-		[System.Runtime.InteropServices.Marshal]::Copy($data.Scan0, $bytes, 0, $bytes.Length)
+		$rowBytes = $cellSize * 4
+		$bytes = New-Object byte[] ($rowBytes * $cellSize)
+		for ($y = 0; $y -lt $cellSize; $y++) {
+			$srcPtr = [IntPtr]::Add($data.Scan0, $y * $stride)
+			[System.Runtime.InteropServices.Marshal]::Copy($srcPtr, $bytes, ($y * $rowBytes), $rowBytes)
+		}
 		for ($y = 0; $y -lt $cellSize; $y++) {
 			for ($x = 0; $x -lt $cellSize; $x++) {
-				$alpha = $bytes[($y * $stride) + ($x * 4) + 3]
+				$alpha = $bytes[($y * $rowBytes) + ($x * 4) + 3]
 				if ($alpha -ne 0) {
 					throw "$Label cell ($CellX,$CellY) is not transparent at ($x,$y)."
 				}

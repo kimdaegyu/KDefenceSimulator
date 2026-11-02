@@ -145,6 +145,7 @@ function SoundData.getPreloadAssetIds(): { string }
 		UI = 2,
 		System = 3,
 		Combat = 4,
+		BossSpawned = 5,
 	}
 	local ordered = SoundData.getAll()
 	table.sort(ordered, function(left, right)

@@ -35,6 +35,24 @@ function FacingUtil.normalizeXZ(x: number, z: number): (number?, number?)
 	return x * inverse, z * inverse
 end
 
+-- 짧은 좌우 보정은 벡터가 상쇄됩니다. 같은 방향으로 minDistance 이상 이동하면 그 방향을 반환합니다.
+function FacingUtil.accumulateMove(
+	pendingX: number,
+	pendingZ: number,
+	deltaX: number,
+	deltaZ: number,
+	minDistance: number
+): (number, number, number?, number?)
+	local nextX = pendingX + deltaX
+	local nextZ = pendingZ + deltaZ
+	local lengthSquared = nextX * nextX + nextZ * nextZ
+	if lengthSquared < minDistance * minDistance then
+		return nextX, nextZ, nil, nil
+	end
+	local inverse = 1 / math.sqrt(lengthSquared)
+	return 0, 0, nextX * inverse, nextZ * inverse
+end
+
 -- 현재 yaw 에서 목표 yaw 로 짧은 각을 alpha 만큼 돌립니다.
 function FacingUtil.blendYaw(currentX: number, currentZ: number, targetX: number, targetZ: number, alpha: number): (number, number)
 	local dot = currentX * targetX + currentZ * targetZ

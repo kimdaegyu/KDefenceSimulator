@@ -49,12 +49,6 @@ local function warnOnce(key: string, message: string)
 	warn(message)
 end
 
-local function setPassive(gui: GuiObject)
-	gui.Active = false
-	gui.Interactable = false
-	gui.Selectable = false
-end
-
 local function styleTitle(label: TextLabel, textSize: number)
 	label.BackgroundTransparency = 1
 	label.BorderSizePixel = 0
@@ -161,7 +155,10 @@ function StageEnemyPanel.ensure(host: Instance, layoutOrder: number?): Frame
 	grid.BackgroundTransparency = 1
 	grid.ClipsDescendants = false
 	grid.AutomaticSize = Enum.AutomaticSize.None
-	setPassive(grid)
+	grid.Active = false
+	grid.Selectable = false
+	-- 슬롯 버튼이 터치를 받으려면 이 칸은 입력 가능해야 합니다.
+	grid.Interactable = true
 	local staleGrid = grid:FindFirstChildOfClass("UIGridLayout")
 	if staleGrid ~= nil then
 		staleGrid:Destroy()

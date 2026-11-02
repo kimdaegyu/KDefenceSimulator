@@ -22,7 +22,7 @@ export type RewardType = "Item" | "Unit"
 export type AuraType = "AttackBonus" | "AttackSpeedBonus" | "DamageReduction" | "HealthRegen"
 export type ElementType = "None" | "Fire" | "Water" | "Lightning" | "Nature" | "Earth" | "Light" | "Dark"
 export type VFXQuality = "Low" | "Medium" | "High"
-export type SoundCategory = "BGM" | "UI" | "System" | "Combat"
+export type SoundCategory = "BGM" | "UI" | "System" | "Combat" | "BossSpawned"
 export type SoundSpatialMode = "Global2D" | "World3D"
 export type SoundKey =
 	"BgmLobby"
@@ -61,6 +61,9 @@ export type SoundKey =
 	| "GachaBurst"
 	| "GachaPortrait"
 	| "TowerTierUp"
+	| "BossSpawned2"
+	| "BossSpawned1"
+	| "BossSpawned"
 
 local Enums = {}
 
@@ -220,6 +223,7 @@ Enums.SoundCategory = {
 	UI = "UI" :: SoundCategory,
 	System = "System" :: SoundCategory,
 	Combat = "Combat" :: SoundCategory,
+	BossSpawned = "BossSpawned" :: SoundCategory,
 }
 
 Enums.SoundSpatialMode = {
@@ -264,6 +268,9 @@ Enums.SoundKey = {
 	GachaBurst = "GachaBurst" :: SoundKey,
 	GachaPortrait = "GachaPortrait" :: SoundKey,
 	TowerTierUp = "TowerTierUp" :: SoundKey,
+	BossSpawned2 = "BossSpawned2" :: SoundKey,
+	BossSpawned1 = "BossSpawned1" :: SoundKey,
+	BossSpawned = "BossSpawned" :: SoundKey,
 }
 
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
@@ -379,6 +386,7 @@ local VALID_SOUND_CATEGORIES: { [string]: SoundCategory } = {
 	UI = "UI",
 	System = "System",
 	Combat = "Combat",
+	BossSpawned = "BossSpawned",
 }
 
 local VALID_SOUND_SPATIAL_MODES: { [string]: SoundSpatialMode } = {
@@ -423,6 +431,9 @@ local VALID_SOUND_KEYS: { [string]: SoundKey } = {
 	GachaBurst = "GachaBurst",
 	GachaPortrait = "GachaPortrait",
 	TowerTierUp = "TowerTierUp",
+	BossSpawned2 = "BossSpawned2",
+	BossSpawned1 = "BossSpawned1",
+	BossSpawned = "BossSpawned",
 }
 
 function Enums.parseAttackType(value: string): AttackType?

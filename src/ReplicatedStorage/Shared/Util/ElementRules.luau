@@ -193,6 +193,11 @@ function ElementRules.getImmuneTarget(attackerElement: ElementType): ElementType
 	return nil
 end
 
+-- 이 속성을 상성 대상으로 추가 피해를 주는 속성입니다.
+function ElementRules.getAdvantageSource(targetElement: ElementType): ElementType?
+	return ElementRules.getImmuneTarget(targetElement)
+end
+
 function ElementRules.GetElementDamageMultiplier(
 	attackerElement: ElementType,
 	targetElement: ElementType,

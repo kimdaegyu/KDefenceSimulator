@@ -45,9 +45,9 @@
 
 ## 추가할 Enums
 
-- `SoundCategory`: BGM / UI / System / Combat
+- `SoundCategory`: BGM / UI / System / Combat / BossSpawned
 - `SoundSpatialMode`: Global2D / World3D
-- `SoundKey`: BgmLobby, BgmMatch, BgmFever, UIClick, UIOpen, UIClose, UIConfirm, UIError, Reward, Upgrade, MatchReady, MatchStart, FeverStart, MatchVictory, MatchDefeat, TowerDanger, UnitSummon, UnitAttackMelee, UnitAttackRanged, UnitHit, UnitDeath, TowerHit, TowerDestroy, ImpactFire, ImpactWater, ImpactLightning, ImpactNature, ImpactEarth, ImpactLight, ImpactDark
+- `SoundKey`: BgmLobby, BgmMatch, BgmFever, UIClick, UIOpen, UIClose, UIConfirm, UIError, Reward, Upgrade, MatchReady, MatchStart, FeverStart, MatchVictory, MatchDefeat, TowerDanger, UnitSummon, UnitAttackMelee, UnitAttackRanged, UnitHit, UnitDeath, TowerHit, TowerDestroy, ImpactFire, ImpactWater, ImpactLightning, ImpactNature, ImpactEarth, ImpactLight, ImpactDark, BossSpawned2, BossSpawned1, BossSpawned
 
 기존 `ElementTypes`, `MatchPhase`를 재사용합니다. SoundKey는 게임의 이벤트 계약이고, 데이터 Id는 재생 설정 행 식별자입니다. 둘을 혼동하지 마세요. 기존 Enums의 strict union export/값 테이블/parse 함수 패턴을 따르세요.
 
@@ -59,7 +59,7 @@
 
 `playUnitHit(position, unitId?)`는 이전 호출과 호환되게 합니다. World3D 행인데 Position이 없으면 모델에서 유효 위치를 얻거나 재생을 생략합니다. 위치 없는 타격음이 모든 플레이어에게 2D로 울리지 않게 하세요.
 
-SoundGroup 초기 권장값은 Master=1, BGM=0.45, UI=0.7, System=0.7, Combat=0.7입니다. 데이터 Volume은 Sound.Volume, 사용자 음량은 그룹에 적용하여 중복 곱셈을 피합니다. 기존 setSfxVolume은 UI/System/Combat을 함께 제어하고 setBgmVolume은 BGM 그룹을 제어합니다. 실행 중 음량 변경·mute가 이미 재생 중인 음원에도 즉시 적용되어야 합니다. 설정 저장은 기존 저장 구조를 확인한 뒤 필요한 필드만 추가하고, 이번 변경만으로 DataStoreName을 변경하지 마세요.
+SoundGroup 초기 권장값은 Master=1, BGM=0.45, UI=0.7, System=0.7, Combat=0.7, BossSpawned=0.7입니다. 데이터 Volume은 Sound.Volume, 사용자 음량은 그룹에 적용하여 중복 곱셈을 피합니다. 기존 setSfxVolume은 UI/System/Combat/BossSpawned를 함께 제어하고 setBgmVolume은 BGM 그룹을 제어합니다. 실행 중 음량 변경·mute가 이미 재생 중인 음원에도 즉시 적용되어야 합니다. 설정 저장은 기존 저장 구조를 확인한 뒤 필요한 필드만 추가하고, 이번 변경만으로 DataStoreName을 변경하지 마세요.
 
 ## 재생과 자원 관리
 
@@ -79,7 +79,7 @@ ContentProvider:PreloadAsync는 고유 AssetId를 중복 제거해 로비/UI/BGM
 
 로비에는 BgmLobby만 재생합니다. GamePlace에서는 BgmLobby를 재생하지 않고, Lobby Place에서는 BgmMatch와 BgmFever를 재생하지 않습니다. Playing의 BgmMatch는 Go 표시 후 2초에 시작해 매치가 끝날 때까지 루프합니다. BgmFever는 재생하지 않습니다. 이미 그 시각이 지난 진입도 BgmMatch를 이어서 재생합니다. 기존 MatchState의 phase/시간을 진실의 원천으로 합니다. 현재 `Constants.Match.DurationSeconds=420`, `FeverStartSeconds=120`이며 후자는 **잔여 120초가 아니라 시작 후 경과 120초**입니다. 현재 CostManager 규칙과 맞추고 고정 숫자를 별도 복사하지 마세요.
 
-Ready/GO는 실제 UI 표시 시점과 연결합니다. phase 변화만으로 두 효과를 같은 시점에 재생하지 않습니다. 클라이언트 중도 진입 시 현재 BGM 상태는 복구하되 지난 Ready/GO/피버 알림을 소급 재생하지 않습니다. 매치 식별자별 dedupe와 reset을 둡니다.
+Ready/GO는 실제 UI 표시 시점과 연결합니다. phase 변화만으로 두 효과를 같은 시점에 재생하지 않습니다. 일반·나이트·속성 던전의 보스 등장 효과음은 서버 경과 시각이 아니라, 클라이언트가 카운트를 시작한 시각부터 재생합니다. `BossSpawned2`와 `BossSpawned1` 재생은 주석 처리되어 있고, `BossSpawned`는 `BossSpawned1` 시점(1초)에서 0.6초 뒤에 재생합니다. 클라이언트 중도 진입 시 현재 BGM 상태는 복구하되 지난 Ready/GO/피버 알림을 소급 재생하지 않습니다. 매치 식별자별 dedupe와 reset을 둡니다.
 
 승패는 `StageEndUIController.show(isVictory, player)` 등 실제 확정 결과 전달 경로에 연결합니다. Ended만 보고 승패를 추측하지 마세요. 결과가 나오면 전투 BGM·잔여 Combat voice를 정리하고 결과음 한 번을 재생합니다. 화면 갱신·동일 결과 show 재호출로 반복되지 않게 합니다. 로비 복귀 시 결과음을 정리하고 로비 BGM을 시작합니다.
 

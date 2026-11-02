@@ -289,17 +289,29 @@ function ElementStatusVisualData.slotFrames(width: number): { SlotFrame }
 	return frames
 end
 
+export type GaugeMetrics = {
+	BarH: number,
+	BadgeW: number,
+	BadgeH: number,
+	LabelH: number,
+	DarkW: number,
+	DarkH: number,
+	RowH: number,
+	RowGap: number,
+	DarkGap: number,
+}
+
 -- 게이지 중심은 빌보드 중심에서 가로 7.5px 를 유지합니다. Dark 칸이 생겨도 게이지는 밀리지 않습니다.
-function ElementStatusVisualData.widgetLayout(gaugeWidth: number): WidgetLayout
-	local badgeW = 15
-	local badgeH = 14
-	local barH = 8
-	local darkW = 16
-	local darkH = 32
-	local darkGap = 2
-	local rowH = 16
-	local rowGap = 2
-	local labelH = 16
+function ElementStatusVisualData.widgetLayout(gaugeWidth: number, metrics: GaugeMetrics?): WidgetLayout
+	local badgeW = if metrics ~= nil then metrics.BadgeW else 15
+	local badgeH = if metrics ~= nil then metrics.BadgeH else 14
+	local barH = if metrics ~= nil then metrics.BarH else 8
+	local darkW = if metrics ~= nil then metrics.DarkW else 16
+	local darkH = if metrics ~= nil then metrics.DarkH else 32
+	local darkGap = if metrics ~= nil then metrics.DarkGap else 2
+	local rowH = if metrics ~= nil then metrics.RowH else 16
+	local rowGap = if metrics ~= nil then metrics.RowGap else 2
+	local labelH = if metrics ~= nil then metrics.LabelH else 16
 	local rowW = gaugeWidth
 
 	local barX0 = darkW + darkGap + badgeW

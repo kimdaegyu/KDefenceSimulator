@@ -187,6 +187,15 @@ local function findNamedBasePart(model: Model?, name: string): BasePart?
 	return nil
 end
 
+local function authoritativePoint(model: Model?, point: Vector3): Vector3
+	if model ~= nil then
+		local id = model:GetAttribute("MotionId")
+		local unit = if typeof(id) == "number" then UnitManager.getUnit(id) else nil
+		if unit ~= nil then return UnitManager.modelPointToWorld(unit, point) end
+	end
+	return point
+end
+
 function ProjectileService.resolveStartPosition(
 	model: Model?,
 	fallback: Vector3,
@@ -196,7 +205,7 @@ function ProjectileService.resolveStartPosition(
 	if model ~= nil then
 		local fromSpawn = UnitModelBuilder.getProjectileSpawnWorldPosition(model, preferredAttachmentName)
 		if fromSpawn ~= nil then
-			return fromSpawn
+			return authoritativePoint(model, fromSpawn)
 		end
 		if preferredAttachmentName ~= nil and preferredAttachmentName ~= "" then
 			warnOnce(
@@ -208,12 +217,12 @@ function ProjectileService.resolveStartPosition(
 
 	local rightHand = findNamedBasePart(model, "RightHand")
 	if rightHand ~= nil then
-		return rightHand.Position
+		return authoritativePoint(model, rightHand.Position)
 	end
 
 	local root = findNamedBasePart(model, "HumanoidRootPart")
 	if root ~= nil then
-		return root.Position
+		return authoritativePoint(model, root.Position)
 	end
 
 	return fallback
@@ -222,27 +231,27 @@ end
 function ProjectileService.resolveTargetPosition(model: Model?, fallback: Vector3): Vector3
 	local upperTorso = findNamedBasePart(model, "UpperTorso")
 	if upperTorso ~= nil then
-		return upperTorso.Position
+		return authoritativePoint(model, upperTorso.Position)
 	end
 
 	local torso = findNamedBasePart(model, "Torso")
 	if torso ~= nil then
-		return torso.Position
+		return authoritativePoint(model, torso.Position)
 	end
 
 	local attachment = findNamedAttachment(model, TARGET_ATTACHMENT_NAME)
 	if attachment ~= nil then
-		return attachment.WorldCFrame.Position
+		return authoritativePoint(model, attachment.WorldCFrame.Position)
 	end
 
 	local head = findNamedBasePart(model, "Head")
 	if head ~= nil then
-		return head.Position - head.CFrame.UpVector * (head.Size.Y * 0.5 + 0.4)
+		return authoritativePoint(model, head.Position - head.CFrame.UpVector * (head.Size.Y * 0.5 + 0.4))
 	end
 
 	local root = findNamedBasePart(model, "HumanoidRootPart")
 	if root ~= nil then
-		return root.Position + root.CFrame.UpVector * math.max(root.Size.Y * 0.35, 0.6)
+		return authoritativePoint(model, root.Position + root.CFrame.UpVector * math.max(root.Size.Y * 0.35, 0.6))
 	end
 
 	return fallback
@@ -282,9 +291,12 @@ local function raycastOnce(origin: Vector3, goal: Vector3, ignoreModel: Model?):
 
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	if ignoreModel ~= nil then
-		params.FilterDescendantsInstances = { ignoreModel }
-	end
+	-- 유닛 명중은 서버 전투 좌표로 판정합니다. 정지된 복제 모델은 지형 Raycast에서 제외합니다.
+	local exclusions: { Instance } = {}
+	if ignoreModel ~= nil then table.insert(exclusions, ignoreModel) end
+	local units = Workspace:FindFirstChild("Units")
+	if units ~= nil then table.insert(exclusions, units) end
+	params.FilterDescendantsInstances = exclusions
 
 	local result = Workspace:Raycast(origin, delta, params)
 	if result ~= nil then
@@ -368,7 +380,9 @@ local function onHeartbeat()
 	if not isEnabled or isPresentationPaused() then
 		return
 	end
+	debug.profilebegin("Combat.ProjectileImpacts")
 	processDueImpacts()
+	debug.profileend()
 	StatusEffectService.step()
 end
 
@@ -484,9 +498,6 @@ function ProjectileService.Fire(
 
 	local fallbackStart = attacker.Position + Vector3.new(0, IngameConstants.Projectile.TargetHeightOffset, 0)
 	local fallbackTarget = target.Position + Vector3.new(0, IngameConstants.Projectile.TargetHeightOffset, 0)
-	if attacker.Model ~= nil then
-		UnitManager.syncModelPosition(attacker)
-	end
 	local preferredSpawn = stats.ProjectileSpawnAttachment
 	if attacker.Model ~= nil then
 		local fromModel = attacker.Model:GetAttribute("ProjectileSpawnAttachment")

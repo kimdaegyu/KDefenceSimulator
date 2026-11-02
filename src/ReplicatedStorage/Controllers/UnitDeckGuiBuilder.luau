@@ -298,13 +298,33 @@ local function buildFilterRow(left: Frame): ({ TextButton }, TextButton)
 	)
 	row.LayoutOrder = 1
 	listLayout(row, Enum.FillDirection.Horizontal, Layout.STACK_GAP)
+	local groupWidth = Layout.FILTER_WIDTH * 3 + Layout.STACK_GAP * 2
+	local group = frame(
+		row,
+		"FilterGroup",
+		UDim2.fromOffset(0, 0),
+		UDim2.fromOffset(groupWidth, Layout.FILTER_HEIGHT),
+		COLOR.EnergyEmpty
+	)
+	group.LayoutOrder = 1
+	corner(group, 8)
+	outline(group, COLOR.TrayStroke, 1)
+	local inset = 2
+	local padding = Instance.new("UIPadding")
+	padding.PaddingTop = UDim.new(0, inset)
+	padding.PaddingBottom = UDim.new(0, inset)
+	padding.PaddingLeft = UDim.new(0, inset)
+	padding.PaddingRight = UDim.new(0, inset)
+	padding.Parent = group
+	listLayout(group, Enum.FillDirection.Horizontal, inset)
 	local filters: { TextButton } = {}
+	local filterHeight = Layout.FILTER_HEIGHT - inset * 2
 	for index = 1, 3 do
 		local filterButton = button(
-			row,
+			group,
 			`Filter_{index}`,
 			UDim2.fromOffset(0, 0),
-			UDim2.fromOffset(Layout.FILTER_WIDTH, Layout.FILTER_HEIGHT),
+			UDim2.fromOffset(Layout.FILTER_WIDTH, filterHeight),
 			PANEL_INNER_COLOR
 		)
 		filterButton.LayoutOrder = index
@@ -317,7 +337,7 @@ local function buildFilterRow(left: Frame): ({ TextButton }, TextButton)
 		UDim2.fromOffset(Layout.SORT_WIDTH, Layout.FILTER_HEIGHT),
 		PANEL_INNER_COLOR
 	)
-	sortButton.LayoutOrder = 4
+	sortButton.LayoutOrder = 2
 	return filters, sortButton
 end
 

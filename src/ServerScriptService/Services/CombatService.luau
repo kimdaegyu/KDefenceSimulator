@@ -10,7 +10,7 @@
 	       - 사거리 밖이면 타겟/슬롯/Node 로 이동
 	       - 접촉 밀침: 같은 점유 레이어만. 같은 팀 항상, 다른 팀은 Scale 큰 쪽만. 좌·우 우선
 	       - Fly 는 Ground(Walk/Fire) 와 별도 점유 레이어를 써서 XZ 겹침을 허용
-	  3. 모델 위치 동기화
+	  3. 방향/애니메이션 갱신 (위치는 UnitMotionService가 15Hz 배치 전송)
 
 	최적화:
 	  - 서버 투사체는 ProjectileService 가 ImpactTime 큐로만 판정 (물리 인스턴스 없음)
@@ -28,6 +28,7 @@ local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local Constants = require(Shared:WaitForChild("Constants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local MovementProgress = require(Shared:WaitForChild("Util"):WaitForChild("MovementProgress"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 local ProjectileData = require(Data:WaitForChild("ProjectileData"))
@@ -44,9 +45,11 @@ local UnitManager = require(Managers:WaitForChild("UnitManager"))
 local MovementService = require(Services:WaitForChild("MovementService"))
 local TargetingService = require(Services:WaitForChild("TargetingService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
+local UnitMotionService = require(Services:WaitForChild("UnitMotionService"))
 local ProjectileService = require(Services:WaitForChild("ProjectileService"))
 local StatusEffectService = require(Services:WaitForChild("StatusEffectService"))
 local ElementService = require(Services:WaitForChild("ElementService"))
+local SmartSummonConfig = require(Services:WaitForChild("SmartSummonConfig"))
 
 local CombatService = {}
 local healthChangedListener: ((UnitManager.SpawnedUnit) -> ())? = nil
@@ -166,15 +169,11 @@ local function distanceXZ(a: Vector3, b: Vector3): number
 	return math.sqrt(distanceSquaredXZ(a, b))
 end
 
-local function isInsideArrive(position: Vector3, goal: Vector3): boolean
-	local arrive = MovementService.getArriveEpsilon()
-	return distanceSquaredXZ(position, goal) <= arrive * arrive
-end
-
 -- 한 프레임만 막혀도 Idle 로 내리면 Walk 가 끊깁니다. 실제 이동이 이어지는 동안은 Moving 을 유지합니다.
 local LOCOMOTION_EPSILON = 0.01
 local WALK_ANIM_HOLD_SECONDS = 0.2
 local lastLocomotionAt: { [number]: number } = {}
+local movementProgress: { [number]: MovementProgress.State } = {}
 
 type CollisionDive = {
 	TargetId: number,
@@ -313,6 +312,7 @@ function CombatService.init()
 	isRemovalCallbackRegistered = true
 
 	UnitManager.onUnitRemoved(function(unit)
+		movementProgress[unit.Id] = nil
 		local dive = collisionDives[unit.Id]
 		local vanishedByCollision = unit.MoveType == Enums.MoveType.Collision and dive ~= nil and dive.Detonated
 		lastLocomotionAt[unit.Id] = nil
@@ -355,6 +355,7 @@ function CombatService.init()
 end
 
 function CombatService.setEnabled(enabled: boolean)
+	if not enabled then table.clear(movementProgress) end
 	isEnabled = enabled
 	if enabled then
 		UnitManager.setStateUpdatesFrozen(false)
@@ -368,6 +369,7 @@ end
 
 -- 매치 종료: 모든 유닛 공격/이동 중단 후 Idle 고정 (이후 Combat tick 없음)
 function CombatService.freezeAllUnitsIdle()
+	table.clear(movementProgress)
 	isEnabled = false
 	UnitManager.setStateUpdatesFrozen(true)
 	ProjectileService.clear()
@@ -552,6 +554,30 @@ local function collectHostileInRadius(
 	end
 end
 
+-- 광역 원 밖이어도 이번 공격의 주 대상이면 피해 대상입니다. 타워는 표면 사거리로 공격이 성립하고 중심은 원 밖에 있습니다.
+local function acceptsDirectHit(
+	unit: UnitManager.SpawnedUnit,
+	attackerTeam: Enums.TeamType,
+	attackType: Enums.AttackType
+): boolean
+	if unit.TeamType == nil or unit.Health <= 0 or unit.State == Enums.UnitState.Dead then
+		return false
+	end
+	if not TargetingService.isHostile(attackerTeam, unit.TeamType) then
+		return false
+	end
+
+	local moveType: Enums.MoveType = if unit.MoveType ~= nil then unit.MoveType else Enums.MoveType.Walk
+	return TargetingService.canTarget(attackType, {
+		UnitId = unit.Id,
+		Position = unit.Position,
+		Distance = 0,
+		MoveType = moveType,
+		TeamType = unit.TeamType,
+		IsAirborne = unit.IsAirborne,
+	})
+end
+
 local splashBuffer: { UnitManager.SpawnedUnit } = {}
 local meleeImpactSerial = 0
 local hitSoundSerial = 0
@@ -590,10 +616,19 @@ local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitDa
 	local soundToken = nextHitSoundToken()
 	if stats.DamageType == Enums.DamageType.Multi or stats.DamageType == Enums.DamageType.TargetMulti then
 		collectHostileInRadius(splashCenter, splashRadius, attacker.TeamType, stats.AttackType, splashBuffer)
-		local effectPosition = splashCenter
-		if stats.DamageType == Enums.DamageType.TargetMulti and primaryTarget.Model ~= nil then
-			effectPosition = primaryTarget.Model:GetPivot().Position
+		if stats.DamageType == Enums.DamageType.Multi and acceptsDirectHit(primaryTarget, attacker.TeamType, stats.AttackType) then
+			local included = false
+			for _, victim in splashBuffer do
+				if victim.Id == primaryTarget.Id then
+					included = true
+					break
+				end
+			end
+			if not included then
+				table.insert(splashBuffer, primaryTarget)
+			end
 		end
+		local effectPosition = splashCenter
 		CombatService.playCombatVFX({
 			Action = "Area",
 			Position = effectPosition,
@@ -888,13 +923,13 @@ local function collisionAimPoint(target: UnitManager.SpawnedUnit): Vector3
 		for _, name in AIM_PART_NAMES do
 			local found = model:FindFirstChild(name, true)
 			if found ~= nil and found:IsA("BasePart") then
-				return found.Position
+				return UnitManager.modelPointToWorld(target, found.Position)
 			end
 		end
 		if model.PrimaryPart ~= nil then
-			return model.PrimaryPart.Position
+			return UnitManager.modelPointToWorld(target, model.PrimaryPart.Position)
 		end
-		return model:GetPivot().Position
+		return UnitManager.getModelCFrame(target).Position
 	end
 	return target.Position
 end
@@ -910,9 +945,8 @@ local function readModelScale(model: Model): number
 end
 
 local function writeModelScale(model: Model, scale: number)
-	pcall(function()
-		model:ScaleTo(scale)
-	end)
+	local id = model:GetAttribute("MotionId")
+	if typeof(id) == "number" then UnitMotionService.setScale(id, scale) end
 end
 
 function clearCollision(unitId: number, restore: boolean)
@@ -1174,8 +1208,10 @@ local function stepCollision(
 		)
 	end
 	local moved = (newPosition - previousPosition).Magnitude > LOCOMOTION_EPSILON
+	if newPosition.X ~= previousPosition.X or newPosition.Z ~= previousPosition.Z then
+		UnitManager.faceMovement(unit, previousPosition, newPosition)
+	end
 	if moved then
-		UnitManager.setFacingPosition(unit, newPosition)
 		unit.Position = newPosition
 		syncOccupantPosition(occupants, unit.Id, unit.Position)
 	end
@@ -1435,9 +1471,8 @@ local function stepUnit(
 
 		local moveAmount = (newPosition - previousPosition).Magnitude
 		local moved = moveAmount > LOCOMOTION_EPSILON
-		if moveAmount > 0.05 and (moveGoal == nil or not isInsideArrive(previousPosition, moveGoal)) then
-			-- 미세 겹침과 도착 반경 안의 좌우 보정은 TargetFacing 을 바꾸지 않습니다.
-			UnitManager.setFacingPosition(unit, newPosition)
+		if newPosition.X ~= previousPosition.X or newPosition.Z ~= previousPosition.Z then
+			UnitManager.faceMovement(unit, previousPosition, newPosition)
 		end
 		if newPosition ~= unit.Position then
 			unit.Position = newPosition
@@ -1495,8 +1530,8 @@ local function stepUnit(
 			newPosition = MovementService.applyFlyAltitude(newPosition)
 			local moveAmount = (newPosition - previousPosition).Magnitude
 			local moved = moveAmount > LOCOMOTION_EPSILON
-			if moveAmount > 0.05 and (goal == nil or not isInsideArrive(previousPosition, goal)) then
-				UnitManager.setFacingPosition(unit, newPosition)
+			if newPosition.X ~= previousPosition.X or newPosition.Z ~= previousPosition.Z then
+				UnitManager.faceMovement(unit, previousPosition, newPosition)
 			end
 			unit.Position = newPosition
 			syncOccupantPosition(occupants, unit.Id, unit.Position)
@@ -1534,6 +1569,8 @@ local function buildMobileOccupants(layer: MovementService.OccupancyLayer): { Mo
 			continue
 		end
 
+		local elemental = SmartSummonConfig.isDefensiveElemental(unit.UnitType)
+		MovementService.setElementalUnit(unit.Id, elemental)
 		table.insert(occupants, {
 			Id = unit.Id,
 			X = unit.Position.X,
@@ -1542,6 +1579,7 @@ local function buildMobileOccupants(layer: MovementService.OccupancyLayer): { Mo
 			Scale = getUnitModelScale(unit.UnitType),
 			State = unit.State,
 			Layer = unitLayer,
+			Elemental = elemental,
 		})
 	end
 
@@ -1560,6 +1598,7 @@ end
 
 local function onHeartbeat(deltaTime: number)
 	if not isEnabled or isPresentationPaused() then
+		table.clear(movementProgress)
 		return
 	end
 
@@ -1586,7 +1625,32 @@ local function onHeartbeat(deltaTime: number)
 			local layer: MovementService.OccupancyLayer = MovementService.getOccupancyLayer(unit.MoveType) :: MovementService.OccupancyLayer
 			MovementService.setOccupancyLayer(unit.Id, layer)
 			local occupants = if layer == "Fly" then flyOccupants else groundOccupants
+			local before = unit.Position
 			stepUnit(unit, deltaTime, occupants)
+			local mobile = unit.MoveType == Enums.MoveType.Walk or unit.MoveType == Enums.MoveType.Fire or unit.MoveType == Enums.MoveType.Fly
+			if not mobile or unit.Health <= 0 or not unit.IsLanded or unit.MoveSpeed <= 0
+				or unit.State == Enums.UnitState.Attacking or unit.State == Enums.UnitState.Stunned then
+				movementProgress[unit.Id] = nil
+			else
+				local config = IngameConstants.MovementRecovery
+				local previous = movementProgress[unit.Id] or { X = before.X, Z = before.Z, Elapsed = 0, NextRecovery = config.StuckSeconds }
+				local progress, recover = MovementProgress.step(previous, unit.Position.X, unit.Position.Z, deltaTime,
+					config.StuckSeconds, math.min(config.ProgressStuds, unit.MoveSpeed * 0.3))
+				movementProgress[unit.Id] = progress
+				if recover then
+					MovementService.recoverStuckUnit(unit.Id)
+					-- 첫 복구는 같은 타겟의 다른 자리. 계속 막히면 타겟을 풀고 재탐색합니다.
+					if progress.Elapsed >= config.StuckSeconds * 2 or unit.TargetId == nil then
+						unit.TargetId = nil
+						TargetingService.releaseLockForRescan(unit.Id)
+						local stats = UnitData.getUnit(unit.UnitType)
+						local radius = if stats ~= nil then aggroRadiusOf(unit, stats.AggroRadius) else 0
+						if TargetingService.acquireNearestNow(unit :: any, radius) == nil then
+							TargetingService.acquireNearestObjectiveNow(unit :: any)
+						end
+					end
+				end
+			end
 		end
 	end
 
@@ -1600,17 +1664,6 @@ local function onHeartbeat(deltaTime: number)
 		end
 		UnitManager.smoothFacing(unit, deltaTime)
 		UnitManager.syncModelAnimation(unit)
-		local moveType = unit.MoveType
-		if moveType == Enums.MoveType.Walk
-			or moveType == Enums.MoveType.Fly
-			or moveType == Enums.MoveType.Fire
-			or moveType == Enums.MoveType.Collision
-		then
-			UnitManager.syncModelPosition(unit)
-		else
-			-- 고정 유닛은 배치 위치를 유지하고 공격 방향만 동기화합니다.
-			UnitManager.syncModelFacing(unit)
-		end
 	end
 end
 
@@ -1620,13 +1673,18 @@ function CombatService.start()
 	end
 
 	ensureRemotes()
-	heartbeatConnection = RunService.Heartbeat:Connect(onHeartbeat)
+	heartbeatConnection = RunService.Heartbeat:Connect(function(dt)
+		debug.profilebegin("Combat.Simulation")
+		onHeartbeat(dt)
+		debug.profileend()
+	end)
 	UnitManager.setStateUpdatesFrozen(false)
 	isEnabled = true
 	ProjectileService.start()
 end
 
 function CombatService.stop()
+	table.clear(movementProgress)
 	isEnabled = false
 	if heartbeatConnection ~= nil then
 		heartbeatConnection:Disconnect()

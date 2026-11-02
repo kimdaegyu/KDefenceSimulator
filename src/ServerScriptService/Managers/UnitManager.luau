@@ -23,6 +23,7 @@ local StatUtil = require(Util:WaitForChild("StatUtil"))
 local Services = ServerScriptService:WaitForChild("Services")
 local MovementService = require(Services:WaitForChild("MovementService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
+local UnitMotionService = require(Services:WaitForChild("UnitMotionService"))
 
 export type SpawnUnitParams = {
 	InstanceId: number,
@@ -99,10 +100,17 @@ local unitsById: { [number]: SpawnedUnit } = {}
 local unitRemovedCallbacks: { (SpawnedUnit) -> () } = {}
 local stateUpdatesFrozen = false
 local nextInstanceId = 0
+-- 한 프레임 이동량이 작은 유닛도 진행 방향이 모이면 몸을 돌립니다.
+local MOVE_FACING_DISTANCE = 0.2
+local pendingMoveX: { [number]: number } = {}
+local pendingMoveZ: { [number]: number } = {}
 
 function UnitManager.init()
+	UnitMotionService.reset(true)
 	table.clear(UnitManager.AliveUnits)
 	table.clear(unitsById)
+	table.clear(pendingMoveX)
+	table.clear(pendingMoveZ)
 	stateUpdatesFrozen = false
 	nextInstanceId = 0
 
@@ -333,41 +341,25 @@ local function buildUnitModelCFrame(unit: SpawnedUnit, position: Vector3): CFram
 	return CFrame.new(position)
 end
 
-function UnitManager.syncModelPosition(unit: SpawnedUnit)
-	local model = unit.Model
-	if model == nil then
-		return
+function UnitManager.getModelCFrame(unit: SpawnedUnit): CFrame
+	local position = unit.Position
+	if (unit.MoveType == Enums.MoveType.Base or unit.MoveType == Enums.MoveType.Fix) and unit.Model ~= nil then
+		position = unit.Model:GetPivot().Position
 	end
-
-	-- Base/Fix 는 배치 시 맞춘 높이를 유지합니다. unit.Position.Y(타워 스탠드 Y 등)로 Pivot 하면 공중으로 뜹니다.
-	if unit.MoveType == Enums.MoveType.Base or unit.MoveType == Enums.MoveType.Fix then
-		UnitManager.syncModelFacing(unit)
-		return
-	end
-
-	model:PivotTo(buildUnitModelCFrame(unit, unit.Position))
+	return buildUnitModelCFrame(unit, position)
 end
 
-function UnitManager.syncModelFacing(unit: SpawnedUnit)
+-- 모델은 서버에서 이동시키지 않으므로 부착물의 로컬 좌표를 판정 좌표로 변환합니다.
+function UnitManager.modelPointToWorld(unit: SpawnedUnit, point: Vector3): Vector3
 	local model = unit.Model
-	if model == nil then
-		return
-	end
+	if model == nil then return point end
+	return UnitManager.getModelCFrame(unit):PointToWorldSpace(model:GetPivot():PointToObjectSpace(point))
+end
 
-	local facingDirection = unit.FacingDirection
-	if facingDirection.Magnitude <= 1e-4 and unit.MoveType ~= Enums.MoveType.Fly then
-		return
-	end
-
-	local pivotPosition = model:GetPivot().Position
-	-- 지상/타워는 비행 고도(Y=5)로 올리지 않습니다. 한 번 들리면 GetPivot 이 그 높이를 유지합니다.
-	if unit.MoveType ~= Enums.MoveType.Fly then
-		local flyHeight = IngameConstants.Fly.Height
-		if math.abs(pivotPosition.Y - flyHeight) <= 0.25 and math.abs(unit.Position.Y - flyHeight) > 0.5 then
-			pivotPosition = Vector3.new(pivotPosition.X, unit.Position.Y, pivotPosition.Z)
-		end
-	end
-	model:PivotTo(buildUnitModelCFrame(unit, pivotPosition))
+-- 순간이동은 반드시 이 API를 사용해 보간 이력을 끊습니다. 일반 이동/넉백은 Position을 갱신합니다.
+function UnitManager.teleport(unit: SpawnedUnit, position: Vector3)
+	unit.Position = position
+	UnitMotionService.teleport(unit.Id)
 end
 
 local rotationDeadzoneCos: number? = nil
@@ -389,6 +381,20 @@ local function getRotationTuning(): (number, number)
 	return rotationDeadzoneCos, rotationSmoothSpeed
 end
 
+local function applyDesiredFacing(unit: SpawnedUnit, desiredX: number, desiredZ: number)
+	local currentX, currentZ = FacingUtil.normalizeXZ(unit.TargetFacing.X, unit.TargetFacing.Z)
+	if currentX == nil or currentZ == nil then
+		unit.TargetFacing = Vector3.new(desiredX, 0, desiredZ)
+		return
+	end
+
+	local deadzoneCos = getRotationTuning()
+	local dot = currentX * desiredX + currentZ * desiredZ
+	if FacingUtil.shouldReplaceFacing(dot, deadzoneCos) then
+		unit.TargetFacing = Vector3.new(desiredX, 0, desiredZ)
+	end
+end
+
 -- 목표 지점 방향으로 TargetFacing 만 갱신합니다. 몸 방향은 smoothFacing 이 따라갑니다.
 function UnitManager.setFacingPosition(unit: SpawnedUnit, targetPosition: Vector3)
 	if unit.State == Enums.UnitState.Stunned then
@@ -403,17 +409,33 @@ function UnitManager.setFacingPosition(unit: SpawnedUnit, targetPosition: Vector
 		return
 	end
 
-	local currentX, currentZ = FacingUtil.normalizeXZ(unit.TargetFacing.X, unit.TargetFacing.Z)
-	if currentX == nil or currentZ == nil then
-		unit.TargetFacing = Vector3.new(desiredX, 0, desiredZ)
+	pendingMoveX[unit.Id] = nil
+	pendingMoveZ[unit.Id] = nil
+	applyDesiredFacing(unit, desiredX, desiredZ)
+end
+
+-- 실제 이동 벡터가 모이면 Yaw 목표를 진행 방향으로 바꿉니다.
+function UnitManager.faceMovement(unit: SpawnedUnit, fromPosition: Vector3, toPosition: Vector3)
+	if unit.State == Enums.UnitState.Stunned or unit.State == Enums.UnitState.Dead then
 		return
 	end
 
-	local deadzoneCos = getRotationTuning()
-	local dot = currentX * desiredX + currentZ * desiredZ
-	if FacingUtil.shouldReplaceFacing(dot, deadzoneCos) then
-		unit.TargetFacing = Vector3.new(desiredX, 0, desiredZ)
+	local nextX, nextZ, directionX, directionZ = FacingUtil.accumulateMove(
+		pendingMoveX[unit.Id] or 0,
+		pendingMoveZ[unit.Id] or 0,
+		toPosition.X - fromPosition.X,
+		toPosition.Z - fromPosition.Z,
+		MOVE_FACING_DISTANCE
+	)
+	if directionX == nil or directionZ == nil then
+		pendingMoveX[unit.Id] = nextX
+		pendingMoveZ[unit.Id] = nextZ
+		return
 	end
+
+	pendingMoveX[unit.Id] = nil
+	pendingMoveZ[unit.Id] = nil
+	applyDesiredFacing(unit, directionX, directionZ)
 end
 
 function UnitManager.smoothFacing(unit: SpawnedUnit, deltaTime: number)
@@ -624,6 +646,13 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 	unitsById[spawnedUnit.Id] = spawnedUnit
 	table.insert(UnitManager.AliveUnits, spawnedUnit)
 	MovementService.setOccupancyLayer(spawnedUnit.Id, MovementService.getOccupancyLayer(moveType))
+	if model ~= nil then
+		UnitMotionService.register(spawnedUnit.Id, model, function()
+			return UnitManager.getModelCFrame(spawnedUnit)
+		end, function()
+			return spawnedUnit.IsLanded and spawnedUnit.Health > 0
+		end)
+	end
 	return spawnedUnit
 end
 
@@ -682,11 +711,14 @@ function UnitManager.RemoveUnit(instanceId: number): boolean
 			end
 
 			local model = unit.Model
-			if model ~= nil and model.Parent ~= nil then
+			if not unit.IsLanded and model ~= nil and model.Parent ~= nil then
 				unit.Position = model:GetPivot().Position
 			end
 
+			UnitMotionService.remove(unit.Id)
 			MovementService.clearUnitPath(unit.Id)
+			pendingMoveX[unit.Id] = nil
+			pendingMoveZ[unit.Id] = nil
 			UnitModelService.destroyUnitModel(unit.Model)
 			unitsById[instanceId] = nil
 			table.remove(UnitManager.AliveUnits, index)

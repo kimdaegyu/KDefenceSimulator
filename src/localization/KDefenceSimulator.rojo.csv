@@ -242,6 +242,8 @@ UI.ElementDungeon.GrantAllClaimed,You already received every first-clear reward 
 UI.ElementDungeon.GrantCount,Clearing stage {stage} grants unclaimed first-clear rewards for {count} stages including earlier ones.,Element dungeon grant notice,,스테이지 {stage} 클리어 시 하위 단계 포함 미수령 {count}개 스테이지 보상을 지급합니다
 UI.ElementDungeon.GrantOne,Clearing stage {stage} grants the unclaimed first-clear reward for stage {only}.,Element dungeon grant notice,,스테이지 {stage} 클리어 시 미수령 스테이지 {only} 첫 클리어 보상을 지급합니다
 UI.ElementDungeon.GrantRange,Clearing stage {stage} grants unclaimed first-clear rewards for stages {from} to {to}.,Element dungeon grant notice,,스테이지 {stage} 클리어 시 미수령 스테이지 {from}~{to} 첫 클리어 보상을 지급합니다
+UI.ElementDungeon.MatchupAdvantage,Advantage,Short label for the element that is strong against this dungeon,,유리
+UI.ElementDungeon.MatchupDisadvantage,Disadvantage,Short label for the element that is weak against this dungeon,,불리
 UI.ElementDungeon.OrbClearReward,Clear Rewards · Uses Orbs,Element dungeon clear reward title,,클리어 보상 · 오브 소모
 UI.ElementDungeon.PassXp,Pass XP,Element dungeon pass XP label,,패스 XP
 UI.ElementDungeon.SaveFailed,Could not save the deck. Try again.,Shown when a deck edit does not reach the server,,덱을 저장하지 못했습니다. 다시 시도해 주세요

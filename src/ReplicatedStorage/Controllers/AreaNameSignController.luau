@@ -372,7 +372,8 @@ syncRuntime = function(runtime: Runtime)
 	end
 
 	local cleared = AreaLiberation.isSignCleared(data, runtime.areaId)
-	local key = AreaDisplayTextUtil.getSelectableNameKey(runtime.areaId, cleared)
+	-- 간판 문구는 클리어 후에도 Area.AreaN.Name 을 유지합니다.
+	local key = AreaDisplayTextUtil.getSelectableNameKey(runtime.areaId, false)
 	if key == nil then
 		return
 	end

@@ -38,6 +38,7 @@ export type SmartSummonContext = {
 	AdvantageDamageRate: number?,
 	LightDarkDamageRate: number?,
 	Seed: number?,
+	OpeningEnergyTarget: number?,
 	isTokenCurrent: () -> boolean,
 	isPlaying: () -> boolean,
 	now: () -> number,
@@ -66,6 +67,13 @@ export type WaveRecord = {
 	FrontSiege: number,
 	FrontRanged: number,
 	MixReason: string,
+	OpeningEnergyTarget: number?,
+	LaunchEnergy: number?,
+	ClearTowerId: number?,
+	ClearHpRatio: number?,
+	ClearGround: number?,
+	ClearFly: number?,
+	RevealOrder: { number },
 }
 
 export type DebugState = {
@@ -85,6 +93,13 @@ export type DebugState = {
 	DiscardedEnergy: number,
 	WaveLog: { WaveRecord },
 	ActiveWave: WaveRecord?,
+	OpeningEnergyTarget: number,
+	ClearEnteredAt: number?,
+	ClearFirstReveal: number?,
+	ClearReleaseReason: string?,
+	ElementalWindowCount: number,
+	NextElementalAt: number,
+	ElementalLimitReason: string?,
 }
 
 local SmartSummonService = {}
@@ -122,8 +137,16 @@ local nextPlanId = 1
 local waveLog: { WaveRecord } = {}
 local activeWave: WaveRecord? = nil
 local elementalReservations: { SmartSummonPolicy.ElementalReservation } = {}
+local elementalRevealTimes: { number } = {}
+local elementalLimitReason: string? = nil
+local lastStepAt = 0
 local latestSnapshot: SmartSummonPolicy.Snapshot? = nil
 local openingAttackDone = false
+local openingEnergyTarget = 0
+local clearEnteredAt: number? = nil
+local clearReleaseAt: number? = nil
+local clearFirstRevealAt: number? = nil
+local clearReleaseReason: string? = nil
 local tacticalState = ""
 local tacticalStateEntered = 0
 local pendingFollow: SmartSummonPolicy.Plan? = nil
@@ -143,6 +166,7 @@ type PendingOrder = {
 }
 
 local orderQueue: { PendingOrder } = {}
+local deferredElementals: { PendingOrder } = {}
 local revealConnection: any = nil
 
 local function finishWave(status: string, reason: string)
@@ -190,6 +214,13 @@ local function noteWave(nextPlan: SmartSummonPolicy.Plan)
 		FrontSiege = nextPlan.FrontSiege or 0,
 		FrontRanged = nextPlan.FrontRanged or 0,
 		MixReason = nextPlan.MixReason or "",
+		OpeningEnergyTarget = nextPlan.OpeningEnergyTarget,
+		LaunchEnergy = nextPlan.LaunchEnergy,
+		ClearTowerId = nextPlan.ClearTowerId,
+		ClearHpRatio = nextPlan.ClearHpRatio,
+		ClearGround = nextPlan.ClearGround,
+		ClearFly = nextPlan.ClearFly,
+		RevealOrder = {},
 	}
 	if nextPlan.Id >= nextPlanId then
 		nextPlanId = nextPlan.Id + 1
@@ -250,8 +281,23 @@ local function resetMatch(current: SmartSummonContext, now: number)
 	table.clear(waveLog)
 	activeWave = nil
 	table.clear(elementalReservations)
+	table.clear(elementalRevealTimes)
+	table.clear(deferredElementals)
+	elementalLimitReason = nil
+	lastStepAt = now
 	latestSnapshot = nil
 	openingAttackDone = false
+	clearEnteredAt = nil
+	clearReleaseAt = nil
+	clearFirstRevealAt = nil
+	clearReleaseReason = nil
+	if current.OpeningEnergyTarget ~= nil then
+		openingEnergyTarget = math.clamp(math.floor(current.OpeningEnergyTarget), SmartSummonConfig.OpeningEnergyTargetMin, SmartSummonConfig.OpeningEnergyTargetMax)
+	elseif current.Ability >= SmartSummonConfig.WaveBundleMinAbility then
+		openingEnergyTarget, seed = SmartSummonPolicy.rollOpeningEnergyTarget(seed)
+	else
+		openingEnergyTarget = 0
+	end
 	tacticalState = ""
 	tacticalStateEntered = 0
 	pendingFollow = nil
@@ -399,6 +445,95 @@ local function intervalOpen(now: number, gap: number): boolean
 	return now - lastSummonAt >= gap - 1e-4
 end
 
+local function isWaveElemental(unitId: number): boolean
+	local current = context
+	return current ~= nil
+		and current.Ability >= SmartSummonConfig.WaveBundleMinAbility
+		and SmartSummonConfig.isDefensiveElemental(unitId)
+end
+
+local function syncElementalWindow(now: number): { number }
+	elementalRevealTimes = SmartSummonPolicy.pruneElementalReveals(
+		elementalRevealTimes,
+		now,
+		SmartSummonConfig.ElementalSpawnWindowSeconds
+	)
+	return elementalRevealTimes
+end
+
+local function elementalWindowOpen(now: number): boolean
+	local revealed = syncElementalWindow(now)
+	return #revealed < SmartSummonConfig.ElementalSpawnMaxBodiesPerWindow
+end
+
+local function nextElementalLegalAt(now: number): number
+	local revealed = syncElementalWindow(now)
+	if #revealed < SmartSummonConfig.ElementalSpawnMaxBodiesPerWindow or revealed[1] == nil then
+		return now
+	end
+	return revealed[1] + SmartSummonConfig.ElementalSpawnWindowSeconds
+end
+
+local function elementalThreatRemains(): boolean
+	local snapshot = latestSnapshot
+	if snapshot == nil then
+		return true
+	end
+	return snapshot.RedTowerAttackers > 0 or snapshot.BlueNearRed > 0 or snapshot.EmergencyClear == true
+end
+
+local function refundPending(pending: PendingOrder)
+	if pending.Revealed == 0 and not pending.Refunded and energyState ~= nil then
+		energyState = SmartSummonPolicy.refundEnergy(energyState, pending.Cost, SmartSummonConfig.RedMaxEnergy)
+		refundCount += 1
+		pending.Refunded = true
+		if activeWave ~= nil then
+			activeWave.EnergySpent = math.max(0, activeWave.EnergySpent - pending.Cost)
+		end
+	end
+	reservedBodies = math.max(0, reservedBodies - pending.Left)
+end
+
+local function dropWaitingElementals(reason: string)
+	local dropped = #deferredElementals > 0
+	while #deferredElementals > 0 do
+		local pending = table.remove(deferredElementals, 1)
+		if pending ~= nil then
+			refundPending(pending)
+		end
+	end
+	while plan ~= nil do
+		local order = plan.Orders[plan.NextIndex]
+		if order == nil or not isWaveElemental(order.UnitId) then
+			break
+		end
+		plan.NextIndex += 1
+		dropped = true
+	end
+	if dropped then
+		elementalLimitReason = reason
+		lastCancel = reason
+		lastReason = reason
+	end
+end
+
+local function onlyBlockedElementals(now: number): boolean
+	if #orderQueue > 0 then
+		return false
+	end
+	local waiting = #deferredElementals > 0
+	if plan ~= nil and plan.Kind ~= "Save" then
+		local order = plan.Orders[plan.NextIndex]
+		if order ~= nil then
+			if not isWaveElemental(order.UnitId) or elementalWindowOpen(now) then
+				return false
+			end
+			waiting = true
+		end
+	end
+	return waiting
+end
+
 local function tryFinishLaunch()
 	if #orderQueue > 0 then
 		return
@@ -420,6 +555,7 @@ local function abortQueue(reason: string)
 	local state = energyState
 	if state == nil then
 		table.clear(orderQueue)
+		table.clear(deferredElementals)
 		reservedBodies = 0
 		return
 	end
@@ -437,6 +573,20 @@ local function abortQueue(reason: string)
 		reservedBodies = math.max(0, reservedBodies - pending.Left)
 		index += 1
 	end
+	while #deferredElementals > 0 do
+		local pending = table.remove(deferredElementals, 1)
+		if pending ~= nil and pending.Revealed == 0 and not pending.Refunded then
+			state = SmartSummonPolicy.refundEnergy(state, pending.Cost, SmartSummonConfig.RedMaxEnergy)
+			refundCount += 1
+			pending.Refunded = true
+			if activeWave ~= nil then
+				activeWave.EnergySpent = math.max(0, activeWave.EnergySpent - pending.Cost)
+			end
+		end
+		if pending ~= nil then
+			reservedBodies = math.max(0, reservedBodies - pending.Left)
+		end
+	end
 	energyState = state
 	table.clear(orderQueue)
 	lastReason = reason
@@ -449,15 +599,52 @@ local function revealDue(now: number): boolean
 		return true
 	end
 	local launching = plan ~= nil and plan.Purpose == "wave" and plan.Kind ~= "Save" and current.Ability >= SmartSummonConfig.WaveBundleMinAbility
-	if orderQueue[1] == nil and launching then
+	local defenseWait = (plan ~= nil and plan.Tactical == "Defend") or (#deferredElementals > 0 and deferredElementals[1].Decision.Plan ~= nil and deferredElementals[1].Decision.Plan.Tactical == "Defend")
+	if defenseWait and not elementalThreatRemains() and (#deferredElementals > 0 or not elementalWindowOpen(now)) then
+		dropWaitingElementals("elemental-window-cancel")
+	end
+	while orderQueue[1] ~= nil and isWaveElemental(orderQueue[1].UnitId) and not elementalWindowOpen(now) do
+		local queuedPlan = orderQueue[1].Decision.Plan
+		if queuedPlan ~= nil and queuedPlan.Tactical == "Defend" and not elementalThreatRemains() then
+			dropWaitingElementals("elemental-window-cancel")
+			break
+		end
+		local blocked = table.remove(orderQueue, 1)
+		if blocked ~= nil then
+			table.insert(deferredElementals, blocked)
+			elementalLimitReason = "elemental-window"
+			lastReason = "elemental-window"
+		end
+	end
+	if orderQueue[1] == nil and #deferredElementals > 0 and elementalWindowOpen(now) then
+		local ready = deferredElementals[1]
+		local readyPlan = if ready ~= nil then ready.Decision.Plan else nil
+		local defenseHold = readyPlan ~= nil and readyPlan.Tactical == "Defend"
+		if ready ~= nil and (not defenseHold or elementalThreatRemains()) and intervalOpen(now, revealGap(ready)) then
+			local resumed = table.remove(deferredElementals, 1)
+			if resumed ~= nil then
+				table.insert(orderQueue, 1, resumed)
+			end
+		end
+	end
+	if orderQueue[1] == nil and launching and plan ~= nil then
 		local order = plan.Orders[plan.NextIndex]
 		local nextRole = if order ~= nil then rolesById[order.UnitId] else nil
 		local gap = minSpawnInterval()
 		if order ~= nil then
 			gap = math.max(gap, order.Delay)
 		end
+		local holdElemental = order ~= nil and isWaveElemental(order.UnitId) and (#deferredElementals > 0 or not elementalWindowOpen(now))
+		if holdElemental then
+			if plan.Tactical == "Defend" and not elementalThreatRemains() then
+				dropWaitingElementals("elemental-window-cancel")
+			else
+				elementalLimitReason = "elemental-window"
+				lastReason = "elemental-window"
+			end
+		end
 		local alive = if latestSnapshot ~= nil then latestSnapshot.RedCount else 0
-		if order ~= nil and nextRole ~= nil and intervalOpen(now, gap) and state.Energy >= nextRole.ReqEnergy and alive + reservedBodies + nextRole.SummonUnitCount <= SmartSummonConfig.MaxRedAliveUnits then
+		if not holdElemental and order ~= nil and nextRole ~= nil and intervalOpen(now, gap) and state.Energy >= nextRole.ReqEnergy and alive + reservedBodies + nextRole.SummonUnitCount <= SmartSummonConfig.MaxRedAliveUnits then
 			executeSummon(order.UnitId, {
 				State = stateName,
 				StateEnteredAt = stateEnteredAt,
@@ -493,6 +680,14 @@ local function revealDue(now: number): boolean
 	end
 	local token = activeToken
 	summonLock = true
+	if isWaveElemental(pending.UnitId) and not elementalWindowOpen(now) then
+		summonLock = false
+		table.remove(orderQueue, 1)
+		table.insert(deferredElementals, pending)
+		elementalLimitReason = "elemental-window"
+		lastReason = "elemental-window"
+		return true
+	end
 	local callOk, result = pcall(function()
 		return current.spawnOrder(pending.UnitId, 1, token)
 	end)
@@ -513,9 +708,15 @@ local function revealDue(now: number): boolean
 		end
 		failedUntil[pending.UnitId] = now + SmartSummonConfig.FailedCandidateRetrySeconds
 		lastFailure = if callOk and result ~= nil then (result :: any).Failure or "spawn-failed" else "exception"
-		lastReason = lastFailure or "spawn-failed"
+		lastReason = if pending.Decision.Reason == "emergency-clear" then "emergency-clear-prepare" else (lastFailure or "spawn-failed")
 		reservedBodies = math.max(0, reservedBodies - pending.Left)
 		table.remove(orderQueue, 1)
+		while #deferredElementals > 0 do
+			local waiting = table.remove(deferredElementals, 1)
+			if waiting ~= nil then
+				refundPending(waiting)
+			end
+		end
 		plan = nil
 		pendingFollow = nil
 		local status = if activeWave ~= nil and activeWave.BodiesDone > 0 then "partial" else "failed"
@@ -528,6 +729,16 @@ local function revealDue(now: number): boolean
 	reservedBodies = math.max(0, reservedBodies - 1)
 	lastSummonAt = now
 	summonCount += 1
+	if isWaveElemental(pending.UnitId) then
+		table.insert(elementalRevealTimes, now)
+		elementalLimitReason = nil
+	end
+	if pending.Decision.Reason == "emergency-clear" and clearFirstRevealAt == nil then
+		clearFirstRevealAt = now
+	end
+	if activeWave ~= nil then
+		table.insert(activeWave.RevealOrder, pending.UnitId)
+	end
 	table.insert(recentOrders, pending.UnitId)
 	while #recentOrders > 3 do
 		table.remove(recentOrders, 1)
@@ -547,7 +758,7 @@ local function revealDue(now: number): boolean
 		end
 		activeWave.LastReveal = now
 	end
-	if decision.Plan ~= nil and decision.Plan.Tactical ~= "Defend" and decision.Plan.Purpose == "wave" then
+	if decision.Plan ~= nil and decision.Plan.Tactical ~= "Defend" and decision.Plan.Tactical ~= "EmergencyClear" and decision.Plan.Purpose == "wave" then
 		openingAttackDone = true
 	end
 	local defending = decision.Reason == "defend" or decision.Reason == "defense-urgent" or (decision.Plan ~= nil and decision.Plan.Tactical == "Defend")
@@ -575,7 +786,8 @@ local function bundleReady(now: number, snapshot: SmartSummonPolicy.Snapshot): (
 	if plan == nil or energyState == nil then
 		return false, nil
 	end
-	local saveReady = plan.Kind == "Save" and plan.TargetCost ~= nil and energyState.Energy >= plan.TargetCost
+	local launchEnergy = plan.LaunchEnergy or plan.TargetCost or 0
+	local saveReady = plan.Kind == "Save" and energyState.Energy >= launchEnergy
 	if plan.NextIndex <= 1 and not saveReady then
 		return false, nil
 	end
@@ -633,6 +845,7 @@ function SmartSummonService.step(now: number)
 	end
 
 	local playing = current.isPlaying()
+	lastStepAt = now
 	energyState.Active = playing
 	local nextState, discarded = SmartSummonPolicy.accrueEnergy(energyState, now, current.EnergyGetSec, SmartSummonConfig.RedMaxEnergy)
 	energyState = nextState
@@ -671,12 +884,47 @@ function SmartSummonService.step(now: number)
 	if abilityProfile == nil then
 		return
 	end
-	local emergencyNow = snapshot.RedTowerAttackers > previousAttackers or lethalThreat(snapshot)
+	local clearActive = snapshot.EmergencyClear == true and current.Ability >= SmartSummonConfig.WaveBundleMinAbility
+	if current.Ability >= SmartSummonConfig.WaveBundleMinAbility then
+		if snapshot.EmergencyClear then
+			clearReleaseAt = nil
+			clearReleaseReason = nil
+			if clearEnteredAt == nil then
+				clearEnteredAt = now
+			end
+			clearActive = true
+		elseif clearEnteredAt ~= nil then
+			if snapshot.EmergencyEnemies <= 0 then
+				clearEnteredAt = nil
+				clearReleaseAt = nil
+				clearReleaseReason = "enemies-gone"
+				clearActive = false
+			elseif clearReleaseAt == nil then
+				clearReleaseAt = now + SmartSummonConfig.EmergencyClearReleaseSeconds
+				clearActive = true
+			elseif now < clearReleaseAt then
+				clearActive = true
+			else
+				clearEnteredAt = nil
+				clearReleaseAt = nil
+				clearReleaseReason = "hold-expired"
+				clearActive = false
+			end
+		end
+	end
+	local emergencyNow = clearActive or snapshot.RedTowerAttackers > previousAttackers or lethalThreat(snapshot)
 	if emergencyNow then
 		dirty = true
 	end
 	previousAttackers = snapshot.RedTowerAttackers
+	local revealedBefore = summonCount
 	if revealDue(now) == false then
+		return
+	end
+	if clearActive and not intervalOpen(now, minSpawnInterval()) then
+		if summonCount == revealedBefore and lastSummonAt >= 0 then
+			lastReason = "emergency-clear-interval"
+		end
 		return
 	end
 	if pendingFollow ~= nil and pendingLeader ~= nil and aliveTypes[pendingLeader] ~= true then
@@ -684,7 +932,7 @@ function SmartSummonService.step(now: number)
 		pendingFollow = nil
 		pendingLeader = nil
 	end
-	local focusBusy = #orderQueue > 0 or (plan ~= nil and plan.Purpose == "wave" and plan.Kind ~= "Save" and current.Ability >= SmartSummonConfig.WaveBundleMinAbility and plan.Orders[plan.NextIndex] ~= nil)
+	local focusBusy = not onlyBlockedElementals(now) and (#orderQueue > 0 or (plan ~= nil and plan.Purpose == "wave" and plan.Kind ~= "Save" and current.Ability >= SmartSummonConfig.WaveBundleMinAbility and plan.Orders[plan.NextIndex] ~= nil))
 	if focusBusy and not emergencyNow then
 		return
 	end
@@ -693,7 +941,7 @@ function SmartSummonService.step(now: number)
 		finishWave("interrupted", bundleCancel)
 		plan = nil
 		dirty = true
-	elseif not dirty and bundleOk and plan ~= nil then
+	elseif not clearActive and not dirty and bundleOk and plan ~= nil then
 		local order = plan.Orders[plan.NextIndex]
 		if order ~= nil then
 			executeSummon(order.UnitId, {
@@ -716,7 +964,7 @@ function SmartSummonService.step(now: number)
 			return
 		end
 	end
-	if plan == nil and pendingFollow ~= nil then
+	if not clearActive and plan == nil and pendingFollow ~= nil then
 		if now >= pendingFollowAt and energyState.Energy >= (pendingFollow.TargetCost or 0) then
 			plan = pendingFollow
 			pendingFollow = nil
@@ -725,7 +973,7 @@ function SmartSummonService.step(now: number)
 			return
 		end
 	end
-	if not dirty and now < nextDecisionAt then
+	if not clearActive and not dirty and now < nextDecisionAt then
 		return
 	end
 	dirty = false
@@ -757,15 +1005,18 @@ function SmartSummonService.step(now: number)
 		AdvantageDamageRate = current.AdvantageDamageRate,
 		LightDarkDamageRate = current.LightDarkDamageRate,
 		ElementalReservations = elementalReservations,
+		ElementalWindowOpen = elementalWindowOpen(now),
 		NextPlanId = nextPlanId,
 		OpeningAttackDone = openingAttackDone,
 		TacticalState = tacticalState,
 		TacticalStateEntered = tacticalStateEntered,
 		InboundRanged = inboundSupport(),
+		OpeningEnergyTarget = if current.Ability >= SmartSummonConfig.WaveBundleMinAbility then openingEnergyTarget else nil,
+		EmergencyClearActive = clearActive,
 	})
 	lastDecisionMs = snapshotMs + math.max(0, (os.clock() - started) * 1000)
 	decisionCount += 1
-	if lastDecisionMs > SmartSummonConfig.DecisionBudgetMs and plan ~= nil and decision.Reason ~= "defend" then
+	if not clearActive and lastDecisionMs > SmartSummonConfig.DecisionBudgetMs and plan ~= nil and decision.Reason ~= "defend" then
 		lastReason = "budget"
 		trace(`budget ms={lastDecisionMs} kept={plan.Kind}`)
 		return
@@ -785,7 +1036,15 @@ function SmartSummonService.step(now: number)
 		if decision.PlanCancelled == "emergency" or decision.PlanCancelled == "threat-cleared" then
 			abortQueue(decision.PlanCancelled)
 			finishWave("interrupted", decision.PlanCancelled)
+			pendingFollow = nil
+			pendingLeader = nil
+			pendingFollowAt = 0
 		end
+	end
+	if clearActive and decision.Action ~= "Summon" then
+		plan = nil
+		lastReason = decision.Reason
+		return
 	end
 	if decision.Action ~= "Summon" then
 		plan = decision.Plan
@@ -801,7 +1060,32 @@ function SmartSummonService.step(now: number)
 	if decision.UnitId == nil then
 		return
 	end
-	executeSummon(decision.UnitId, decision, now)
+	local summonId = decision.UnitId
+	if isWaveElemental(summonId) and (#deferredElementals > 0 or not elementalWindowOpen(now)) then
+		local replacement: number? = nil
+		if decision.Plan ~= nil then
+			for index = decision.Plan.NextIndex, #decision.Plan.Orders do
+				local order = decision.Plan.Orders[index]
+				if not isWaveElemental(order.UnitId) then
+					decision.Plan.NextIndex = index
+					replacement = order.UnitId
+					break
+				end
+			end
+		end
+		if replacement == nil then
+			elementalLimitReason = "elemental-window"
+			lastReason = "elemental-window"
+			if decision.Plan ~= nil then
+				plan = decision.Plan
+			end
+			return
+		end
+		summonId = replacement
+		decision.UnitId = replacement
+		decision.AdvancePlan = true
+	end
+	executeSummon(summonId, decision, now)
 	revealDue(now)
 end
 
@@ -871,6 +1155,9 @@ function SmartSummonService.stop(matchToken: number)
 	plan = nil
 	dirty = false
 	summonLock = false
+	table.clear(elementalRevealTimes)
+	table.clear(deferredElementals)
+	elementalLimitReason = nil
 	if revealConnection ~= nil then
 		revealConnection:Disconnect()
 		revealConnection = nil
@@ -899,6 +1186,13 @@ function SmartSummonService.getDebugState(): DebugState
 		DiscardedEnergy = discardedEnergy,
 		WaveLog = waveLog,
 		ActiveWave = activeWave,
+		OpeningEnergyTarget = openingEnergyTarget,
+		ClearEnteredAt = clearEnteredAt,
+		ClearFirstReveal = clearFirstRevealAt,
+		ClearReleaseReason = clearReleaseReason,
+		ElementalWindowCount = #syncElementalWindow(lastStepAt),
+		NextElementalAt = nextElementalLegalAt(lastStepAt),
+		ElementalLimitReason = elementalLimitReason,
 	}
 end
 

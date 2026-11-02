@@ -32,6 +32,11 @@ check(CollisionRules.scaleRatio(8, 8) == 1, "dive starts at full scale")
 check(math.abs(CollisionRules.scaleRatio(8, 0) - 0.05) < 1e-6, "dive end uses the 5 percent floor")
 local mid = CollisionRules.scaleRatio(8, 4)
 check(mid < 1 and mid > 0.05, "dive shrinks while closing")
+check(CollisionRules.ignoresUnitSpacing(true, false), "an elemental does not keep unit spacing")
+check(CollisionRules.ignoresUnitSpacing(false, true), "a normal does not keep spacing from an elemental")
+check(CollisionRules.ignoresUnitSpacing(true, true), "elementals do not keep spacing from each other")
+check(not CollisionRules.ignoresUnitSpacing(false, false), "two normal units still keep spacing")
+check(CollisionRules.reached(vec(0, 0, 0), vec(0.05, 0, 0)), "elemental spacing does not change the hit distance")
 
 if failures > 0 then
 	error(tostring(failures) .. " collision rule checks failed")

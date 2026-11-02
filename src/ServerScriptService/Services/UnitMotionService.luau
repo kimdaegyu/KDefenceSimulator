@@ -1,0 +1,125 @@
+--!strict
+-- 위치는 유실 가능한 작은 배치, 제거/순간이동/세대 전환은 신뢰 채널로 전달합니다.
+-- 이 서비스에는 클라이언트가 서버 전투 좌표를 변경하는 수신 핸들러가 없습니다.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("IngameConstants")).UnitMotion
+local Codec = require(Shared:WaitForChild("Util"):WaitForChild("UnitMotionCodec"))
+
+local folder = ReplicatedStorage:FindFirstChild("CombatRemotes")
+if folder == nil then
+	folder = Instance.new("Folder")
+	folder.Name = "CombatRemotes"
+	folder.Parent = ReplicatedStorage
+end
+local function remote(name: string, class: string): any
+	local value = folder:FindFirstChild(name)
+	if value == nil then
+		value = Instance.new(class)
+		value.Name = name
+		value.Parent = folder
+	end
+	assert(value:IsA(class))
+	return value
+end
+local motion = remote(Config.RemoteName, "UnreliableRemoteEvent") :: UnreliableRemoteEvent
+local control = remote(Config.ControlRemoteName, "RemoteEvent") :: RemoteEvent
+local UnitMotionService = {}
+type Record = {
+	Model: Model, Revision: number, Scale: number, Owned: boolean,
+	ReadPose: () -> CFrame, IsReady: () -> boolean,
+	LastPose: CFrame?, LastScale: number?, LastSent: number, StableSamples: number,
+}
+local records: { [number]: Record } = {}
+local epoch = 0
+local accumulator = 0
+local removals: { number } = {}
+local removalPending = false
+
+function UnitMotionService.reset(clearRecords: boolean?)
+	if clearRecords then table.clear(records) end
+	epoch += 1
+	accumulator = 0
+	table.clear(removals)
+	for _, record in records do
+		record.Model:SetAttribute("MotionEpoch", epoch)
+		record.LastPose = nil
+		record.StableSamples = 0
+	end
+	control:FireAllClients("Reset", epoch)
+end
+
+function UnitMotionService.register(id: number, model: Model, readPose: () -> CFrame, isReady: () -> boolean)
+	records[id] = { Model = model, Revision = 0, Scale = model:GetScale(), Owned = false,
+		ReadPose = readPose, IsReady = isReady, LastSent = 0, StableSamples = 0 }
+	model:SetAttribute("MotionEpoch", epoch)
+	model:SetAttribute("MotionId", id)
+end
+
+function UnitMotionService.setScale(id: number, scale: number)
+	local record = records[id]
+	if record ~= nil then record.Scale = scale end
+end
+
+function UnitMotionService.remove(id: number)
+	local record = records[id]
+	if record == nil then return end
+	records[id] = nil
+	record.Model:SetAttribute("MotionId", nil)
+	table.insert(removals, id)
+	if removalPending then return end
+	removalPending = true
+	task.defer(function()
+		removalPending = false
+		if #removals > 0 then control:FireAllClients("Remove", epoch, removals) end
+		removals = {}
+	end)
+end
+
+function UnitMotionService.teleport(id: number)
+	local record = records[id]
+	if record == nil then return end
+	record.Revision += 1
+	record.LastPose = nil
+	control:FireAllClients("Teleport", epoch, id, record.Revision, Workspace:GetServerTimeNow(), record.ReadPose(), record.Scale)
+end
+
+RunService.Heartbeat:Connect(function(dt: number)
+	accumulator += dt
+	local interval = 1 / Config.SendRate
+	if accumulator < interval then return end
+	debug.profilebegin("Combat.MotionSnapshots")
+	-- 긴 서버 프레임 뒤 과거 틱을 한꺼번에 전송하지 않습니다.
+	accumulator %= interval
+	local now = Workspace:GetServerTimeNow()
+	local batch: { Codec.Entry } = {}
+	for id, record in records do
+		if record.Model.Parent == nil or not record.IsReady() then continue end
+		if not record.Owned then
+			local root = record.Model:FindFirstChild("HumanoidRootPart") or record.Model.PrimaryPart
+			if root ~= nil and root:IsA("BasePart") then root.Anchored = true end
+			record.Owned = true
+		end
+		local pose = record.ReadPose()
+		if record.LastPose == pose and record.LastScale == record.Scale then
+			record.StableSamples += 1
+			-- 정지 직후에는 같은 좌표를 두 번 더 보내 예측 속도를 0으로 만듭니다.
+			-- 이후 주기적인 절대값 재전송으로 유실/늦은 접속도 복구합니다.
+			if record.StableSamples > 2 and now - record.LastSent < Config.StationaryRefreshSeconds then continue end
+		else
+			record.StableSamples = 0
+		end
+		record.LastPose, record.LastScale, record.LastSent = pose, record.Scale, now
+		table.insert(batch, { Id = id, Revision = record.Revision, Pose = pose, Scale = record.Scale })
+		if #batch >= Config.MaxUnitsPerPacket then
+			motion:FireAllClients(Codec.encode(epoch, now, batch))
+			table.clear(batch)
+		end
+	end
+	if #batch > 0 then motion:FireAllClients(Codec.encode(epoch, now, batch)) end
+	debug.profileend()
+end)
+
+return UnitMotionService

@@ -61,6 +61,17 @@ check(near(turnX, 0, 1e-6) and turnZ > 0.9, "180 turn stays unit length")
 local stayX, stayZ = FacingUtil.blendYaw(1, 0, 0, 1, 0)
 check(near(stayX, 1, 1e-9) and near(stayZ, 0, 1e-9), "zero alpha holds")
 
+local heldX, heldZ, heldDirX, heldDirZ = FacingUtil.accumulateMove(0, 0, 0.05, 0, 0.2)
+check(heldDirX == nil and heldDirZ == nil and near(heldX, 0.05, 1e-9) and near(heldZ, 0, 1e-9), "short step is held")
+local slowX, slowZ, slowDirX, slowDirZ = FacingUtil.accumulateMove(heldX, heldZ, 0.05, 0, 0.2)
+check(slowDirX == nil and near(slowX, 0.1, 1e-9) and near(slowZ, 0, 1e-9), "slow steps accumulate")
+local commitX, commitZ, commitDirX, commitDirZ = FacingUtil.accumulateMove(slowX, slowZ, 0.1, 0, 0.2)
+check(commitX == 0 and commitZ == 0 and commitDirX ~= nil and commitDirZ ~= nil and near(commitDirX, 1, 1e-6) and near(commitDirZ, 0, 1e-6), "slow walk commits forward")
+local cancelX, cancelZ, cancelDirX, cancelDirZ = FacingUtil.accumulateMove(0.12, 0, -0.12, 0, 0.2)
+check(cancelDirX == nil and cancelDirZ == nil and near(cancelX, 0, 1e-9) and near(cancelZ, 0, 1e-9), "opposite nudge cancels")
+local diagX, diagZ, diagDirX, diagDirZ = FacingUtil.accumulateMove(0, 0, 0.15, 0.15, 0.2)
+check(diagX == 0 and diagZ == 0 and diagDirX ~= nil and diagDirZ ~= nil and near(diagDirX, math.sqrt(0.5), 1e-6) and near(diagDirZ, math.sqrt(0.5), 1e-6), "diagonal commits")
+
 if failures > 0 then
 	print("FAILED " .. tostring(failures) .. " / passed " .. tostring(passed))
 	os.exit(1)

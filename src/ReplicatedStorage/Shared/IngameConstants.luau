@@ -106,6 +106,7 @@ export type PlayerCharacterConstants = {
 }
 
 export type ProjectileConstants = {
+	ReliableBatchSize: number,
 	FallbackSpeed: number,
 	UseUnreliableRemote: boolean,
 	RemoteName: string,
@@ -131,6 +132,25 @@ export type CombatBalanceConstants = {
 
 local IngameConstants = {}
 
+-- 서버 판정 주기와 별개인 화면 위치 전송/표시 설정 (초).
+IngameConstants.UnitMotion = {
+	SendRate = 15,
+	InterpolationDelay = 0.1,
+	MaxExtrapolation = 0.1,
+	CorrectionSeconds = 0.1,
+	StationaryRefreshSeconds = 0.5,
+	-- buffer 1개: 헤더 12 + 유닛당 60바이트. 이벤트 제한에 여유를 둡니다.
+	MaxUnitsPerPacket = 12,
+	RemoteName = "UnitMotion",
+	ControlRemoteName = "UnitMotionControl",
+}
+
+IngameConstants.MovementRecovery = {
+	StuckSeconds = 1.2,
+	ProgressStuds = 0.35,
+	FailedSlotCooldown = 2.4,
+}
+
 IngameConstants.Energy = {
 	Starting = 1,
 } :: EnergyConstants
@@ -142,7 +162,7 @@ IngameConstants.AreaEntryPad = {
 -- 속성 던전만 카메라 고정을 끄고 이 거리 안에서 줌합니다.
 IngameConstants.ElementDungeonCamera = {
 	ZoomInMax = 15,
-	ZoomOutMax = 50,
+	ZoomOutMax = 60,
 	CharacterYawDegrees = -90,
 } :: ElementDungeonCameraConstants
 
@@ -273,8 +293,8 @@ IngameConstants.Boss = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 11,
-	Stage = 1,
+	AreaId = 1,
+	Stage = 3,
 } :: StudioTestConstants
 
 IngameConstants.PlayerCharacter = {
@@ -292,6 +312,7 @@ IngameConstants.Combat = {
 } :: CombatBalanceConstants
 
 IngameConstants.Projectile = {
+	ReliableBatchSize = 32,
 	FallbackSpeed = 20,
 	UseUnreliableRemote = false,
 	RemoteName = "ProjectileVisualEvent",

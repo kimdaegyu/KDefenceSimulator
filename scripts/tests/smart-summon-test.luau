@@ -133,6 +133,9 @@ local function decide(partial: { [string]: any }): SmartSummonPolicy.Decision
 		TacticalState = partial.TacticalState,
 		TacticalStateEntered = partial.TacticalStateEntered,
 		InboundRanged = partial.InboundRanged,
+		OpeningEnergyTarget = partial.OpeningEnergyTarget,
+		EmergencyClearActive = partial.EmergencyClearActive,
+		ElementalWindowOpen = partial.ElementalWindowOpen,
 	}
 	return SmartSummonPolicy.decide(input)
 end
@@ -598,6 +601,66 @@ local onlyElemental = decide({
 	Now = 10,
 })
 check(onlyElemental.Action == "Wait" and onlyElemental.Reason == "save" and onlyElemental.Plan ~= nil and onlyElemental.Plan.LaunchReason == "elemental-only-roster" and onlyElemental.Plan.TargetCost == 20, "an elemental-only roster saves one 20-energy attack and records the reason")
+local elementalOrder = SmartSummonPolicy.orderElementalsLast({
+	{ UnitId = 1001, Category = "Defense", Delay = 0 },
+	{ UnitId = 101, Category = "Defense", Delay = 0.4 },
+	{ UnitId = 1002, Category = "Defense", Delay = 0 },
+	{ UnitId = 105, Category = "Defense", Delay = 0.2 },
+})
+check(elementalOrder[1].UnitId == 101 and elementalOrder[1].Delay == 0.4 and elementalOrder[2].UnitId == 105 and elementalOrder[3].UnitId == 1001 and elementalOrder[4].UnitId == 1002, "a mixed bundle keeps normal order and reveals elementals last")
+local elementalWindow = SmartSummonConfig.ElementalSpawnWindowSeconds
+local elementalCap = SmartSummonConfig.ElementalSpawnMaxBodiesPerWindow
+local elementalTimes = { 0, 0.2, 0.4 }
+check(not SmartSummonPolicy.elementalRevealAllowed(elementalTimes, 0.6, elementalWindow, elementalCap), "the fourth elemental body waits inside the 5 second window")
+check(not SmartSummonPolicy.elementalRevealAllowed(elementalTimes, 4.999, elementalWindow, elementalCap), "a record 4.999 seconds old still fills the window")
+local expiredOnce = SmartSummonPolicy.pruneElementalReveals(elementalTimes, 5, elementalWindow)
+check(#expiredOnce == 2 and expiredOnce[1] == 0.2 and expiredOnce[2] == 0.4, "exactly 5 seconds expires only the oldest elemental record")
+check(SmartSummonPolicy.elementalRevealAllowed(elementalTimes, 5, elementalWindow, elementalCap), "one elemental slot opens when the oldest record expires")
+local groundEnemy = battlefieldUnit(21, 101, "Blue", "Walk", 8, 50)
+local groundDefenseSnap = SmartSummonPolicy.buildSnapshot({ groundEnemy }, redTower, blueTower, mixedRoles, 10)
+local mixedDefense = decide({
+	Ability = 10,
+	Energy = 30,
+	Allowed = mixedAllowed(101, 1001),
+	RolesById = mixedRoles,
+	Live = groundDefenseSnap,
+	Observed = groundDefenseSnap,
+	Now = 10,
+})
+local mixedNormalBeforeElemental = mixedDefense.Plan ~= nil
+local mixedElementalCount = 0
+if mixedDefense.Plan ~= nil then
+	local seenElemental = false
+	for _, order in mixedDefense.Plan.Orders do
+		if order.UnitId == 1001 then
+			seenElemental = true
+			mixedElementalCount += 1
+		elseif seenElemental then
+			mixedNormalBeforeElemental = false
+		end
+	end
+	mixedNormalBeforeElemental = mixedNormalBeforeElemental and mixedDefense.Plan.Orders[1].UnitId == 101 and mixedElementalCount > 0
+end
+check(mixedDefense.Action == "Summon" and mixedDefense.UnitId == 101 and mixedNormalBeforeElemental, "a defense bundle that can include an elemental summons normal attackers first")
+local windowClosed = decide({
+	Ability = 10,
+	Energy = 30,
+	Allowed = mixedAllowed(101, 1001),
+	RolesById = mixedRoles,
+	Live = groundDefenseSnap,
+	Observed = groundDefenseSnap,
+	Now = 10,
+	ElementalWindowOpen = false,
+})
+local closedElementals = 0
+if windowClosed.Plan ~= nil then
+	for _, order in windowClosed.Plan.Orders do
+		if order.UnitId == 1001 then
+			closedElementals += 1
+		end
+	end
+end
+check(windowClosed.UnitId == 101 and closedElementals == 0, "a closed elemental window still summons a legal normal attacker")
 local onlyElementalNow = decide({
 	Ability = 10,
 	Energy = 30,
@@ -732,6 +795,7 @@ local push = decide({
 	Allowed = allowedOf(106, 101),
 	Live = pushSnap,
 	Observed = pushSnap,
+	OpeningAttackDone = true,
 	Now = 10,
 })
 check(push.Action == "Summon" and push.UnitId == 106 and push.Plan ~= nil and push.Plan.BodyCount == 1 and push.Plan.LaunchReason == "push-reinforce" and push.Plan.MixReason == "no-ranged-candidate", "a living push gets one siege reinforcement")
@@ -756,6 +820,7 @@ local shortSupport = decide({
 	Allowed = allowedOf(106, 105, 101),
 	Live = shortPushSnap,
 	Observed = shortPushSnap,
+	OpeningAttackDone = true,
 	Now = 10,
 })
 check(shortSupport.UnitId == 105 and shortSupport.Plan ~= nil and (shortSupport.Plan.RangedBodies or 0) >= 1 and (shortSupport.Plan.SiegeBodies or 0) == 0 and shortSupport.Plan.LaunchReason == "ranged-reinforce", "a push short on ranged support reinforces ranged before another siege")
@@ -772,6 +837,7 @@ local coveredPush = decide({
 	Allowed = allowedOf(106, 105, 101),
 	Live = coveredSnap,
 	Observed = coveredSnap,
+	OpeningAttackDone = true,
 	Now = 10,
 })
 check(coveredPush.UnitId == 106 and coveredPush.Plan ~= nil and coveredPush.Plan.BodyCount == 1 and coveredPush.Plan.LaunchReason == "push-reinforce" and coveredPush.Plan.MixReason == "support-sufficient", "enough ranged support lets a push add one siege")
@@ -788,6 +854,7 @@ local movingPush = decide({
 	Allowed = allowedOf(106, 105, 101),
 	Live = movingSnap,
 	Observed = movingSnap,
+	OpeningAttackDone = true,
 	Now = 10,
 })
 check(movingPush.UnitId == 106 and movingPush.Plan ~= nil and movingPush.Plan.MixReason == "support-sufficient", "ranged support still walking into the fight is not replaced by another ranged salvo")
@@ -802,6 +869,7 @@ local distantPush = decide({
 	Allowed = allowedOf(106, 105),
 	Live = distantSnap,
 	Observed = distantSnap,
+	OpeningAttackDone = true,
 	Now = 10,
 })
 check(distantPush.UnitId == 105 and distantPush.Plan ~= nil and distantPush.Plan.LaunchReason == "ranged-reinforce", "ranged support that cannot join the fight does not count as enough")
@@ -812,6 +880,7 @@ local inboundPush = decide({
 	Live = shortPushSnap,
 	Observed = shortPushSnap,
 	InboundRanged = 1,
+	OpeningAttackDone = true,
 	Now = 10,
 })
 check(inboundPush.UnitId == 106 and inboundPush.Plan ~= nil and inboundPush.Plan.MixReason == "support-inbound", "ranged support already committed inbound blocks a duplicate ranged launch")
@@ -826,6 +895,7 @@ local afterLoss = decide({
 	Allowed = allowedOf(106, 105, 101),
 	Live = deadSupport,
 	Observed = deadSupport,
+	OpeningAttackDone = true,
 	Now = 10,
 })
 check(afterLoss.UnitId == 105 and afterLoss.Plan ~= nil and afterLoss.Plan.LaunchReason == "ranged-reinforce", "a push whose ranged support died reinforces ranged instead of repeating siege")
@@ -840,6 +910,7 @@ local noAntiAir = decide({
 	Allowed = allowedOf(106, 105),
 	Live = flySnap,
 	Observed = flySnap,
+	OpeningAttackDone = true,
 	Now = 10,
 })
 check(noAntiAir.UnitId == 106 and noAntiAir.Plan ~= nil and noAntiAir.Plan.MixReason == "no-ranged-answer" and (noAntiAir.Plan.RangedBodies or 0) == 0, "ground-only ranged support is not sent against a flying enemy")
@@ -849,6 +920,7 @@ local antiAir = decide({
 	Allowed = allowedOf(106, 105, 102),
 	Live = flySnap,
 	Observed = flySnap,
+	OpeningAttackDone = true,
 	Now = 10,
 })
 check(antiAir.UnitId == 102 and antiAir.Plan ~= nil and antiAir.Plan.LaunchReason == "ranged-reinforce", "a flying enemy selects an anti-air ranged support over the slower ground ranged")
@@ -981,6 +1053,177 @@ local wideSiege = decide({
 check(wideSiege.Plan ~= nil and wideSiege.Plan.BodyCount == 2 and wideSiege.Plan.LaunchReason == "siege-cap" and wideSiege.Plan.Orders[1].UnitId == 206 and wideSiege.Plan.Orders[2].UnitId == 206, "three siege bodies that exceed 30 energy shrink without becoming a normal unit")
 local ending = decide({ Ability = 10, Energy = 0, Allowed = allowedOf(101), MatchRemaining = 10, Now = 10 })
 check(ending.Action == "Wait" and ending.Plan ~= nil and ending.Plan.LaunchReason == "match-ending" and ending.Plan.BodyCount == 2 and ending.Plan.TargetCost == 6 and ending.SaveDeadline ~= nil, "a match that is about to end shrinks the save instead of waiting forever")
+
+local function openingAt(energy: number, target: number): SmartSummonPolicy.Decision
+	return decide({
+		Ability = 10,
+		Energy = energy,
+		OpeningEnergyTarget = target,
+		Allowed = allowedOf(101),
+		Now = 10,
+	})
+end
+local belowTarget = openingAt(24, 27)
+check(belowTarget.Action == "Wait" and belowTarget.Plan ~= nil and belowTarget.Plan.TargetCost == 21 and belowTarget.Plan.LaunchEnergy == 27 and belowTarget.Plan.OpeningEnergyTarget == 27, "an opening whose package costs 21 still waits for a drawn target of 27")
+local reachedTarget = openingAt(27, 27)
+check(reachedTarget.Action == "Summon" and reachedTarget.Plan ~= nil and reachedTarget.Plan.TargetCost == 21 and reachedTarget.Plan.LaunchEnergy == 27, "reaching the drawn target launches without spending the leftover energy on filler")
+check(openingAt(19, 20).Action == "Wait" and openingAt(20, 20).Action == "Wait" and openingAt(21, 20).Action == "Summon", "target 20 does not launch before the package cost")
+check(openingAt(24, 25).Action == "Wait" and openingAt(25, 25).Action == "Summon", "target 25 launches only once energy reaches 25")
+check(openingAt(29, 30).Action == "Wait" and openingAt(30, 30).Action == "Summon", "target 30 launches only at 30")
+local firstTarget, firstSeed = SmartSummonPolicy.rollOpeningEnergyTarget(11)
+local sameTarget, sameSeed = SmartSummonPolicy.rollOpeningEnergyTarget(11)
+local sawTargetMin = false
+local sawTargetMax = false
+local targetsInRange = true
+for sample = 1, 500 do
+	local value = SmartSummonPolicy.rollOpeningEnergyTarget(sample)
+	if value < 20 or value > 30 then
+		targetsInRange = false
+	end
+	if value == 20 then
+		sawTargetMin = true
+	end
+	if value == 30 then
+		sawTargetMax = true
+	end
+end
+check(firstTarget == sameTarget and firstSeed == sameSeed and targetsInRange and sawTargetMin and sawTargetMax, "the opening target is a reproducible integer from 20 through 30")
+check(SmartSummonPolicy.openingTargetValid(20, 30, 30) and not SmartSummonPolicy.openingTargetValid(20, 31, 30) and not SmartSummonPolicy.openingTargetValid(20.5, 30, 30), "opening target bounds stay integers at or below the energy cap")
+
+local function nearbyBlue(id: number, x: number, move: string, health: number?): SmartSummonPolicy.BattlefieldUnit
+	local body = battlefieldUnit(id, 101, "Blue", move, x, 50)
+	if health ~= nil then
+		body.Health = health
+	end
+	return body
+end
+local function clearUnits(count: number, x: number, move: string): { SmartSummonPolicy.BattlefieldUnit }
+	local list = {}
+	for index = 1, count do
+		table.insert(list, nearbyBlue(index, x, move, nil))
+	end
+	return list
+end
+local function clearTower(hp: number): SmartSummonPolicy.TowerView
+	return { Id = 50, Hp = hp, MaxHp = 1000, X = 0, Z = 0 }
+end
+local atSixty = SmartSummonPolicy.findEmergencyClear({ clearTower(600) }, clearUnits(3, 4, "Walk"))
+local justUnder = SmartSummonPolicy.findEmergencyClear({ clearTower(599) }, clearUnits(3, 4, "Walk"))
+local justOver = SmartSummonPolicy.findEmergencyClear({ clearTower(601) }, clearUnits(3, 4, "Walk"))
+local twoEnemies = SmartSummonPolicy.findEmergencyClear({ clearTower(500) }, clearUnits(2, 4, "Walk"))
+local onRadius = SmartSummonPolicy.findEmergencyClear({ clearTower(500) }, clearUnits(3, 10, "Walk"))
+local insideRadius = SmartSummonPolicy.findEmergencyClear({ clearTower(500) }, clearUnits(3, 9.99, "Walk"))
+local outsideRadius = SmartSummonPolicy.findEmergencyClear({ clearTower(500) }, clearUnits(3, 10.01, "Walk"))
+local flying = SmartSummonPolicy.findEmergencyClear({ clearTower(500) }, clearUnits(3, 8, "Fly"))
+local deadGroup = clearUnits(3, 4, "Walk")
+deadGroup[3].Health = 0
+local deadIgnored = SmartSummonPolicy.findEmergencyClear({ clearTower(500) }, deadGroup)
+local duplicate = clearUnits(3, 4, "Walk")
+duplicate[3].Id = duplicate[2].Id
+local duplicateIgnored = SmartSummonPolicy.findEmergencyClear({ clearTower(500) }, duplicate)
+local destroyed = SmartSummonPolicy.findEmergencyClear({ clearTower(0) }, clearUnits(3, 4, "Walk"))
+local otherTower = { Id = 60, Hp = 500, MaxHp = 1000, X = 80, Z = 0 }
+local mixedTowers = {
+	nearbyBlue(1, 2, "Walk", nil),
+	nearbyBlue(2, 80, "Walk", nil),
+	nearbyBlue(3, 82, "Walk", nil),
+	nearbyBlue(4, 84, "Walk", nil),
+}
+local independent = SmartSummonPolicy.findEmergencyClear({ clearTower(500), otherTower }, mixedTowers)
+check(atSixty ~= nil and justUnder ~= nil and justOver == nil, "emergency clear includes 60 percent and below, not 60.1 percent")
+check(twoEnemies == nil and insideRadius ~= nil and onRadius ~= nil and outsideRadius == nil, "emergency clear counts three living enemies at 10 studs or closer")
+check(flying ~= nil and flying.Fly == 3 and flying.Ground == 0, "flying enemies use horizontal distance")
+check(deadIgnored == nil and duplicateIgnored == nil and destroyed == nil, "dead units, duplicate ids, and a destroyed tower do not enter emergency clear")
+check(independent ~= nil and independent.TowerId == 60, "each tower is judged with its own nearby enemies")
+
+local clearSnap = SmartSummonPolicy.buildSnapshot(clearUnits(3, 4, "Walk"), clearTower(500), blueTower, roles, 10)
+local immediate = decide({
+	Ability = 10,
+	Energy = 6,
+	OpeningEnergyTarget = 27,
+	Allowed = allowedOf(101, 106),
+	Live = clearSnap,
+	Observed = clearSnap,
+	Now = 10,
+})
+check(immediate.Action == "Summon" and immediate.UnitId == 101 and immediate.Reason == "emergency-clear" and immediate.Plan ~= nil and immediate.Plan.TargetCost == 3 and immediate.Plan.Tactical == "EmergencyClear", "emergency clear spends the affordable normal unit before the opening target")
+local elementalClear = decide({
+	Ability = 10,
+	Energy = 6,
+	Allowed = { mixedRoles[1001], mixedRoles[101] },
+	RolesById = mixedRoles,
+	Live = clearSnap,
+	Observed = clearSnap,
+	Now = 10,
+})
+check(elementalClear.UnitId == 101 and elementalClear.Reason == "emergency-clear", "a cheaper elemental is not the emergency clear answer")
+local poorClear = decide({
+	Ability = 10,
+	Energy = 2,
+	Allowed = allowedOf(101),
+	Live = clearSnap,
+	Observed = clearSnap,
+	Now = 10,
+})
+check(poorClear.Action == "Wait" and poorClear.Reason == "emergency-clear-energy" and poorClear.UnitId == nil, "emergency clear waits for a normal unit it can afford")
+local noAnswer = decide({
+	Ability = 10,
+	Energy = 30,
+	Allowed = allowedOf(106),
+	Live = clearSnap,
+	Observed = clearSnap,
+	Now = 10,
+})
+check(noAnswer.Action == "Wait" and noAnswer.Reason == "emergency-clear-no-answer", "siege units do not substitute for an emergency clear answer")
+local flyClearSnap = SmartSummonPolicy.buildSnapshot(clearUnits(3, 6, "Fly"), clearTower(500), blueTower, roles, 10)
+local flyClear = decide({
+	Ability = 10,
+	Energy = 12,
+	Allowed = allowedOf(105, 102),
+	Live = flyClearSnap,
+	Observed = flyClearSnap,
+	Now = 10,
+})
+check(flyClear.UnitId == 102 and flyClear.Reason == "emergency-clear", "emergency clear picks an anti-air normal unit against flying enemies")
+local affordableClear = decide({
+	Ability = 10,
+	Energy = 4,
+	OpeningEnergyTarget = 27,
+	Allowed = allowedOf(101, 102),
+	Live = clearSnap,
+	Observed = clearSnap,
+	Now = 10,
+})
+check(affordableClear.Action == "Summon" and affordableClear.UnitId == 101 and affordableClear.Reason == "emergency-clear" and affordableClear.Plan ~= nil and affordableClear.Plan.TargetCost == 3 and #affordableClear.Plan.Orders == 1, "emergency clear summons the affordable normal unit instead of saving for a costlier one")
+check(poorClear.Plan == nil and (poorClear.SaveTargetCost == nil or poorClear.SaveTargetCost == 0), "emergency clear energy wait does not keep a bundle save target")
+local bothAffordable = decide({
+	Ability = 10,
+	Energy = 6,
+	OpeningEnergyTarget = 30,
+	Allowed = allowedOf(101, 102),
+	Live = clearSnap,
+	Observed = clearSnap,
+	Now = 10,
+})
+check(bothAffordable.Action == "Summon" and bothAffordable.Plan ~= nil and bothAffordable.Plan.Kind ~= "Save" and (bothAffordable.Plan.TargetCost or 0) <= 6 and #bothAffordable.Plan.Orders == 1, "emergency clear spends one affordable order immediately while both normal units fit")
+local slotClear = decide({
+	Ability = 10,
+	Energy = 30,
+	Allowed = allowedOf(101),
+	Live = clearSnap,
+	Observed = clearSnap,
+	AliveRedUnits = SmartSummonConfig.MaxRedAliveUnits,
+	Now = 10,
+})
+check(slotClear.Action == "Wait" and slotClear.Reason == "emergency-clear-slots" and slotClear.Plan == nil, "emergency clear records a full survival cap separately from an energy wait")
+local afterClear = decide({
+	Ability = 10,
+	Energy = 24,
+	OpeningEnergyTarget = 27,
+	Allowed = allowedOf(101),
+	Now = 12,
+})
+check(afterClear.Action == "Wait" and afterClear.Plan ~= nil and afterClear.Plan.OpeningEnergyTarget == 27, "the same opening target remains after the emergency")
 
 -- Spawn rollback
 local function bundle(failAt: number?, tokenFlip: boolean?): (StageUnitSpawnService.SpawnResult, { [number]: number })
@@ -1355,6 +1598,196 @@ SmartSummonService.step(preemptClock.Now)
 check(preemptSummons == 2 and SmartSummonService.getDebugState().Reason == "defense-urgent", "the defense body is revealed on the next legal interval")
 SmartSummonService.stop(17)
 
+local clearClock = { Playing = true, Token = 18, Now = 0 }
+local clearSummons = 0
+local clearEnemies = clearUnits(3, 4, "Walk")
+local clearContext = serviceContext(18, clearClock, function()
+	clearSummons += 1
+	return { Ok = true, SpawnedIds = { clearSummons }, Failure = nil }
+end)
+clearContext.Ability = 10
+clearContext.RedStartEnergy = 9
+clearContext.OpeningEnergyTarget = 27
+clearContext.getBattlefield = function()
+	return { Units = clearEnemies, RedTower = clearTower(500), BlueTower = blueTower, Remaining = 400 }
+end
+SmartSummonService.start(clearContext)
+SmartSummonService.step(0)
+check(clearSummons == 1 and SmartSummonService.getDebugState().OpeningEnergyTarget == 27 and SmartSummonService.getDebugState().Reason == "emergency-clear", "emergency clear summons on the first step without waiting for 27 energy")
+clearClock.Now = IngameConstants.Summon.MinSpawnIntervalSeconds * 0.5
+SmartSummonService.step(clearClock.Now)
+check(clearSummons == 1, "emergency clear keeps the minimum reveal interval")
+clearClock.Now = IngameConstants.Summon.MinSpawnIntervalSeconds
+SmartSummonService.step(clearClock.Now)
+check(clearSummons == 2, "the next emergency body is revealed once the minimum interval has elapsed")
+table.clear(clearEnemies)
+clearClock.Now += 0.05
+SmartSummonService.step(clearClock.Now)
+check(clearSummons == 2 and SmartSummonService.getDebugState().ClearEnteredAt == nil and SmartSummonService.getDebugState().ClearReleaseReason == "enemies-gone", "emergency clear stops immediately when the nearby enemies are gone")
+SmartSummonService.stop(18)
+
+local repeatClearClock = { Playing = true, Token = 30, Now = 0 }
+local repeatClearSummons = 0
+local repeatClearContext = serviceContext(30, repeatClearClock, function()
+	repeatClearSummons += 1
+	return { Ok = true, SpawnedIds = { repeatClearSummons }, Failure = nil }
+end)
+repeatClearContext.Ability = 10
+repeatClearContext.RedStartEnergy = 9
+repeatClearContext.EnergyGetSec = 100
+repeatClearContext.OpeningEnergyTarget = 27
+repeatClearContext.getBattlefield = function()
+	return { Units = clearUnits(3, 4, "Walk"), RedTower = clearTower(500), BlueTower = blueTower, Remaining = 400 }
+end
+SmartSummonService.start(repeatClearContext)
+local repeatInterval = IngameConstants.Summon.MinSpawnIntervalSeconds
+SmartSummonService.step(0)
+local firstClear = SmartSummonService.getDebugState()
+check(repeatClearSummons == 1 and firstClear.Energy == 6 and firstClear.Reason == "emergency-clear" and firstClear.ClearEnteredAt == 0 and firstClear.ClearFirstReveal == 0, "the first emergency order starts immediately and records the entry delay")
+repeatClearClock.Now = repeatInterval * 0.5
+SmartSummonService.step(repeatClearClock.Now)
+check(repeatClearSummons == 1 and SmartSummonService.getDebugState().Reason == "emergency-clear-interval", "emergency clear records the minimum-interval wait separately")
+repeatClearClock.Now = repeatInterval
+SmartSummonService.step(repeatClearClock.Now)
+repeatClearClock.Now = repeatInterval * 2
+SmartSummonService.step(repeatClearClock.Now)
+local spentClear = SmartSummonService.getDebugState()
+check(repeatClearSummons == 3 and spentClear.Energy == 0 and spentClear.Reason == "emergency-clear", "emergency clear keeps spending one affordable order at each legal interval")
+repeatClearClock.Now = repeatInterval * 3
+SmartSummonService.step(repeatClearClock.Now)
+check(repeatClearSummons == 3 and SmartSummonService.getDebugState().Reason == "emergency-clear-energy", "emergency clear waits for the next order cost instead of a 20-energy bundle")
+SmartSummonService.stop(30)
+
+local incomeClock = { Playing = true, Token = 31, Now = 0 }
+local incomeSummons = 0
+local incomeContext = serviceContext(31, incomeClock, function()
+	incomeSummons += 1
+	return { Ok = true, SpawnedIds = { incomeSummons }, Failure = nil }
+end)
+incomeContext.Ability = 10
+incomeContext.RedStartEnergy = 2
+incomeContext.EnergyGetSec = 1
+incomeContext.OpeningEnergyTarget = 27
+incomeContext.getBattlefield = function()
+	return { Units = clearUnits(3, 4, "Walk"), RedTower = clearTower(500), BlueTower = blueTower, Remaining = 400 }
+end
+SmartSummonService.start(incomeContext)
+SmartSummonService.step(0)
+check(incomeSummons == 0 and SmartSummonService.getDebugState().Reason == "emergency-clear-energy", "emergency clear waits only until the current order becomes affordable")
+incomeClock.Now = 1
+SmartSummonService.step(1)
+check(incomeSummons == 1 and SmartSummonService.getDebugState().Reason == "emergency-clear" and SmartSummonService.getDebugState().Energy == 0, "emergency clear summons on the step the missing order cost arrives")
+SmartSummonService.stop(31)
+
+local preemptSaveClock = { Playing = true, Token = 32, Now = 0 }
+local preemptSaveSummons = {}
+local preemptSaveEnemies = {}
+local preemptSaveTower = clearTower(1000)
+local preemptSaveContext = serviceContext(32, preemptSaveClock, function(unitId)
+	table.insert(preemptSaveSummons, unitId)
+	return { Ok = true, SpawnedIds = { #preemptSaveSummons }, Failure = nil }
+end)
+preemptSaveContext.Ability = 10
+preemptSaveContext.RedStartEnergy = 24
+preemptSaveContext.EnergyGetSec = 100
+preemptSaveContext.OpeningEnergyTarget = 27
+preemptSaveContext.AllowedIds = { 101, 106 }
+preemptSaveContext.Units = catalog
+preemptSaveContext.getBattlefield = function()
+	return { Units = preemptSaveEnemies, RedTower = preemptSaveTower, BlueTower = blueTower, Remaining = 400 }
+end
+SmartSummonService.start(preemptSaveContext)
+SmartSummonService.step(0)
+check(#preemptSaveSummons == 0, "the opening target still holds the attack while the tower is not in emergency clear")
+preemptSaveTower.Hp = 500
+for index = 1, 3 do
+	table.insert(preemptSaveEnemies, nearbyBlue(index, 4, "Walk", nil))
+end
+preemptSaveClock.Now = 0.05
+SmartSummonService.step(preemptSaveClock.Now)
+check(#preemptSaveSummons == 1 and preemptSaveSummons[1] == 101 and SmartSummonService.getDebugState().Reason == "emergency-clear", "emergency clear cancels the attack save and summons the affordable normal unit")
+table.clear(preemptSaveEnemies)
+preemptSaveClock.Now = 0.1
+SmartSummonService.step(preemptSaveClock.Now)
+check(#preemptSaveSummons == 1 and SmartSummonService.getDebugState().ClearReleaseReason == "enemies-gone", "leaving emergency clear does not resume the cancelled attack orders")
+SmartSummonService.stop(32)
+
+local multiClearClock = { Playing = true, Token = 33, Now = 0 }
+local multiClearSummons = 0
+local multiClearContext = serviceContext(33, multiClearClock, function()
+	multiClearSummons += 1
+	return { Ok = true, SpawnedIds = { multiClearSummons }, Failure = nil }
+end)
+multiClearContext.Ability = 10
+multiClearContext.RedStartEnergy = 6
+multiClearContext.EnergyGetSec = 100
+multiClearContext.OpeningEnergyTarget = 27
+multiClearContext.AllowedIds = { 104 }
+multiClearContext.Units = catalog
+multiClearContext.getBattlefield = function()
+	return { Units = clearUnits(3, 4, "Walk"), RedTower = clearTower(500), BlueTower = blueTower, Remaining = 400 }
+end
+SmartSummonService.start(multiClearContext)
+SmartSummonService.step(0)
+SmartSummonService.step(repeatInterval)
+SmartSummonService.step(repeatInterval * 2)
+local multiClearState = SmartSummonService.getDebugState()
+check(multiClearSummons == 3 and multiClearState.Energy == 3 and multiClearState.RefundCount == 0, "a multi-body emergency order is charged once and revealed at the minimum interval")
+SmartSummonService.stop(33)
+
+local prepareClearClock = { Playing = true, Token = 34, Now = 0 }
+local prepareClearContext = serviceContext(34, prepareClearClock, function()
+	return { Ok = false, SpawnedIds = {}, Failure = "spawn-failed" }
+end)
+prepareClearContext.Ability = 10
+prepareClearContext.RedStartEnergy = 6
+prepareClearContext.EnergyGetSec = 100
+prepareClearContext.OpeningEnergyTarget = 27
+prepareClearContext.getBattlefield = function()
+	return { Units = clearUnits(3, 4, "Walk"), RedTower = clearTower(500), BlueTower = blueTower, Remaining = 400 }
+end
+SmartSummonService.start(prepareClearContext)
+SmartSummonService.step(0)
+local prepareClearState = SmartSummonService.getDebugState()
+check(prepareClearState.SummonCount == 0 and prepareClearState.RefundCount == 1 and prepareClearState.Energy == 6 and prepareClearState.Reason == "emergency-clear-prepare", "a failed emergency order is refunded once and records a prepare wait")
+SmartSummonService.stop(34)
+
+local savedClock = { Playing = true, Token = 21, Now = 0 }
+local savedSummons = 0
+local savedContext = serviceContext(21, savedClock, function()
+	savedSummons += 1
+	return { Ok = true, SpawnedIds = { savedSummons }, Failure = nil }
+end)
+savedContext.Ability = 10
+savedContext.RedStartEnergy = 24
+savedContext.OpeningEnergyTarget = 27
+savedContext.Seed = 4
+SmartSummonService.start(savedContext)
+SmartSummonService.step(0)
+local savedTarget = SmartSummonService.getDebugState().OpeningEnergyTarget
+savedClock.Now = 1
+SmartSummonService.step(1)
+check(savedSummons == 0 and SmartSummonService.getDebugState().OpeningEnergyTarget == savedTarget and savedTarget == 27, "a match keeps the injected opening target and does not launch early")
+SmartSummonService.stop(21)
+local repeatContext = serviceContext(22, { Playing = true, Token = 22, Now = 0 }, function()
+	return { Ok = true, SpawnedIds = { 1 }, Failure = nil }
+end)
+repeatContext.Ability = 10
+repeatContext.Seed = 4
+SmartSummonService.start(repeatContext)
+SmartSummonService.step(0)
+local rolled = SmartSummonService.getDebugState().OpeningEnergyTarget
+SmartSummonService.stop(22)
+local repeatAgain = serviceContext(23, { Playing = true, Token = 23, Now = 0 }, function()
+	return { Ok = true, SpawnedIds = { 1 }, Failure = nil }
+end)
+repeatAgain.Ability = 10
+repeatAgain.Seed = 4
+SmartSummonService.start(repeatAgain)
+SmartSummonService.step(0)
+check(SmartSummonService.getDebugState().OpeningEnergyTarget == rolled and rolled >= 20 and rolled <= 30, "a new match with the same seed rolls the same opening target")
+SmartSummonService.stop(23)
+
 local restartClock = { Playing = true, Token = 14, Now = 0 }
 local restartContext = serviceContext(14, restartClock, function()
 	return { Ok = true, SpawnedIds = { 1 }, Failure = nil }
@@ -1543,6 +1976,334 @@ local function bench(unitCount: number, candidateCount: number): number
 	end
 	return percentile95(samples)
 end
+
+local windowUnits = {
+	tower,
+	unit(101, 3, 1, 2, 5, 120, 1, "Ground", "Walk", 3, "Melee", "Single", 0, "None"),
+	unit(1001, 2, 1, 5, 20, 40, 1, "All", "Collision", 25, "Melee", "TargetMulti", 7, "Fire"),
+	unit(1002, 2, 1, 5, 20, 40, 1, "All", "Collision", 25, "Melee", "TargetMulti", 7, "Fire"),
+}
+local function flyThreatUnit()
+	return {
+		Id = 80,
+		UnitType = 107,
+		Team = "Blue",
+		Health = 80,
+		MaxHealth = 80,
+		Damage = 5,
+		FireRate = 1,
+		MoveSpeed = 5,
+		MoveType = "Fly",
+		X = 8,
+		Z = 0,
+		TargetId = nil,
+		IsTower = false,
+		ElementType = "None",
+	}
+end
+local weakTower = { Id = 50, Hp = 1000, MaxHp = 1000, X = 0, Z = 0 }
+local windowClock = { Playing = true, Token = 24, Now = 0 }
+local windowSpawnIds = {}
+local windowField = { flyThreatUnit() }
+local windowContext = serviceContext(24, windowClock, function(unitId)
+	table.insert(windowSpawnIds, unitId)
+	local spawnedId = #windowSpawnIds
+	table.insert(windowField, {
+		Id = spawnedId,
+		UnitType = unitId,
+		Team = "Red",
+		Health = 40,
+		MaxHealth = 40,
+		Damage = 20,
+		FireRate = 1,
+		MoveSpeed = 6,
+		MoveType = "Collision",
+		X = 12,
+		Z = 0,
+		TargetId = nil,
+		IsTower = false,
+		ElementType = "Fire",
+	})
+	return { Ok = true, SpawnedIds = { spawnedId }, Failure = nil }
+end)
+windowContext.Ability = 10
+windowContext.RedStartEnergy = 30
+windowContext.EnergyGetSec = 100
+windowContext.AllowedIds = { 1001, 1002 }
+windowContext.Units = windowUnits
+windowContext.OpeningEnergyTarget = 20
+windowContext.getBattlefield = function()
+	return { Units = windowField, RedTower = weakTower, BlueTower = blueTower, Remaining = 400 }
+end
+SmartSummonService.start(windowContext)
+local windowInterval = IngameConstants.Summon.MinSpawnIntervalSeconds
+SmartSummonService.step(0)
+SmartSummonService.step(windowInterval)
+SmartSummonService.step(windowInterval * 2)
+check(#windowSpawnIds == 3 and windowSpawnIds[1] == 1001 and windowSpawnIds[2] == 1001 and windowSpawnIds[3] == 1001, "three elemental bodies reveal at the shared minimum interval")
+local windowFull = SmartSummonService.getDebugState()
+check(windowFull.ElementalWindowCount == 3 and windowFull.NextElementalAt == SmartSummonConfig.ElementalSpawnWindowSeconds and windowFull.SummonCount == 3, "the recent window reports three bodies and the next legal time")
+SmartSummonService.step(windowInterval * 3)
+local windowBlocked = SmartSummonService.getDebugState()
+check(#windowSpawnIds == 3 and windowBlocked.ElementalLimitReason == "elemental-window" and windowBlocked.SummonCount == 3, "the fourth elemental body does not reveal before the window expires")
+SmartSummonService.step(4.999)
+check(#windowSpawnIds == 3, "another elemental type does not bypass a record that is still inside the window")
+SmartSummonService.step(5)
+local windowOpened = SmartSummonService.getDebugState()
+check(#windowSpawnIds == 4 and windowOpened.ElementalWindowCount == 3 and windowOpened.SummonCount == 4, "exactly five seconds frees one elemental slot")
+table.clear(windowField)
+SmartSummonService.step(5.2)
+check(#windowSpawnIds == 4 and SmartSummonService.getDebugState().PlanCancelled == "elemental-window-cancel", "a defense elemental waiting on the cap is cancelled when the threat is gone")
+SmartSummonService.stop(24)
+
+local resetClock = { Playing = true, Token = 25, Now = 0 }
+local resetSpawns = 0
+local resetContext = serviceContext(25, resetClock, function()
+	resetSpawns += 1
+	return { Ok = true, SpawnedIds = { resetSpawns }, Failure = nil }
+end)
+resetContext.Ability = 10
+resetContext.RedStartEnergy = 30
+resetContext.EnergyGetSec = 100
+resetContext.AllowedIds = { 1001 }
+resetContext.Units = windowUnits
+resetContext.OpeningEnergyTarget = 20
+resetContext.getBattlefield = function()
+	return { Units = { flyThreatUnit() }, RedTower = weakTower, BlueTower = blueTower, Remaining = 400 }
+end
+SmartSummonService.start(resetContext)
+SmartSummonService.step(0)
+check(resetSpawns == 1 and SmartSummonService.getDebugState().ElementalWindowCount == 1, "a new match does not keep the previous elemental window")
+SmartSummonService.stop(25)
+
+local failClock = { Playing = true, Token = 26, Now = 0 }
+local failSpawns = 0
+local failAttempts = 0
+local failContext = serviceContext(26, failClock, function()
+	failAttempts += 1
+	if failAttempts == 3 then
+		return { Ok = false, SpawnedIds = {}, Failure = "spawn-failed" }
+	end
+	failSpawns += 1
+	return { Ok = true, SpawnedIds = { failSpawns }, Failure = nil }
+end)
+failContext.Ability = 10
+failContext.RedStartEnergy = 30
+failContext.EnergyGetSec = 100
+failContext.AllowedIds = { 1001 }
+failContext.Units = windowUnits
+failContext.OpeningEnergyTarget = 20
+failContext.getBattlefield = function()
+	return { Units = { flyThreatUnit() }, RedTower = weakTower, BlueTower = blueTower, Remaining = 400 }
+end
+SmartSummonService.start(failContext)
+SmartSummonService.step(0)
+SmartSummonService.step(windowInterval)
+SmartSummonService.step(windowInterval * 2)
+local failedReveal = SmartSummonService.getDebugState()
+check(failSpawns == 2 and failedReveal.ElementalWindowCount == 2 and failedReveal.RefundCount == 1, "a failed elemental reveal is not counted and only the unrevealed order is refunded")
+failClock.Now = SmartSummonConfig.ElementalReserveSeconds + windowInterval * 2
+SmartSummonService.step(failClock.Now)
+check(failSpawns == 3 and SmartSummonService.getDebugState().ElementalWindowCount == 3, "the slot left by a failed reveal can still be used")
+SmartSummonService.stop(26)
+
+local bundleClock = { Playing = true, Token = 27, Now = 0 }
+local bundleSpawns = {}
+local bundleContext = serviceContext(27, bundleClock, function(unitId)
+	table.insert(bundleSpawns, { Id = unitId, At = bundleClock.Now })
+	return { Ok = true, SpawnedIds = { #bundleSpawns }, Failure = nil }
+end)
+bundleContext.Ability = 10
+bundleContext.RedStartEnergy = 30
+bundleContext.EnergyGetSec = 100
+bundleContext.AllowedIds = { 101, 1001 }
+bundleContext.Units = windowUnits
+bundleContext.OpeningEnergyTarget = 20
+bundleContext.getBattlefield = function()
+	return {
+		Units = {
+			{
+				Id = 81,
+				UnitType = 101,
+				Team = "Blue",
+				Health = 120,
+				MaxHealth = 120,
+				Damage = 5,
+				FireRate = 1,
+				MoveSpeed = 3,
+				MoveType = "Walk",
+				X = 8,
+				Z = 0,
+				TargetId = nil,
+				IsTower = false,
+				ElementType = "None",
+			},
+		},
+		RedTower = redTower,
+		BlueTower = blueTower,
+		Remaining = 400,
+	}
+end
+SmartSummonService.start(bundleContext)
+local bundleSteps = 12
+for stepIndex = 0, bundleSteps - 1 do
+	bundleClock.Now = stepIndex * windowInterval
+	SmartSummonService.step(bundleClock.Now)
+end
+local firstElementalAt = math.huge
+local lastNormalAt = -1
+local normalsBeforeElemental = true
+for _, spawned in bundleSpawns do
+	if spawned.Id == 1001 then
+		firstElementalAt = math.min(firstElementalAt, spawned.At)
+	elseif spawned.Id == 101 then
+		lastNormalAt = math.max(lastNormalAt, spawned.At)
+	else
+		normalsBeforeElemental = false
+	end
+end
+for _, spawned in bundleSpawns do
+	if spawned.Id == 101 and spawned.At >= firstElementalAt then
+		normalsBeforeElemental = false
+	end
+end
+local bundleState = SmartSummonService.getDebugState()
+local bundleWave = bundleState.ActiveWave
+if bundleWave == nil then
+	for index = #bundleState.WaveLog, 1, -1 do
+		if bundleState.WaveLog[index].RevealOrder[1] == 101 then
+			bundleWave = bundleState.WaveLog[index]
+			break
+		end
+	end
+end
+check(firstElementalAt < math.huge and lastNormalAt >= 0 and lastNormalAt < firstElementalAt and firstElementalAt - lastNormalAt >= windowInterval - 1e-4 and normalsBeforeElemental, "every normal body in a mixed bundle is revealed before the first elemental")
+check(bundleWave ~= nil and bundleWave.RevealOrder[1] == 101 and bundleWave.RevealOrder[#bundleWave.RevealOrder] == 1001, "the bundle diagnostic records normal bodies before the elemental")
+SmartSummonService.stop(27)
+
+local brokenClock = { Playing = true, Token = 28, Now = 0 }
+local brokenSpawns = {}
+local brokenContext = serviceContext(28, brokenClock, function(unitId)
+	if unitId == 101 and #brokenSpawns >= 1 then
+		return { Ok = false, SpawnedIds = {}, Failure = "spawn-failed" }
+	end
+	table.insert(brokenSpawns, unitId)
+	return { Ok = true, SpawnedIds = { #brokenSpawns }, Failure = nil }
+end)
+brokenContext.Ability = 10
+brokenContext.RedStartEnergy = 30
+brokenContext.EnergyGetSec = 100
+brokenContext.AllowedIds = { 101, 1001 }
+brokenContext.Units = windowUnits
+brokenContext.OpeningEnergyTarget = 20
+brokenContext.getBattlefield = brokenContext.getBattlefield
+brokenContext.getBattlefield = function()
+	return {
+		Units = {
+			{
+				Id = 82,
+				UnitType = 101,
+				Team = "Blue",
+				Health = 120,
+				MaxHealth = 120,
+				Damage = 5,
+				FireRate = 1,
+				MoveSpeed = 3,
+				MoveType = "Walk",
+				X = 8,
+				Z = 0,
+				TargetId = 50,
+				IsTower = false,
+				ElementType = "None",
+			},
+		},
+		RedTower = redTower,
+		BlueTower = blueTower,
+		Remaining = 400,
+	}
+end
+SmartSummonService.start(brokenContext)
+SmartSummonService.step(0)
+brokenClock.Now = windowInterval
+SmartSummonService.step(brokenClock.Now)
+local brokenState = SmartSummonService.getDebugState()
+local brokenElemental = false
+for _, spawnedId in brokenSpawns do
+	if spawnedId == 1001 then
+		brokenElemental = true
+	end
+end
+check(brokenSpawns[1] == 101 and not brokenElemental and brokenState.RefundCount == 1 and brokenState.SummonCount == 1, "a failed normal order cancels the bundle before an elemental is revealed")
+SmartSummonService.stop(28)
+
+local switchClock = { Playing = true, Token = 29, Now = 0 }
+local switchSpawns = {}
+local switchField = { flyThreatUnit() }
+local switchContext = serviceContext(29, switchClock, function(unitId)
+	table.insert(switchSpawns, unitId)
+	if unitId == 1001 and switchClock.Now == 0 then
+		SmartSummonService.step(0)
+	end
+	return { Ok = true, SpawnedIds = { #switchSpawns }, Failure = nil }
+end)
+switchContext.Ability = 10
+switchContext.RedStartEnergy = 30
+switchContext.EnergyGetSec = 100
+switchContext.AllowedIds = { 101, 1001 }
+switchContext.Units = windowUnits
+switchContext.OpeningEnergyTarget = 20
+switchContext.getBattlefield = function()
+	return { Units = switchField, RedTower = weakTower, BlueTower = blueTower, Remaining = 400 }
+end
+SmartSummonService.start(switchContext)
+SmartSummonService.step(0)
+SmartSummonService.step(windowInterval)
+SmartSummonService.step(windowInterval * 2)
+check(#switchSpawns == 3, "a nested step during summon does not reveal a second body inside the lock")
+switchField[1] = {
+	Id = 83,
+	UnitType = 101,
+	Team = "Blue",
+	Health = 120,
+	MaxHealth = 120,
+	Damage = 5,
+	FireRate = 1,
+	MoveSpeed = 3,
+	MoveType = "Walk",
+	X = 8,
+	Z = 0,
+	TargetId = 50,
+	IsTower = false,
+	ElementType = "None",
+}
+switchClock.Now = windowInterval * 3
+SmartSummonService.step(switchClock.Now)
+local switchNormal = false
+local switchElementals = 0
+for _, spawnedId in switchSpawns do
+	if spawnedId == 101 then
+		switchNormal = true
+	elseif spawnedId == 1001 then
+		switchElementals += 1
+	end
+end
+switchClock.Now = windowInterval * 3 + 0.25
+SmartSummonService.step(switchClock.Now)
+switchNormal = false
+switchElementals = 0
+for _, spawnedId in switchSpawns do
+	if spawnedId == 101 then
+		switchNormal = true
+	elseif spawnedId == 1001 then
+		switchElementals += 1
+	end
+end
+check(switchNormal and switchElementals == 3 and SmartSummonService.getDebugState().ElementalWindowCount == 3, "a legal normal summon continues while elemental bodies are waiting on the cap")
+local beforeLateStep = #switchSpawns
+switchClock.Now = 10
+SmartSummonService.step(10)
+check(#switchSpawns == beforeLateStep + 1, "a late step reveals one body and does not catch up a backlog")
+SmartSummonService.stop(29)
 
 local sampleSmall = bench(100, 10)
 local sampleLarge = bench(200, 32)

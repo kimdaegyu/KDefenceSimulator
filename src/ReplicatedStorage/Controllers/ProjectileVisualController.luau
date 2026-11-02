@@ -48,6 +48,9 @@ local SPIN_SPEED = math.rad(540)
 
 local active: { ActiveVisual } = {}
 local activeById: { [string]: ActiveVisual } = {}
+local moveParts: { BasePart } = {}
+local moveCFrames: { CFrame } = {}
+local frameGoals: { [number]: Vector3 } = {}
 local pools: { [ProjectileEnums.ProjectileShapeType]: { BasePart } } = {
 	Arrow = {},
 	Orb = {},
@@ -56,7 +59,6 @@ local pools: { [ProjectileEnums.ProjectileShapeType]: { BasePart } } = {
 }
 local renderConnection: RBXScriptConnection? = nil
 local remoteConnection: RBXScriptConnection? = nil
-local fading: { { Part: BasePart, ShapeType: ProjectileEnums.ProjectileShapeType, EndTime: number } } = {}
 local folder: Folder? = nil
 local missingAssetWarned: { [string]: boolean } = {}
 local missingUnitWarned: { [string]: boolean } = {}
@@ -255,6 +257,9 @@ local function resolveLiveGoal(visual: ActiveVisual): Vector3
 	if not tracksLiveTarget(visual.MoveType) then
 		return visual.Goal
 	end
+	if visual.TargetNetId ~= nil and frameGoals[visual.TargetNetId] ~= nil then
+		return frameGoals[visual.TargetNetId]
+	end
 
 	local model = findUnitModel(visual.TargetNetId)
 	if model == nil then
@@ -262,23 +267,24 @@ local function resolveLiveGoal(visual: ActiveVisual): Vector3
 	end
 
 	local upperTorso = model:FindFirstChild("UpperTorso", true)
+	local goal: Vector3? = nil
 	if upperTorso ~= nil and upperTorso:IsA("BasePart") then
-		return upperTorso.Position
+		goal = upperTorso.Position
 	end
-	local torso = model:FindFirstChild("Torso", true)
+	local torso = if goal == nil then model:FindFirstChild("Torso", true) else nil
 	if torso ~= nil and torso:IsA("BasePart") then
-		return torso.Position
+		goal = torso.Position
 	end
-	local attachment = model:FindFirstChild("ProjectileTarget", true)
+	local attachment = if goal == nil then model:FindFirstChild("ProjectileTarget", true) else nil
 	if attachment ~= nil and attachment:IsA("Attachment") then
-		return attachment.WorldCFrame.Position
+		goal = attachment.WorldCFrame.Position
 	end
-	local root = model:FindFirstChild("HumanoidRootPart", true)
+	local root = if goal == nil then model:FindFirstChild("HumanoidRootPart", true) else nil
 	if root ~= nil and root:IsA("BasePart") then
-		return root.Position
+		goal = root.Position
 	end
-
-	return visual.Goal
+	if goal ~= nil and visual.TargetNetId ~= nil then frameGoals[visual.TargetNetId] = goal end
+	return goal or visual.Goal
 end
 
 local function samplePosition(visual: ActiveVisual, alpha: number, goal: Vector3): Vector3
@@ -296,11 +302,9 @@ local function samplePosition(visual: ActiveVisual, alpha: number, goal: Vector3
 	return visual.Start:Lerp(goal, alpha)
 end
 
--- BulkMoveTo 교체 지점. 지금은 일반 CFrame 할당입니다.
+-- 독립적인 시각용 Part만 한 번에 이동합니다.
 local function applyCFrames(parts: { BasePart }, cframes: { CFrame })
-	for index, part in parts do
-		part.CFrame = cframes[index]
-	end
+	Workspace:BulkMoveTo(parts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
 end
 
 local function playProjectileImpact(visual: ActiveVisual)
@@ -328,9 +332,8 @@ local function retireVisual(index: number)
 
 	activeById[visual.InstanceId] = nil
 	-- 명중 뒤 남은 발사체 입자가 위로 떠오르지 않게 바로 지웁니다.
-	local lifetime = CombatVFXUtil.stopProjectile(visual.Part, true)
-	table.insert(fading, { Part = visual.Part, ShapeType = visual.ShapeType,
-		EndTime = visualNow() + lifetime })
+	-- 입자/Trail을 즉시 Clear하므로 수명 대기 없이 재사용합니다.
+	releasePart(visual.ShapeType, visual.Part)
 	local last = active[#active]
 	active[index] = last
 	active[#active] = nil
@@ -475,9 +478,6 @@ local function shiftVisualClock(seconds: number)
 	for _, visual in active do
 		visual.LaunchServerTime += seconds
 	end
-	for _, visual in fading do
-		visual.EndTime += seconds
-	end
 end
 
 local function bindPresentationPause()
@@ -504,19 +504,17 @@ end
 
 local function onRenderStepped(deltaTime: number)
 	local now = visualNow()
-	for i = #fading, 1, -1 do
-		local visual = fading[i]
-		if now >= visual.EndTime then
-			releasePart(visual.ShapeType, visual.Part)
-			table.remove(fading, i)
-		end
-	end
+	table.clear(frameGoals)
 	if #active == 0 then
+		table.clear(moveParts)
+		table.clear(moveCFrames)
 		return
 	end
+	debug.profilebegin("Combat.ProjectileVisuals")
 
-	local parts: { BasePart } = {}
-	local cframes: { CFrame } = {}
+	table.clear(moveParts)
+	table.clear(moveCFrames)
+	local parts, cframes = moveParts, moveCFrames
 	local index = 1
 	while index <= #active do
 		local visual = active[index]
@@ -578,6 +576,7 @@ local function onRenderStepped(deltaTime: number)
 	if #parts > 0 then
 		applyCFrames(parts, cframes)
 	end
+	debug.profileend()
 end
 
 function ProjectileVisualController.init()
@@ -588,7 +587,9 @@ function ProjectileVisualController.init()
 			return
 		end
 		if payload.Action == "Spawn" then
+			debug.profilebegin("Combat.ProjectileSpawn")
 			spawnVisual(payload)
+			debug.profileend()
 		elseif payload.Action == "Despawn" and typeof(payload.InstanceId) == "string" then
 			despawnVisual(payload.InstanceId)
 		elseif payload.Action == "Clear" then
@@ -607,17 +608,15 @@ function ProjectileVisualController.clear()
 		CombatVFXUtil.stopProjectile(visual.Part, true)
 		visual.Part:Destroy()
 	end
-	for _, visual in fading do
-		CombatVFXUtil.stopProjectile(visual.Part, true)
-		visual.Part:Destroy()
-	end
 	for _, pool in pools do
 		for _, part in pool do part:Destroy() end
 		table.clear(pool)
 	end
 	table.clear(active)
 	table.clear(activeById)
-	table.clear(fading)
+	table.clear(moveParts)
+	table.clear(moveCFrames)
+	table.clear(frameGoals)
 	table.clear(missingUnitWarned)
 end
 

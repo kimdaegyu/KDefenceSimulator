@@ -23,6 +23,7 @@
 	  - 이동 목표/슬롯을 XZ 수학으로 예약·보정
 	  - Ground(Walk/Fire) 와 Fly 는 서로 다른 점유 레이어를 사용합니다.
 	  - 같은 레이어끼리만 슬롯·겹침·밀침을 검사합니다. 공중 유닛은 지상 유닛과 XZ 가 겹쳐도 됩니다.
+	  - 방어 엘리멘탈은 아군·적·다른 엘리멘탈의 이동 간격에서 빠지고, 그들도 엘리멘탈에게 밀리거나 막히지 않습니다. 지형·맵 경계와 타워 도달은 유지합니다.
 	  - 목표에 같은 레이어의 다른 유닛·예약 슬롯이 있으면 주변 후보로 재배치
 	  - 직선이 밀 수 없는 유닛에 막히면 군집 옆을 돌아가는 우회 지점을 잡고 목표로 진행
 	  - 접촉한 뒤 유닛이 앞으로 가려 할 때만, 약간 앞+옆으로 각도를 바꿔 가며 밀 수 있는 곳으로 산개합니다.
@@ -37,6 +38,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local CollisionRules = require(Util:WaitForChild("CollisionRules"))
 local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
 
 export type MovingUnit = {
@@ -69,6 +71,7 @@ export type Occupant = {
 	Scale: number?,
 	State: Enums.UnitState?,
 	Layer: OccupancyLayer?,
+	Elemental: boolean?,
 }
 
 type WalkZone = {
@@ -140,7 +143,7 @@ local SLOT_ANGLES_PER_RING = 8
 local ATTACK_RING_SPACING = UNIT_SPACING * 0.9
 local ATTACK_SLOT_ARRIVE_EPSILON = 0.6
 local ATTACK_SLOT_STUCK_DISTANCE = 0.03
-local ATTACK_SLOT_REASSIGN_SECONDS = 1.2
+local ATTACK_SLOT_REASSIGN_SECONDS = IngameConstants.MovementRecovery.StuckSeconds
 local DETOUR_ARRIVE = 1.4
 local DETOUR_SIDE_MARGIN = UNIT_SPACING * 1.75
 local PATH_WALKABILITY_SAMPLE_STEP = 1
@@ -194,6 +197,7 @@ local attackSlots: { [number]: AttackSlot? } = {}
 local attackSlotOwners: { [string]: number } = {}
 -- 유닛별 점유 레이어. 미지정이면 Ground.
 local unitOccupancyLayers: { [number]: OccupancyLayer } = {}
+local elementalUnits: { [number]: boolean } = {}
 -- 우회 중이면 직진이 약간 열려도 우회를 유지합니다.
 local unitAvoiding: { [number]: boolean } = {}
 local unitSteerSign: { [number]: number } = {}
@@ -208,6 +212,7 @@ type DetourWaypoint = {
 local unitDetours: { [number]: DetourWaypoint } = {}
 -- 공격 자리로 갈 때만 같은 팀도 우회 장애물로 봅니다. 평소 진군에서는 밀 수 있는 아군을 막힘으로 치지 않습니다.
 local unitSolidAllyDetour: { [number]: boolean } = {}
+local failedAttackSlots: { [number]: { [string]: number } } = {}
 
 local BASE_TOWER_INDICES: { [Enums.BaseTowerType]: number } = {
 	MainTower = 1,
@@ -730,6 +735,7 @@ function MovementService.selectNextPathNode(
 end
 
 function MovementService.clearUnitPath(unitId: number)
+	failedAttackSlots[unitId] = nil
 	unitNodeGoals[unitId] = nil
 	unitPendingLaneEntries[unitId] = nil
 	unitPendingBridgeRoutes[unitId] = nil
@@ -738,6 +744,7 @@ function MovementService.clearUnitPath(unitId: number)
 	unitMarchGoals[unitId] = nil
 	reservedSlots[unitId] = nil
 	unitOccupancyLayers[unitId] = nil
+	elementalUnits[unitId] = nil
 	unitAvoiding[unitId] = nil
 	unitSteerSign[unitId] = nil
 	unitPushSide[unitId] = nil
@@ -869,6 +876,10 @@ function MovementService.setOccupancyLayer(unitId: number, layer: OccupancyLayer
 	unitOccupancyLayers[unitId] = layer
 end
 
+function MovementService.setElementalUnit(unitId: number, elemental: boolean)
+	elementalUnits[unitId] = if elemental then true else nil
+end
+
 local function getUnitOccupancyLayer(unitId: number): OccupancyLayer
 	return unitOccupancyLayers[unitId] or "Ground"
 end
@@ -895,6 +906,22 @@ local function getOccupantById(occupants: { Occupant }, unitId: number): Occupan
 		end
 	end
 	return nil
+end
+
+local function occupantSkipsSpacing(occupant: Occupant): boolean
+	return occupant.Elemental == true or elementalUnits[occupant.Id] == true
+end
+
+local function moverSkipsSpacing(unitId: number, occupants: { Occupant }): boolean
+	if elementalUnits[unitId] == true then
+		return true
+	end
+	local mover = getOccupantById(occupants, unitId)
+	return mover ~= nil and mover.Elemental == true
+end
+
+local function spacingExcluded(unitId: number, occupant: Occupant, occupants: { Occupant }): boolean
+	return CollisionRules.ignoresUnitSpacing(moverSkipsSpacing(unitId, occupants), occupantSkipsSpacing(occupant))
 end
 
 function MovementService.canPushOccupant(
@@ -938,9 +965,15 @@ local function pushesThrough(unitId: number, pusher: Occupant?, occupant: Occupa
 end
 
 local function isSlotFree(x: number, z: number, unitId: number, occupants: { Occupant }): boolean
+	if moverSkipsSpacing(unitId, occupants) then
+		return true
+	end
 	local layer = getUnitOccupancyLayer(unitId)
 	for _, occupant in occupants do
 		if occupant.Id == unitId then
+			continue
+		end
+		if spacingExcluded(unitId, occupant, occupants) then
 			continue
 		end
 		if not isSameOccupancyLayer(unitId, occupant) then
@@ -955,7 +988,7 @@ local function isSlotFree(x: number, z: number, unitId: number, occupants: { Occ
 	end
 
 	for otherId, slot in reservedSlots do
-		if otherId == unitId then
+		if otherId == unitId or elementalUnits[otherId] == true then
 			continue
 		end
 		if (slot.Layer or "Ground") ~= layer then
@@ -992,6 +1025,23 @@ function MovementService.releaseAttackSlot(unitId: number)
 	end
 	attackSlots[unitId] = nil
 	reservedSlots[unitId] = nil
+end
+
+-- 실제 정체 감시가 호출합니다. 우회/타겟 변경 자체는 감시 타이머를 초기화하지 않습니다.
+function MovementService.recoverStuckUnit(unitId: number)
+	local slot = attackSlots[unitId]
+	if slot ~= nil then
+		local failed = failedAttackSlots[unitId] or {}
+		local now = os.clock()
+		for key, expires in failed do if expires <= now then failed[key] = nil end end
+		failed[slot.Key] = now + IngameConstants.MovementRecovery.FailedSlotCooldown
+		failedAttackSlots[unitId] = failed
+	end
+	MovementService.releaseAttackSlot(unitId)
+	unitDetours[unitId] = nil
+	unitAvoiding[unitId] = nil
+	unitSteerSign[unitId] = -(unitSteerSign[unitId] or 1)
+	unitLaneEnded[unitId] = nil
 end
 
 function MovementService.releaseTargetAttackSlots(targetId: number)
@@ -1056,8 +1106,15 @@ local function isAttackCandidateFree(
 		return false
 	end
 
+	if moverSkipsSpacing(unitId, occupants) then
+		return true
+	end
+
 	for _, occupant in occupants do
 		if occupant.Id == unitId or occupant.Id == targetId then
+			continue
+		end
+		if spacingExcluded(unitId, occupant, occupants) then
 			continue
 		end
 		if not isSameOccupancyLayer(unitId, occupant) then
@@ -1072,7 +1129,7 @@ local function isAttackCandidateFree(
 	end
 
 	for otherId, slot in reservedSlots do
-		if otherId == unitId or otherId == targetId then
+		if otherId == unitId or otherId == targetId or elementalUnits[otherId] == true then
 			continue
 		end
 		if (slot.Layer or "Ground") ~= layer then
@@ -1130,11 +1187,17 @@ local function collectBlockingOccupantIds(
 	local dirX = dxGoal / goalDist
 	local dirZ = dzGoal / goalDist
 	local lookAhead = math.min(lookAheadLimit, goalDist)
+	if moverSkipsSpacing(unitId, occupants) then
+		return {}
+	end
 	local ranked: { { Id: number, DistSq: number } } = {}
 	local pusher = getOccupantById(occupants, unitId)
 
 	for _, occupant in occupants do
 		if occupant.Id == unitId or occupant.Id == ignoreUnitId then
+			continue
+		end
+		if spacingExcluded(unitId, occupant, occupants) then
 			continue
 		end
 		if not isSameOccupancyLayer(unitId, occupant) then
@@ -1206,9 +1269,15 @@ function MovementService.hasSameTeamAhead(
 	local dirX = dxGoal / goalDist
 	local dirZ = dzGoal / goalDist
 	local lookAhead = math.min(BLOCKER_LOOKAHEAD, goalDist)
+	if moverSkipsSpacing(unitId, occupants) then
+		return false
+	end
 
 	for _, occupant in occupants do
 		if occupant.Id == unitId or occupant.TeamType ~= teamType then
+			continue
+		end
+		if spacingExcluded(unitId, occupant, occupants) then
 			continue
 		end
 
@@ -1295,8 +1364,8 @@ function MovementService.getAttackPosition(
 		existing.LastX = position.X
 		existing.LastZ = position.Z
 
-		-- 우회 중에는 슬롯까지 직선 거리가 늘어도 자리를 바꾸지 않습니다.
-		if unitDetours[unitId] ~= nil then
+		-- 실제로 우회 이동한 경우에만 거리 증가를 허용합니다. 제자리 우회는 정체입니다.
+		if unitDetours[unitId] ~= nil and movedSq > ATTACK_SLOT_STUCK_DISTANCE * ATTACK_SLOT_STUCK_DISTANCE then
 			existing.StuckElapsed = 0
 		end
 		if existing.StuckElapsed < ATTACK_SLOT_REASSIGN_SECONDS then
@@ -1353,6 +1422,12 @@ function MovementService.getAttackPosition(
 
 	local function tryPick(requireApproachSide: boolean, requireClearPath: boolean, requireOpenApproach: boolean): Vector3?
 		for _, candidate in candidates do
+			local failed = failedAttackSlots[unitId]
+			if failed ~= nil then
+				local untilTime = failed[candidate.Key]
+				if untilTime ~= nil and untilTime > os.clock() then continue end
+				failed[candidate.Key] = nil
+			end
 			if candidate.Key == excludedKey then
 				continue
 			end
@@ -1480,7 +1555,7 @@ function MovementService.getMeleeSurroundGoal(
 			end
 			existing.LastX = position.X
 			existing.LastZ = position.Z
-			if unitDetours[unitId] ~= nil then
+			if unitDetours[unitId] ~= nil and movedSq > ATTACK_SLOT_STUCK_DISTANCE * ATTACK_SLOT_STUCK_DISTANCE then
 				existing.StuckElapsed = 0
 			end
 
@@ -1644,9 +1719,15 @@ function MovementService.separatePosition(
 	local pushZ = 0
 	local pushCount = 0
 	local pusher = getOccupantById(occupants, unitId)
+	if moverSkipsSpacing(unitId, occupants) then
+		return position
+	end
 
 	for _, occupant in occupants do
 		if occupant.Id == unitId then
+			continue
+		end
+		if spacingExcluded(unitId, occupant, occupants) then
 			continue
 		end
 		if not isSameOccupancyLayer(unitId, occupant) then
@@ -1771,7 +1852,7 @@ local function tryApplyContactPushes(
 	impassableRadius: number?
 ): boolean
 	local pusher = getOccupantById(occupants, moverId)
-	if pusher == nil then
+	if pusher == nil or moverSkipsSpacing(moverId, occupants) then
 		return true
 	end
 	local stepLen = math.sqrt(stepX * stepX + stepZ * stepZ)
@@ -1874,6 +1955,9 @@ local function tryApplyContactPushes(
 			if other.Id == occupant.Id or other.Id == moverId or other.Id == ignoreUnitId then
 				continue
 			end
+			if spacingExcluded(moverId, other, occupants) then
+				continue
+			end
 			if displaced[other.Id] then
 				continue
 			end
@@ -1910,6 +1994,9 @@ local function tryApplyContactPushes(
 
 	for _, occupant in occupants do
 		if occupant.Id == moverId or occupant.Id == ignoreUnitId or committed[occupant.Id] then
+			continue
+		end
+		if spacingExcluded(moverId, occupant, occupants) then
 			continue
 		end
 		if not isSameOccupancyLayer(moverId, occupant) then
@@ -1998,7 +2085,7 @@ local function tryYieldAroundNewerAllies(
 	impassableRadius: number?
 ): Vector3?
 	local pusher = getOccupantById(occupants, moverId)
-	if pusher == nil then
+	if pusher == nil or moverSkipsSpacing(moverId, occupants) then
 		return nil
 	end
 	local stepLen = math.sqrt(stepX * stepX + stepZ * stepZ)
@@ -2011,6 +2098,9 @@ local function tryYieldAroundNewerAllies(
 	local blockedByNewer = false
 	for _, occupant in occupants do
 		if occupant.Id == moverId or occupant.Id == ignoreUnitId then
+			continue
+		end
+		if spacingExcluded(moverId, occupant, occupants) then
 			continue
 		end
 		if not isSameOccupancyLayer(moverId, occupant) then
@@ -2101,10 +2191,16 @@ local function nearestOccupantSeparationSq(
 	ignoreUnitId: number?,
 	skipPushable: boolean?
 ): number
+	if moverSkipsSpacing(unitId, occupants) then
+		return math.huge
+	end
 	local pusher = if skipPushable == true then getOccupantById(occupants, unitId) else nil
 	local nearest = math.huge
 	for _, occupant in occupants do
 		if occupant.Id == unitId or occupant.Id == ignoreUnitId then
+			continue
+		end
+		if spacingExcluded(unitId, occupant, occupants) then
 			continue
 		end
 		if not isSameOccupancyLayer(unitId, occupant) then
@@ -2614,6 +2710,7 @@ function MovementService.stepCombatWalk(
 end
 
 function MovementService.init()
+	table.clear(failedAttackSlots)
 	table.clear(MovementService.BasePoints)
 	table.clear(occupiedBaseIndices)
 	table.clear(bridgeZones)
@@ -2630,6 +2727,7 @@ function MovementService.init()
 	table.clear(attackSlots)
 	table.clear(attackSlotOwners)
 	table.clear(unitOccupancyLayers)
+	table.clear(elementalUnits)
 	table.clear(unitAvoiding)
 	table.clear(unitSteerSign)
 	table.clear(unitPushSide)

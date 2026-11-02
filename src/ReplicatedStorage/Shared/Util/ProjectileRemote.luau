@@ -32,6 +32,15 @@ export type VisualDespawnPayload = {
 local ProjectileRemote = {}
 
 local cachedRemote: Instance? = nil
+local pending: { { [string]: any } } = {}
+local flushPending = false
+
+local function flushReliable(remote: RemoteEvent)
+	if #pending == 0 then return end
+	local events = pending
+	pending = {}
+	remote:FireAllClients({ Action = "Batch", Events = events })
+end
 
 local function getFolder(): Folder
 	local existing = ReplicatedStorage:FindFirstChild("CombatRemotes")
@@ -85,8 +94,23 @@ function ProjectileRemote.fireAllClients(payload: { [string]: any })
 
 	local remote = ProjectileRemote.getOrCreate()
 	if remote:IsA("RemoteEvent") then
-		remote:FireAllClients(payload)
+		if payload.Action == "Clear" then
+			-- 이전 스테이지의 발사 알림도 폐기합니다.
+			table.clear(pending)
+			remote:FireAllClients(payload)
+			return
+		end
+		table.insert(pending, payload)
+		if #pending >= IngameConstants.Projectile.ReliableBatchSize then flushReliable(remote) end
+		if not flushPending then
+			flushPending = true
+			task.defer(function()
+				flushPending = false
+				flushReliable(remote)
+			end)
+		end
 	elseif remote:IsA("UnreliableRemoteEvent") then
+		-- 유실 채널의 크기 제한에 맞지 않는 테이블 배치는 사용하지 않습니다.
 		remote:FireAllClients(payload)
 	end
 end
@@ -108,11 +132,18 @@ function ProjectileRemote.connectClient(callback: (payload: any) -> ()): RBXScri
 		return nil
 	end
 
+	local function receive(payload: any)
+		if typeof(payload) == "table" and payload.Action == "Batch" and typeof(payload.Events) == "table" then
+			for _, event in payload.Events do callback(event) end
+		else
+			callback(payload)
+		end
+	end
 	if remote:IsA("RemoteEvent") then
-		return remote.OnClientEvent:Connect(callback)
+		return remote.OnClientEvent:Connect(receive)
 	end
 	if remote:IsA("UnreliableRemoteEvent") then
-		return remote.OnClientEvent:Connect(callback)
+		return remote.OnClientEvent:Connect(receive)
 	end
 
 	warn(`[ProjectileRemote] Unsupported remote class {remote.ClassName}.`)

@@ -11,8 +11,10 @@ local TeleportService = game:GetService("TeleportService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
+local Enums = require(Shared:WaitForChild("Enums"))
 local LoadingDiagnostics = require(Shared:WaitForChild("LoadingDiagnostics"))
 local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
+local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
 local PlaceTeleportUtil = require(ServerScriptService:WaitForChild("Services"):WaitForChild("PlaceTeleportUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
@@ -21,6 +23,7 @@ local DialogueCueService = require(Services:WaitForChild("DialogueCueService"))
 
 local REMOTE_FOLDER_NAME = "LobbyTeleportRemotes"
 local REQUEST_REMOTE_NAME = "RequestReturnToLobby"
+local ELEMENT_SPAWN_FIELD = "ElementSpawnAreaId"
 local REQUEST_COOLDOWN_SECONDS = 1
 
 local LobbyTeleportService = {}
@@ -92,13 +95,34 @@ local function resolveLobbyPlaceId(player: Player): number?
 end
 
 -- 재시도가 같은 이동 옵션을 쓰도록 빈 TeleportOptions 를 만듭니다.
+local function readElementReturnAreaId(): number?
+	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+	local areaId = if matchState ~= nil then matchState:GetAttribute("AreaId") else nil
+	if typeof(areaId) ~= "number" or areaId ~= math.floor(areaId) or areaId <= 0 then
+		return nil
+	end
+
+	local area = AreaData.getArea(areaId)
+	if area == nil or area.AreaType ~= Enums.AreaType.Element then
+		return nil
+	end
+
+	return areaId
+end
+
 local function buildLobbyTeleportOptions(player: Player): TeleportOptions
 	local teleportOptions = Instance.new("TeleportOptions")
+	local payload: { [string]: number } = {}
 	local pendingAreaId = DialogueCueService.getPendingAreaId(player)
 	if pendingAreaId ~= nil then
-		teleportOptions:SetTeleportData({
-			PendingDialogueAreaId = pendingAreaId,
-		})
+		payload.PendingDialogueAreaId = pendingAreaId
+	end
+	local elementAreaId = readElementReturnAreaId()
+	if elementAreaId ~= nil then
+		payload[ELEMENT_SPAWN_FIELD] = elementAreaId
+	end
+	if next(payload) ~= nil then
+		teleportOptions:SetTeleportData(payload)
 	end
 	return teleportOptions
 end

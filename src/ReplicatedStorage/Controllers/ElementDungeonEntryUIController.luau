@@ -3,6 +3,7 @@
 	ElementDungeonEntryUIController (Client)
 	역할: StarterGui.ElementDungeonEntryGui 를 속성 던전 데이터와 맞춥니다.
 	      일반·나이트 입장창은 열지 않습니다. 수령 상태와 초기화 시각은 서버 기록을 표시만 합니다.
+	      제목 아래 상성 안내는 ElementRules 와 Const 수치를 표시만 합니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -36,6 +37,7 @@ local StageEnemySlot = require(Controllers:WaitForChild("StageEnemySlot"))
 local StageEnemyPanel = require(Controllers:WaitForChild("StageEnemyPanel"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local DeckRules = require(Util:WaitForChild("DeckRules"))
+local ElementRules = require(Util:WaitForChild("ElementRules"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
 local UnitTemplateUtil = require(Util:WaitForChild("UnitTemplateUtil"))
@@ -67,6 +69,7 @@ local COLOR_ROW = Color3.fromRGB(46, 36, 78)
 local COLOR_HEADER = Color3.fromRGB(176, 168, 198)
 local COLOR_TEXT = Color3.fromRGB(245, 247, 251)
 local COLOR_MINT = Color3.fromRGB(98, 234, 212)
+local COLOR_CORAL = Color3.fromRGB(255, 156, 122)
 local COLOR_GOLD = Color3.fromRGB(255, 214, 74)
 local COLOR_INFO = Color3.fromRGB(24, 18, 42)
 local FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Bold)
@@ -95,6 +98,19 @@ type DailyCell = {
 	RewardId: number,
 }
 
+type MatchupRow = {
+	Frame: Frame,
+	Role: TextLabel,
+	Icon: ImageLabel,
+	Name: TextLabel,
+}
+
+type MatchupGuide = {
+	Frame: Frame,
+	Advantage: MatchupRow,
+	Disadvantage: MatchupRow,
+}
+
 type BuiltGui = {
 	ScreenGui: ScreenGui,
 	SafeHost: Frame,
@@ -103,6 +119,7 @@ type BuiltGui = {
 	ElementIcon: ImageLabel,
 	Title: TextLabel,
 	CloseButton: TextButton,
+	Matchup: MatchupGuide,
 	SectionTitle: TextLabel,
 	StageCount: TextLabel,
 	HeaderStage: TextLabel,
@@ -529,18 +546,13 @@ local function buildRows(areaId: number, player: Player, playerData: PlayerData?
 		local check = Instance.new("ImageLabel")
 		check.Name = "Check"
 		check.BackgroundTransparency = 1
-		check.AnchorPoint = Vector2.new(0, 0.5)
-		check.Position = UDim2.new(0, 4, 0.5, 0)
+		check.AnchorPoint = Vector2.new(0.5, 0.5)
+		check.Position = UDim2.fromScale(0.5, 0.5)
 		check.Size = UDim2.fromOffset(16, 16)
 		check.ScaleType = Enum.ScaleType.Fit
 		check.ZIndex = 5
 		check.Parent = overlay
 		ItemIconUtil.apply(check, DailyReward.ItemIdClaimed)
-		local claimedLabel = text(overlay, "Claimed", 12, COLOR_TEXT, Enum.TextXAlignment.Left)
-		claimedLabel.Position = UDim2.fromOffset(22, 0)
-		claimedLabel.Size = UDim2.new(1, -24, 1, 0)
-		claimedLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.Pass.Claimed, player)
-		claimedLabel.ZIndex = 5
 
 		local badge = text(button, "Selected", 13, Color3.fromRGB(33, 26, 48), Enum.TextXAlignment.Center)
 		badge.AnchorPoint = Vector2.new(1, 0.5)
@@ -668,6 +680,72 @@ local function wrappedHeight(source: string, width: number, textSize: number): n
 	return math.max(textSize + 4, bounds.Y + 2)
 end
 
+local MATCHUP_TEXT = 16
+local MATCHUP_ICON = 22
+
+local function matchupTextWidth(source: string): number
+	return math.ceil(TextService:GetTextSize(source, MATCHUP_TEXT, Enum.Font.GothamBold, Vector2.new(4000, 40)).X) + 2
+end
+
+local function layoutMatchupCluster(row: MatchupRow): (number, number)
+	local gap = 6
+	local padX = 10
+	local padY = 4
+	local contentHeight = math.max(MATCHUP_ICON, MATCHUP_TEXT + 4)
+	local rowHeight = contentHeight + (padY * 2)
+	local roleWidth = math.max(28, matchupTextWidth(row.Role.Text))
+	local nameWidth = math.max(24, matchupTextWidth(row.Name.Text))
+	row.Role.TextSize = MATCHUP_TEXT
+	row.Role.TextWrapped = false
+	row.Role.TextTruncate = Enum.TextTruncate.None
+	row.Role.Position = UDim2.fromOffset(padX, padY)
+	row.Role.Size = UDim2.fromOffset(roleWidth, contentHeight)
+	local iconX = padX + roleWidth + gap
+	row.Icon.Position = UDim2.fromOffset(iconX, padY + math.floor((contentHeight - MATCHUP_ICON) / 2))
+	row.Icon.Size = UDim2.fromOffset(MATCHUP_ICON, MATCHUP_ICON)
+	local nameX = iconX + MATCHUP_ICON + gap
+	row.Name.TextSize = MATCHUP_TEXT
+	row.Name.TextWrapped = false
+	row.Name.TextTruncate = Enum.TextTruncate.None
+	row.Name.Position = UDim2.fromOffset(nameX, padY)
+	row.Name.Size = UDim2.fromOffset(nameWidth, contentHeight)
+	local width = nameX + nameWidth + padX
+	row.Frame.Size = UDim2.fromOffset(width, rowHeight)
+	return width, rowHeight
+end
+
+local function layoutMatchup(gui: BuiltGui, width: number): number
+	local guide = gui.Matchup
+	if not guide.Frame.Visible then
+		guide.Frame.Size = UDim2.fromOffset(width, 0)
+		return 0
+	end
+	local pad = 8
+	local clusterGap = 12
+	local advantageWidth, advantageHeight = layoutMatchupCluster(guide.Advantage)
+	local disadvantageWidth, disadvantageHeight = layoutMatchupCluster(guide.Disadvantage)
+	local rowHeight = math.max(advantageHeight, disadvantageHeight)
+	local groupWidth = advantageWidth + clusterGap + disadvantageWidth
+	local startX = math.max(pad, math.floor((width - groupWidth) / 2))
+	guide.Advantage.Frame.Position = UDim2.fromOffset(startX, pad)
+	guide.Advantage.Frame.Size = UDim2.fromOffset(advantageWidth, rowHeight)
+	guide.Disadvantage.Frame.Position = UDim2.fromOffset(startX + advantageWidth + clusterGap, pad)
+	guide.Disadvantage.Frame.Size = UDim2.fromOffset(disadvantageWidth, rowHeight)
+	local height = pad + rowHeight + pad
+	guide.Frame.Size = UDim2.fromOffset(width, height)
+	return height
+end
+
+local function minimumContentBody(rightWidth: number): number
+	local enemyHeight = StageEnemyPanel.preferredHeight(rightWidth, 8, { Compact = true, FitBossLabel = true })
+	local clearHeight = (4 * 2) + 18 + 2 + 28
+	local dailyTitleHeight = 16
+	local dailyMin = 16 + 24
+	local actionHeight = 16 + 2 + 44
+	local sectionGap = 6
+	return enemyHeight + clearHeight + dailyTitleHeight + actionHeight + (sectionGap * 3) + dailyMin
+end
+
 function layout(gui: BuiltGui)
 	local safeSize = gui.SafeHost.AbsoluteSize
 	if safeSize.X < 2 or safeSize.Y < 2 then
@@ -678,25 +756,38 @@ function layout(gui: BuiltGui)
 	local usableWidth = math.max(1, safeSize.X - gutter)
 	local usableHeight = math.max(1, safeSize.Y - gutter)
 	local panelWidth = DESIGN_WIDTH
-	local panelHeight = DESIGN_HEIGHT
-	local scale = math.min(UnitDeckGuiLayout.MAX_SCALE, usableWidth / panelWidth, usableHeight / panelHeight)
-	gui.PanelScale.Scale = scale
-	gui.Panel.Size = UDim2.fromOffset(panelWidth, panelHeight)
-
 	local titleBar = 36
 	local bodyPad = 4
 	local columnGap = 12
 	local bodyWidth = panelWidth - (bodyPad * 2)
-	local bodyHeight = panelHeight - titleBar - bodyPad
+	local matchupHeight = layoutMatchup(gui, bodyWidth)
+	local matchupGap = if matchupHeight > 0 then 4 else 0
+	local contentBody = DESIGN_HEIGHT - titleBar - bodyPad
+	local panelHeight = titleBar + matchupHeight + matchupGap + contentBody + bodyPad
 	local leftWidth = math.floor((bodyWidth - columnGap) * 0.58)
 	local rightWidth = bodyWidth - columnGap - leftWidth
+	local widthScale = math.min(UnitDeckGuiLayout.MAX_SCALE, usableWidth / panelWidth)
+	local maxPanelHeight = usableHeight / math.max(widthScale, 0.05)
+	local overflow = panelHeight - maxPanelHeight
+	if overflow > 1 then
+		local spare = math.max(0, contentBody - minimumContentBody(rightWidth))
+		local shrink = math.min(overflow, spare)
+		contentBody -= shrink
+		panelHeight -= shrink
+	end
+	local scale = math.min(UnitDeckGuiLayout.MAX_SCALE, usableWidth / panelWidth, usableHeight / panelHeight)
+	gui.PanelScale.Scale = scale
+	gui.Panel.Size = UDim2.fromOffset(panelWidth, panelHeight)
+
+	local bodyHeight = contentBody
 	local titleHeader = gui.Panel:FindFirstChild("Header")
 	if titleHeader ~= nil and titleHeader:IsA("Frame") then
 		titleHeader.Size = UDim2.new(1, 0, 0, titleBar)
 	end
+	gui.Matchup.Frame.Position = UDim2.fromOffset(bodyPad, titleBar)
 	local body = gui.Panel:FindFirstChild("Body")
 	if body ~= nil and body:IsA("Frame") then
-		body.Position = UDim2.fromOffset(bodyPad, titleBar)
+		body.Position = UDim2.fromOffset(bodyPad, titleBar + matchupHeight + matchupGap)
 		body.Size = UDim2.fromOffset(bodyWidth, bodyHeight)
 	end
 	local left = gui.StageScroll.Parent
@@ -1063,6 +1154,78 @@ local function applyDeckAction(gui: BuiltGui, player: Player, data: PlayerData?)
 	end
 end
 
+local function resolvedText(key: string, player: Player, args: Localization.TextArgs?): string?
+	local value = Localization.getTextAsync(key, player, args)
+	if value == "" or value == key or string.find(value, "{", 1, true) ~= nil then
+		return nil
+	end
+	return value
+end
+
+local function hideMatchup(gui: BuiltGui)
+	local guide = gui.Matchup
+	guide.Frame.Visible = false
+	guide.Advantage.Role.Text = ""
+	guide.Advantage.Name.Text = ""
+	guide.Disadvantage.Role.Text = ""
+	guide.Disadvantage.Name.Text = ""
+	ItemIconUtil.clear(guide.Advantage.Icon)
+	ItemIconUtil.clear(guide.Disadvantage.Icon)
+end
+
+local function applyGuideIcon(icon: ImageLabel, element: string): boolean
+	local itemId = UnitTemplateUtil.getElementItemId(element)
+	if itemId == nil or not ItemIconUtil.apply(icon, itemId) then
+		ItemIconUtil.clear(icon)
+		icon.ImageTransparency = 1
+		return false
+	end
+	icon.ScaleType = Enum.ScaleType.Fit
+	icon.ImageTransparency = 0
+	return true
+end
+
+local function applyMatchup(gui: BuiltGui, player: Player, element: Enums.ElementType?)
+	if element == nil or element == Enums.ElementTypes.None then
+		hideMatchup(gui)
+		return
+	end
+	local dungeonElement = element :: ElementRules.ElementType
+	local advantage = ElementRules.getAdvantageSource(dungeonElement)
+	local disadvantage = ElementRules.getAdvantageTarget(dungeonElement)
+	if advantage == nil or disadvantage == nil then
+		hideMatchup(gui)
+		return
+	end
+	if not ElementRules.isSecondaryEffectImmune(advantage, dungeonElement) or not ElementRules.isSecondaryEffectImmune(dungeonElement, disadvantage) then
+		hideMatchup(gui)
+		return
+	end
+
+	local keys = LocalizationKeys.UI.ElementDungeon
+	local advantageName = resolvedText(`Element.{advantage}.Name`, player)
+	local disadvantageName = resolvedText(`Element.{disadvantage}.Name`, player)
+	local advantageLabel = resolvedText(keys.MatchupAdvantage, player)
+	local disadvantageLabel = resolvedText(keys.MatchupDisadvantage, player)
+	if advantageName == nil
+		or disadvantageName == nil
+		or advantageLabel == nil
+		or disadvantageLabel == nil
+		or not applyGuideIcon(gui.Matchup.Advantage.Icon, advantage)
+		or not applyGuideIcon(gui.Matchup.Disadvantage.Icon, disadvantage)
+	then
+		hideMatchup(gui)
+		return
+	end
+
+	local guide = gui.Matchup
+	guide.Advantage.Role.Text = advantageLabel
+	guide.Advantage.Name.Text = advantageName
+	guide.Disadvantage.Role.Text = disadvantageLabel
+	guide.Disadvantage.Name.Text = disadvantageName
+	guide.Frame.Visible = true
+end
+
 local function refreshOpen()
 	local gui = built
 	local areaId = currentAreaId
@@ -1081,6 +1244,7 @@ local function refreshOpen()
 		gui.ElementIcon.ImageTransparency = 1
 	end
 	applyStaticText(gui, player)
+	applyMatchup(gui, player, if area ~= nil then area.Element else nil)
 	applyTimer(gui, player)
 	buildRows(areaId, player, playerData)
 	local ids = stageIds(areaId)
@@ -1116,6 +1280,61 @@ local function startTimer()
 			task.wait(1)
 		end
 	end)
+end
+
+local function createMatchupRow(parent: Frame, name: string, roleColor: Color3, background: Color3): MatchupRow
+	local frame = Instance.new("Frame")
+	frame.Name = name
+	frame.BackgroundColor3 = background
+	frame.BackgroundTransparency = 0
+	frame.BorderSizePixel = 0
+	frame.Size = UDim2.fromOffset(120, 30)
+	frame.Parent = parent
+	corner(frame, 8)
+	local edge = Instance.new("UIStroke")
+	edge.Name = "PanelStroke"
+	edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	edge.Color = roleColor
+	edge.Thickness = 1
+	edge.Transparency = 0.45
+	edge.Parent = frame
+	local role = text(frame, "Role", MATCHUP_TEXT, roleColor, Enum.TextXAlignment.Left)
+	role.TextTruncate = Enum.TextTruncate.None
+	MintTextStyle.showOnDark(role)
+	local icon = Instance.new("ImageLabel")
+	icon.Name = "Icon"
+	icon.BackgroundTransparency = 1
+	icon.ScaleType = Enum.ScaleType.Fit
+	icon.Parent = frame
+	local nameLabel = text(frame, "ElementName", MATCHUP_TEXT, COLOR_TEXT, Enum.TextXAlignment.Left)
+	nameLabel.TextTruncate = Enum.TextTruncate.None
+	MintTextStyle.showOnDark(nameLabel)
+	return {
+		Frame = frame,
+		Role = role,
+		Icon = icon,
+		Name = nameLabel,
+	}
+end
+
+local function createMatchup(parent: Frame): MatchupGuide
+	local frame = Instance.new("Frame")
+	frame.Name = "MatchupGuide"
+	frame.BackgroundColor3 = COLOR_INFO
+	frame.BorderSizePixel = 0
+	frame.Visible = false
+	frame.ClipsDescendants = false
+	frame.ZIndex = 3
+	frame.Parent = parent
+	corner(frame, 10)
+	panelStroke(frame, COLOR_PANEL_EDGE, 1)
+	local advantage = createMatchupRow(frame, "Advantage", COLOR_MINT, Color3.fromRGB(28, 56, 60))
+	local disadvantage = createMatchupRow(frame, "Disadvantage", COLOR_CORAL, Color3.fromRGB(68, 36, 44))
+	return {
+		Frame = frame,
+		Advantage = advantage,
+		Disadvantage = disadvantage,
+	}
 end
 
 local function build(screenGui: ScreenGui): BuiltGui
@@ -1206,6 +1425,8 @@ local function build(screenGui: ScreenGui): BuiltGui
 	closeIcon.Size = UDim2.fromOffset(16, 16)
 	closeIcon.Parent = closeButton
 	ItemIconUtil.apply(closeIcon, UIIconIds.Close)
+
+	local matchup = createMatchup(panel)
 
 	local body = Instance.new("Frame")
 	body.Name = "Body"
@@ -1492,6 +1713,7 @@ local function build(screenGui: ScreenGui): BuiltGui
 		ElementIcon = elementIcon,
 		Title = title,
 		CloseButton = closeButton,
+		Matchup = matchup,
 		SectionTitle = sectionTitle,
 		StageCount = stageCount,
 		HeaderStage = headerStage,

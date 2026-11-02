@@ -162,6 +162,13 @@ local function warnOnce(key: string, message: string)
 	warn(message)
 end
 
+local function logGameSfx(row: SoundRow)
+	if bgmPlace ~= "Game" then
+		return
+	end
+	print(`[SoundManager] SFX key={row.SoundKey} category={row.Category} id={row.Id}`)
+end
+
 local function poolKey(rowId: number, spatialMode: string): string
 	return `{rowId}:{spatialMode}`
 end
@@ -266,6 +273,7 @@ local function ensureGroups()
 	ensureGroup("UI", master)
 	ensureGroup("System", master)
 	ensureGroup("Combat", master)
+	ensureGroup("BossSpawned", master)
 end
 
 local cueSounds: { [string]: Sound } = {}
@@ -303,6 +311,9 @@ local function applyGroupVolumes()
 	end
 	if groups.Combat ~= nil then
 		groups.Combat.Volume = sfxGroupVolume
+	end
+	if groups.BossSpawned ~= nil then
+		groups.BossSpawned.Volume = sfxGroupVolume
 	end
 	applyCueVolumes()
 end
@@ -683,9 +694,8 @@ playResolved = function(row: SoundRow, options: SfxOptions?, allowFallback: bool
 			warnOnce(`play:{row.Id}`, `[SoundManager] Play failed row={row.Id} key={row.SoundKey}: {playErr}`)
 			return
 		end
-		if voice.Sound.IsLoaded or voice.Sound.IsPlaying then
-			commitStart()
-		end
+		logGameSfx(row)
+		commitStart()
 	end
 
 	voice.EndedConnection = voice.Sound.Ended:Connect(function()
@@ -1081,6 +1091,7 @@ local function playPreparedCue(soundKey: string): boolean
 		sound.TimePosition = 0
 		sound.Volume = row.Volume * sfxMultiplier()
 		SoundService:PlayLocalSound(sound)
+		logGameSfx(row)
 	end
 
 	local existing = cueLoadConnections[soundKey]
@@ -1394,7 +1405,8 @@ local function warmSwingSounds(unitType: number, stats: UnitData.UnitStats, isMe
 	end
 
 	if isMelee then
-		warmRow(soundDataModule.resolveSpecific("UnitAttackMelee", unitType))
+		-- UnitAttackMelee 는 재생하지 않습니다.
+		-- warmRow(soundDataModule.resolveSpecific("UnitAttackMelee", unitType))
 	else
 		warmRow(soundDataModule.resolve("UnitAttackRanged", unitType))
 	end
@@ -1495,7 +1507,8 @@ local function playAttack(model: Model, swing: number, binding: ModelBinding)
 			playedAttack = true
 			local origin = modelPosition(model)
 			if isMelee then
-				SoundManager.playUnitAction("UnitAttackMelee", unitType, origin)
+				-- UnitAttackMelee 는 재생하지 않습니다.
+				-- SoundManager.playSfx("UnitAttackMelee", { Position = origin, UnitId = unitType })
 			elseif origin ~= nil then
 				SoundManager.playSfx("UnitAttackRanged", {
 					Position = origin,
@@ -1552,7 +1565,9 @@ local function playAttack(model: Model, swing: number, binding: ModelBinding)
 			if track ~= nil and not stillPrevious then
 				swingTrack = track
 				noteTrack(track)
-			elseif os.clock() - startedAt >= hitDelay + 0.75 then
+			elseif os.clock() - startedAt >= hitDelay then
+				-- 트랙 복제가 늦어도 타격 시점에 재생합니다. 추가 0.75초 대기는
+				-- 짧은 공격 주기에서 다음 스윙/Idle 전환에 의해 취소될 수 있습니다.
 				playNow()
 				return
 			end

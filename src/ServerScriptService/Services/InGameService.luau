@@ -1246,6 +1246,7 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 	matchToken = entryToken
 	local token = matchToken
 	matchId = HttpService:GenerateGUID(false)
+	require(script.Parent:WaitForChild("UnitMotionService")).reset()
 	registerListeners()
 	for _, thread in scheduledThreads do safeCancel(thread) end
 	table.clear(scheduledThreads); safeCancel(matchTimerThread); safeCancel(prepCountdownThread)

@@ -4,6 +4,7 @@
 	역할: CharacterAutoLoads 가 꺼진 로비에서 진행도에 맞는 SpawnLocation 을 켜고 캐릭터를 불러옵니다.
 
 	규칙:
+	  - 속성 던전에서 돌아온 직후: Workspace.Areas.AreaN.SpawnLocation
 	  - EnteredArea1Stage1 이 없으면 최초 진입: Workspace.SpawnLocation
 	  - 1지역 1스테이지에 들어간 기록이 있으면 12지역 10스테이지 클리어 전: Workspace.Areas.AreaN.SpawnLocation
 	    스테이지를 깨지 않았어도 다시 로비에 오면 진행 지역 스폰을 켭니다.
@@ -22,12 +23,15 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
+local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
+local Enums = require(Shared:WaitForChild("Enums"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 
 local AREAS_FOLDER_NAME = "Areas"
 local SPAWN_NAME = "SpawnLocation"
+local ELEMENT_SPAWN_FIELD = "ElementSpawnAreaId"
 local SPAWN_WAIT_SECONDS = 15
 
 local LobbySpawnService = {}
@@ -93,7 +97,37 @@ local function waitForAreaSpawn(areaId: number): SpawnLocation?
 	return nil
 end
 
+local function readElementReturnAreaId(player: Player): number?
+	local joinData = player:GetJoinData()
+	local teleportData = joinData.TeleportData
+	if typeof(teleportData) ~= "table" then
+		return nil
+	end
+
+	local value = (teleportData :: { [string]: unknown })[ELEMENT_SPAWN_FIELD]
+	if typeof(value) ~= "number" or value ~= math.floor(value) or value <= 0 then
+		return nil
+	end
+
+	local area = AreaData.getArea(value)
+	if area == nil or area.AreaType ~= Enums.AreaType.Element then
+		return nil
+	end
+
+	return value
+end
+
 local function chooseSpawn(player: Player): SpawnLocation?
+	local elementAreaId = readElementReturnAreaId(player)
+	if elementAreaId ~= nil then
+		local elementSpawn = waitForAreaSpawn(elementAreaId)
+		if elementSpawn ~= nil then
+			return elementSpawn
+		end
+
+		warn(`[LobbySpawn] Area{elementAreaId}.SpawnLocation 이 없어 Workspace.SpawnLocation 을 사용합니다.`)
+	end
+
 	local areaId = AreaProgress.getLobbySpawnAreaId(PlayerDataService.get(player))
 	if areaId ~= nil then
 		local areaSpawn = waitForAreaSpawn(areaId)

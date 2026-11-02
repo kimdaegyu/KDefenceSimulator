@@ -56,6 +56,7 @@ type PoolEntry = {
 }
 
 local unitModelPools: { [number]: PoolEntry } = {}
+local requestPoolRefill: (number) -> ()
 local warmingUnitIds: { [number]: boolean } = {}
 local warmFailedUnitIds: { [number]: boolean } = {}
 local poolWarmCompleted = 0
@@ -285,6 +286,7 @@ local function acquirePooledModel(unitId: number, instanceId: number): Model?
 	model.Name = tostring(instanceId)
 	model:SetAttribute("InstanceId", instanceId)
 	resetPooledModelRuntime(model)
+	requestPoolRefill(unitId)
 	return model
 end
 
@@ -500,6 +502,42 @@ local function seedIdleModels(unitId: number, template: Model)
 		idleModel.Parent = getUnitTypeFolder(getPoolIdleRoot(), unitId)
 		table.insert(entry.Idle, idleModel)
 	end
+end
+
+-- 소환 시점에 복제가 몰리지 않도록 소진된 풀을 미리 보충합니다.
+-- 전체 유닛 종류를 통틀어 프레임당 최대 한 모델만 복제합니다.
+local refillPending: { [number]: boolean } = {}
+local refillRunning = false
+requestPoolRefill = function(unitId: number)
+	refillPending[unitId] = true
+	if refillRunning then return end
+	refillRunning = true
+	task.defer(function()
+		while next(refillPending) ~= nil do
+			task.wait()
+			local id = next(refillPending)
+			if id == nil then break end
+			refillPending[id] = nil
+			local entry = unitModelPools[id]
+			if entry == nil or #entry.Idle >= getWarmIdleCount(id) then continue end
+			debug.profilebegin("Combat.SpawnPoolRefill")
+			local ok, err = pcall(function()
+				local model = entry.Template:Clone()
+				resetPooledModelRuntime(model)
+				model.Name = "Pooled"
+				model:SetAttribute("InstanceId", 0)
+				model.Parent = getUnitTypeFolder(getPoolIdleRoot(), id)
+				table.insert(entry.Idle, model)
+			end)
+			debug.profileend()
+			if not ok then
+				warn(`[UnitModelService] Pool refill failed for '{id}': {err}`)
+			elseif #entry.Idle < getWarmIdleCount(id) then
+				refillPending[id] = true
+			end
+		end
+		refillRunning = false
+	end)
 end
 
 local function publishClientPreloadClone(unitId: number, template: Model)

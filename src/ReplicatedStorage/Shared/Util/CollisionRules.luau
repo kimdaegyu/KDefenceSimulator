@@ -72,4 +72,9 @@ function CollisionRules.scaleRatio(startDistance: number, remaining: number): nu
 	return math.max(CollisionRules.MinScaleRatio, 1 - (1 - CollisionRules.MinScaleRatio) * progress)
 end
 
+-- 엘리멘탈은 유닛 간격·점유에서만 빠집니다. 돌진 도달과 피해는 이 함수와 무관합니다.
+function CollisionRules.ignoresUnitSpacing(moverElemental: boolean, otherElemental: boolean): boolean
+	return moverElemental or otherElemental
+end
+
 return CollisionRules
