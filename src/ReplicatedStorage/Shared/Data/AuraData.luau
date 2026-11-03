@@ -17,6 +17,8 @@ export type AuraStats = {
 	Color: Color3,
 	OpenPower: number,
 	DescKey: string,
+	-- AuraDataSheet.RaidBonus. 레이드 던전에서 쓰는 오오라 보너스입니다.
+	RaidBonus: number,
 }
 
 local AuraData = {}
@@ -38,6 +40,7 @@ local function buildAuras()
 			Color = CommonUtil.hexToColor3(aura.ColorHex),
 			OpenPower = aura.OpenPower,
 			DescKey = aura.DescKey,
+			RaidBonus = aura.RaidBonus,
 		}
 	end
 end

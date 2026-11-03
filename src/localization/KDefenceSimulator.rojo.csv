@@ -1,10 +1,14 @@
 Key,Source,Context,Example,ko-kr
-Achievement.Title1,Beyond Pride,Title awarded for first clearing Area 8 Mausoleum of Pride,,오만을 넘어선 자
-Achievement.Title2,Embracer of the World,Title awarded for first clearing Area 12 Sanctuary of Acceptance,,세상을 품은 자
+Achievement.Title1,The First Step,Title awarded for first clearing stage 103 - beginning the journey,,첫걸음을 내디딘 자
+Achievement.Title2,Beyond Pride,Title awarded for first clearing Area 8 Mausoleum of Pride,,오만을 넘어선 자
+Achievement.Title3,Embracer of the World,Title awarded for first clearing Area 12 Sanctuary of Acceptance,,세상을 품은 자
+Achievement.Title4,Beyond the Veil,Title awarded for first clearing stage 1000101 - visiting the underworld,,저승의 문턱을 넘은 자
+Achievement.Title5,Underworld Wanderer,Title awarded for first clearing stage 1000102 - becoming familiar with the underworld,,저승을 거니는 자
 Area.Area1.ClearedName,Desert,Lobby area name after clearing stage 10,,사막
 Area.Area1.Name,Desert of Shame,,,수치심의 사막
 Area.Area10.ClearedName,Cathedral,Lobby area name after clearing stage 10,,대성당
 Area.Area10.Name,Cathedral of Neutrality,,,중용의 대성당
+Area.Area10001.Name,Area.Area10001.Name,,,Area.Area10001.Name
 Area.Area1001.Name,Fire Dungeon,Elemental dungeon area name,,불 속성 던전
 Area.Area1002.Name,Water Dungeon,Elemental dungeon area name,,물 속성 던전
 Area.Area1003.Name,Lightning Dungeon,Elemental dungeon area name,,번개 속성 던전
@@ -476,6 +480,9 @@ UI.Pass.Subtitle,Season Pass,Season pass screen subtitle,,시즌 패스
 UI.Pass.Title,Ghost Pass,Season pass screen title,,고스트 패스
 UI.Pass.UnitFragmentName,{unit} Fragment,Fragment card name for a specific unit,,{unit} 조각
 UI.Placement.Cancel,Press Esc to cancel,Placement hint,,Esc 키로 취소
+UI.Raid.DamageBoard,Total Damage,Raid cumulative damage title,,누적 데미지
+UI.Raid.FocusSoon,The focus target will change soon.,Raid boss focus warning,,잠시 후 주시대상이 변경됩니다.
+UI.Raid.FocusWatch,{userId} is the focus.,Raid boss focus notice,,{userId} 를 주시 합니다.
 UI.Result.AreaReward,Area Reward,Stage result area reward caption,,지역 보상
 UI.Result.ClearGold,Clear Gold,Stage result clear gold caption,,클리어 골드
 UI.Result.ClearOrb,Clear Orbs,Stage result orbs gained on clear,,클리어 구슬

@@ -1,3 +1,6 @@
 Id,TitleKey,Stage,RewardId,Desc
-1,Achievement.Title1,803,"1603",삶을 마주한 자
-2,Achievement.Title2,1203,"1603",나아가는 자
+1,Achievement.Title1,103,"1601",여행을 시작한 자
+2,Achievement.Title2,803,"1603",삶을 마주한 자
+3,Achievement.Title3,1203,"1603",나아가는 자
+4,Achievement.Title4,1000101,"1603",저승에 다녀온 자
+5,Achievement.Title5,1000102,"1603",저승에 익숙한 자

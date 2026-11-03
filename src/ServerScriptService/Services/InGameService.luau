@@ -3,10 +3,13 @@
 	InGameService
 	단일 전장(GameplayCore) 매치를 제어합니다. Red MainTower 파괴 시 승리,
 	Blue MainTower 파괴 또는 제한 시간 종료 시 패배합니다.
-	일반 모드는 5분, 나이트·이벤트는 7분입니다.
+	일반 모드는 5분, 나이트·이벤트는 7분, 레이드는 3분입니다.
 	일반 모드에서 보스 스테이지는 Red 타워와 보스를 모두 쓰러뜨려야 승리합니다.
+	레이드는 Blue/Red MainTower 를 쓰지 않습니다. BossPosition 의 보스를 제한 시간 안에 처치하면 승리합니다.
+	참가 유저의 타워가 모두 파괴되거나 제한 시간이 끝나면 패배합니다.
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
@@ -34,6 +37,7 @@ local AreaData = require(Data:WaitForChild("AreaData"))
 local BossGradeData = require(Data:WaitForChild("BossGradeData"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 local BossRules = require(Util:WaitForChild("BossRules"))
+local RaidLayout = require(Util:WaitForChild("RaidLayout"))
 local AccountLevelData = require(Data:WaitForChild("AccountLevelData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 
@@ -54,6 +58,7 @@ local StageClearGoldService = require(Services:WaitForChild("StageClearGoldServi
 local ElementDungeonRewardService = require(Services:WaitForChild("ElementDungeonRewardService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 local AreaVisualService = require(Services:WaitForChild("AreaVisualService"))
+local RaidFocusService = require(Services:WaitForChild("RaidFocusService"))
 local SmartSummonConfig = require(Services:WaitForChild("SmartSummonConfig"))
 local SmartSummonPolicy = require(Services:WaitForChild("SmartSummonPolicy"))
 local SmartSummonService = require(Services:WaitForChild("SmartSummonService"))
@@ -62,7 +67,13 @@ local LoadingGateService = require(Services:WaitForChild("LoadingGateService"))
 
 type TeamType = Enums.TeamType
 type MatchPhase = Enums.MatchPhase
-export type TowerRecord = { UnitId: number, TeamType: TeamType, TowerObject: Instance }
+export type TowerRecord = {
+	UnitId: number,
+	TeamType: TeamType,
+	TowerObject: Instance,
+	OwnerUserId: number?,
+	RaidSlot: number?,
+}
 export type MatchResult = { Winner: TeamType?, Reason: string }
 
 local InGameService = {}
@@ -100,6 +111,9 @@ local matchToken = 0
 local matchId = ""
 local smartSummonBlockReason: string? = nil
 local bossRequired = false
+local raidMatch = false
+local raidClockArmed = false
+local raidCharacterConnections: { RBXScriptConnection } = {}
 local bossGradeId = 0
 local bossUnitType = 0
 local bossArmed = false
@@ -122,7 +136,7 @@ local bossPrepareGeneration = 0
 local discardPreparedBoss: () -> ()
 local noteUnitHealth: (UnitManager.SpawnedUnit) -> ()
 local beginBossCallout: () -> ()
-local spawnBoss: (number, { PreparedBoss }) -> ()
+local spawnBoss: (number, { PreparedBoss }, boolean?) -> ()
 
 local function safeCancel(thread: thread?)
 	if thread ~= nil and coroutine.running() ~= thread then
@@ -147,13 +161,28 @@ local function getMatchDurationSeconds(): number
 	return Constants.getMatchDurationSeconds(areaType)
 end
 
+local function isRaidTimerWaiting(): boolean
+	return raidMatch and not raidClockArmed
+end
+
+local function elapsedCombatSeconds(): number
+	if isRaidTimerWaiting() then
+		return 0
+	end
+	return simulationNow() - matchStartClock
+end
+
+local function remainingMatchSeconds(): number
+	return math.max(0, getMatchDurationSeconds() - elapsedCombatSeconds())
+end
+
 local function armMatchTimer(token: number)
 	safeCancel(matchTimerThread)
 	matchTimerThread = nil
-	if not InGameService.IsMatchActive or simulationPauseBegan ~= nil then
+	if not InGameService.IsMatchActive or simulationPauseBegan ~= nil or isRaidTimerWaiting() then
 		return
 	end
-	local remaining = math.max(0, getMatchDurationSeconds() - (simulationNow() - matchStartClock))
+	local remaining = remainingMatchSeconds()
 	matchTimerThread = task.delay(remaining, function()
 		if token ~= matchToken or simulationPauseBegan ~= nil then
 			return
@@ -251,9 +280,7 @@ local function beginPresentationPause()
 	simulationPauseBegan = os.clock()
 	simulationPauseBeganUnix = TimeUtil.getCurrentUnixTime()
 	local state = ensureMatchState()
-	local remaining = if InGameService.IsMatchActive
-		then math.max(0, getMatchDurationSeconds() - (simulationNow() - matchStartClock))
-		else 0
+	local remaining = if InGameService.IsMatchActive then remainingMatchSeconds() else 0
 	state:SetAttribute("PausedRemainingSeconds", remaining)
 	state:SetAttribute("PresentationPaused", true)
 	safeCancel(matchTimerThread)
@@ -278,9 +305,8 @@ local function endPresentationPause()
 	CostManager.setSimulationPaused(false)
 	local state = ensureMatchState()
 	state:SetAttribute("PresentationPaused", false)
-	if InGameService.IsMatchActive then
-		local remaining = math.max(0, getMatchDurationSeconds() - (simulationNow() - matchStartClock))
-		publishMatchState(true, remaining)
+	if InGameService.IsMatchActive and not isRaidTimerWaiting() then
+		publishMatchState(true, remainingMatchSeconds())
 		armMatchTimer(matchToken)
 	end
 end
@@ -400,6 +426,10 @@ local function collectMatchPreloadUnitIds(_areaId: number, stageEntry: AreaStage
 		addPreloadUnitId(unitIds, seen, stageEntry.RedTower)
 		for _, summon in stageEntry.SummonUnits do
 			addPreloadUnitId(unitIds, seen, summon.UnitId)
+		end
+		local preloadArea = AreaData.getArea(_areaId)
+		if preloadArea ~= nil and preloadArea.AreaType == Enums.AreaType.Raid and stageEntry.BossId > 0 then
+			addPreloadUnitId(unitIds, seen, stageEntry.BossId)
 		end
 	end
 
@@ -555,7 +585,7 @@ local function placeTowerUnit(model: Model, tower: Instance, yaw: number)
 end
 
 local function bossMarchGoal(): Vector3?
-	if not redTowerDestroyed then
+	if not raidMatch and not redTowerDestroyed then
 		return nil
 	end
 	for id in bossIds do
@@ -597,7 +627,8 @@ local function beginBlueBossMarch()
 	if blueBossMarchConnection ~= nil then
 		return
 	end
-	-- 보스는 계속 움직이므로, 타워가 없는 동안 Blue 진군 목표를 보스 좌표로 유지합니다.
+	-- 보스가 움직이면 Blue 진군 목표를 현재 좌표로 다시 맞춥니다.
+	-- 레이드는 전투 시작부터, 그 외 전장은 레드 타워가 없는 동안 유지합니다.
 	blueBossMarchConnection = RunService.Heartbeat:Connect(function()
 		local liveGoal = bossMarchGoal()
 		if liveGoal == nil or not InGameService.IsMatchActive then
@@ -610,6 +641,13 @@ end
 
 local function assignMarchGoal(unitId: number, teamType: TeamType)
 	if teamType == Enums.TeamType.Blue then
+		if raidMatch then
+			local liveBoss = bossMarchGoal()
+			if liveBoss ~= nil then
+				MovementService.setUnitMarchGoal(unitId, liveBoss)
+			end
+			return
+		end
 		local bossGoal = bossMarchGoal()
 		if bossGoal ~= nil then
 			MovementService.setUnitMarchGoal(unitId, bossGoal)
@@ -654,6 +692,9 @@ end
 
 endMatch = function(winner: TeamType?, reason: string)
 	if not InGameService.IsMatchActive then return end
+	RaidFocusService.stop()
+	-- 마지막 타격은 이미 반영되어 있습니다. 다음 입장 때 지웁니다.
+	require(script.Parent:WaitForChild("RaidDamageService")).stop(false)
 	SmartSummonService.stop(matchToken)
 	local remaining = InGameService.getRemainingSeconds()
 	InGameService.IsMatchActive = false
@@ -665,6 +706,11 @@ endMatch = function(winner: TeamType?, reason: string)
 	for _, thread in scheduledThreads do safeCancel(thread) end
 	table.clear(scheduledThreads)
 	CostManager.stopMatch(); DeckManager.clearMatch(); CombatService.stop(); CombatService.freezeAllUnitsIdle()
+	local botModule = script.Parent:FindFirstChild("RaidBotService")
+	if botModule ~= nil and botModule:IsA("ModuleScript") then
+		local raidBots = require(botModule) :: { stop: () -> () }
+		raidBots.stop()
+	end
 	simulationPauseBegan = nil
 	simulationPauseBeganUnix = nil
 	table.clear(presentationHolds)
@@ -729,16 +775,38 @@ local function destroyPreparedBosses(prepared: { PreparedBoss })
 	end
 end
 
-function spawnBoss(token: number, prepared: { PreparedBoss })
-	if token ~= matchToken or not InGameService.IsMatchActive or next(bossIds) ~= nil or bossDefeated then
+function spawnBoss(token: number, prepared: { PreparedBoss }, requireActive: boolean?)
+	local mustBeActive = requireActive ~= false
+	if token ~= matchToken or (mustBeActive and not InGameService.IsMatchActive) or next(bossIds) ~= nil or bossDefeated then
 		destroyPreparedBosses(prepared)
 		return
 	end
 	local grade = BossGradeData.get(bossGradeId)
 	local stats = UnitData.getUnit(bossUnitType)
 	local modelStats = UnitModelData.getModel(bossUnitType)
-	local summon = MapLayoutUtil.getTeamSummonPositionPart(1, Enums.TeamType.Red)
-	if grade == nil or stats == nil or modelStats == nil or summon == nil or #prepared == 0 then
+	local anchorX = 0
+	local anchorZ = 0
+	local yaw = IngameConstants.TeamYawDegrees.Red
+	local goal: Vector3? = nil
+	local anchorReady = false
+	if raidMatch then
+		local bossPart = MapLayoutUtil.getRaidBossPart()
+		if bossPart ~= nil then
+			anchorX = bossPart.Position.X
+			anchorZ = bossPart.Position.Z
+			yaw = RaidLayout.yawDegreesTowardOrigin(bossPart.Position)
+			anchorReady = true
+		end
+	else
+		local summon = MapLayoutUtil.getTeamSummonPositionPart(1, Enums.TeamType.Red)
+		if summon ~= nil then
+			anchorX = BossRules.spawnX(summon.Position.X)
+			anchorZ = summon.Position.Z
+			goal = MapLayoutUtil.getTowerPosition(1, Enums.TeamType.Blue)
+			anchorReady = true
+		end
+	end
+	if grade == nil or stats == nil or modelStats == nil or not anchorReady or #prepared == 0 then
 		warn(`[InGameService] 보스 소환 데이터가 없습니다. Grade={bossGradeId} Unit={bossUnitType}`)
 		destroyPreparedBosses(prepared)
 		bossDefeated = true
@@ -760,13 +828,12 @@ function spawnBoss(token: number, prepared: { PreparedBoss })
 		grade.AttackSpeedRate,
 		grade.Scale
 	)
-	local anchorX = BossRules.spawnX(summon.Position.X)
-	local anchorZ = summon.Position.Z
-	local yaw = IngameConstants.TeamYawDegrees.Red
-	local goal = MapLayoutUtil.getTowerPosition(1, Enums.TeamType.Blue)
 	local aborted = false
+	local function spawnStillCurrent(): boolean
+		return token == matchToken and (not mustBeActive or InGameService.IsMatchActive)
+	end
 	for _, entry in prepared do
-		if aborted or token ~= matchToken or not InGameService.IsMatchActive then
+		if aborted or not spawnStillCurrent() then
 			UnitModelService.destroyUnitModel(entry.Model)
 			aborted = true
 			continue
@@ -774,13 +841,18 @@ function spawnBoss(token: number, prepared: { PreparedBoss })
 		local offset = PlacementGeometryUtil.getSummonGroupOffset(bossUnitType, entry.Index) * grade.Scale
 		local standX = anchorX + offset.X
 		local standZ = anchorZ + offset.Z
+		local bodyYaw = if raidMatch then RaidLayout.yawDegreesTowardOrigin(Vector3.new(standX, 0, standZ)) else yaw
 		local model = entry.Model
 		model:SetAttribute("BossGrade", grade.Id)
 		model:SetAttribute("IsBoss", true)
 		model:SetAttribute("BossGaugeColor", grade.GaugeColor)
+		if raidMatch then
+			model:SetAttribute("IsRaidBoss", true)
+			CollectionService:AddTag(model, "RaidBoss")
+		end
 		-- publish 가 시트 Scale 로 다시 맞추므로, 등급 배율은 그 다음에 적용합니다.
-		UnitModelService.publishAndPlaceUnit(model, standX, standZ, yaw, stats.MoveType)
-		if token ~= matchToken or not InGameService.IsMatchActive then
+		UnitModelService.publishAndPlaceUnit(model, standX, standZ, bodyYaw, stats.MoveType)
+		if not spawnStillCurrent() then
 			UnitModelService.destroyUnitModel(model)
 			aborted = true
 			continue
@@ -791,7 +863,7 @@ function spawnBoss(token: number, prepared: { PreparedBoss })
 		if not scaledOk then
 			warn(`[InGameService] 보스 Scale 적용 실패: {scaledErr}`)
 		end
-		UnitModelService.placeUnitOnGround(model, standX, standZ, yaw)
+		UnitModelService.placeUnitOnGround(model, standX, standZ, bodyYaw)
 
 		local placed = model:GetPivot().Position
 		local spawned = UnitManager.SpawnUnit({
@@ -815,13 +887,15 @@ function spawnBoss(token: number, prepared: { PreparedBoss })
 			continue
 		end
 		bossIds[spawned.Id] = true
-		if goal ~= nil then
+		if raidMatch then
+			UnitManager.setState(spawned, Enums.UnitState.Idle)
+		elseif goal ~= nil then
 			MovementService.setUnitMarchGoal(spawned.Id, goal)
 		end
 	end
 
 	if next(bossIds) ~= nil then
-		if redTowerDestroyed then
+		if not raidMatch and redTowerDestroyed then
 			beginBlueBossMarch()
 		end
 		return
@@ -832,6 +906,47 @@ function spawnBoss(token: number, prepared: { PreparedBoss })
 			endMatch(Enums.TeamType.Blue, "Red MainTower destroyed")
 		end
 	end
+end
+
+local function beginRaidBoss(token: number): boolean
+	if token ~= matchToken or not raidMatch or not bossRequired or bossUnitType <= 0 then
+		return false
+	end
+	if MapLayoutUtil.getRaidBossPart() == nil then
+		warn("[InGameService] Workspace.Map.GameplayCore.Raid.BossPosition 을 찾지 못했습니다.")
+		return false
+	end
+	local sheet = UnitData.getUnit(bossUnitType)
+	local summonCount = BossRules.summonCount(if sheet ~= nil then sheet.SummonUnitCount else 0)
+	local prepared: { PreparedBoss } = {}
+	for index = 1, summonCount do
+		if token ~= matchToken then
+			destroyPreparedBosses(prepared)
+			return false
+		end
+		local instanceId = UnitManager.allocateInstanceId()
+		local created: Model? = nil
+		local createdOk, createdResult = pcall(function()
+			return UnitModelService.createUnitModel(bossUnitType, instanceId)
+		end)
+		if createdOk and typeof(createdResult) == "Instance" and createdResult:IsA("Model") then
+			created = createdResult
+		elseif not createdOk then
+			warn(`[InGameService] 레이드 보스 모델 생성 실패: {createdResult}`)
+		end
+		if created == nil then
+			destroyPreparedBosses(prepared)
+			return false
+		end
+		table.insert(prepared, { Id = instanceId, Index = index, Model = created })
+	end
+	spawnBoss(token, prepared, false)
+	if next(bossIds) == nil then
+		warn("[InGameService] 레이드 보스를 BossPosition 에 배치하지 못했습니다.")
+		return false
+	end
+	bossArmed = true
+	return true
 end
 
 function beginBossCallout()
@@ -947,7 +1062,9 @@ local function onUnitRemoved(unit: UnitManager.SpawnedUnit)
 		if next(bossIds) == nil then
 			bossDefeated = true
 			stopBlueBossMarch()
-			if BossRules.stageCleared(bossRequired, redTowerDestroyed, true) and InGameService.IsMatchActive then
+			if raidMatch and InGameService.IsMatchActive then
+				endMatch(Enums.TeamType.Blue, "Raid boss defeated")
+			elseif BossRules.stageCleared(bossRequired, redTowerDestroyed, true) and InGameService.IsMatchActive then
 				endMatch(Enums.TeamType.Blue, "Red MainTower and Boss destroyed")
 			end
 		end
@@ -958,7 +1075,11 @@ local function onUnitRemoved(unit: UnitManager.SpawnedUnit)
 	local destroyPosition = getTowerPosition(record.TowerObject)
 	local destroyUnitType = unit.UnitType
 	local faction = if record.TeamType == Enums.TeamType.Red then "RedFaction" else "BlueFaction"
-	collapseTower(AreaVisualService.getPlacedTowerVisual(1, faction) or record.TowerObject)
+	local visualTarget = AreaVisualService.getPlacedTowerVisual(1, faction) or record.TowerObject
+	if raidMatch and record.RaidSlot ~= nil then
+		visualTarget = AreaVisualService.getPlacedTowerVisual(1, `User{record.RaidSlot}`) or visualTarget
+	end
+	collapseTower(visualTarget)
 	if record.TeamType == Enums.TeamType.Red then
 		redTowerDestroyed = true
 		if BossRules.stageCleared(bossRequired, true, bossDefeated) then
@@ -966,17 +1087,28 @@ local function onUnitRemoved(unit: UnitManager.SpawnedUnit)
 		elseif next(bossIds) ~= nil then
 			beginBlueBossMarch()
 		end
+	elseif raidMatch and record.OwnerUserId ~= nil then
+		RaidFocusService.onTowerDestroyed(record.OwnerUserId)
 	else
 		endMatch(Enums.TeamType.Red, "Blue MainTower destroyed")
 	end
 	CombatService.playWorldEffect(IngameConstants.VFX.TowerDestroy, destroyPosition, 1, destroyUnitType)
 end
 
-local function spawnMainTower(unitId: number, teamType: TeamType, token: number): boolean
+local function spawnMainTower(
+	unitId: number,
+	teamType: TeamType,
+	token: number,
+	ownerUserId: number?,
+	raidSlot: number?
+): boolean
 	if token ~= matchToken then
 		return false
 	end
-	local tower = MapLayoutUtil.getTower(1, teamType)
+	local slot = if raidSlot ~= nil then raidSlot else IngameConstants.Raid.ActiveSlot
+	local tower: Instance? = if raidMatch and teamType == Enums.TeamType.Blue
+		then MapLayoutUtil.getRaidUserTower(slot)
+		else MapLayoutUtil.getTower(1, teamType)
 	if tower == nil then
 		return false
 	end
@@ -993,7 +1125,10 @@ local function spawnMainTower(unitId: number, teamType: TeamType, token: number)
 		end
 		return false
 	end
-	local yaw = if teamType == Enums.TeamType.Red then IngameConstants.TeamYawDegrees.Red else IngameConstants.TeamYawDegrees.Blue
+	local yaw = if raidMatch and teamType == Enums.TeamType.Blue
+		then RaidLayout.yawDegreesTowardOrigin(getTowerPosition(tower))
+		elseif teamType == Enums.TeamType.Red then IngameConstants.TeamYawDegrees.Red
+		else IngameConstants.TeamYawDegrees.Blue
 	placeTowerUnit(model, tower, yaw)
 	if teamType == Enums.TeamType.Red then
 		local material, color = AreaVisualService.getGroundAppearance(InGameService.CurrentAreaId)
@@ -1016,6 +1151,7 @@ local function spawnMainTower(unitId: number, teamType: TeamType, token: number)
 		Level = level,
 		Model = model,
 		CollisionRadius = getTowerRadius(tower),
+		OwnerUserId = ownerUserId,
 	})
 	if spawned == nil or token ~= matchToken then
 		if spawned ~= nil then
@@ -1024,7 +1160,13 @@ local function spawnMainTower(unitId: number, teamType: TeamType, token: number)
 		UnitModelService.destroyUnitModel(model)
 		return false
 	end
-	towerRecords[id] = { UnitId = id, TeamType = teamType, TowerObject = tower }
+	towerRecords[id] = {
+		UnitId = id,
+		TeamType = teamType,
+		TowerObject = tower,
+		OwnerUserId = ownerUserId,
+		RaidSlot = raidSlot,
+	}
 	return true
 end
 
@@ -1200,6 +1342,55 @@ local function startSmartSummon(token: number)
 	})
 end
 
+local function beginRaidCombatClock()
+	if not isRaidTimerWaiting() or not InGameService.IsMatchActive then
+		return
+	end
+	raidClockArmed = true
+	matchStartClock = simulationNow()
+	local state = ensureMatchState()
+	state:SetAttribute("MatchEndUnix", TimeUtil.getCurrentUnixTime() + getMatchDurationSeconds())
+	CostManager.setRegen(true, resolvePlayerEnergyGetSec())
+	armMatchTimer(matchToken)
+end
+
+local function beginRaidDamageBoard()
+	local damageService = require(script.Parent:WaitForChild("RaidDamageService")) :: {
+		begin: (entries: { { Slot: number, UserId: number, Name: string, Damage: number } }) -> (),
+	}
+	local entries: { { Slot: number, UserId: number, Name: string, Damage: number } } = {}
+	for _, player in Players:GetPlayers() do
+		local slot = player:GetAttribute("RaidSlot")
+		if typeof(slot) == "number" then
+			local displayName = player.DisplayName
+			if displayName == "" then
+				displayName = player.Name
+			end
+			table.insert(entries, {
+				Slot = slot,
+				UserId = player.UserId,
+				Name = displayName,
+				Damage = 0,
+			})
+		end
+	end
+	local botModule = script.Parent:FindFirstChild("RaidBotService")
+	if botModule ~= nil and botModule:IsA("ModuleScript") then
+		local bots = require(botModule) :: {
+			getParticipants: () -> { { UserId: number, Slot: number } },
+		}
+		for _, bot in bots.getParticipants() do
+			table.insert(entries, {
+				Slot = bot.Slot,
+				UserId = bot.UserId,
+				Name = `User{bot.Slot}`,
+				Damage = 0,
+			})
+		end
+	end
+	damageService.begin(entries)
+end
+
 local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token: number)
 	if token ~= matchToken or InGameService.IsMatchActive then return end
 	if smartSummonBlockReason ~= nil then
@@ -1207,13 +1398,48 @@ local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token
 		return
 	end
 	InGameService.IsMatchActive = true
-	matchStartClock = simulationNow()
+	raidClockArmed = not raidMatch
+	matchStartClock = if raidMatch then 0 else simulationNow()
 	ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Playing)
-	publishMatchState(true, getMatchDurationSeconds())
+	if raidMatch then
+		beginBlueBossMarch()
+		local state = ensureMatchState()
+		local now = TimeUtil.getCurrentUnixTime()
+		state:SetAttribute("AreaId", InGameService.CurrentAreaId)
+		state:SetAttribute("IsMatchActive", true)
+		state:SetAttribute("MatchStartUnix", now)
+		state:SetAttribute("MatchEndUnix", 0)
+	else
+		publishMatchState(true, getMatchDurationSeconds())
+	end
 	publishMapActive(true)
-	CombatService.setEnabled(true); CombatService.start(); CostManager.startMatch()
-	CostManager.setRegen(true, resolvePlayerEnergyGetSec())
-	local smartMode = SmartSummonConfig.Mode == "Smart"
+	if raidMatch then
+		beginRaidDamageBoard()
+	end
+	CombatService.setEnabled(true)
+	CombatService.start()
+	if raidMatch then
+		CostManager.startMatch(IngameConstants.Raid.StartingEnergy)
+		CostManager.setRegen(false, resolvePlayerEnergyGetSec())
+		local botModule = script.Parent:FindFirstChild("RaidBotService")
+		if botModule ~= nil and botModule:IsA("ModuleScript") then
+			local raidBots = require(botModule) :: { beginMatch: (number) -> () }
+			raidBots.beginMatch(IngameConstants.Raid.StartingEnergy)
+		end
+	else
+		CostManager.startMatch()
+		CostManager.setRegen(true, resolvePlayerEnergyGetSec())
+	end
+	if raidMatch then
+		local bossUnitIdList = {}
+		for unitId in bossIds do
+			table.insert(bossUnitIdList, unitId)
+		end
+		RaidFocusService.start(bossUnitIdList, bossUnitType, function()
+			endMatch(Enums.TeamType.Red, "Raid towers destroyed")
+		end, beginRaidCombatClock)
+	end
+	local smartMode = SmartSummonConfig.Mode == "Smart" and not raidMatch
 	if smartMode then
 		startSmartSummon(token)
 	end
@@ -1233,11 +1459,87 @@ local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token
 		end
 	end
 	]]
-	armMatchTimer(token)
+	if not isRaidTimerWaiting() then
+		armMatchTimer(token)
+	end
 	print(`[InGameService] Match started. ({getMatchDurationSeconds()}s)`)
 end
 
+local function clearRaidCharacterPlacement()
+	for _, connection in raidCharacterConnections do
+		connection:Disconnect()
+	end
+	table.clear(raidCharacterConnections)
+	for _, player in Players:GetPlayers() do
+		player:SetAttribute("RaidSlot", nil)
+	end
+end
+
+local function placeRaidCharacter(player: Player)
+	if not raidMatch then
+		return
+	end
+	local slot = player:GetAttribute("RaidSlot")
+	if typeof(slot) ~= "number" then
+		return
+	end
+	local character = player.Character
+	if character == nil then
+		return
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root == nil or not root:IsA("BasePart") then
+		return
+	end
+	local summon = MapLayoutUtil.getRaidUserSummon(slot)
+	local boss = MapLayoutUtil.getRaidBossPart()
+	if summon == nil or boss == nil then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local hip = if humanoid ~= nil then humanoid.HipHeight else 2
+	if hip ~= hip or hip < 0 then
+		hip = 2
+	end
+	root.CFrame = RaidLayout.characterCFrame(summon.Position, boss.Position, hip)
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+end
+
+local function bindRaidPlayers(owner: Player)
+	local assigned = 0
+	local function bind(player: Player)
+		if assigned >= IngameConstants.Raid.SlotCount then
+			return
+		end
+		assigned += 1
+		player:SetAttribute("RaidSlot", assigned)
+		placeRaidCharacter(player)
+		table.insert(raidCharacterConnections, player.CharacterAdded:Connect(function()
+			task.defer(function()
+				placeRaidCharacter(player)
+			end)
+		end))
+	end
+	bind(owner)
+	for _, player in Players:GetPlayers() do
+		if player ~= owner then
+			bind(player)
+		end
+	end
+end
+
 function InGameService.init(areaId: number, stage: number?, owner: Player, entryToken: number): boolean
+	clearRaidCharacterPlacement()
+	RaidFocusService.stop()
+	require(script.Parent:WaitForChild("RaidDamageService")).stop()
+	local botModule = script.Parent:FindFirstChild("RaidBotService")
+	if botModule ~= nil and botModule:IsA("ModuleScript") then
+		local raidBots = require(botModule) :: { clear: () -> () }
+		raidBots.clear()
+	end
+	raidMatch = false
+	raidClockArmed = false
 	if owner.Parent == nil or not LoadingGateService.attachMatch(entryToken, owner) then
 		return false
 	end
@@ -1266,6 +1568,8 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 	bossGradeId = 0
 	bossUnitType = 0
 	local area = AreaData.getArea(areaId)
+	raidMatch = area ~= nil and area.AreaType == Enums.AreaType.Raid
+	raidClockArmed = false
 	if currentAreaStageEntry ~= nil and area ~= nil and BossRules.shouldArm(area.AreaType, currentAreaStageEntry.BossId) then
 		bossRequired = true
 		bossGradeId = currentAreaStageEntry.BossGrade
@@ -1295,10 +1599,16 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 	if owner.Parent == nil or token ~= entryToken then
 		return false
 	end
-	local smartMode = SmartSummonConfig.Mode == "Smart"
+	local smartMode = SmartSummonConfig.Mode == "Smart" and not raidMatch
 	local summons = AreaSummonData.getAreaSummons(areaId)
 	local stageEntry = currentAreaStageEntry
-	if not smartMode and summons == nil then
+	if raidMatch and (stageEntry == nil or stageEntry.BossId <= 0) then
+		warn(`[InGameService] Raid Area '{areaId}' 보스 스테이지가 없습니다.`)
+		ensureMatchState():SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, true)
+		LoadingGateService.fail(token, "LD-AREA", "레이드 보스 정보를 찾지 못했습니다.")
+		return false
+	end
+	if not raidMatch and not smartMode and summons == nil then
 		warn(`[InGameService] Area '{areaId}' has no summon data.`)
 		ensureMatchState():SetAttribute(UNIT_MODEL_PRELOAD_READY_ATTRIBUTE, true)
 		LoadingGateService.fail(token, "LD-AREA", "지역 소환 정보가 없습니다.")
@@ -1375,9 +1685,51 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 		end
 		local visualOk = AreaVisualService.apply(areaId)
 		PlacementGeometryUtil.invalidateCaches()
+		if raidMatch then
+			bindRaidPlayers(owner)
+			local botModule = script.Parent:FindFirstChild("RaidBotService")
+			if botModule ~= nil and botModule:IsA("ModuleScript") then
+				local raidBots = require(botModule) :: { spawn: (Player, number) -> () }
+				raidBots.spawn(owner, areaId)
+			end
+		end
 		local redOk = false
 		local blueOk = false
-		if smartMode and stageEntry ~= nil then
+		if raidMatch then
+			local spawnedAny = false
+			for _, player in Players:GetPlayers() do
+				local slotValue = player:GetAttribute("RaidSlot")
+				if typeof(slotValue) == "number" then
+					local spawned = spawnMainTower(
+						blueTowerId,
+						Enums.TeamType.Blue,
+						token,
+						player.UserId,
+						slotValue
+					)
+					spawnedAny = spawnedAny or spawned
+				end
+			end
+			blueOk = spawnedAny
+			local botModule = script.Parent:FindFirstChild("RaidBotService")
+			if botModule ~= nil and botModule:IsA("ModuleScript") then
+				local raidBots = require(botModule) :: {
+					getParticipants: () -> { { UserId: number, Slot: number } },
+				}
+				for _, bot in raidBots.getParticipants() do
+					local spawned = spawnMainTower(
+						blueTowerId,
+						Enums.TeamType.Blue,
+						token,
+						bot.UserId,
+						bot.Slot
+					)
+					spawnedAny = spawnedAny or spawned
+				end
+			end
+			blueOk = spawnedAny
+			redOk = blueOk and beginRaidBoss(token)
+		elseif smartMode and stageEntry ~= nil then
 			redOk = spawnMainTower(stageEntry.RedTower, Enums.TeamType.Red, token)
 			blueOk = spawnMainTower(blueTowerId, Enums.TeamType.Blue, token)
 		else
@@ -1399,7 +1751,11 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 		end
 		isMapPrepared = redOk and blueOk and visualOk
 		if not isMapPrepared then
-			warn("[InGameService] RedFaction/BlueFaction MainTower 생성이 완료되지 않았습니다.")
+			if raidMatch then
+				warn("[InGameService] Raid User1 타워 또는 보스 배치가 완료되지 않았습니다.")
+			else
+				warn("[InGameService] RedFaction/BlueFaction MainTower 생성이 완료되지 않았습니다.")
+			end
 			LoadingGateService.fail(token, "LD-AREA", "지역과 타워를 준비하지 못했습니다.")
 			return
 		end
@@ -1463,7 +1819,7 @@ end
 
 function InGameService.getRemainingSeconds(): number
 	if not InGameService.IsMatchActive then return 0 end
-	return math.max(0, getMatchDurationSeconds() - (simulationNow() - matchStartClock))
+	return remainingMatchSeconds()
 end
 function InGameService.isMatchActive(): boolean return InGameService.IsMatchActive end
 function InGameService.getMatchPhase(): MatchPhase return ensureMatchState():GetAttribute("MatchPhase") :: MatchPhase end

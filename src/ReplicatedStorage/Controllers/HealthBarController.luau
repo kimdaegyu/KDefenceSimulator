@@ -36,8 +36,7 @@ local HEAD_OFFSET = Vector3.new(0, 3, 0)
 local LARGE_UNIT_SCALE_THRESHOLD = 1.2
 local LARGE_UNIT_HP_HEIGHT_SCALE = 1.2
 local DESIGN_VIEWPORT = Vector2.new(1920, 1080)
--- 1080p 미만에서 게이지가 끝없이 줄지 않게 하는 하한입니다. 18px 글자 강제는 아닙니다.
-local MIN_VIEWPORT_SCALE = 0.75
+local UNIT_HP_GAUGE_SCALE = 0.7
 local HP_FILL_COLOR_RED = ColorConstants.HealthBar.FillRed
 local HP_FILL_COLOR_BLUE = ColorConstants.HealthBar.FillBlue
 local HP_TRACK_TRANSPARENCY = 0.12
@@ -168,20 +167,21 @@ end
 local viewportScale = 1
 local viewportConnection: RBXScriptConnection? = nil
 
-local function readViewportScale(): number
+-- 1920×1080 미만은 0입니다. 그 화면은 이전 게이지 크기를 유지합니다.
+local function readPresentationScale(): number
 	local camera = Workspace.CurrentCamera
 	if camera == nil then
-		return 1
+		return 0
 	end
 	local viewport = camera.ViewportSize
 	if viewport.X < 1 or viewport.Y < 1 then
-		return 1
+		return 0
 	end
 	local scale = math.min(viewport.X / DESIGN_VIEWPORT.X, viewport.Y / DESIGN_VIEWPORT.Y)
-	if scale ~= scale then
-		return 1
+	if scale ~= scale or scale < 1 then
+		return 0
 	end
-	return math.max(scale, MIN_VIEWPORT_SCALE)
+	return scale
 end
 
 local function scaledPixels(value: number): number
@@ -322,18 +322,27 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	end
 	local towerProfile = ElementStatusVisualData.useTowerProfile(moveType, hasHead, boundsHeight)
 	local isBossUnit = model:GetAttribute("IsBoss") == true
+	local readableScale = readPresentationScale()
+	local readable = readableScale >= 1
+	if readable then
+		viewportScale = readableScale
+	end
 	local design = if towerProfile or isBossUnit then LARGE_GAUGE else UNIT_GAUGE
-	local layout = scaleLayout(ElementStatusVisualData.widgetLayout(design.BarW, {
-		BarH = design.BarH,
-		BadgeW = design.BadgeW,
-		BadgeH = design.BadgeH,
-		LabelH = design.LabelH,
-		DarkW = design.DarkW,
-		DarkH = design.DarkH,
-		RowH = design.RowH,
-		RowGap = design.RowGap,
-		DarkGap = design.DarkGap,
-	}))
+	local layout = if readable
+		then scaleLayout(ElementStatusVisualData.widgetLayout(design.BarW, {
+			BarH = design.BarH,
+			BadgeW = design.BadgeW,
+			BadgeH = design.BadgeH,
+			LabelH = design.LabelH,
+			DarkW = design.DarkW,
+			DarkH = design.DarkH,
+			RowH = design.RowH,
+			RowGap = design.RowGap,
+			DarkGap = design.DarkGap,
+		}))
+		else ElementStatusVisualData.widgetLayout(ElementStatusVisualData.profile(towerProfile).Width - 15)
+	local cornerRadius = if readable then scaledPixels(design.Corner) else 2
+	local trackTransparency = if readable then HP_TRACK_TRANSPARENCY else 0.45
 
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = BILLBOARD_NAME
@@ -345,6 +354,15 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	billboard.Size = UDim2.fromOffset(layout.BillboardWidth, layout.BillboardHeight)
 	billboard.StudsOffset = Vector3.zero
 	billboard.StudsOffsetWorldSpace = Vector3.zero
+	billboard.ClipsDescendants = false
+	local ownerUserId = model:GetAttribute("OwnerUserId")
+	if typeof(ownerUserId) == "number" then
+		billboard:SetAttribute("HealthBarOwnerUserId", ownerUserId)
+	end
+	local moveTypeValue = model:GetAttribute("MoveType")
+	if typeof(moveTypeValue) == "string" then
+		billboard:SetAttribute("HealthBarMoveType", moveTypeValue)
+	end
 	billboard.Parent = model
 
 	local container = Instance.new("Frame")
@@ -352,19 +370,28 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	container.BackgroundTransparency = 1
 	container.Size = UDim2.fromScale(1, 1)
 	container.Parent = billboard
+	if not readable and (isBossUnit or not towerProfile) then
+		container.AnchorPoint = Vector2.new(0.5, 0.5)
+		container.Position = UDim2.fromScale(0.5, 0.5)
+		local gaugeScale = Instance.new("UIScale")
+		gaugeScale.Name = "UnitGaugeScale"
+		local baseScale = if towerProfile then 1 else UNIT_HP_GAUGE_SCALE
+		gaugeScale.Scale = if isBossUnit then baseScale * BossRules.GaugeScale else baseScale
+		gaugeScale.Parent = container
+	end
 
 	-- Level 숫자보다 조금 큰 배지 배경으로 가독성 확보
 	local levelBadge = Instance.new("Frame")
 	levelBadge.Name = "LevelBadge"
 	levelBadge.BackgroundColor3 = ColorConstants.HealthBar.Background
-	levelBadge.BackgroundTransparency = HP_TRACK_TRANSPARENCY
+	levelBadge.BackgroundTransparency = trackTransparency
 	levelBadge.BorderSizePixel = 0
 	levelBadge.Position = UDim2.fromOffset(layout.BadgeX, layout.BadgeY)
 	levelBadge.Size = UDim2.fromOffset(layout.BadgeW, layout.BadgeH)
 	levelBadge.Parent = container
 
 	local levelBadgeCorner = Instance.new("UICorner")
-	levelBadgeCorner.CornerRadius = UDim.new(0, scaledPixels(design.Corner))
+	levelBadgeCorner.CornerRadius = UDim.new(0, cornerRadius)
 	levelBadgeCorner.Parent = levelBadge
 
 	local levelLabel = TextLabelUtil.create()
@@ -374,7 +401,13 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	levelLabel.Position = UDim2.fromScale(0.5, 0.5)
 	levelLabel.Size = UDim2.fromScale(1, 1)
 	levelLabel.Font = Enum.Font.GothamBold
-	applyReadableText(levelLabel, design.LevelText)
+	if readable then
+		applyReadableText(levelLabel, design.LevelText)
+	else
+		levelLabel.TextSize = 11
+		levelLabel.TextColor3 = ColorConstants.HealthBar.Text
+		levelLabel.TextStrokeTransparency = 0.25
+	end
 	levelLabel.TextXAlignment = Enum.TextXAlignment.Center
 	levelLabel.TextYAlignment = Enum.TextYAlignment.Center
 	levelLabel.Parent = levelBadge
@@ -382,7 +415,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	local barBackground = Instance.new("Frame")
 	barBackground.Name = "BarBackground"
 	barBackground.BackgroundColor3 = ColorConstants.HealthBar.Background
-	barBackground.BackgroundTransparency = HP_TRACK_TRANSPARENCY
+	barBackground.BackgroundTransparency = trackTransparency
 	barBackground.BorderSizePixel = 0
 	-- 레벨 배지 오른쪽 HP 게이지. 폭은 상태 유무와 상관없이 고정됩니다.
 	barBackground.Position = UDim2.fromOffset(layout.BarX, layout.BarY)
@@ -390,7 +423,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	barBackground.Parent = container
 
 	local backgroundCorner = Instance.new("UICorner")
-	backgroundCorner.CornerRadius = UDim.new(0, scaledPixels(design.Corner))
+	backgroundCorner.CornerRadius = UDim.new(0, cornerRadius)
 	backgroundCorner.Parent = barBackground
 
 	local teamType = resolveTeamType(model)
@@ -406,7 +439,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	fillFrame.Parent = barBackground
 
 	local fillCorner = Instance.new("UICorner")
-	fillCorner.CornerRadius = UDim.new(0, scaledPixels(design.Corner))
+	fillCorner.CornerRadius = UDim.new(0, cornerRadius)
 	fillCorner.Parent = fillFrame
 
 	local alwaysVisible = shouldAlwaysShowGauge(moveType) or isBossUnit
@@ -415,7 +448,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 		bossIcon.Name = "BossIcon"
 		bossIcon.BackgroundTransparency = 1
 		bossIcon.AnchorPoint = Vector2.new(0.5, 1)
-		bossIcon.Position = UDim2.new(0.5, 0, 0, scaledPixels(4))
+		bossIcon.Position = UDim2.new(0.5, 0, 0, if readable then scaledPixels(4) else 4)
 		bossIcon.Size = UDim2.fromOffset(layout.BadgeW, layout.BadgeW)
 		bossIcon.ScaleType = Enum.ScaleType.Fit
 		bossIcon.ZIndex = 5
@@ -428,8 +461,14 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	local healthValueLabel = createHealthValueLabel(container)
 	healthValueLabel.Visible = showHealthNumbers
 	healthValueLabel.Position = UDim2.fromOffset(layout.LabelX, layout.LabelY)
-	healthValueLabel.Size = UDim2.fromOffset(layout.LabelW, scaledPixels(design.LabelH))
-	applyReadableText(healthValueLabel, design.HealthText)
+	healthValueLabel.Size = UDim2.fromOffset(layout.LabelW, if readable then scaledPixels(design.LabelH) else 16)
+	if readable then
+		applyReadableText(healthValueLabel, design.HealthText)
+	else
+		healthValueLabel.TextSize = 16
+		healthValueLabel.TextColor3 = ColorConstants.HealthBar.Text
+		healthValueLabel.TextStrokeTransparency = 0.2
+	end
 
 	local darkColumn = Instance.new("Frame")
 	darkColumn.Name = "ElementStatusDark"
@@ -452,6 +491,12 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	ribbon.ZIndex = 2
 	ribbon.Parent = container
 	ElementStatusVisualUtil.buildRibbon(ribbon, layout.RowW)
+
+	-- 레이드 보스만 머리 위 체력 바와 숫자, 그 바의 레벨 칩을 숨깁니다. 상태 효과는 남깁니다.
+	local hideRaidBossHp = model:GetAttribute("IsRaidBoss") == true
+	barBackground.Visible = not hideRaidBossHp
+	levelBadge.Visible = not hideRaidBossHp
+	healthValueLabel.Visible = not hideRaidBossHp
 
 	return {
 		Billboard = billboard,
@@ -517,8 +562,17 @@ local function applyVisibility(widgets: BarWidgets, model: Model)
 	end
 
 	widgets.Billboard.Enabled = widgets.AlwaysVisible or widgets.Revealed or statusForced[model] == true
+	local hideRaidBossHp = model:GetAttribute("IsRaidBoss") == true
 	if widgets.HealthValueLabel ~= nil then
-		widgets.HealthValueLabel.Visible = showHealthNumbers
+		widgets.HealthValueLabel.Visible = showHealthNumbers and not hideRaidBossHp
+	end
+	local bar = widgets.FillFrame.Parent
+	if bar ~= nil and bar:IsA("GuiObject") and bar.Name == "BarBackground" then
+		bar.Visible = not hideRaidBossHp
+	end
+	local badge = widgets.LevelLabel.Parent
+	if badge ~= nil and badge:IsA("GuiObject") and badge.Name == "LevelBadge" then
+		badge.Visible = not hideRaidBossHp
 	end
 end
 
@@ -1110,6 +1164,12 @@ local function trackUnitModel(unitModel: Model)
 			end
 		end)
 
+		unitModel:GetAttributeChangedSignal("IsRaidBoss"):Connect(function()
+			if isCurrentWatch() then
+				refreshHealthBar(unitModel)
+			end
+		end)
+
 		unitModel:GetAttributeChangedSignal("BossGrade"):Connect(function()
 			if isCurrentWatch() then
 				rebuildHealthBar(unitModel)
@@ -1230,15 +1290,21 @@ function HealthBarController.init()
 		end)
 	end
 
-	viewportScale = readViewportScale()
+	viewportScale = readPresentationScale()
+	if viewportScale < 1 then
+		viewportScale = 1
+	end
 	if not viewportBound then
 		viewportBound = true
+		local appliedPresentation = if readPresentationScale() >= 1 then readPresentationScale() else 0
 		local function applyViewportScale()
-			local nextScale = readViewportScale()
-			if math.abs(nextScale - viewportScale) < 0.01 then
+			local nextScale = readPresentationScale()
+			local nextPresentation = if nextScale >= 1 then nextScale else 0
+			if math.abs(nextPresentation - appliedPresentation) < 0.01 then
 				return
 			end
-			viewportScale = nextScale
+			appliedPresentation = nextPresentation
+			viewportScale = if nextScale >= 1 then nextScale else 1
 			local models = {}
 			for model in trackedModels do
 				table.insert(models, model)

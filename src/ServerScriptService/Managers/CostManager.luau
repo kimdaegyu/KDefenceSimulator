@@ -26,6 +26,7 @@ local REGEN_POLL_SECONDS = 0.1
 local CostManager = {}
 
 local playerEnergy: { [Player]: number } = {}
+local summonBlocked: { [Player]: boolean } = {}
 local playerMaxEnergy: { [Player]: number } = {}
 local playerUpgradeLevel: { [Player]: number } = {}
 local upgradeBusy: { [Player]: boolean } = {}
@@ -36,6 +37,7 @@ local isMatchActive = false
 local isRegenActive = false
 local energyGetSec = 1
 local matchStartClock = 0
+local extraRegen: (() -> ())? = nil
 
 local function getMatchState(): Folder?
 	local existing = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
@@ -88,8 +90,16 @@ function CostManager.canAfford(player: Player, cost: number): boolean
 	return CostManager.getCurrentEnergy(player) >= cost
 end
 
+function CostManager.setSummonBlocked(player: Player, blocked: boolean)
+	summonBlocked[player] = if blocked then true else nil
+end
+
+function CostManager.isSummonBlocked(player: Player): boolean
+	return summonBlocked[player] == true
+end
+
 function CostManager.trySpend(player: Player, cost: number): boolean
-	if not CostManager.canAfford(player, cost) then
+	if CostManager.isSummonBlocked(player) or not CostManager.canAfford(player, cost) then
 		return false
 	end
 
@@ -179,6 +189,10 @@ function CostManager.setSimulationPaused(paused: boolean)
 	simulationPauseBegan = nil
 end
 
+function CostManager.setExtraRegen(callback: (() -> ())?)
+	extraRegen = callback
+end
+
 function CostManager.setRegen(active: boolean, intervalSeconds: number?)
 	isRegenActive = active
 	if typeof(intervalSeconds) == "number" and intervalSeconds > 0 then
@@ -187,13 +201,14 @@ function CostManager.setRegen(active: boolean, intervalSeconds: number?)
 	publishRegenState()
 end
 
-function CostManager.startMatch()
+function CostManager.startMatch(startingEnergy: number?)
 	isMatchActive = true
 	matchStartClock = os.clock()
 
 	for player in playerEnergy do
 		resetUpgradeState(player)
-		setPlayerEnergy(player, CostManager.getCurrentEnergy(player))
+		local energy = if startingEnergy ~= nil then startingEnergy else CostManager.getCurrentEnergy(player)
+		setPlayerEnergy(player, energy)
 	end
 end
 
@@ -201,6 +216,8 @@ function CostManager.stopMatch()
 	isMatchActive = false
 	isRegenActive = false
 	matchStartClock = 0
+	table.clear(summonBlocked)
+	extraRegen = nil
 	publishRegenState()
 end
 
@@ -214,11 +231,14 @@ end
 
 local function regenerateEnergy()
 	for player in playerEnergy do
-		if player.Parent == nil then
+		if player.Parent == nil or summonBlocked[player] == true then
 			continue
 		end
 
 		setPlayerEnergy(player, CostManager.getCurrentEnergy(player) + 1)
+	end
+	if extraRegen ~= nil then
+		extraRegen()
 	end
 end
 

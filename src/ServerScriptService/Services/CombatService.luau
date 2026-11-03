@@ -31,6 +31,7 @@ local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local MovementProgress = require(Shared:WaitForChild("Util"):WaitForChild("MovementProgress"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
+local BossGradeData = require(Data:WaitForChild("BossGradeData"))
 local ProjectileData = require(Data:WaitForChild("ProjectileData"))
 local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
 local StatUtil = require(Util:WaitForChild("StatUtil"))
@@ -49,6 +50,8 @@ local UnitMotionService = require(Services:WaitForChild("UnitMotionService"))
 local ProjectileService = require(Services:WaitForChild("ProjectileService"))
 local StatusEffectService = require(Services:WaitForChild("StatusEffectService"))
 local ElementService = require(Services:WaitForChild("ElementService"))
+local RaidFocusService = require(Services:WaitForChild("RaidFocusService"))
+local RaidDamageService = require(Services:WaitForChild("RaidDamageService"))
 local SmartSummonConfig = require(Services:WaitForChild("SmartSummonConfig"))
 
 local CombatService = {}
@@ -220,9 +223,18 @@ local function isInAttackRange(
 	return surfaceDist <= (range + (leeway or 0))
 end
 
+local function bossGradeOf(unit: UnitManager.SpawnedUnit)
+	local gradeId = unit.BossGradeId
+	if gradeId == nil then
+		return nil
+	end
+	return BossGradeData.get(gradeId)
+end
+
 local function attackRangeOf(unit: UnitManager.SpawnedUnit, sheetRange: number): number
 	if unit.BossElementImmune == true then
-		return BossRules.attackRange(sheetRange)
+		local grade = bossGradeOf(unit)
+		return BossRules.attackRange(sheetRange, if grade ~= nil then grade.AttackRangeBonus else 0)
 	end
 
 	return sheetRange
@@ -230,7 +242,8 @@ end
 
 local function aggroRadiusOf(unit: UnitManager.SpawnedUnit, sheetRadius: number): number
 	if unit.BossElementImmune == true then
-		return BossRules.aggroRadius(sheetRadius)
+		local grade = bossGradeOf(unit)
+		return BossRules.aggroRadius(sheetRadius, if grade ~= nil then grade.AggroRadius else 0)
 	end
 
 	return sheetRadius
@@ -444,8 +457,19 @@ dealDamageToUnit = function(request: DamageRequest)
 
 	local rawDamage = CombatService.calculateDamage(directDamage, nil)
 	local applied = AuraPowerUtil.applyDamageReduction(rawDamage, target.DamageReduction)
-	local newHealth, isDead = CombatService.applyDamage(target.Id, applied, target.Health)
+	local healthBefore = target.Health
+	local newHealth, isDead = CombatService.applyDamage(target.Id, applied, healthBefore)
 	target.Health = newHealth
+	local raidBossModel = target.Model
+	RaidDamageService.note(
+		raidBossModel ~= nil and raidBossModel:GetAttribute("IsRaidBoss") == true,
+		if attacker ~= nil then attacker.OwnerUserId else nil,
+		healthBefore,
+		newHealth
+	)
+	if applied > 0 then
+		RaidFocusService.noteBossDamaged(target.Id, if attacker ~= nil then attacker.OwnerUserId else nil)
+	end
 	UnitManager.syncModelHealth(target)
 	if healthChangedListener ~= nil then
 		healthChangedListener(target)
@@ -798,10 +822,12 @@ local function stepAttack(
 		then
 			local strikeStats = stats
 			if attacker.BossElementImmune == true then
+				local grade = bossGradeOf(attacker)
+				local areaDamageRange = if grade ~= nil then grade.AreaDamageRange else 0
 				local sheetRadius = if stats.DamageType == Enums.DamageType.Multi and stats.RangeType == Enums.RangeType.Melee
 					then stats.Range
 					else stats.ProjectileDamageRange
-				local damageType, splashRange = BossRules.areaDamage(stats.DamageType, stats.RangeType, sheetRadius)
+				local damageType, splashRange = BossRules.areaDamage(stats.DamageType, stats.RangeType, sheetRadius, areaDamageRange)
 				local copy = table.clone(stats)
 				copy.DamageType = damageType :: Enums.DamageType
 				if splashRange ~= nil then
@@ -989,8 +1015,9 @@ local function detonateCollision(unit: UnitManager.SpawnedUnit, target: UnitMana
 	end
 	dive.Detonated = true
 
+	local grade = bossGradeOf(unit)
 	local radius = if unit.BossElementImmune == true
-		then BossRules.areaRadius(stats.ProjectileDamageRange)
+		then BossRules.areaRadius(stats.ProjectileDamageRange, if grade ~= nil then grade.AreaDamageRange else 0)
 		else stats.ProjectileDamageRange
 	local center = target.Position
 	local attackType = if unit.BossElementImmune == true
@@ -1167,10 +1194,18 @@ local function stepCollision(
 	MovementService.releaseAttackSlot(unit.Id)
 	local previousPosition = unit.Position
 	local newPosition: Vector3
+	local towerGoal = if RaidFocusService.isBoss(unit.Id) then RaidFocusService.getTowerGoal() else nil
+	if RaidFocusService.isBoss(unit.Id) and towerGoal == nil then
+		if unit.State ~= Enums.UnitState.Idle then
+			UnitManager.setState(unit, Enums.UnitState.Idle)
+		end
+		return
+	end
 	if target ~= nil then
+		local chasePosition = if towerGoal ~= nil then towerGoal else target.Position
 		newPosition = MovementService.stepToward(
 			unit.Position,
-			target.Position,
+			chasePosition,
 			unit.MoveSpeed,
 			deltaTime,
 			Enums.MoveType.Walk,
@@ -1398,12 +1433,23 @@ local function stepUnit(
 	-- 타겟이 있으면 배정된 공격 슬롯, 없으면 Node 경로를 목표로 이동합니다.
 	local targetPosition = attackPosition
 	local ignoreTargetId = if target ~= nil then target.Id else nil
+	if RaidFocusService.isBoss(unit.Id) then
+		local towerGoal = RaidFocusService.getTowerGoal()
+		if towerGoal == nil then
+			MovementService.reserveCurrentSlot(unit.Id, unit.Position)
+			if unit.State ~= Enums.UnitState.Idle then
+				UnitManager.setState(unit, Enums.UnitState.Idle)
+			end
+			return
+		end
+		targetPosition = towerGoal
+	end
 
 	if moveType == Enums.MoveType.Walk or moveType == Enums.MoveType.Fire then
 		local atLaneEnd = MovementService.hasReachedLaneEnd(unit.Id)
 
 		-- 레인 끝 + 타겟 없음: separation 으로 미세 이동하며 Walk 애니 루프 도는 것 방지
-		if atLaneEnd and target == nil then
+		if atLaneEnd and target == nil and not RaidFocusService.isBoss(unit.Id) then
 			MovementService.reserveCurrentSlot(unit.Id, unit.Position)
 			UnitManager.setState(unit, Enums.UnitState.Idle)
 			return

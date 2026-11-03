@@ -30,6 +30,9 @@ require(Controllers:WaitForChild("AuraSwitchUIController")).init()
 require(Controllers:WaitForChild("PlayerCharacterController")).init()
 require(Controllers:WaitForChild("AuraEffectController")).init()
 require(Controllers:WaitForChild("CameraController")).init()
+require(Controllers:WaitForChild("RaidFocusNoticeController")).init()
+require(Controllers:WaitForChild("RaidFocusArrowController")).init()
+require(Controllers:WaitForChild("RaidBossHudController")).init()
 require(Controllers:WaitForChild("DialoguePresenterController")).init({
 	Place = "Game",
 })

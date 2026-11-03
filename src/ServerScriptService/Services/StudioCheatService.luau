@@ -440,6 +440,28 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 		player:SetAttribute("StageClearAreaRewardIds", "")
 		player:SetAttribute("StageClearLobbyOnly", false)
 		return result(true, "최초 접속 계정 상태로 초기화했습니다.")
+	elseif cheatId == "O" then
+		local level, parseError = parseInteger(parameter1, "파라미터 1 (Level)", 1)
+		if level == nil then
+			return parseError :: CheatResult
+		end
+
+		local updatedCount = 0
+		local updated = PlayerDataService.update(player, function(data)
+			for _, unitRecord in data.Units do
+				unitRecord.Level = level :: number
+				updatedCount += 1
+			end
+		end)
+		if updated == nil then
+			return result(false, "보유 유닛 레벨 변경에 실패했습니다.")
+		end
+
+		if updatedCount == 0 then
+			return result(true, "레벨을 바꿀 보유 유닛이 없습니다.")
+		end
+
+		return result(true, `보유 유닛 {updatedCount}종의 Level을 {level}(으)로 변경했습니다.`)
 	elseif cheatId == "F" then
 		local ProjectileTestService = require(Services:WaitForChild("ProjectileTestService"))
 		local results = ProjectileTestService.runAll()

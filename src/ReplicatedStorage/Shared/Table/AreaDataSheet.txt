@@ -28,3 +28,4 @@ Id,NameKey,AreaType,Distance,GroundColor,GroundMaterial,Background,Reward1ReqSta
 1003,Area.Area1003.Name,Element,0,214;197;163,Cobblestone,,,,,,,,,,,,,,Lightning
 1004,Area.Area1004.Name,Element,20,214;197;163,Cobblestone,,,,,,,,,,,,,,Nature
 1005,Area.Area1005.Name,Element,20,214;197;163,Cobblestone,,,,,,,,,,,,,,Earth
+10001,Area.Area10001.Name,Raid,40,214;197;163,Cobblestone,,,,,,,,,,,,,,Dark

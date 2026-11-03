@@ -11,7 +11,7 @@ export type EnergyConstants = {
 
 export type MatchConstants = {
 	DurationSeconds: number,
-	-- 나이트·이벤트 매치 제한 시간(초). 일반 모드는 DurationSeconds 입니다.
+	-- 나이트·이벤트 매치 제한 시간(초). 일반 모드는 DurationSeconds, 레이드는 IngameConstants.Raid 입니다.
 	NightDurationSeconds: number,
 	FeverStartSeconds: number,
 	-- Workspace.Map 및 필수 자식을 기다리는 최대 시간 (초). 항목마다 따로 기다리지 않습니다.
@@ -137,6 +137,7 @@ export type LoadingConstants = {
 }
 
 local LoadingPolicy = require(script.Parent:WaitForChild("LoadingPolicy"))
+local IngameConstants = require(script.Parent:WaitForChild("IngameConstants"))
 
 local Constants = {}
 
@@ -159,6 +160,9 @@ Constants.Match = {
 } :: MatchConstants
 
 function Constants.getMatchDurationSeconds(areaType: string?): number
+	if areaType == "Raid" then
+		return IngameConstants.Raid.DurationSeconds
+	end
 	if areaType == "Night" or areaType == "Event" then
 		return Constants.Match.NightDurationSeconds
 	end

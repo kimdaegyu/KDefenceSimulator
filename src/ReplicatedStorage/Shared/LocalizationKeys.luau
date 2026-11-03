@@ -9,6 +9,9 @@ local LocalizationKeys = {
 		Achievement = {
 			Title1 = "Achievement.Title1",
 			Title2 = "Achievement.Title2",
+			Title3 = "Achievement.Title3",
+			Title4 = "Achievement.Title4",
+			Title5 = "Achievement.Title5",
 		},
 		Area = {
 			Area1 = {
@@ -18,6 +21,9 @@ local LocalizationKeys = {
 			Area10 = {
 				ClearedName = "Area.Area10.ClearedName",
 				Name = "Area.Area10.Name",
+			},
+			Area10001 = {
+				Name = "Area.Area10001.Name",
 			},
 			Area1001 = {
 				Name = "Area.Area1001.Name",
@@ -705,6 +711,11 @@ local LocalizationKeys = {
 			},
 			Placement = {
 				Cancel = "UI.Placement.Cancel",
+			},
+			Raid = {
+				DamageBoard = "UI.Raid.DamageBoard",
+				FocusSoon = "UI.Raid.FocusSoon",
+				FocusWatch = "UI.Raid.FocusWatch",
 			},
 			Result = {
 				AreaReward = "UI.Result.AreaReward",

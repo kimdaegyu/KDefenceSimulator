@@ -1,0 +1,328 @@
+--!strict
+--[[
+	RaidBotService (Server)
+	역할: Studio 레이드 테스트에서 User1 과 같은 스펙의 봇을 User2~User4 에 둡니다.
+	      봇은 이동하지 않고, 자신의 에너지를 랜덤하게 써 소환만 합니다.
+]]
+
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Data = Shared:WaitForChild("Data")
+local Util = Shared:WaitForChild("Util")
+local Constants = require(Shared:WaitForChild("Constants"))
+local Enums = require(Shared:WaitForChild("Enums"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local UnitData = require(Data:WaitForChild("UnitData"))
+local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
+local EnergyUpgradeData = require(Data:WaitForChild("EnergyUpgradeData"))
+local IngameDeckUtil = require(Util:WaitForChild("IngameDeckUtil"))
+local DeckRules = require(Util:WaitForChild("DeckRules"))
+local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
+local RaidLayout = require(Util:WaitForChild("RaidLayout"))
+local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
+
+local Services = ServerScriptService:WaitForChild("Services")
+local Managers = ServerScriptService:WaitForChild("Managers")
+local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+
+local BOT_USER_ID_BASE = -1000
+local SUMMON_WAIT_MIN_SECONDS = 0.5
+local SUMMON_WAIT_MAX_SECONDS = 1.6
+
+type PlayerData = PlayerDataSchema.PlayerData
+
+type Bot = {
+	Slot: number,
+	UserId: number,
+	Model: Model,
+	Energy: number,
+	MaxEnergy: number,
+	SummonBlocked: boolean,
+	Deck: DeckRules.MatchDeck,
+	SourceData: PlayerData,
+	AuraType: Enums.AuraType,
+	AuraPower: number,
+}
+
+local RaidBotService = {}
+
+local bots: { Bot } = {}
+local rng = Random.new()
+local summonRunning = false
+local summonThread: thread? = nil
+
+local function placementManager()
+	return require(Managers:WaitForChild("PlacementManager"))
+end
+
+local function costManager()
+	return require(Managers:WaitForChild("CostManager"))
+end
+
+local function botCount(): number
+	return math.clamp(math.floor(IngameConstants.StudioTest.RaidBotCount), 1, IngameConstants.Raid.SlotCount - 1)
+end
+
+local function enabled(): boolean
+	return RunService:IsStudio()
+		and IngameConstants.StudioTest.Enabled
+		and IngameConstants.StudioTest.RaidMember
+end
+
+local function clampEnergy(bot: Bot, amount: number): number
+	return math.clamp(amount, Constants.Energy.Min, bot.MaxEnergy)
+end
+
+local function stopSummonLoop()
+	summonRunning = false
+	local thread = summonThread
+	summonThread = nil
+	if thread ~= nil and thread ~= coroutine.running() then
+		task.cancel(thread)
+	end
+end
+
+local function destroyBots()
+	for _, bot in bots do
+		if bot.Model.Parent ~= nil then
+			bot.Model:Destroy()
+		end
+	end
+	table.clear(bots)
+end
+
+local function freezeModel(model: Model)
+	local scripts: { Instance } = {}
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("Script") or descendant:IsA("LocalScript") then
+			table.insert(scripts, descendant)
+		end
+	end
+	for _, scriptInstance in scripts do
+		scriptInstance:Destroy()
+	end
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if humanoid ~= nil then
+		humanoid.WalkSpeed = 0
+		humanoid.JumpPower = 0
+		humanoid.JumpHeight = 0
+		humanoid.AutoRotate = false
+		humanoid.PlatformStand = true
+	end
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			descendant.Anchored = true
+			descendant.CanCollide = false
+			descendant.AssemblyLinearVelocity = Vector3.zero
+			descendant.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+end
+
+local function createModel(owner: Player, slot: number): Model
+	local source = owner.Character
+	local model: Model? = nil
+	if source ~= nil then
+		local archivable = source.Archivable
+		source.Archivable = true
+		local cloned = source:Clone()
+		source.Archivable = archivable
+		if cloned ~= nil and cloned:IsA("Model") then
+			model = cloned
+		end
+	end
+	local created: Model = if model ~= nil then model else Instance.new("Model")
+	if created:FindFirstChild("HumanoidRootPart") == nil then
+		local root = Instance.new("Part")
+		root.Name = "HumanoidRootPart"
+		root.Size = Vector3.new(2, 2, 1)
+		root.Anchored = true
+		root.CanCollide = false
+		root.Parent = created
+		created.PrimaryPart = root
+	end
+	if created:FindFirstChildOfClass("Humanoid") == nil then
+		local humanoid = Instance.new("Humanoid")
+		humanoid.Parent = created
+	end
+	created.Name = `User{slot}`
+	created:SetAttribute("RaidBot", true)
+	created:SetAttribute("RaidSlot", slot)
+	return created
+end
+
+local function placeModel(model: Model, slot: number)
+	local summon = MapLayoutUtil.getRaidUserSummon(slot)
+	local boss = MapLayoutUtil.getRaidBossPart()
+	local root = model:FindFirstChild("HumanoidRootPart")
+	if summon == nil or boss == nil or root == nil or not root:IsA("BasePart") then
+		return
+	end
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	local hip = if humanoid ~= nil then humanoid.HipHeight else 2
+	if hip ~= hip or hip < 0 then
+		hip = 2
+	end
+	if model.PrimaryPart == nil then
+		model.PrimaryPart = root
+	end
+	model:PivotTo(RaidLayout.characterCFrame(summon.Position, boss.Position, hip))
+end
+
+local function tryRandomSummon(bot: Bot)
+	if bot.SummonBlocked then
+		return
+	end
+	local affordable: { number } = {}
+	for slotIndex = 1, IngameDeckUtil.HAND_SLOT_COUNT do
+		local unitId = bot.Deck.Hand[slotIndex]
+		if unitId == nil or unitId <= 0 then
+			continue
+		end
+		local stats = UnitData.getUnit(unitId)
+		if stats ~= nil and stats.ReqEnergy > 0 and bot.Energy >= stats.ReqEnergy then
+			table.insert(affordable, slotIndex)
+		end
+	end
+	if #affordable == 0 then
+		return
+	end
+	local handSlot = affordable[rng:NextInteger(1, #affordable)]
+	local unitId = bot.Deck.Hand[handSlot]
+	local stats = if unitId ~= nil then UnitData.getUnit(unitId) else nil
+	if unitId == nil or stats == nil then
+		return
+	end
+	bot.Energy = clampEnergy(bot, bot.Energy - stats.ReqEnergy)
+	local level = TowerTierUtil.getUnitLevel(bot.SourceData, unitId)
+	local placed = placementManager().spawnOwnedSummon(bot.UserId, bot.Slot, unitId, level)
+	if not placed then
+		bot.Energy = clampEnergy(bot, bot.Energy + stats.ReqEnergy)
+		return
+	end
+	DeckRules.commitSummon(bot.Deck, handSlot)
+end
+
+local function regenBots()
+	for _, bot in bots do
+		if not bot.SummonBlocked then
+			bot.Energy = clampEnergy(bot, bot.Energy + 1)
+		end
+	end
+end
+
+function RaidBotService.getParticipants(): { { UserId: number, Slot: number } }
+	local listed: { { UserId: number, Slot: number } } = {}
+	for _, bot in bots do
+		table.insert(listed, {
+			UserId = bot.UserId,
+			Slot = bot.Slot,
+		})
+	end
+	return listed
+end
+
+function RaidBotService.getActiveAuras(): { { Position: Vector3, Radius: number, AuraType: Enums.AuraType, AuraPower: number, TeamType: Enums.TeamType } }
+	local auras = {}
+	for _, bot in bots do
+		local powerStats = AuraPowerData.getAuraPower(bot.AuraPower)
+		local root = bot.Model:FindFirstChild("HumanoidRootPart")
+		if powerStats == nil or powerStats.Radius <= 0 or root == nil or not root:IsA("BasePart") or bot.Model.Parent == nil then
+			continue
+		end
+		table.insert(auras, {
+			Position = root.Position,
+			Radius = powerStats.Radius,
+			AuraType = bot.AuraType,
+			AuraPower = bot.AuraPower,
+			TeamType = Enums.TeamType.Blue,
+		})
+	end
+	return auras
+end
+
+function RaidBotService.setSummonBlocked(userId: number, blocked: boolean)
+	for _, bot in bots do
+		if bot.UserId == userId then
+			bot.SummonBlocked = blocked
+			return
+		end
+	end
+end
+
+function RaidBotService.clear()
+	stopSummonLoop()
+	local manager = costManager()
+	manager.setExtraRegen(nil)
+	destroyBots()
+end
+
+function RaidBotService.spawn(owner: Player, areaId: number)
+	RaidBotService.clear()
+	if not enabled() or owner.Parent == nil then
+		return
+	end
+	local data = PlayerDataService.waitFor(owner)
+	if data == nil then
+		warn("[RaidBotService] User1 데이터를 찾지 못해 레이드 봇을 만들지 않습니다.")
+		return
+	end
+	local count = botCount()
+	local maxEnergy = EnergyUpgradeData.getMaxEnergy(0)
+	for offset = 1, count do
+		local slot = offset + 1
+		local model = createModel(owner, slot)
+		freezeModel(model)
+		placeModel(model, slot)
+		model.Parent = workspace
+		freezeModel(model)
+		table.insert(bots, {
+			Slot = slot,
+			UserId = BOT_USER_ID_BASE - slot,
+			Model = model,
+			Energy = 0,
+			MaxEnergy = maxEnergy,
+			SummonBlocked = false,
+			Deck = IngameDeckUtil.createMatchState(data, areaId),
+			SourceData = data,
+			AuraType = data.Account.AuraType,
+			AuraPower = data.Account.AuraPower,
+		})
+	end
+	local lastSlot = 1 + count
+	print(`[RaidBotService] Studio 레이드 봇 {count}명을 User2~User{lastSlot} 에 User1 스펙으로 배치했습니다.`)
+end
+
+function RaidBotService.beginMatch(startingEnergy: number)
+	if #bots == 0 then
+		return
+	end
+	for _, bot in bots do
+		bot.SummonBlocked = false
+		bot.Energy = clampEnergy(bot, startingEnergy)
+	end
+	costManager().setExtraRegen(regenBots)
+	stopSummonLoop()
+	summonRunning = true
+	summonThread = task.spawn(function()
+		while summonRunning do
+			task.wait(rng:NextNumber(SUMMON_WAIT_MIN_SECONDS, SUMMON_WAIT_MAX_SECONDS))
+			if not summonRunning then
+				return
+			end
+			for _, bot in bots do
+				tryRandomSummon(bot)
+			end
+		end
+	end)
+end
+
+function RaidBotService.stop()
+	RaidBotService.clear()
+end
+
+return RaidBotService

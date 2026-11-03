@@ -178,6 +178,9 @@ function PlacementManager.canPlace(player: Player, unitId: number): boolean
 	if not InGameService.isPlacementAllowed() or player:GetAttribute("TeamType") ~= Enums.TeamType.Blue then
 		return false
 	end
+	if CostManager.isSummonBlocked(player) then
+		return false
+	end
 
 	if not CostManager.canAfford(player, stats.ReqEnergy) then
 		return false
@@ -186,13 +189,158 @@ function PlacementManager.canPlace(player: Player, unitId: number): boolean
 	return true
 end
 
-local function getBlueSummonPosition(): Vector3?
+local function getBlueSummonPosition(player: Player): Vector3?
+	local slotValue = player:GetAttribute("RaidSlot")
+	if typeof(slotValue) == "number" then
+		local raidSummon = MapLayoutUtil.getRaidUserSummon(slotValue)
+		if raidSummon ~= nil then
+			return Vector3.new(raidSummon.Position.X, SUMMON_HEIGHT, raidSummon.Position.Z)
+		end
+	end
 	local phase = InGameService.getActiveMapPhase()
 	local summonPart = MapLayoutUtil.getTeamSummonPositionPart(phase, Enums.TeamType.Blue)
 	if summonPart == nil then
 		return nil
 	end
 	return Vector3.new(summonPart.Position.X, SUMMON_HEIGHT, summonPart.Position.Z)
+end
+
+function PlacementManager.spawnOwnedSummon(ownerUserId: number, raidSlot: number, unitId: number, unitLevel: number): boolean
+	if not InGameService.isPlacementAllowed() then
+		return false
+	end
+	local stats = UnitData.getUnit(unitId)
+	if stats == nil or stats.ReqEnergy <= 0 then
+		return false
+	end
+	local raidSummon = MapLayoutUtil.getRaidUserSummon(raidSlot)
+	if raidSummon == nil then
+		return false
+	end
+	local placementPosition = Vector3.new(raidSummon.Position.X, SUMMON_HEIGHT, raidSummon.Position.Z)
+	if not PlacementGeometryUtil.isFinitePosition(placementPosition) then
+		return false
+	end
+
+	local summonCount = math.max(1, math.floor(stats.SummonUnitCount))
+	local spawnedUnits: { UnitManager.SpawnedUnit } = {}
+	local yaw = IngameConstants.TeamYawDegrees.Blue
+	local layer = occupancyLayer(stats.MoveType)
+	local bodyRadius = PlacementGeometryUtil.getBodyRadius(unitId)
+	local circles: { PlacementGeometryUtil.SummonCircle } = {}
+	for _, alive in UnitManager.AliveUnits do
+		if alive.Model == nil or alive.Model.Parent == nil then
+			continue
+		end
+		if occupancyLayer(alive.MoveType) ~= layer then
+			continue
+		end
+		local occupiedRadius = if alive.CollisionRadius > 0
+			then alive.CollisionRadius
+			else PlacementGeometryUtil.getBodyRadius(alive.UnitType)
+		table.insert(circles, {
+			X = alive.Position.X,
+			Z = alive.Position.Z,
+			Radius = occupiedRadius,
+		})
+	end
+	for _, reservation in reservations do
+		if reservation.Layer == layer then
+			table.insert(circles, {
+				X = reservation.X,
+				Z = reservation.Z,
+				Radius = reservation.Radius,
+			})
+		end
+	end
+
+	local function canStand(x: number): boolean
+		if stats.MoveType == Enums.MoveType.Fly then
+			return true
+		end
+		return MovementService.isWalkablePosition(Vector3.new(x, placementPosition.Y, placementPosition.Z))
+	end
+
+	local heldReservations: { Reservation } = {}
+	local spawnPositions: { Vector3 } = {}
+	for _ = 1, summonCount do
+		local x = PlacementGeometryUtil.chooseSummonX(
+			placementPosition.X,
+			placementPosition.Z,
+			bodyRadius,
+			circles,
+			canStand
+		)
+		table.insert(spawnPositions, Vector3.new(x, placementPosition.Y, placementPosition.Z))
+		local reservation: Reservation = {
+			X = x,
+			Z = placementPosition.Z,
+			Radius = bodyRadius,
+			Layer = layer,
+		}
+		table.insert(reservations, reservation)
+		table.insert(heldReservations, reservation)
+		table.insert(circles, {
+			X = x,
+			Z = placementPosition.Z,
+			Radius = bodyRadius,
+		})
+	end
+
+	for spawnIndex = 1, summonCount do
+		PlacementManager.PlacementCount += 1
+		local instanceId = UnitManager.allocateInstanceId()
+		local requestedPosition = spawnPositions[spawnIndex]
+		local spawnPosition = MovementService.resolveSpawnPosition(instanceId, stats.MoveType, requestedPosition)
+		if spawnPosition == nil then
+			break
+		end
+
+		local model = UnitModelService.createUnitModel(unitId, instanceId)
+		if model == nil then
+			break
+		end
+		UnitModelService.publishAndPlaceUnit(model, spawnPosition.X, spawnPosition.Z, yaw, stats.MoveType)
+
+		local spawnedUnit = UnitManager.SpawnUnit({
+			InstanceId = instanceId,
+			UnitType = unitId,
+			Position = model:GetPivot().Position,
+			MoveType = stats.MoveType,
+			TeamType = Enums.TeamType.Blue,
+			Level = unitLevel,
+			Model = model,
+			OwnerUserId = ownerUserId,
+		})
+		if spawnedUnit == nil then
+			UnitModelService.destroyUnitModel(model)
+			break
+		end
+		InGameService.assignUnitMarchGoal(spawnedUnit.Id, Enums.TeamType.Blue)
+		table.insert(spawnedUnits, spawnedUnit)
+	end
+
+	releaseReservations(heldReservations)
+	if #spawnedUnits ~= summonCount then
+		for _, spawnedUnit in spawnedUnits do
+			UnitManager.RemoveUnit(spawnedUnit.Id)
+		end
+		return false
+	end
+
+	local notices: { SummonVFXService.Notice } = {}
+	for _, spawnedUnit in spawnedUnits do
+		table.insert(notices, {
+			Id = spawnedUnit.Id,
+			UnitId = spawnedUnit.UnitType,
+			Position = spawnedUnit.Position,
+			ElementType = spawnedUnit.ElementType,
+		})
+	end
+	pcall(function()
+		SummonVFXService.notify(notices)
+	end)
+	return true
 end
 
 local function markFirstUnitSummoned(player: Player)
@@ -225,7 +373,7 @@ function PlacementManager.requestPlacement(
 		return nil
 	end
 
-	local placementPosition = getBlueSummonPosition()
+	local placementPosition = getBlueSummonPosition(player)
 	if placementPosition == nil or not PlacementGeometryUtil.isFinitePosition(placementPosition) then
 		finish(false)
 		return nil
@@ -337,6 +485,7 @@ function PlacementManager.requestPlacement(
 			TeamType = resolvedTeamType,
 			Level = unitLevel,
 			Model = model,
+			OwnerUserId = player.UserId,
 		})
 
 		if spawnedUnit == nil then

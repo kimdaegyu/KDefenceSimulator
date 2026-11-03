@@ -48,6 +48,8 @@ export type SpawnUnitParams = {
 	BossElementImmune: boolean?,
 	BossGaugeColor: Color3?,
 	BossGradeId: number?,
+	-- 이 유닛을 소환한 플레이어. 레이드 주시와 타워 파괴 정산에 씁니다.
+	OwnerUserId: number?,
 }
 
 export type SpawnedUnit = {
@@ -90,6 +92,9 @@ export type SpawnedUnit = {
 	CollisionRadius: number,
 	-- 속성 부가 효과(화염 보너스, 슬로우, 스턴, 약화, 넉백)를 받지 않습니다.
 	BossElementImmune: boolean?,
+	-- BossGradeDataSheet.Id. 사거리·광역·시야는 이 등급 행을 봅니다.
+	BossGradeId: number?,
+	OwnerUserId: number?,
 }
 
 local UnitManager = {}
@@ -589,6 +594,10 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		FacingDirection = facingDirection,
 		CollisionRadius = params.CollisionRadius or 0,
 		BossElementImmune = if params.BossElementImmune == true then true else nil,
+		BossGradeId = if typeof(params.BossGradeId) == "number" and params.BossGradeId > 0
+			then math.floor(params.BossGradeId)
+			else nil,
+		OwnerUserId = params.OwnerUserId,
 	}
 
 	if model ~= nil then
@@ -607,6 +616,9 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		end
 		if params.TeamType ~= nil then
 			model:SetAttribute("TeamType", params.TeamType)
+		end
+		if params.OwnerUserId ~= nil then
+			model:SetAttribute("OwnerUserId", params.OwnerUserId)
 		end
 		if spawnedUnit.BossElementImmune == true then
 			model:SetAttribute("IsBoss", true)

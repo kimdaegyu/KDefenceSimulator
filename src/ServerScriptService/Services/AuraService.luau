@@ -16,6 +16,8 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
+local AuraData = require(Data:WaitForChild("AuraData"))
+local AreaData = require(Data:WaitForChild("AreaData"))
 local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 
@@ -123,6 +125,19 @@ local regenFractionByUnitId: { [number]: number } = {}
 local isInitialized = false
 local isRequestHandlingInitialized = false
 
+local function isRaidMatch(): boolean
+	local matchState = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
+	if matchState == nil or not matchState:IsA("Folder") then
+		return false
+	end
+	local areaId = matchState:GetAttribute("AreaId")
+	if typeof(areaId) ~= "number" then
+		return false
+	end
+	local area = AreaData.getArea(areaId)
+	return area ~= nil and area.AreaType == Enums.AreaType.Raid
+end
+
 local function isMatchAuraActive(): boolean
 	local matchState = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
 	if matchState == nil or not matchState:IsA("Folder") then
@@ -210,11 +225,7 @@ local function collectActiveAuras(): { ActiveAura }
 		local character = player.Character
 		local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
 
-		if powerStats == nil or powerStats.Radius <= 0 or root == nil or not root:IsA("BasePart") then
-			continue
-		end
-
-		if teamType == nil then
+		if powerStats == nil or teamType == nil or powerStats.Radius <= 0 or root == nil or not root:IsA("BasePart") then
 			continue
 		end
 
@@ -225,6 +236,17 @@ local function collectActiveAuras(): { ActiveAura }
 			AuraPower = auraPower,
 			TeamType = teamType,
 		})
+	end
+
+	local services = ServerScriptService:FindFirstChild("Services")
+	local botModule = if services ~= nil then services:FindFirstChild("RaidBotService") else nil
+	if botModule ~= nil and botModule:IsA("ModuleScript") then
+		local raidBots = require(botModule) :: {
+			getActiveAuras: () -> { ActiveAura },
+		}
+		for _, aura in raidBots.getActiveAuras() do
+			table.insert(activeAuras, aura)
+		end
 	end
 
 	return activeAuras
@@ -264,26 +286,38 @@ local function applyBestAuras(
 	local damageReduction = 0
 
 	if bestPowers ~= nil then
+		local raidBonus = isRaidMatch()
+		local function effectValue(auraPower: number, auraType: Enums.AuraType): number
+			local value = AuraPowerUtil.getAuraTypeValue(auraPower, auraType)
+			if raidBonus then
+				local aura = AuraData.getAura(auraType)
+				if aura ~= nil then
+					value += aura.RaidBonus
+				end
+			end
+			return value
+		end
+
 		local attackPower = bestPowers[Enums.AuraType.AttackBonus]
 		if attackPower ~= nil then
-			local percent = AuraPowerUtil.getAuraTypeValue(attackPower, Enums.AuraType.AttackBonus)
+			local percent = effectValue(attackPower, Enums.AuraType.AttackBonus)
 			damage = AuraPowerUtil.applyAttackBonus(unit.BaseDamage, percent)
 		end
 
 		local attackSpeedPower = bestPowers[Enums.AuraType.AttackSpeedBonus]
 		if attackSpeedPower ~= nil then
-			local percent = AuraPowerUtil.getAuraTypeValue(attackSpeedPower, Enums.AuraType.AttackSpeedBonus)
+			local percent = effectValue(attackSpeedPower, Enums.AuraType.AttackSpeedBonus)
 			fireRate = AuraPowerUtil.applyAttackSpeedBonus(unit.BaseFireRate, percent)
 		end
 
 		local reductionPower = bestPowers[Enums.AuraType.DamageReduction]
 		if reductionPower ~= nil then
-			damageReduction = AuraPowerUtil.getAuraTypeValue(reductionPower, Enums.AuraType.DamageReduction)
+			damageReduction = effectValue(reductionPower, Enums.AuraType.DamageReduction)
 		end
 
 		local regenPower = bestPowers[Enums.AuraType.HealthRegen]
 		if applyRegen and regenPower ~= nil and unit.Health > 0 and unit.Health < unit.MaxHealth then
-			local healPerSecond = AuraPowerUtil.getAuraTypeValue(regenPower, Enums.AuraType.HealthRegen)
+			local healPerSecond = effectValue(regenPower, Enums.AuraType.HealthRegen)
 			local exactHeal = AuraPowerUtil.calculateHeal(healPerSecond, elapsedSeconds)
 			local savedFraction = regenFractionByUnitId[unit.Id] or 0
 			local wholeHeal, fraction = AuraPowerUtil.applyHealFraction(savedFraction, exactHeal)

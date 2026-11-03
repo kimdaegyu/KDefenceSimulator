@@ -8,7 +8,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 
 export type MapPhase = number
 
@@ -25,6 +27,10 @@ MapLayoutUtil.SUMMON_POSITION_NAMES = {
 
 local GROUND_PART_NAME = "Ground"
 local MATCH_STATE_NAME = "MatchState"
+local RAID_FOLDER_NAME = "Raid"
+local RAID_BOSS_POSITION_NAME = "BossPosition"
+local RAID_USER_PREFIX = "User"
+local RAID_SUMMON_POSITION_NAME = "SummonPosition"
 
 local FACTION_FOLDER_NAMES: { [Enums.TeamType]: string } = {
 	Blue = "BlueFaction",
@@ -106,11 +112,83 @@ function MapLayoutUtil.getTowerPosition(phase: number, teamType: Enums.TeamType,
 	return nil
 end
 
+function MapLayoutUtil.isRaidMatch(): boolean
+	local state = MapLayoutUtil.getMatchState()
+	if state == nil then
+		return false
+	end
+	local areaId = state:GetAttribute("AreaId")
+	if typeof(areaId) ~= "number" then
+		return false
+	end
+	local area = AreaData.getArea(areaId)
+	return area ~= nil and area.AreaType == Enums.AreaType.Raid
+end
+
+function MapLayoutUtil.getRaidFolder(map: Instance?): Instance?
+	local gameplayCore = MapLayoutUtil.getPhaseFolder(1, map)
+	if gameplayCore == nil then
+		return nil
+	end
+	return gameplayCore:FindFirstChild(RAID_FOLDER_NAME)
+end
+
+function MapLayoutUtil.getRaidBossPart(map: Instance?): BasePart?
+	local raid = MapLayoutUtil.getRaidFolder(map)
+	if raid == nil then
+		return nil
+	end
+	local part = raid:FindFirstChild(RAID_BOSS_POSITION_NAME)
+	if part ~= nil and part:IsA("BasePart") then
+		return part
+	end
+	return nil
+end
+
+function MapLayoutUtil.getRaidUserFolder(slot: number, map: Instance?): Instance?
+	local raid = MapLayoutUtil.getRaidFolder(map)
+	if raid == nil then
+		return nil
+	end
+	return raid:FindFirstChild(`{RAID_USER_PREFIX}{slot}`)
+end
+
+function MapLayoutUtil.getRaidUserTower(slot: number, map: Instance?): BasePart?
+	local folder = MapLayoutUtil.getRaidUserFolder(slot, map)
+	if folder == nil then
+		return nil
+	end
+	local part = folder:FindFirstChild(Enums.BaseTowerType.MainTower)
+	if part ~= nil and part:IsA("BasePart") then
+		return part
+	end
+	return nil
+end
+
+function MapLayoutUtil.getRaidUserSummon(slot: number, map: Instance?): BasePart?
+	local folder = MapLayoutUtil.getRaidUserFolder(slot, map)
+	if folder == nil then
+		return nil
+	end
+	local part = folder:FindFirstChild(RAID_SUMMON_POSITION_NAME)
+	if part ~= nil and part:IsA("BasePart") then
+		return part
+	end
+	return nil
+end
+
 function MapLayoutUtil.getSummonPositionPart(
 	phase: number,
 	teamType: Enums.TeamType,
 	map: Instance?
 ): BasePart?
+	if teamType == Enums.TeamType.Blue and MapLayoutUtil.isRaidMatch() then
+		local raidSummon = MapLayoutUtil.getRaidUserSummon(IngameConstants.Raid.ActiveSlot, map)
+		if raidSummon ~= nil then
+			return raidSummon
+		end
+	end
+
 	local faction = getFactionFolder(phase, teamType, map)
 	if faction == nil then
 		return nil

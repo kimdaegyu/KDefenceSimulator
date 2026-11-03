@@ -1,15 +1,11 @@
 --!strict
 --[[
 	BossRules
-	역할: 일반·나이트·속성 던전 보스 소환 조건, 스탯 배수, 소환 위치, 스테이지 클리어 판정.
+	역할: 일반·나이트·속성·레이드 던전 보스 소환 조건, 스탯 배수, 소환 위치, 스테이지 클리어 판정.
 	      HP·피해·이동·공격 주기는 UnitDataSheet 기본값에 등급 배율을 곱합니다.
+	      공격 사거리·광역 반경·시야는 그 보스의 BossGradeDataSheet 값을 씁니다.
 	      모델 크기는 UnitModelDataSheet.Scale 에 등급 Scale 을 곱합니다.
 ]]
-
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 
 local BossRules = {}
 
@@ -26,8 +22,8 @@ function BossRules.shouldArm(areaType: string, bossId: number): boolean
 	if bossId <= 0 then
 		return false
 	end
-	-- 일반·나이트·속성 던전은 BossId·BossGrade 가 있으면 같은 등장 카운트를 사용합니다.
-	return areaType == "Normal" or areaType == "Night" or areaType == "Element"
+	-- 일반·나이트·속성·레이드 던전은 BossId·BossGrade 가 있으면 같은 등장 카운트를 사용합니다.
+	return areaType == "Normal" or areaType == "Night" or areaType == "Element" or areaType == "Raid"
 end
 
 function BossRules.healthAtOrBelowThreshold(health: number, maxHealth: number): boolean
@@ -73,32 +69,34 @@ function BossRules.shouldSpawn(elapsed: number): boolean
 	return elapsed >= BossRules.SpawnDelaySeconds
 end
 
--- Single 보스는 사거리에 따라 광역이 됩니다.
--- 광역 반경이 AreaDamageRange 보다 작으면 그 값으로 올립니다. 더 크면 그대로 둡니다.
--- 두 번째 값이 nil 이면 반경을 바꾸지 않습니다.
-function BossRules.areaRadius(radius: number): number
-	local minimum = IngameConstants.Boss.AreaDamageRange
-	if radius < minimum then
-		return minimum
+-- 광역 반경이 등급 AreaDamageRange 보다 작으면 그 값으로 올립니다. 더 크면 그대로 둡니다.
+function BossRules.areaRadius(radius: number, areaDamageRange: number): number
+	if radius < areaDamageRange then
+		return areaDamageRange
 	end
 
 	return radius
 end
 
-function BossRules.areaDamage(damageType: string, rangeType: string, radius: number): (string, number?)
+function BossRules.areaDamage(
+	damageType: string,
+	rangeType: string,
+	radius: number,
+	areaDamageRange: number
+): (string, number?)
 	if damageType == "Single" then
 		if rangeType == "Melee" then
-			return "TargetMulti", BossRules.areaRadius(radius)
+			return "TargetMulti", BossRules.areaRadius(radius, areaDamageRange)
 		end
 		if rangeType == "Ranged" then
-			return "Multi", BossRules.areaRadius(radius)
+			return "Multi", BossRules.areaRadius(radius, areaDamageRange)
 		end
 
 		return damageType, nil
 	end
 
 	if damageType == "Multi" or damageType == "TargetMulti" then
-		return damageType, BossRules.areaRadius(radius)
+		return damageType, BossRules.areaRadius(radius, areaDamageRange)
 	end
 
 	return damageType, nil
@@ -122,16 +120,15 @@ function BossRules.attackType(sheetAttackType: string): string
 	return sheetAttackType
 end
 
--- 보스 공격 사거리. 시트 Range 에 IngameConstants.Boss.AttackRangeBonus 를 더합니다.
-function BossRules.attackRange(sheetRange: number): number
-	return sheetRange + IngameConstants.Boss.AttackRangeBonus
+-- 보스 공격 사거리. 시트 Range 에 등급 AttackRangeBonus 를 더합니다.
+function BossRules.attackRange(sheetRange: number, attackRangeBonus: number): number
+	return sheetRange + attackRangeBonus
 end
 
--- 보스 시야. 시트 AggroRadius 가 최소값보다 작으면 최소값으로 올립니다.
-function BossRules.aggroRadius(sheetRadius: number): number
-	local minimum = IngameConstants.Boss.AggroRadius
-	if sheetRadius < minimum then
-		return minimum
+-- 보스 시야. 시트 AggroRadius 가 등급 값보다 작으면 등급 값으로 올립니다.
+function BossRules.aggroRadius(sheetRadius: number, aggroRadius: number): number
+	if sheetRadius < aggroRadius then
+		return aggroRadius
 	end
 
 	return sheetRadius

@@ -4,8 +4,9 @@
 	역할: 인게임 카메라를 기본 뷰로 시작하고, 줌·회전 입력을 받습니다.
 	      리셋 시 지정된 기본 높이·각도로 되돌립니다.
 	      Game Place 진입~결과 화면까지 지정 위치/각도로 고정하고,
-	      속성 던전은 그 고정을 끄고 ElementDungeonCamera 거리 안에서 줌합니다.
+	      속성 던전과 레이드는 그 고정을 끄고 ElementDungeonCamera 거리 안에서 줌합니다.
 	      속성 던전 카메라는 캐릭터 Y -90 의 등 뒤에서 캐릭터를 봅니다.
+	      레이드 카메라는 소환 위치에서 보스를 보는 캐릭터의 등 뒤에 섭니다.
 	      마우스 휠·터치 스와이프로 FieldOfView 를 기본값 기준 +30% ~ -50% 줌합니다.
 	      기본값보다 줌인하면 각도를 유지한 채 X·Z 가 로컬 캐릭터를 따라가고,
 	      Y 는 FollowYOffset 만큼 내려갑니다.
@@ -25,6 +26,7 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
 local MapLayoutUtil = require(Shared:WaitForChild("Util"):WaitForChild("MapLayoutUtil"))
+local RaidLayout = require(Shared:WaitForChild("Util"):WaitForChild("RaidLayout"))
 local LoadingInputLock = require(Shared:WaitForChild("LoadingInputLock"))
 
 local player = Players.LocalPlayer
@@ -168,22 +170,49 @@ function CameraController.releasePointer()
 	releasePointer()
 end
 
-local function isElementDungeonMatch(): boolean
+local function matchAreaType(): string?
 	local matchState = MapLayoutUtil.getMatchState()
 	if matchState == nil then
-		return false
+		return nil
 	end
-
 	local areaId = matchState:GetAttribute("AreaId")
 	if typeof(areaId) ~= "number" then
-		return false
+		return nil
 	end
-
 	local area = AreaData.getArea(areaId)
-	return area ~= nil and area.AreaType == Enums.AreaType.Element
+	return if area ~= nil then area.AreaType else nil
+end
+
+local function isElementDungeonMatch(): boolean
+	return matchAreaType() == Enums.AreaType.Element
+end
+
+local function isRaidMatch(): boolean
+	return matchAreaType() == Enums.AreaType.Raid
+end
+
+local function isFreeCameraMatch(): boolean
+	local areaType = matchAreaType()
+	return areaType == Enums.AreaType.Element or areaType == Enums.AreaType.Raid
+end
+
+local function raidCameraYawDegrees(): number?
+	local slot = player:GetAttribute("RaidSlot")
+	if typeof(slot) ~= "number" then
+		slot = IngameConstants.Raid.ActiveSlot
+	end
+	local summon = MapLayoutUtil.getRaidUserSummon(slot)
+	local boss = MapLayoutUtil.getRaidBossPart()
+	if summon == nil or boss == nil then
+		return nil
+	end
+	return RaidLayout.cameraYawBehind(summon.Position, boss.Position)
 end
 
 function defaultYawDegrees(): number
+	if isRaidMatch() then
+		return raidCameraYawDegrees() or DEFAULT_YAW_DEGREES
+	end
 	if isElementDungeonMatch() then
 		return IngameConstants.ElementDungeonCamera.CharacterYawDegrees
 	end
@@ -191,7 +220,7 @@ function defaultYawDegrees(): number
 end
 
 local function getOrbitRadiusLimits(): (number, number)
-	if isElementDungeonMatch() then
+	if isFreeCameraMatch() then
 		local zoom = IngameConstants.ElementDungeonCamera
 		return zoom.ZoomInMax, zoom.ZoomOutMax
 	end
@@ -211,7 +240,7 @@ local elementBehindApplied = false
 -- Scriptable 궤도 줌과 플레이어 줌 한계를 같은 5, 20 으로 맞춥니다.
 local function syncElementZoomDistance()
 	local zoom = IngameConstants.ElementDungeonCamera
-	if isElementDungeonMatch() then
+	if isFreeCameraMatch() then
 		if savedMinZoomDistance == nil then
 			savedMinZoomDistance = player.CameraMinZoomDistance
 			savedMaxZoomDistance = player.CameraMaxZoomDistance
@@ -235,7 +264,7 @@ local function syncElementZoomDistance()
 end
 
 local function isPhaseCameraLocked(): boolean
-	if isElementDungeonMatch() then
+	if isFreeCameraMatch() then
 		return false
 	end
 
@@ -559,7 +588,15 @@ local function applyCamera()
 	syncPhaseBaseFovFromViewport(activeCamera)
 
 	syncElementZoomDistance()
-	if isElementDungeonMatch() then
+	if isRaidMatch() then
+		if not elementBehindApplied then
+			local raidYaw = raidCameraYawDegrees()
+			if raidYaw ~= nil then
+				elementBehindApplied = true
+				yawDegrees = raidYaw
+			end
+		end
+	elseif isElementDungeonMatch() then
 		if not elementBehindApplied then
 			elementBehindApplied = true
 			yawDegrees = defaultYawDegrees()

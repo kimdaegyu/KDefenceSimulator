@@ -14,7 +14,7 @@ export type AreaRewardEntry = DataLoader.AreaRewardEntry
 export type AreaStats = {
 	NameKey: string,
 	AreaType: Enums.AreaType,
-	-- AreaDataSheet.Element. 속성 던전(AreaType=Element)만 값이 있습니다.
+	-- AreaDataSheet.Element. 속성 던전과 레이드에 값이 있습니다.
 	Element: Enums.ElementType?,
 	-- 기본 전투영역을 Z축으로 양 진영에 추가 확장하는 studs. 없으면 0.
 	Distance: number,

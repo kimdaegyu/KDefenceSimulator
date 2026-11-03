@@ -5,6 +5,7 @@
 	      강화된 느낌의 플라즈마 오라를 은은하게 흐르게 합니다.
 	      Phase 시작 시 가운데 위치까지 자동 이동합니다.
 	      속성 던전에서는 Map.SpawnLocation 의 회전을 캐릭터에 맞춥니다.
+	      레이드에서는 UserN.SummonPosition 에서 보스를 바라보게 둡니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -19,6 +20,7 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
 local MapLayoutUtil = require(Shared:WaitForChild("Util"):WaitForChild("MapLayoutUtil"))
+local RaidLayout = require(Shared:WaitForChild("Util"):WaitForChild("RaidLayout"))
 local PLASMA_COLORS = ColorConstants.VFX.PlayerPlasma
 
 local PlayerCharacterController = {}
@@ -277,6 +279,7 @@ local function refreshCharacterAppearance()
 end
 
 local syncElementCharacterFacing: () -> ()
+local syncRaidCharacter: () -> ()
 
 local function onCharacterAdded(character: Model)
 	cancelPhaseMove()
@@ -284,6 +287,7 @@ local function onCharacterAdded(character: Model)
 	activeCharacter = character
 	refreshCharacterAppearance()
 	syncElementCharacterFacing()
+	syncRaidCharacter()
 
 	descendantConnection = character.DescendantAdded:Connect(function(descendant)
 		if descendant:IsA("BasePart") then
@@ -370,6 +374,70 @@ function syncElementCharacterFacing()
 	if character ~= nil then
 		faceElementDungeonCharacter(character)
 	end
+end
+
+local raidPlaceToken = 0
+
+local function isRaidDungeon(): boolean
+	local matchState = getMatchState()
+	if matchState == nil then
+		return false
+	end
+	local areaId = matchState:GetAttribute("AreaId")
+	if typeof(areaId) ~= "number" then
+		return false
+	end
+	local area = AreaData.getArea(areaId)
+	return area ~= nil and area.AreaType == Enums.AreaType.Raid
+end
+
+local function raidSlot(): number
+	local slot = player:GetAttribute("RaidSlot")
+	if typeof(slot) == "number" and slot >= 1 then
+		return slot
+	end
+	return IngameConstants.Raid.ActiveSlot
+end
+
+local function placeRaidCharacter(character: Model): boolean
+	local summon = MapLayoutUtil.getRaidUserSummon(raidSlot())
+	local boss = MapLayoutUtil.getRaidBossPart()
+	local root = getRootPart(character)
+	if summon == nil or boss == nil or root == nil then
+		return false
+	end
+	local humanoid = getHumanoid(character)
+	local hip = if humanoid ~= nil then humanoid.HipHeight else 2
+	if hip ~= hip or hip < 0 then
+		hip = 2
+	end
+	root.CFrame = RaidLayout.characterCFrame(summon.Position, boss.Position, hip)
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	return true
+end
+
+function syncRaidCharacter()
+	raidPlaceToken += 1
+	local token = raidPlaceToken
+	if not isRaidDungeon() then
+		return
+	end
+	task.spawn(function()
+		for _ = 1, 50 do
+			if token ~= raidPlaceToken or not isRaidDungeon() then
+				return
+			end
+			local character = activeCharacter
+			if character == nil then
+				character = player.Character
+			end
+			if character ~= nil and placeRaidCharacter(character) then
+				return
+			end
+			task.wait(0.1)
+		end
+	end)
 end
 
 local function setDefaultControlsEnabled(isEnabled: boolean)
@@ -674,8 +742,12 @@ local function bindMatchState()
 	end)
 	matchState:GetAttributeChangedSignal("CurrentMapPhase"):Connect(syncPhaseEnterMove)
 	matchState:GetAttributeChangedSignal("IsMapPhaseActive"):Connect(syncPhaseEnterMove)
-	matchState:GetAttributeChangedSignal("AreaId"):Connect(syncElementCharacterFacing)
+	matchState:GetAttributeChangedSignal("AreaId"):Connect(function()
+		syncElementCharacterFacing()
+		syncRaidCharacter()
+	end)
 	syncElementCharacterFacing()
+	syncRaidCharacter()
 
 	local map = workspace:FindFirstChild("Map")
 	local spawn = if map ~= nil then map:FindFirstChild("SpawnLocation") else nil

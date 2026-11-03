@@ -126,6 +126,13 @@ local CHEATS: { CheatDefinition } = {
 		Parameter2Placeholder = "사용 안 함",
 		ParameterCount = 0,
 	},
+	{
+		Id = "O",
+		Description = "O. 보유 유닛 레벨 일괄 변경",
+		Parameter1Placeholder = "새 Level",
+		Parameter2Placeholder = "사용 안 함",
+		ParameterCount = 1,
+	},
 }
 
 local COLORS = {

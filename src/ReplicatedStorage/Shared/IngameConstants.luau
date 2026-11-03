@@ -72,15 +72,6 @@ export type VFXConstants = {
 	UnitDestroy: string,
 }
 
-export type BossConstants = {
-	-- 보스 공격 사거리. UnitDataSheet.Range 에 더합니다.
-	AttackRangeBonus: number,
-	-- Single 보스가 광역이 될 때 쓰는 ProjectileDamageRange.
-	AreaDamageRange: number,
-	-- 시트 AggroRadius 가 이 값보다 작으면 이 값으로 올립니다.
-	AggroRadius: number,
-}
-
 export type AreaLightingPreset = {
 	ClockTime: number,
 	Brightness: number,
@@ -92,10 +83,42 @@ export type AreaLightingPreset = {
 	TintColor: Color3,
 }
 
+export type RaidConstants = {
+	-- 레이드 매치 제한 시간(초). 3분입니다.
+	DurationSeconds: number,
+	-- User1~User4. 플레이 인원과 상관없이 타워를 모두 배치합니다.
+	SlotCount: number,
+	-- 실제 플레이어의 기본 자리입니다. StudioTest.RaidMember 가 켜지면 User2~User4 에 봇이 섭니다.
+	ActiveSlot: number,
+	-- 소환 좌표는 Distance 보다 이 값만큼 원점에 가깝습니다.
+	SummonInset: number,
+	TowerY: number,
+	-- User1~User4 MainTower Orientation.Z. 원점을 보는 Y 회전과 함께 고정합니다.
+	TowerRollDegrees: number,
+	SummonY: number,
+	BossY: number,
+	-- BlueFaction/RedFaction MainTower 를 레이드에서 숨기는 Y.
+	HiddenFactionTowerY: number,
+	-- 주시 대상을 바꾸는 주기(초). 대상이 한 명이면 바꾸지 않습니다.
+	FocusIntervalSeconds: number,
+	-- 주시 대상이 바뀌기 전에 안내를 띄우는 시간(초).
+	FocusWarningSeconds: number,
+	-- 레이드 시작 에너지. 보스에게 첫 피해가 들어가기 전에는 충전되지 않습니다.
+	StartingEnergy: number,
+	-- 주시 대상 타워 HP 게이지 위 화살표 색.
+	FocusArrowColor: Color3,
+	-- 주시 화살표가 위아래로 한 번 왕복하는 시간(초).
+	FocusArrowBobSeconds: number,
+}
+
 export type StudioTestConstants = {
 	Enabled: boolean,
 	AreaId: number,
 	Stage: number,
+	-- Studio 레이드에서 User1 과 같은 스펙의 봇을 User2~User4 에 둡니다.
+	RaidMember: boolean,
+	-- 1~3. User2 부터 이 수만큼 봇을 만듭니다.
+	RaidBotCount: number,
 }
 
 export type PlayerCharacterConstants = {
@@ -230,8 +253,8 @@ IngameConstants.Fly = {
 	MovePitchDegrees = -30,
 } :: FlyConstants
 
--- Normal / Event 는 같은 낮 조명입니다. Element 는 같은 낮 조명에 ClockTime 0, Brightness 7 입니다.
--- Night 는 나이트 모드 조명입니다.
+-- Normal / Event 는 같은 낮 조명입니다. Element 는 같은 낮 조명에 ClockTime 0 입니다.
+-- Raid 는 Element 와 같은 조명을 씁니다. Night 는 나이트 모드 조명입니다.
 local DAY_AREA_LIGHTING: AreaLightingPreset = {
 	ClockTime = 14.5,
 	Brightness = 2,
@@ -270,7 +293,25 @@ IngameConstants.AreaLighting = {
 	Event = DAY_AREA_LIGHTING,
 	Night = NIGHT_AREA_LIGHTING,
 	Element = ELEMENT_AREA_LIGHTING,
+	Raid = ELEMENT_AREA_LIGHTING,
 } :: { [string]: AreaLightingPreset }
+
+IngameConstants.Raid = {
+	DurationSeconds = 180,
+	SlotCount = 4,
+	ActiveSlot = 1,
+	SummonInset = 8,
+	TowerY = 1.5,
+	TowerRollDegrees = -90,
+	SummonY = 0,
+	BossY = 0,
+	HiddenFactionTowerY = -50,
+	FocusIntervalSeconds = 35,
+	FocusWarningSeconds = 5,
+	StartingEnergy = 10,
+	FocusArrowColor = Color3.fromRGB(255, 30, 30),
+	FocusArrowBobSeconds = 0.3,
+} :: RaidConstants
 
 IngameConstants.VFX = {
 	TowerDestroy = "TowerDestroy",
@@ -284,17 +325,13 @@ IngameConstants.TowerCollapse = {
 	ShakeCycles = 12,
 } :: TowerCollapseConstants
 
-IngameConstants.Boss = {
-	AttackRangeBonus = 5,
-	AreaDamageRange = 4,
-	AggroRadius = 20,
-} :: BossConstants
-
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 1,
-	Stage = 3,
+	AreaId = 10001,
+	Stage = 1,
+	RaidMember = true,
+	RaidBotCount = 3,
 } :: StudioTestConstants
 
 IngameConstants.PlayerCharacter = {

@@ -18,14 +18,19 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local UnitData = require(Data:WaitForChild("UnitData"))
+local BossGradeData = require(Data:WaitForChild("BossGradeData"))
 local BossRules = require(Util:WaitForChild("BossRules"))
 local CombatBalance = require(Util:WaitForChild("CombatBalance"))
+
+local Services = ServerScriptService:WaitForChild("Services")
+local RaidFocusService = require(Services:WaitForChild("RaidFocusService"))
 
 export type TargetCandidate = {
 	UnitId: number,
@@ -47,10 +52,12 @@ export type TargetingUnit = {
 	TargetId: number?,
 	IsAirborne: boolean?,
 	Health: number,
+	OwnerUserId: number?,
 	-- 타워 Cylinder 등. 어그로는 중심거리가 아닌 표면 거리 기준.
 	CollisionRadius: number?,
 	IsLanded: boolean?,
 	BossElementImmune: boolean?,
+	BossGradeId: number?,
 }
 
 local TargetingService = {}
@@ -290,6 +297,9 @@ isAliveEnemy = function(
 	if not TargetingService.isHostile(attackerTeam, candidateTeam) then
 		return false
 	end
+	if not RaidFocusService.allowsTarget(attacker.Id, candidate.OwnerUserId) then
+		return false
+	end
 
 	local moveType: Enums.MoveType = candidate.MoveType or Enums.MoveType.Walk
 	local probe: TargetCandidate = {
@@ -426,8 +436,9 @@ function TargetingService.tick(units: { TargetingUnit }, deltaTime: number)
 			continue
 		end
 
+		local grade = if unit.BossGradeId ~= nil then BossGradeData.get(unit.BossGradeId) else nil
 		local aggroRadius = if unit.BossElementImmune == true
-			then BossRules.aggroRadius(stats.AggroRadius)
+			then BossRules.aggroRadius(stats.AggroRadius, if grade ~= nil then grade.AggroRadius else 0)
 			else stats.AggroRadius
 		local lockedId: number? = lockedTargets[unit.Id]
 		local objectiveId = objectiveTargets[unit.Id]

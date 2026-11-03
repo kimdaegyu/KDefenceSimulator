@@ -695,14 +695,17 @@ local function showStatPopup(anchor: GuiObject, unitId: number, level: number, b
 	local attackRange = stats.Range
 	local damageType = stats.DamageType
 	if bossGrade >= 1 then
-		-- 지상 보스는 전체를 타겟하고, 사거리에는 보스 보너스를 더합니다.
+		local grade = BossGradeData.get(bossGrade)
+		local attackRangeBonus = if grade ~= nil then grade.AttackRangeBonus else 0
+		local areaDamageRange = if grade ~= nil then grade.AreaDamageRange else 0
+		-- 지상 보스는 전체를 타겟하고, 사거리에는 그 등급의 보너스를 더합니다.
 		-- 단일 근접은 타겟 기준 광역, 단일 원거리는 공격자 기준 광역이 됩니다.
 		attackType = BossRules.attackType(stats.AttackType) :: Enums.AttackType
-		attackRange = BossRules.attackRange(stats.Range)
+		attackRange = BossRules.attackRange(stats.Range, attackRangeBonus)
 		local sheetRadius = if stats.DamageType == Enums.DamageType.Multi and stats.RangeType == Enums.RangeType.Melee
 			then stats.Range
 			else stats.ProjectileDamageRange
-		local converted = BossRules.areaDamage(stats.DamageType, stats.RangeType, sheetRadius)
+		local converted = BossRules.areaDamage(stats.DamageType, stats.RangeType, sheetRadius, areaDamageRange)
 		damageType = converted :: Enums.DamageType
 	end
 

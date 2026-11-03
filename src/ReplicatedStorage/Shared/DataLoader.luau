@@ -270,7 +270,7 @@ local function parseGrade(value: string, rowId: string): Enums.Grade
 end
 
 local function parseAreaType(value: string, rowId: string): Enums.AreaType
-	return requireParsedEnum(Enums.parseAreaType(value), `[DataLoader] Invalid AreaType in row '{rowId}': {value} (expected Normal | Event | Night | Element)`) :: Enums.AreaType
+	return requireParsedEnum(Enums.parseAreaType(value), `[DataLoader] Invalid AreaType in row '{rowId}': {value} (expected Normal | Event | Night | Element | Raid)`) :: Enums.AreaType
 end
 
 local function parseRewardType(value: string, rowId: string): Enums.RewardType
@@ -846,7 +846,7 @@ local function parseSignColor(value: string?, fieldName: string, rowId: string, 
 	return fallback
 end
 
--- AreaDataSheet.Element. 빈 칸은 속성 던전이 아닙니다. AreaType=Element 는 필수입니다.
+-- AreaDataSheet.Element. 빈 칸은 속성이 없습니다. AreaType=Element 는 필수입니다.
 local function parseAreaElement(value: string?, areaType: Enums.AreaType, rowId: string): Enums.ElementType?
 	local trimmed = if value == nil then "" else trimField(value)
 	if trimmed == "" then
@@ -870,7 +870,7 @@ end
 function DataLoader.loadAreaRows(): { [number]: {
 	NameKey: string,
 	AreaType: Enums.AreaType,
-	-- AreaDataSheet.Element. 속성 던전만 값이 있습니다.
+	-- AreaDataSheet.Element. 속성 던전과 레이드에 값이 있습니다.
 	Element: Enums.ElementType?,
 	Distance: number,
 	GroundColor: string,
@@ -1099,6 +1099,9 @@ export type BossGradeEntry = {
 	GaugeColor: Color3,
 	-- 보스 HP 게이지를 일반 유닛 높이에서 이 값만큼 더 올립니다.
 	Height: number,
+	AttackRangeBonus: number,
+	AreaDamageRange: number,
+	AggroRadius: number,
 }
 
 function DataLoader.loadBossGradeRows(): { [number]: BossGradeEntry }
@@ -1128,6 +1131,9 @@ function DataLoader.loadBossGradeRows(): { [number]: BossGradeEntry }
 			AttackSpeedRate = parsePositiveNumber(requireField(row, "AttackSpeedRate", rowId), "AttackSpeedRate", rowId),
 			GaugeColor = color,
 			Height = parseNonNegative(requireField(row, "Height", rowId), "Height", rowId),
+			AttackRangeBonus = parseNonNegative(requireField(row, "AttackRangeBonus", rowId), "AttackRangeBonus", rowId),
+			AreaDamageRange = parseNonNegative(requireField(row, "AreaDamageRange", rowId), "AreaDamageRange", rowId),
+			AggroRadius = parseNonNegative(requireField(row, "AggroRadius", rowId), "AggroRadius", rowId),
 		}
 	end
 
@@ -1478,6 +1484,7 @@ function DataLoader.loadAuraRows(): { [string]: {
 	ColorHex: string,
 	OpenPower: number,
 	DescKey: string,
+	RaidBonus: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Aura)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -1491,6 +1498,7 @@ function DataLoader.loadAuraRows(): { [string]: {
 			ColorHex = requireField(row, "ColorHex", id),
 			OpenPower = parsePositiveInteger(requireField(row, "OpenPower", id), "OpenPower", id),
 			DescKey = requireField(row, "DescKey", id),
+			RaidBonus = parseNonNegative(requireField(row, "RaidBonus", id), "RaidBonus", id),
 		}
 	end
 
