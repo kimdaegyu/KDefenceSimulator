@@ -41,6 +41,8 @@ local bossSet: { [number]: boolean } = {}
 local bossUnitType = 0
 local participants: { Participant } = {}
 local eliminated: { [number]: boolean } = {}
+-- 접속이 끊긴 참가자. 주시 대상에서 빠지지만 타워·피해 기록·남은 유닛은 그대로입니다.
+local absent: { [number]: boolean } = {}
 local order: RaidFocusOrder.FocusOrder = RaidFocusOrder.empty()
 local elapsed = 0
 local warned = false
@@ -109,6 +111,17 @@ local function towerPosition(userId: number): Vector3?
 end
 
 local function eligibleIds(): { number }
+	local ids = {}
+	for _, person in participants do
+		if eliminated[person.UserId] ~= true and absent[person.UserId] ~= true then
+			table.insert(ids, person.UserId)
+		end
+	end
+	return ids
+end
+
+-- 패배 판정용: 타워가 남아 있는 참가자(접속 여부 무관)입니다.
+local function standingIds(): { number }
 	local ids = {}
 	for _, person in participants do
 		if eliminated[person.UserId] ~= true then
@@ -229,6 +242,7 @@ function RaidFocusService.stop()
 	table.clear(bossSet)
 	table.clear(participants)
 	table.clear(eliminated)
+	table.clear(absent)
 	bossUnitType = 0
 	order = RaidFocusOrder.empty()
 	elapsed = 0
@@ -334,7 +348,12 @@ function RaidFocusService.noteBossDamaged(targetUnitId: number, attackerOwnerUse
 			callback()
 		end
 	end
-	if attackerOwnerUserId == nil or eliminated[attackerOwnerUserId] == true or not isParticipant(attackerOwnerUserId) then
+	if
+		attackerOwnerUserId == nil
+		or eliminated[attackerOwnerUserId] == true
+		or absent[attackerOwnerUserId] == true
+		or not isParticipant(attackerOwnerUserId)
+	then
 		return
 	end
 	local previous = order.current
@@ -362,15 +381,56 @@ function RaidFocusService.onTowerDestroyed(userId: number)
 	end
 	removeOwnedUnits(userId)
 
-	local living = eligibleIds()
-	if #living == 0 then
+	if #standingIds() == 0 then
 		finishDefeat()
 		return
 	end
 
 	local previous = order.current
-	order = RaidFocusOrder.without(order, userId, living)
+	order = RaidFocusOrder.without(order, userId, eligibleIds())
 	applyFocus(previous)
+end
+
+-- 전투 중 처음 도착한 명단 유저를 참가자로 넣습니다. 이미 있으면 아무것도 하지 않습니다.
+function RaidFocusService.addParticipant(player: Player, slot: number)
+	if not running or isParticipant(player.UserId) then
+		return
+	end
+	table.insert(participants, {
+		Player = player,
+		UserId = player.UserId,
+		Slot = slot,
+	})
+end
+
+function RaidFocusService.isEliminated(userId: number): boolean
+	return eliminated[userId] == true
+end
+
+-- 접속이 끊기면 주시 대상에서 빼고, 주시 중이었다면 다음 유효 대상으로 넘깁니다. 전투는 끝나지 않습니다.
+function RaidFocusService.setAbsent(userId: number, isAbsent: boolean)
+	if not running or not isParticipant(userId) then
+		return
+	end
+	if isAbsent then
+		if absent[userId] == true then
+			return
+		end
+		absent[userId] = true
+		if order.current == userId then
+			local previous = order.current
+			order = RaidFocusOrder.without(order, userId, eligibleIds())
+			applyFocus(previous)
+		end
+		return
+	end
+	absent[userId] = nil
+	if eliminated[userId] == true then
+		local player = Players:GetPlayerByUserId(userId)
+		if player ~= nil then
+			CostManager.setSummonBlocked(player, true)
+		end
+	end
 end
 
 return RaidFocusService

@@ -86,6 +86,15 @@ function RaidDamageService.note(isRaidBoss: boolean, ownerUserId: number?, healt
 	end
 end
 
+-- 승리 순간의 누적 실제 피해를 UserId 별로 복사합니다. stop 이 행을 지우기 전에 불러야 합니다.
+function RaidDamageService.snapshot(): { [number]: number }
+	local damageByUser: { [number]: number } = {}
+	for _, row in rows do
+		damageByUser[row.UserId] = row.Damage
+	end
+	return damageByUser
+end
+
 function RaidDamageService.stop(clearBoard: boolean?)
 	running = false
 	if publishThread ~= nil then

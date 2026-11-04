@@ -9,7 +9,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Localization = require(Shared:WaitForChild("Localization"))
+local RaidBossHudController = require(Controllers:WaitForChild("RaidBossHudController"))
+local SoundManager = require(Controllers:WaitForChild("SoundManager"))
+local Workspace = game:GetService("Workspace")
 
 local MATCH_STATE_NAME = "MatchState"
 local KEY_WATCH = "UI.Raid.FocusWatch"
@@ -26,6 +30,18 @@ local isInitialized = false
 local renderSerial = 0
 local fadeToken = 0
 local activeFade: Tween? = nil
+local cameraConnection: RBXScriptConnection? = nil
+local playedSoundToken: number? = nil
+
+local function layoutNotice()
+	local notice = label
+	if notice == nil then
+		return
+	end
+	local camera = Workspace.CurrentCamera
+	local viewY = if camera ~= nil then camera.ViewportSize.Y else 720
+	notice.Position = UDim2.new(0.5, 0, 0, RaidBossHudController.getNoticeTopOffset(viewY))
+end
 
 local function ensureLabel(): TextLabel
 	local existing = label
@@ -37,14 +53,15 @@ local function ensureLabel(): TextLabel
 	local screen = Instance.new("ScreenGui")
 	screen.Name = "RaidFocusNotice"
 	screen.ResetOnSpawn = false
+	screen.ClipToDeviceSafeArea = true
+	screen.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	screen.DisplayOrder = 40
-	screen.IgnoreGuiInset = true
 	screen.Parent = playerGui
 
 	local created = Instance.new("TextLabel")
 	created.Name = "Notice"
 	created.AnchorPoint = Vector2.new(0.5, 0)
-	created.Position = UDim2.fromScale(0.5, 0.08)
+	created.Position = UDim2.fromOffset(0, 0)
 	created.AutomaticSize = Enum.AutomaticSize.XY
 	created.Size = UDim2.fromOffset(0, 0)
 	created.BackgroundColor3 = Color3.fromRGB(28, 22, 42)
@@ -68,6 +85,7 @@ local function ensureLabel(): TextLabel
 	padding.Parent = created
 
 	label = created
+	layoutNotice()
 	return created
 end
 
@@ -123,6 +141,20 @@ local function showText(serial: number, key: string, args: { [string]: string | 
 	end)
 end
 
+local function playFocusSound(kind: string)
+	local state = boundState
+	if state == nil then
+		return
+	end
+	local token = state:GetAttribute("RaidFocusNoticeToken")
+	if typeof(token) ~= "number" or token == playedSoundToken then
+		return
+	end
+	playedSoundToken = token
+	local soundKey = if kind == "Watch" then "RaidFocusWatch" else "RaidFocusSoon"
+	SoundManager.playSfx(soundKey)
+end
+
 local function render()
 	renderSerial += 1
 	local serial = renderSerial
@@ -136,8 +168,10 @@ local function render()
 	local kind = state:GetAttribute("RaidFocusNotice")
 	local focusLabel = state:GetAttribute("RaidFocusLabel")
 	if kind == "Watch" and typeof(focusLabel) == "string" and focusLabel ~= "" then
+		playFocusSound("Watch")
 		showText(serial, KEY_WATCH, { userId = focusLabel }, true)
 	elseif kind == "Soon" then
+		playFocusSound("Soon")
 		cancelFade()
 		showText(serial, KEY_SOON, nil, false)
 	else
@@ -163,6 +197,24 @@ function RaidFocusNoticeController.init()
 		return
 	end
 	isInitialized = true
+
+	local function watchCamera(camera: Camera)
+		if cameraConnection ~= nil then
+			cameraConnection:Disconnect()
+		end
+		cameraConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(layoutNotice)
+		layoutNotice()
+	end
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil then
+		watchCamera(camera)
+	end
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+		local nextCamera = Workspace.CurrentCamera
+		if nextCamera ~= nil then
+			watchCamera(nextCamera)
+		end
+	end)
 
 	local existing = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
 	if existing ~= nil and existing:IsA("Folder") then

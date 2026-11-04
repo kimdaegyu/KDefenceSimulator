@@ -106,6 +106,15 @@ local function parseNumber(value: string, fieldName: string, rowId: string): num
 	return numberValue
 end
 
+local function parseFiniteNumber(value: string, fieldName: string, rowId: string): number
+	local numberValue = parseNumber(value, fieldName, rowId)
+	if numberValue ~= numberValue or numberValue == math.huge or numberValue == -math.huge then
+		error(`[DataLoader] Invalid finite number for {fieldName} in row '{rowId}': {value}`)
+	end
+
+	return numberValue
+end
+
 -- 빈 칸은 0. 속성 강도처럼 아직 비어 있을 수 있는 숫자 열에 사용합니다.
 local function parseNonNegativeOrZero(value: string?, fieldName: string, rowId: string): number
 	if value == nil then
@@ -653,6 +662,8 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 	Anim_Walk: number,
 	Anim_Walk_Speed: number,
 	Anim_Attack: number,
+	-- 공격 애니 Y 값. 애셋 아이디가 아니며 0 이거나 음수일 수 있습니다.
+	Anim_AttackY: number,
 	HitTime: number,
 	HitImpact: number?,
 	Material: Enum.Material?,
@@ -689,6 +700,7 @@ function DataLoader.loadUnitModelRows(): { [number]: {
 			Anim_Walk = parseAssetId(requireField(row, "Anim_Walk", rowId), "Anim_Walk", rowId),
 			Anim_Walk_Speed = parseAnimWalkSpeed(requireField(row, "Anim_Walk_Speed", rowId), rowId),
 			Anim_Attack = parseAssetId(requireField(row, "Anim_Attack", rowId), "Anim_Attack", rowId),
+			Anim_AttackY = parseFiniteNumber(requireField(row, "Anim_AttackY", rowId), "Anim_AttackY", rowId),
 			HitTime = parseHitTime(requireField(row, "HitTime", rowId), rowId),
 			HitImpact = parseHitImpact(row.HitImpact, rowId),
 			Material = material,
@@ -1615,15 +1627,6 @@ function DataLoader.loadConstRows(): { [string]: ConstEntry }
 	end
 
 	return constants
-end
-
-local function parseFiniteNumber(value: string, fieldName: string, rowId: string): number
-	local numberValue = parseNumber(value, fieldName, rowId)
-	if numberValue ~= numberValue or numberValue == math.huge or numberValue == -math.huge then
-		error(`[DataLoader] Invalid finite number for {fieldName} in row '{rowId}': {value}`)
-	end
-
-	return numberValue
 end
 
 local function parseZeroOneFlag(value: string, fieldName: string, rowId: string): boolean

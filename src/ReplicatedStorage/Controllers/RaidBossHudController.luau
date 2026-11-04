@@ -21,10 +21,26 @@ local RaidDamageBoard = require(Shared:WaitForChild("Util"):WaitForChild("RaidDa
 local SafeHudPlacement = require(Shared:WaitForChild("Util"):WaitForChild("SafeHudPlacement"))
 local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitTemplateUtil"))
 local UnitData = require(Shared:WaitForChild("Data"):WaitForChild("UnitData"))
+local ConstData = require(Shared:WaitForChild("Data"):WaitForChild("ConstData"))
+local ElementStatusVisualData = require(Shared:WaitForChild("Data"):WaitForChild("ElementStatusVisualData"))
+local ElementStatusVisualUtil = require(Shared:WaitForChild("Util"):WaitForChild("ElementStatusVisualUtil"))
 
 local BOSS_TAG = "RaidBoss"
 local BOARD_ATTRIBUTE = "RaidDamageBoard"
 local ROW_LIMIT = 4
+local STAGE_HEIGHT_SCALE = 0.046
+local STAGE_HEIGHT_MIN = 30
+local STAGE_HEIGHT_MAX = 48
+local GAUGE_TOP_GAP = 8
+local GAUGE_HEIGHT = 28 * 0.8
+local NOTICE_GAP = 8
+local DARK_SLOT_WIDTH = 16
+local DARK_SLOT_INSET = 4
+local BOARD_MARGIN = 8
+local BOARD_TITLE_HEIGHT = 20
+local BOARD_TITLE_GAP = 4
+local BOARD_ROW_PITCH = 24
+local BOARD_ROW_HEIGHT = 22
 
 local COLOR = ColorConstants.Hud
 
@@ -54,6 +70,23 @@ local boundBoss: Model? = nil
 local titleToken = 0
 local nameToken = 0
 local boardRowCount = 0
+local nameWidthLimit: UISizeConstraint? = nil
+local bossDarkRibbon: Frame? = nil
+
+local refreshBossDark: () -> ()
+
+function RaidBossHudController.getNoticeTopOffset(viewY: number): number
+	local stageHeight = math.clamp(viewY * STAGE_HEIGHT_SCALE, STAGE_HEIGHT_MIN, STAGE_HEIGHT_MAX)
+	return SafeHudPlacement.Edge + stageHeight + GAUGE_TOP_GAP + GAUGE_HEIGHT + NOTICE_GAP
+end
+
+local function damageBoardHeight(rows: number): number
+	if rows <= 0 then
+		return 0
+	end
+	local lastRowTop = BOARD_MARGIN + BOARD_TITLE_HEIGHT + BOARD_TITLE_GAP + (rows - 1) * BOARD_ROW_PITCH
+	return lastRowTop + BOARD_ROW_HEIGHT + BOARD_MARGIN
+end
 
 local function disconnectAll(list: { RBXScriptConnection })
 	for _, connection in list do
@@ -136,7 +169,7 @@ local function layout()
 	local viewX = math.max(viewport.X, 1)
 	local viewY = math.max(viewport.Y, 1)
 	local edge = SafeHudPlacement.Edge
-	local stageHeight = math.clamp(viewY * 0.046, 30, 48)
+	local stageHeight = math.clamp(viewY * STAGE_HEIGHT_SCALE, STAGE_HEIGHT_MIN, STAGE_HEIGHT_MAX)
 	local gear = SafeHudPlacement.SettingsDesignSize * SafeHudPlacement.settingsScale(viewX, viewY)
 	local panelWidth = math.clamp(math.floor(viewX * 0.22), 168, 280)
 	local gaugeWidth = math.floor(viewX * 0.4)
@@ -144,17 +177,23 @@ local function layout()
 	if sideRoom < panelWidth + edge + 10 then
 		gaugeWidth = math.floor(viewX - (panelWidth + edge + 10) * 2)
 	end
-	gaugeWidth = math.clamp(gaugeWidth, 180, math.floor(viewX * 0.46))
+	-- 카메라 교체 직후 ViewportSize 가 1 이거나 세로 화면이면 46% 너비가 180 보다 작습니다.
+	local gaugeLimit = math.max(1, math.floor(viewX * 0.46))
+	local gaugeMin = math.min(180, gaugeLimit)
+	gaugeWidth = math.clamp(gaugeWidth, gaugeMin, gaugeLimit)
 	sideRoom = (viewX - gaugeWidth) * 0.5
 	if sideRoom < panelWidth + edge + 6 then
 		panelWidth = math.max(148, math.floor(sideRoom - edge - 6))
 	end
 
-	boss.Position = UDim2.new(0.5, 0, 0, edge + stageHeight + 8)
-	boss.Size = UDim2.fromOffset(gaugeWidth, 58)
+	boss.Position = UDim2.new(0.5, 0, 0, edge + stageHeight + GAUGE_TOP_GAP)
+	boss.Size = UDim2.fromOffset(gaugeWidth, GAUGE_HEIGHT)
+	if nameWidthLimit ~= nil then
+		nameWidthLimit.MaxSize = Vector2.new(math.floor(gaugeWidth * 0.36), GAUGE_HEIGHT)
+	end
 	board.Position = UDim2.new(1, -edge, 0, edge + gear + 8)
 	local shownRows = math.clamp(boardRowCount, 0, ROW_LIMIT)
-	board.Size = UDim2.fromOffset(panelWidth, if shownRows == 0 then 0 else 36 + shownRows * 28)
+	board.Size = UDim2.fromOffset(panelWidth, damageBoardHeight(shownRows))
 	local compact = gaugeWidth < 300
 	if bossValue ~= nil then
 		bossValue.TextSize = if compact then 13 else 16
@@ -184,6 +223,32 @@ local function refreshBoss()
 	local ratio = if maximum > 0 then math.clamp(current / maximum, 0, 1) else 0
 	fill.Size = UDim2.fromScale(ratio, 1)
 	value.Text = `{RaidDamageBoard.format(current)} / {RaidDamageBoard.format(maximum)}`
+	refreshBossDark()
+end
+
+local function darkMaxStacks(): number
+	local configured = ConstData.getNumber("ElementDarkMaxStack")
+	if typeof(configured) == "number" and configured > 0 then
+		return configured
+	end
+	return 5
+end
+
+function refreshBossDark()
+	local ribbon = bossDarkRibbon
+	if ribbon == nil then
+		return
+	end
+	local count = 0
+	local boss = boundBoss
+	if boss ~= nil then
+		local stacks = boss:GetAttribute(ElementStatusVisualData.AttributeNames.Dark)
+		if typeof(stacks) == "number" and stacks > 0 then
+			count = stacks
+		end
+	end
+	local stages = ElementStatusVisualData.desiredStages(0, count, false, false, 1, darkMaxStacks())
+	ElementStatusVisualUtil.applyRibbon(ribbon, stages)
 end
 
 local function refreshBossIdentity()
@@ -241,6 +306,11 @@ local function bindBoss(model: Model?)
 			refreshBossIdentity()
 		end
 	end))
+	table.insert(bossConnections, model:GetAttributeChangedSignal(ElementStatusVisualData.AttributeNames.Dark):Connect(function()
+		if boundBoss == model then
+			refreshBossDark()
+		end
+	end))
 	table.insert(bossConnections, model.AncestryChanged:Connect(function()
 		if boundBoss == model and not model:IsDescendantOf(Workspace) then
 			bindBoss(livingBoss())
@@ -276,7 +346,7 @@ local function refreshBoard()
 	end
 	boardRowCount = shownCount
 	if visible then
-		root.Size = UDim2.fromOffset(root.Size.X.Offset, 36 + shownCount * 28)
+		root.Size = UDim2.fromOffset(root.Size.X.Offset, damageBoardHeight(shownCount))
 	end
 end
 
@@ -324,32 +394,64 @@ local function build(playerGui: PlayerGui)
 	local nameRow = Instance.new("Frame")
 	nameRow.Name = "NameRow"
 	nameRow.BackgroundTransparency = 1
-	nameRow.Size = UDim2.new(1, 0, 0, 24)
+	nameRow.AutomaticSize = Enum.AutomaticSize.X
+	nameRow.Size = UDim2.fromOffset(0, GAUGE_HEIGHT)
+	nameRow.ZIndex = 3
 	nameRow.Parent = boss
 
 	local icon = Instance.new("ImageLabel")
 	icon.Name = "ElementIcon"
 	icon.BackgroundTransparency = 1
-	icon.Size = UDim2.fromOffset(22, 22)
-	icon.Position = UDim2.fromOffset(0, 1)
+	icon.AnchorPoint = Vector2.new(0, 0.5)
+	icon.Position = UDim2.new(0, 8, 0.5, 0)
+	icon.Size = UDim2.fromOffset(16, 16)
 	icon.ScaleType = Enum.ScaleType.Fit
 	icon.Visible = false
+	icon.ZIndex = 4
 	icon.Parent = nameRow
 	bossIcon = icon
 
 	local nameLabel = makeLabel("BossName", nameRow, 18)
 	nameLabel.Position = UDim2.fromOffset(28, 0)
-	nameLabel.Size = UDim2.new(1, -28, 1, 0)
+	nameLabel.AutomaticSize = Enum.AutomaticSize.X
+	nameLabel.Size = UDim2.fromOffset(0, GAUGE_HEIGHT)
+	nameLabel.ZIndex = 4
 	bossNameLabel = nameLabel
+	local nameLimit = Instance.new("UISizeConstraint")
+	nameLimit.MaxSize = Vector2.new(220, GAUGE_HEIGHT)
+	nameLimit.Parent = nameLabel
+	nameWidthLimit = nameLimit
+
+	local darkColumn = Instance.new("Frame")
+	darkColumn.Name = "ElementStatusDark"
+	darkColumn.BackgroundTransparency = 1
+	darkColumn.BorderSizePixel = 0
+	darkColumn.AnchorPoint = Vector2.new(1, 0.5)
+	darkColumn.Position = UDim2.new(0, DARK_SLOT_INSET, 0.5, 0)
+	darkColumn.Size = UDim2.fromOffset(DARK_SLOT_WIDTH, GAUGE_HEIGHT)
+	darkColumn.ZIndex = 6
+	darkColumn.Parent = boss
+	ElementStatusVisualUtil.buildDarkColumn(darkColumn)
+
+	local darkRibbon = Instance.new("Frame")
+	darkRibbon.Name = "ElementStatusRibbon"
+	darkRibbon.BackgroundTransparency = 1
+	darkRibbon.BorderSizePixel = 0
+	darkRibbon.Size = UDim2.fromOffset(1, 1)
+	darkRibbon.Visible = false
+	darkRibbon.Parent = boss
+	ElementStatusVisualUtil.buildRibbon(darkRibbon, 1)
+	bossDarkRibbon = darkRibbon
 
 	local track = Instance.new("Frame")
 	track.Name = "HealthTrack"
 	track.BackgroundColor3 = COLOR.Card
 	track.BackgroundTransparency = 0.05
 	track.BorderSizePixel = 0
-	track.Position = UDim2.fromOffset(0, 28)
-	track.Size = UDim2.new(1, 0, 0, 26)
+	track.Position = UDim2.fromOffset(0, 0)
+	track.Size = UDim2.new(1, 0, 1, 0)
 	track.ClipsDescendants = true
+	track.ZIndex = 1
 	track.Parent = boss
 	local trackCorner = Instance.new("UICorner")
 	trackCorner.CornerRadius = UDim.new(0, 8)
@@ -396,23 +498,21 @@ local function build(playerGui: PlayerGui)
 	boardStroke.Thickness = 1.25
 	boardStroke.Parent = board
 	local padding = Instance.new("UIPadding")
-	padding.PaddingTop = UDim.new(0, 8)
-	padding.PaddingBottom = UDim.new(0, 8)
 	padding.PaddingLeft = UDim.new(0, 10)
 	padding.PaddingRight = UDim.new(0, 10)
 	padding.Parent = board
 
 	local title = makeLabel("Title", board, 15)
-	title.Position = UDim2.fromOffset(10, 8)
-	title.Size = UDim2.new(1, -20, 0, 20)
+	title.Position = UDim2.fromOffset(10, BOARD_MARGIN)
+	title.Size = UDim2.new(1, -20, 0, BOARD_TITLE_HEIGHT)
 	boardTitle = title
 
 	for index = 1, ROW_LIMIT do
 		local row = Instance.new("Frame")
 		row.Name = `Row{index}`
 		row.BackgroundTransparency = 1
-		row.Position = UDim2.fromOffset(10, 30 + (index - 1) * 28)
-		row.Size = UDim2.new(1, -20, 0, 26)
+		row.Position = UDim2.fromOffset(10, BOARD_MARGIN + BOARD_TITLE_HEIGHT + BOARD_TITLE_GAP + (index - 1) * BOARD_ROW_PITCH)
+		row.Size = UDim2.new(1, -20, 0, BOARD_ROW_HEIGHT)
 		row.Visible = false
 		row.Parent = board
 

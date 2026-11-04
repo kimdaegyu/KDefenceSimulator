@@ -109,6 +109,15 @@ export type RaidConstants = {
 	FocusArrowColor: Color3,
 	-- 주시 화살표가 위아래로 한 번 왕복하는 시간(초).
 	FocusArrowBobSeconds: number,
+	-- Circle180 이 월드 Y축으로 시계방향 회전하는 속도(도/초).
+	CircleYawDegreesPerSecond: number,
+}
+
+export type RaidPartyListConstants = {
+	-- 로비 서버가 공개 파티 목록을 MemoryStore에서 다시 읽는 최소 간격(초). 유저 요청이 있을 때만 적용됩니다.
+	CacheSeconds: number,
+	-- 한 번의 조회에서 모든 지역·단계를 합쳐 SortedMap에서 가져오는 최대 파티 수입니다.
+	FetchCount: number,
 }
 
 export type StudioTestConstants = {
@@ -296,6 +305,11 @@ IngameConstants.AreaLighting = {
 	Raid = ELEMENT_AREA_LIGHTING,
 } :: { [string]: AreaLightingPreset }
 
+IngameConstants.RaidPartyList = {
+	CacheSeconds = 4,
+	FetchCount = 120,
+} :: RaidPartyListConstants
+
 IngameConstants.Raid = {
 	DurationSeconds = 180,
 	SlotCount = 4,
@@ -311,6 +325,7 @@ IngameConstants.Raid = {
 	StartingEnergy = 10,
 	FocusArrowColor = Color3.fromRGB(255, 30, 30),
 	FocusArrowBobSeconds = 0.3,
+	CircleYawDegreesPerSecond = 3,
 } :: RaidConstants
 
 IngameConstants.VFX = {

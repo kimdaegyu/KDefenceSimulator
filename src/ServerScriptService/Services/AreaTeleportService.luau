@@ -17,6 +17,7 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local LoadingDiagnostics = require(Shared:WaitForChild("LoadingDiagnostics"))
 local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
 local AreaData = require(Data:WaitForChild("AreaData"))
+local Enums = require(Shared:WaitForChild("Enums"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local DeckRules = require(Shared:WaitForChild("Util"):WaitForChild("DeckRules"))
 
@@ -36,6 +37,12 @@ local lastRequestAt: { [Player]: number } = {}
 local teleportingPlayers: { [Player]: boolean } = {}
 local initFailedAttempts: { [Player]: number } = {}
 local requestRemote: RemoteEvent? = nil
+-- 로비에서 RaidPartyService 가 등록합니다. 오류 토큰을 돌려주면 개인 입장을 막습니다.
+local entryGuard: ((Player, number) -> string?)? = nil
+
+function AreaTeleportService.setEntryGuard(guard: ((Player, number) -> string?)?)
+	entryGuard = guard
+end
 
 local function logTeleport(player: Player, phase: string, extra: { [string]: any }?)
 	local fields: { [string]: any } = {
@@ -146,9 +153,23 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 	initFailedAttempts[player] = 0
 	logTeleport(player, "TeleportRequested", { AreaId = areaId, Stage = stage })
 
-	if AreaData.getArea(areaId) == nil then
+	local area = AreaData.getArea(areaId)
+	if area == nil then
 		teleportingPlayers[player] = nil
 		return false, LoadingPolicy.formatError("LD-AREA", `AreaDataSheet.Id({areaId}) 를 찾지 못했습니다.`)
+	end
+	-- 레이드는 파티 대기실 출발로만 갑니다. Game Place 결과 화면의 재도전도 막습니다.
+	if area.AreaType == Enums.AreaType.Raid then
+		teleportingPlayers[player] = nil
+		return false, LoadingPolicy.formatError("LD-PARTY", "레이드는 파티 대기실에서 출발해야 합니다.")
+	end
+	local guard = entryGuard
+	if guard ~= nil then
+		local blocked = guard(player, areaId)
+		if blocked ~= nil then
+			teleportingPlayers[player] = nil
+			return false, blocked
+		end
 	end
 
 	local playerData = PlayerDataService.waitFor(player)
@@ -228,6 +249,15 @@ function AreaTeleportService.init()
 		teleportOptions: Instance
 	)
 		if placeId ~= Constants.PlaceId.Game then
+			return
+		end
+		-- 레이드 파티 출발 이동은 RaidPartyService 가 같은 매치로 재시도합니다.
+		local partyTeleport = false
+		pcall(function()
+			local data = (teleportOptions :: TeleportOptions):GetTeleportData()
+			partyTeleport = typeof(data) == "table" and typeof((data :: any).RaidMatchId) == "string"
+		end)
+		if partyTeleport then
 			return
 		end
 

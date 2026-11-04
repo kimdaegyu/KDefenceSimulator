@@ -9,7 +9,17 @@
 
 local Players = game:GetService("Players")
 
-export type GuiScreen = "MainDeck" | "AreaEntry" | "ElementDungeon" | "Shop" | "UnitDeck" | "Achievement" | "Aura" | "Gacha" | "SeasonPass"
+export type GuiScreen =
+	"MainDeck"
+	| "AreaEntry"
+	| "ElementDungeon"
+	| "Shop"
+	| "UnitDeck"
+	| "Achievement"
+	| "Aura"
+	| "Gacha"
+	| "SeasonPass"
+	| "RaidParty"
 export type MainDeckContentSection = "MainDeckUI" | "LeftMenuUI" | "AuraUI"
 
 type ScreenGuiConfig = {
@@ -32,9 +42,11 @@ local SCREEN_CONFIG: { [GuiScreen]: ScreenGuiConfig } = {
 	Aura = { screenGuiName = "AuraGui", hidesMainDeck = true },
 	Gacha = { screenGuiName = "GachaSummonGui", hidesMainDeck = true },
 	SeasonPass = { screenGuiName = "SeasonPassGui", hidesMainDeck = true },
+	RaidParty = { screenGuiName = "RaidPartyGui", hidesMainDeck = true },
 }
 
 local OVERLAY_SCREENS: { GuiScreen } = {
+	"RaidParty" :: GuiScreen,
 	"AreaEntry" :: GuiScreen,
 	"ElementDungeon" :: GuiScreen,
 	"Shop" :: GuiScreen,
@@ -294,6 +306,10 @@ end
 
 function GuiController.showAreaEntry(): boolean
 	return GuiController.show("AreaEntry")
+end
+
+function GuiController.showRaidParty(): boolean
+	return GuiController.show("RaidParty")
 end
 
 function GuiController.showElementDungeon(): boolean

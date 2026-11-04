@@ -3,7 +3,7 @@
 	RaidLayout
 	역할: AreaDataSheet.Distance 로 레이드 보스·유저 타워·소환 좌표를 계산합니다.
 	      12시는 -Z, 3시는 +X 입니다. 시계 방향 1시간은 30도입니다.
-	      User1 12시, User2 6시, User3 3시, User4 9시.
+	      User1 1시 30분, User2 10시 30분, User3 7시 30분, User4 4시 30분.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,8 +13,8 @@ local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 
 local RaidLayout = {}
 
--- 슬롯 순서의 시침. 12 는 12시, 6 은 6시, 3 은 3시, 9 는 9시입니다.
-local SLOT_HOURS = { 12, 6, 3, 9 }
+-- 슬롯 순서의 시침. 1.5 는 1시 30분이고, 시계 방향 각도는 시침 × 30도입니다.
+local SLOT_HOURS = { 1.5, 10.5, 7.5, 4.5 }
 
 local function clockPosition(hour: number, distance: number, y: number): Vector3
 	local theta = math.rad(hour * 30)

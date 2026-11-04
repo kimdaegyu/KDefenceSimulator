@@ -8,7 +8,7 @@ Area.Area1.ClearedName,Desert,Lobby area name after clearing stage 10,,사막
 Area.Area1.Name,Desert of Shame,,,수치심의 사막
 Area.Area10.ClearedName,Cathedral,Lobby area name after clearing stage 10,,대성당
 Area.Area10.Name,Cathedral of Neutrality,,,중용의 대성당
-Area.Area10001.Name,Area.Area10001.Name,,,Area.Area10001.Name
+Area.Area10001.Name,Gate of the Underworld,,,저승의 문
 Area.Area1001.Name,Fire Dungeon,Elemental dungeon area name,,불 속성 던전
 Area.Area1002.Name,Water Dungeon,Elemental dungeon area name,,물 속성 던전
 Area.Area1003.Name,Lightning Dungeon,Elemental dungeon area name,,번개 속성 던전
@@ -483,6 +483,138 @@ UI.Placement.Cancel,Press Esc to cancel,Placement hint,,Esc 키로 취소
 UI.Raid.DamageBoard,Total Damage,Raid cumulative damage title,,누적 데미지
 UI.Raid.FocusSoon,The focus target will change soon.,Raid boss focus warning,,잠시 후 주시대상이 변경됩니다.
 UI.Raid.FocusWatch,{userId} is the focus.,Raid boss focus notice,,{userId} 를 주시 합니다.
+UI.RaidParty.Another,Another Room,Quick join dialog: recommend a different room,,다른 방
+UI.RaidParty.Back,Back,Raid party create view back button,,뒤로
+UI.RaidParty.Boss,Boss {name},Raid party room boss label. name is the boss unit name,,보스 {name}
+UI.RaidParty.Cancel,Cancel,Raid party dialog cancel,,취소
+UI.RaidParty.CancelReady,Cancel Ready,Raid party member main button when ready,,준비 취소
+UI.RaidParty.Change,Change,Raid party leader change destination button,,변경
+UI.RaidParty.ChangeBlocked,{names} can't enter. Tower Tier {tier}+ is needed.,Destination change blocked. names are member display names,,{names} 님의 타워 티어가 부족합니다. 티어 {tier} 이상이 필요합니다.
+UI.RaidParty.ChangeDone,Destination changed. Everyone needs to ready again.,Toast after the leader changes the destination,,목적지가 바뀌어 모두 다시 준비해야 합니다.
+UI.RaidParty.ChangeNotice,Changing the destination resets everyone's ready state.,Raid party destination change view notice,,목적지를 바꾸면 모든 파티원의 준비가 해제됩니다.
+UI.RaidParty.ChangeTitle,Change Destination,Raid party destination change title,,목적지 변경
+UI.RaidParty.ClearCostLine,{orb} Orbs spent on clear,Raid clear cost line. orb is ReqOrb,,클리어 시 구슬 {orb} 소모
+UI.RaidParty.ClearCostNote,Orbs are spent on clear: {orb} per person,Raid party room footer note,,클리어 시 1인당 구슬 {orb} 소모
+UI.RaidParty.CondCost,Clear Cost,Raid party room condition label,,클리어 비용
+UI.RaidParty.CondCostValue,{orb} Orbs / person,Raid party room clear cost value,,구슬 {orb} / 1인
+UI.RaidParty.CondReward,Clear Reward,Raid party room condition label,,클리어 보상
+UI.RaidParty.CondRewardValue,Gold {gold},Raid party clear reward value,,골드 {gold}
+UI.RaidParty.CondTier,Requirement,Raid party room condition label,,입장 조건
+UI.RaidParty.CondTierValue,Tower Tier {tier}+,Raid required tower tier,,타워 티어 {tier} 이상
+UI.RaidParty.Confirm,OK,Raid party dialog confirm,,확인
+UI.RaidParty.Create,Create,Raid party create confirm button,,만들기
+UI.RaidParty.CreateParty,Create Party,Raid recruit view create button,,파티 만들기
+UI.RaidParty.CreateWithFilter,Create a party with these conditions,Raid recruit empty list button,,이 조건으로 파티 만들기
+UI.RaidParty.DeckNeedsFix,Deck needs fixing,Raid deck has units that can't be used in raids,,덱 수정 필요
+UI.RaidParty.DeckRule,Tower-only attack units can't be used,Raid deck rule note,,타워 전용 공격 유닛 사용 불가
+UI.RaidParty.Decline,Decline,Raid invite decline button,,거절
+UI.RaidParty.DepartWith,Depart with {count},Raid party leader depart button. count is the number of departing members,,{count}명으로 출발
+UI.RaidParty.DestChangedTitle,The destination changed,Shown when a party destination changed before joining,,목적지가 바뀌었습니다
+UI.RaidParty.Dismiss,Close,Raid retry banner close,,닫기
+UI.RaidParty.EditDeck,Edit Deck,Raid party room deck edit button,,덱 편집
+UI.RaidParty.EligibleOnly,Enterable only,Raid recruit filter toggle,,입장 가능한 방만
+UI.RaidParty.EmptyList,No open parties match these conditions.,Raid recruit empty list,,조건에 맞는 공개 파티가 없습니다.
+UI.RaidParty.EmptySeat,Empty Seat,Raid party room empty seat,,빈 자리
+UI.RaidParty.FilterAll,All,Raid recruit filter chip,,전체
+UI.RaidParty.HudMyParty,My Party {count}/{max},Left menu party button while in a party. count is occupied seats,,내 파티 {count}/{max}
+UI.RaidParty.InviteFriend,Invite Friend,Raid party room empty seat invite button,,친구 초대
+UI.RaidParty.InviteFrom,Invite from {name},Raid invite card sender,,{name}님의 초대
+UI.RaidParty.InviteInfo,Members {count}/{max} · Tower Tier {tier}+,Raid invite card summary,,파티원 {count}/{max}명 · 타워 티어 {tier} 이상
+UI.RaidParty.InviteInParty,In a party,Raid invite friend status,,파티 참가 중
+UI.RaidParty.InviteLobbyFriends,Friends in the lobby,Raid invite send list title,,초대 가능한 로비 친구
+UI.RaidParty.InviteNone,No friends in the lobby can be invited right now.,Raid invite send empty list,,지금 초대할 수 있는 로비 친구가 없습니다.
+UI.RaidParty.InviteReceiveTitle,Raid Party Invite,Raid invite card title,,레이드 파티 초대
+UI.RaidParty.InviteSend,Party Invite,Raid invite send button,,파티 초대
+UI.RaidParty.InviteSent,Invite Sent,Raid invite already sent,,초대 보냄
+UI.RaidParty.InviteTierBlocked,Your Tower Tier is too low for this raid.,Raid invite card tier warning,,타워 티어가 부족해 참가할 수 없습니다.
+UI.RaidParty.InviteTitle,Invite Friends,Raid invite send title,,친구 초대
+UI.RaidParty.Join,Join,Raid recruit row join button,,참가
+UI.RaidParty.JoinRoom,Join Lobby,Raid join confirm button,,대기실 참가
+UI.RaidParty.LeaderName,Leader {name},Raid party leader name,,파티장 {name}
+UI.RaidParty.LeaderTag,Leader,Raid party leader tag,,파티장
+UI.RaidParty.Leave,Leave Party,Raid party leave button,,파티 나가기
+UI.RaidParty.LeaveConfirm,Leave,Raid party leave confirm,,나가기
+UI.RaidParty.LeaveDelegate,Hand Over & Leave,Raid party leader leave by delegating,,위임하고 나가기
+UI.RaidParty.LeaveDisband,Disband,Raid party leader leave by disbanding,,파티 해산
+UI.RaidParty.LeaveLeaderBody,Hand leadership to the next member or disband the party.,Raid party leader leave dialog body,,다음 파티원에게 파티장을 넘기거나 파티를 해산합니다.
+UI.RaidParty.LeaveTitle,Leave the party?,Raid party leave dialog title,,파티를 나갈까요?
+UI.RaidParty.Loading,Loading...,Raid party loading,,불러오는 중...
+UI.RaidParty.LoadNormalDeck,Load Normal Deck,Raid deck edit: copy the normal deck,,일반 덱 불러오기
+UI.RaidParty.Members,Members,Raid party room members title,,파티원
+UI.RaidParty.MembersLine,Members {count}/{max},Raid party member count line,,파티원 {count}/{max}명
+UI.RaidParty.MeTag,Me,Raid party own row tag,,나
+UI.RaidParty.MyRaidDeck,My Raid Deck,Raid party room deck title,,내 레이드 덱
+UI.RaidParty.MyTier,My Tower Tier {tier},Raid party own tower tier,,내 타워 티어 {tier}
+UI.RaidParty.Notice.Disbanded,The party was disbanded.,Raid party notice,,파티가 해산되었습니다.
+UI.RaidParty.Notice.LeftBehind,The party departed without you.,Raid party notice: not on the departure roster,,파티가 먼저 출발했습니다.
+UI.RaidParty.Notice.MatchMatchEnded,That raid has already ended. Rewards are settled in the lobby.,Returned to lobby because the raid ended,,이미 끝난 레이드입니다. 보상은 로비에서 정산됩니다.
+UI.RaidParty.Notice.MatchNotRoster,You weren't on that raid's roster.,Returned to lobby because not on the roster,,출발 명단에 없어 로비로 돌아왔습니다.
+UI.RaidParty.Notice.Reconnected,You rejoined your party.,Raid party reconnect notice,,파티에 다시 연결되었습니다.
+UI.RaidParty.Notice.Removed,You left the party after being disconnected.,Raid party seat released after disconnect,,연결이 끊겨 파티에서 빠졌습니다.
+UI.RaidParty.OpenRobloxInvite,Open Roblox Friends List,Raid invite: open Roblox invite prompt,,Roblox 친구 목록 열기
+UI.RaidParty.OrbShortNote,You have {have} Orbs. Without {orb} Orbs only the repeat reward is skipped.,Raid personal orb shortage note,,보유 구슬 {have}개 · 구슬 {orb}개가 없으면 반복 보상만 받지 못합니다
+UI.RaidParty.QuickJoin,Quick Join,Raid recruit quick join,,빠른 참가
+UI.RaidParty.QuickTitle,Recommended Room,Raid quick join dialog title,,추천 방
+UI.RaidParty.Ready,Ready,Raid party member ready button,,준비 완료
+UI.RaidParty.Reason.AlreadyInvited,Invite already sent.,Raid party error,,이미 초대를 보냈습니다.
+UI.RaidParty.Reason.AlreadyMember,You're already in another party.,Raid party error,,이미 다른 파티에 참가 중입니다.
+UI.RaidParty.Reason.BadValue,That can't be done right now.,Raid party error,,지금은 할 수 없습니다.
+UI.RaidParty.Reason.Closed,The party was disbanded.,Raid party error,,파티가 해산되었습니다.
+UI.RaidParty.Reason.Cooldown,Please try again in a moment.,Raid party error,,잠시 후 다시 시도해 주세요.
+UI.RaidParty.Reason.Data,Your data is still loading.,Raid party error,,데이터를 불러오는 중입니다.
+UI.RaidParty.Reason.Deck,Fix your raid deck first.,Raid party error,,레이드 덱을 먼저 수정해 주세요.
+UI.RaidParty.Reason.Departed,The party already departed.,Raid party error,,파티가 이미 출발했습니다.
+UI.RaidParty.Reason.Departing,Moving to the raid.,Raid party error,,레이드로 이동 중입니다.
+UI.RaidParty.Reason.Disconnected,You need to be connected to do that.,Raid party error,,연결된 상태에서만 할 수 있습니다.
+UI.RaidParty.Reason.Empty,No room to recommend right now.,Raid party error,,지금 추천할 방이 없습니다.
+UI.RaidParty.Reason.Error,Couldn't complete the request. Try again.,Raid party error,,요청을 처리하지 못했습니다. 다시 시도해 주세요.
+UI.RaidParty.Reason.Full,The party is full.,Raid party error,,파티가 가득 찼습니다.
+UI.RaidParty.Reason.InParty,That friend is already in a party.,Raid party error,,친구가 이미 파티에 참가 중입니다.
+UI.RaidParty.Reason.InviteExpired,The invite expired.,Raid party error,,초대가 만료되었습니다.
+UI.RaidParty.Reason.InviteRequired,This party is invite only.,Raid party error,,초대 전용 파티입니다.
+UI.RaidParty.Reason.InviteRevoked,The invite is no longer valid.,Raid party error,,더 이상 유효하지 않은 초대입니다.
+UI.RaidParty.Reason.MatchEnded,That raid has already ended.,Raid party error,,이미 끝난 레이드입니다.
+UI.RaidParty.Reason.NotFound,The party no longer exists.,Raid party error,,파티를 찾을 수 없습니다.
+UI.RaidParty.Reason.NotFriend,Only Roblox friends can be invited.,Raid party error,,Roblox 친구만 초대할 수 있습니다.
+UI.RaidParty.Reason.NoTicket,There's no raid to rejoin.,Raid party error,,다시 이동할 레이드가 없습니다.
+UI.RaidParty.Reason.NotLeader,Only the leader can do that.,Raid party error,,파티장만 할 수 있습니다.
+UI.RaidParty.Reason.NotMember,You're not in that party.,Raid party error,,파티에 참가하고 있지 않습니다.
+UI.RaidParty.Reason.Offline,That friend isn't in the lobby.,Raid party error,,친구가 로비에 없습니다.
+UI.RaidParty.Reason.Reserve,Couldn't prepare the raid server. Try again.,Raid party error,,레이드 서버를 준비하지 못했습니다. 다시 시도해 주세요.
+UI.RaidParty.Reason.Store,The server is busy. Try again.,Raid party error,,서버가 혼잡합니다. 다시 시도해 주세요.
+UI.RaidParty.Reason.Tier,Your Tower Tier is too low.,Raid party error,,타워 티어가 부족합니다.
+UI.RaidParty.Reason.Unknown,Couldn't check that friend right now.,Raid party error,,지금은 친구 상태를 확인할 수 없습니다.
+UI.RaidParty.Refresh,Refresh,Raid recruit refresh button,,새로고침
+UI.RaidParty.RetrySame,Retry Same Raid,Raid retry banner button,,같은 레이드로 재시도
+UI.RaidParty.RobloxInviteUnavailable,Roblox invites can't be sent right now.,Roblox invite unavailable,,지금은 Roblox 초대를 보낼 수 없습니다.
+UI.RaidParty.SettleFirst,First-clear reward received,Raid settlement first clear,,최초 클리어 보상 획득
+UI.RaidParty.SettleGold,Gold +{amount},Raid settlement gold,,골드 +{amount}
+UI.RaidParty.SettleGranted,{area} clear reward granted,Raid settlement success. area is the raid area name,,{area} 클리어 보상이 지급되었습니다
+UI.RaidParty.SettleNeedOrb,{amount} Orbs needed,Raid settlement orb shortage detail,,필요 구슬 {amount}
+UI.RaidParty.SettleOrb,Orbs -{amount},Raid settlement orb spent,,구슬 -{amount}
+UI.RaidParty.SettlePassXp,Pass XP +{amount},Raid settlement pass xp,,패스 XP +{amount}
+UI.RaidParty.SettleShortage,Not enough Orbs: the {area} repeat reward wasn't granted,Raid settlement orb shortage. area is the raid area name,,구슬이 부족해 {area} 반복 클리어 보상이 지급되지 않았습니다
+UI.RaidParty.SlotNeedsFix,Fix,Raid deck slot that needs fixing,,수정 필요
+UI.RaidParty.SoloBody,Leave the party to enter other content alone.,Solo entry blocked while in a raid party,,다른 콘텐츠에 혼자 입장하려면 파티를 나가야 합니다.
+UI.RaidParty.SoloTitle,You're in a raid party,Solo entry blocked dialog title,,레이드 파티에 참가 중입니다
+UI.RaidParty.StageName,{area} · Stage {stage},Raid area and stage,,{area} · {stage}단계
+UI.RaidParty.StatusLobby,Lobby,Raid invite friend status,,로비
+UI.RaidParty.StatusOffline,Disconnected,Raid party member status,,연결 끊김
+UI.RaidParty.StatusReady,Ready,Raid party member status,,준비 완료
+UI.RaidParty.StatusWaiting,Not Ready,Raid party member status,,대기 중
+UI.RaidParty.Stay,Stay in Party,Solo entry blocked: stay,,파티에 남기
+UI.RaidParty.TicketTitle,Your raid move didn't finish.,Raid retry banner,,레이드 이동이 완료되지 않았습니다.
+UI.RaidParty.Tier,Tier {tier},Raid party member tower tier,,티어 {tier}
+UI.RaidParty.TitleCreate,Create Raid Party,Raid party create title,,레이드 파티 만들기
+UI.RaidParty.TitleRecruit,Raid Party Recruitment,Raid recruit title,,레이드 파티 모집
+UI.RaidParty.TitleRoom,Raid Party Lobby,Raid party room title,,레이드 파티 대기실
+UI.RaidParty.UnitBanned,Not allowed in raids,Raid deck equip button for banned units,,레이드 사용 불가
+UI.RaidParty.Upcoming,Coming Soon,Upcoming raid area,,예정
+UI.RaidParty.VisibilityInviteOnly,Invite Only,Raid party visibility,,초대 전용
+UI.RaidParty.VisibilityInviteOption,Invite only · by invitation,Raid party visibility option,,초대 전용 · 초대받은 사람만
+UI.RaidParty.VisibilityPublic,Public Recruiting,Raid party visibility,,공개 모집 중
+UI.RaidParty.VisibilityPublicOption,Public · anyone can join,Raid party visibility option,,공개 · 목록에서 누구나 참가
+UI.RaidParty.VisibilityTitle,Recruitment,Raid party visibility dialog title,,모집 범위
 UI.Result.AreaReward,Area Reward,Stage result area reward caption,,지역 보상
 UI.Result.ClearGold,Clear Gold,Stage result clear gold caption,,클리어 골드
 UI.Result.ClearOrb,Clear Orbs,Stage result orbs gained on clear,,클리어 구슬

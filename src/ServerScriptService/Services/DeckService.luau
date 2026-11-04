@@ -21,6 +21,7 @@ local GradeData = require(Data:WaitForChild("GradeData"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local DeckRules = require(Util:WaitForChild("DeckRules"))
 local ElementDungeonDecks = require(Shared:WaitForChild("ElementDungeonDecks"))
+local RaidDeck = require(Shared:WaitForChild("RaidDeck"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -33,6 +34,7 @@ local ASSIGN_DECK_UNIT_REMOTE_NAME = "AssignDeckUnit"
 local REMOVE_DECK_UNIT_REMOTE_NAME = "RemoveDeckUnit"
 local ACK_AUTO_EQUIP_REMOTE_NAME = "AckAutoEquip"
 local ACK_CARD_CYCLE_REMOTE_NAME = "AckCardCycleGuide"
+local LOAD_RAID_PRESET_REMOTE_NAME = "LoadRaidPreset"
 local REQUEST_COOLDOWN_SECONDS = 0.15
 
 local DEFAULT_UNIT_RECORD = {
@@ -222,6 +224,15 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 	return updated ~= nil and leveledUp
 end
 
+local deckChangedListeners: { (Player, number?) -> () } = {}
+
+local function notifyDeckChanged(player: Player, areaId: number?)
+	for _, listener in deckChangedListeners do
+		task.spawn(listener, player, areaId)
+	end
+end
+
+-- 덱 편집 대상: nil 은 일반 덱, 속성 던전 AreaId 는 그 지역 덱, 레이드 AreaId 는 공용 레이드 덱입니다.
 local function readAreaTarget(value: unknown): (boolean, number?)
 	if value == nil then
 		return true, nil
@@ -230,7 +241,7 @@ local function readAreaTarget(value: unknown): (boolean, number?)
 		return false, nil
 	end
 	local areaId = math.floor(value)
-	if not ElementDungeonDecks.isElementArea(areaId) then
+	if not ElementDungeonDecks.isElementArea(areaId) and not RaidDeck.isRaidArea(areaId) then
 		return false, nil
 	end
 	return true, areaId
@@ -240,10 +251,31 @@ local function targetDeck(draft: PlayerData, areaId: number?): PlayerDataSchema.
 	if areaId == nil then
 		return draft.Deck
 	end
+	if RaidDeck.isRaidArea(areaId) then
+		return RaidDeck.ensure(draft)
+	end
 	if not ElementDungeonDecks.isElementArea(areaId) then
 		return nil
 	end
 	return ElementDungeonDecks.ensure(draft, areaId)
+end
+
+local function previewDeck(data: PlayerData, areaId: number?): PlayerDataSchema.DeckData
+	if areaId == nil then
+		return data.Deck
+	end
+	if RaidDeck.isRaidArea(areaId) then
+		return RaidDeck.get(data)
+	end
+	return ElementDungeonDecks.get(data, areaId)
+end
+
+-- 레이드 덱에는 AttackType.Tower 유닛을 넣을 수 없습니다.
+local function canEquipInto(unitId: number, areaId: number?): boolean
+	if areaId ~= nil and RaidDeck.isRaidArea(areaId) then
+		return DeckRules.isRaidEquippable(unitId)
+	end
+	return DeckRules.isEquippable(unitId)
 end
 
 local function tryAssignDeckUnit(player: Player, unitIdValue: unknown, slotIndexValue: unknown, areaIdValue: unknown): boolean
@@ -267,7 +299,7 @@ local function tryAssignDeckUnit(player: Player, unitIdValue: unknown, slotIndex
 	local assigned = false
 	local updated = PlayerDataService.update(player, function(draft)
 		local deck = targetDeck(draft, areaId)
-		if deck == nil or draft.Units[unitKey] == nil or not DeckRules.isEquippable(unitId :: number) then
+		if deck == nil or draft.Units[unitKey] == nil or not canEquipInto(unitId :: number, areaId) then
 			return
 		end
 
@@ -280,7 +312,27 @@ local function tryAssignDeckUnit(player: Player, unitIdValue: unknown, slotIndex
 		assigned = true
 	end)
 
+	if updated ~= nil and assigned then
+		notifyDeckChanged(player, areaId)
+	end
 	return updated ~= nil and assigned
+end
+
+-- 레이드 덱에 일반 덱을 불러옵니다. 막힌 유닛도 칸에 남겨 '덱 수정 필요'로 보여 줍니다.
+local function tryLoadRaidPreset(player: Player): boolean
+	local loaded = false
+	local updated = PlayerDataService.update(player, function(draft)
+		RaidDeck.copyFrom(draft, draft.Deck)
+		loaded = true
+	end)
+	if updated ~= nil and loaded then
+		notifyDeckChanged(player, RaidDeck.firstRaidAreaId())
+	end
+	return updated ~= nil and loaded
+end
+
+function DeckService.onDeckChanged(listener: (Player, number?) -> ())
+	table.insert(deckChangedListeners, listener)
 end
 
 local function tryRemoveDeckUnit(player: Player, unitIdValue: unknown, areaIdValue: unknown): boolean
@@ -295,7 +347,7 @@ local function tryRemoveDeckUnit(player: Player, unitIdValue: unknown, areaIdVal
 		return false
 	end
 
-	local preview = if areaId == nil then data.Deck else ElementDungeonDecks.get(data, areaId)
+	local preview = previewDeck(data, areaId)
 	local slotIndex = DeckDataUtil.findSlotByUnitId(preview, unitId)
 	if slotIndex == nil then
 		return false
@@ -314,6 +366,9 @@ local function tryRemoveDeckUnit(player: Player, unitIdValue: unknown, areaIdVal
 		DeckDataUtil.setSlotUnitId(deck, resolvedSlotIndex, 0)
 	end)
 
+	if updated ~= nil then
+		notifyDeckChanged(player, areaId)
+	end
 	return updated ~= nil
 end
 
@@ -365,6 +420,13 @@ local function initRequestHandling()
 		PlayerDataService.update(player, function(draft)
 			DeckRules.acknowledgeAutoEquip(draft, unitId)
 		end)
+	end)
+
+	ensureRemoteEvent(LOAD_RAID_PRESET_REMOTE_NAME).OnServerEvent:Connect(function(player: Player)
+		if not shouldAcceptRequest(player) then
+			return
+		end
+		tryLoadRaidPreset(player)
 	end)
 
 	ensureRemoteEvent(ACK_CARD_CYCLE_REMOTE_NAME).OnServerEvent:Connect(function(player: Player)

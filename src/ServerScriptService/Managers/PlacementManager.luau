@@ -15,6 +15,7 @@ local Util = Shared:WaitForChild("Util")
 local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local RaidDeck = require(Shared:WaitForChild("RaidDeck"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
 local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
@@ -181,6 +182,10 @@ function PlacementManager.canPlace(player: Player, unitId: number): boolean
 	if CostManager.isSummonBlocked(player) then
 		return false
 	end
+	-- 레이드는 AttackType.Tower 유닛 소환을 막습니다(덱 검증을 우회한 요청도 여기서 막힙니다).
+	if stats.AttackType == Enums.AttackType.Tower and RaidDeck.isRaidArea(InGameService.CurrentAreaId) then
+		return false
+	end
 
 	if not CostManager.canAfford(player, stats.ReqEnergy) then
 		return false
@@ -210,7 +215,7 @@ function PlacementManager.spawnOwnedSummon(ownerUserId: number, raidSlot: number
 		return false
 	end
 	local stats = UnitData.getUnit(unitId)
-	if stats == nil or stats.ReqEnergy <= 0 then
+	if stats == nil or stats.ReqEnergy <= 0 or stats.AttackType == Enums.AttackType.Tower then
 		return false
 	end
 	local raidSummon = MapLayoutUtil.getRaidUserSummon(raidSlot)

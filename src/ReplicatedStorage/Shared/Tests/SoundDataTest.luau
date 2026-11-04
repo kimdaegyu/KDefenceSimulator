@@ -16,7 +16,7 @@ function SoundDataTest.run()
 	end
 
 	local rows = SoundData.getAll()
-	check(#rows == 43, `expected 43 rows, got {#rows}`)
+	check(#rows == 48, `expected 48 rows, got {#rows}`)
 
 	local seenPairs: { [string]: boolean } = {}
 	local seenAssets: { [string]: boolean } = {}

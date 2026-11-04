@@ -9,6 +9,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -16,6 +17,8 @@ local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local IngameDeckUtil = require(Util:WaitForChild("IngameDeckUtil"))
 local DeckRules = require(Util:WaitForChild("DeckRules"))
+local RaidDeck = require(Shared:WaitForChild("RaidDeck"))
+local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -30,6 +33,9 @@ type RuntimeState = {
 local DeckManager = {}
 
 local playerStates: { [Player]: RuntimeState } = {}
+-- 레이드 재접속용. 전투 중 나간 유저의 손패·대기열을 UserId 로 보관했다가 돌아오면 그대로 돌려줍니다.
+local retainedStates: { [number]: RuntimeState } = {}
+local retainAcrossRejoin = false
 local isInitialized = false
 
 local function publishState(player: Player, state: DeckState)
@@ -69,6 +75,15 @@ function DeckManager.initMatchForPlayer(player: Player, areaId: number?)
 		end
 	end
 
+	local retained = retainedStates[player.UserId]
+	if retained ~= nil then
+		retainedStates[player.UserId] = nil
+		table.clear(retained.Busy)
+		playerStates[player] = retained
+		publishState(player, retained.Deck)
+		return
+	end
+
 	local playerData = PlayerDataService.waitFor(player)
 	if playerData == nil then
 		warn(`[DeckManager] {player.Name} PlayerData 를 불러오지 못해 덱 초기화를 건너뜁니다.`)
@@ -76,6 +91,22 @@ function DeckManager.initMatchForPlayer(player: Player, areaId: number?)
 	end
 
 	local state = IngameDeckUtil.createMatchState(playerData, resolvedAreaId)
+	if
+		RunService:IsStudio()
+		and resolvedAreaId ~= nil
+		and RaidDeck.isRaidArea(resolvedAreaId)
+		and RaidDeck.isEmpty(playerData.RaidDeck)
+	then
+		-- Studio 직접 실행은 대기실을 거치지 않습니다. 레이드 덱이 비어 있으면 일반 덱에서 레이드 불가 유닛만 뺍니다.
+		local fallback: { number } = {}
+		for slotIndex = 1, DeckRules.MAX_EQUIPPED do
+			local unitId = DeckDataUtil.getSlotUnitId(playerData.Deck, slotIndex)
+			if unitId > 0 and DeckRules.isRaidEquippable(unitId) and DeckRules.ownsUnit(playerData, unitId) then
+				table.insert(fallback, unitId)
+			end
+		end
+		state = IngameDeckUtil.createMatchStateFromUnits(fallback)
+	end
 	playerStates[player] = {
 		Deck = state,
 		Busy = {},
@@ -91,13 +122,25 @@ end
 
 function DeckManager.clearMatch()
 	table.clear(playerStates)
+	table.clear(retainedStates)
 
 	for _, player in Players:GetPlayers() do
 		clearPublishedState(player)
 	end
 end
 
+function DeckManager.setRetainAcrossRejoin(enabled: boolean)
+	retainAcrossRejoin = enabled
+	if not enabled then
+		table.clear(retainedStates)
+	end
+end
+
 function DeckManager.cleanupPlayer(player: Player)
+	local runtime = playerStates[player]
+	if retainAcrossRejoin and runtime ~= nil then
+		retainedStates[player.UserId] = runtime
+	end
 	playerStates[player] = nil
 	clearPublishedState(player)
 end

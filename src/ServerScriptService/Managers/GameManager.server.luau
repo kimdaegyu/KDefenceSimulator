@@ -17,6 +17,8 @@ local DeckRules = require(Util:WaitForChild("DeckRules"))
 local Constants = require(Shared:WaitForChild("Constants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
+local Enums = require(Shared:WaitForChild("Enums"))
+local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
@@ -39,8 +41,54 @@ local AuraService = require(Services:WaitForChild("AuraService"))
 local StudioCheatService = require(Services:WaitForChild("StudioCheatService"))
 local ProjectileService = require(Services:WaitForChild("ProjectileService"))
 local FreeOrbService = require(Services:WaitForChild("FreeOrbService"))
+local RaidMatchService = require(Services:WaitForChild("RaidMatchService"))
+local RaidSettlementService = require(Services:WaitForChild("RaidSettlementService"))
 
 local GameManager = {}
+
+-- 레이드 파티 예약 서버 입장입니다. 지역·스테이지·명단은 로비가 확정한 매치 기록만 씁니다.
+-- 일부만 도착해도 시작하고, 승인 전에 오너가 나가면 다음 명단 유저가 오너를 이어받습니다.
+local function runRaidPartyEntry(match: RaidMatchService.Match)
+	RaidMatchService.processPresentPlayers()
+	if RaidMatchService.isEnded() then
+		return
+	end
+	RaidMatchService.waitForArrivals(RaidMatchService.ARRIVAL_WAIT_SECONDS)
+	local owner = RaidMatchService.waitForAnyRosterPlayer(120)
+	if owner == nil then
+		warn(`[GameManager] 레이드 매치 {match.MatchId} 에 도착한 명단 유저가 없어 종료합니다.`)
+		RaidMatchService.markEnded("Abandoned")
+		return
+	end
+	LoadingGateService.setOwnerHandoff(function(leaving: Player): Player?
+		return RaidMatchService.pickOwner(leaving)
+	end)
+	local entryToken = LoadingGateService.openEntry(owner, match.AreaId, match.Stage)
+	local current: Player = owner
+	while true do
+		local outcome = PlayerDataService.waitForOpen(current, Constants.Loading.ServerDataTimeoutSeconds)
+		local latest = LoadingGateService.getOwner()
+		if latest ~= nil and latest ~= current and latest.Parent ~= nil and not LoadingGateService.isFailed() then
+			current = latest
+			continue
+		end
+		if not LoadingGateService.completeDataWait(entryToken, current, outcome) or current.Parent == nil then
+			RaidMatchService.markEnded("LoadFailed")
+			return
+		end
+		break
+	end
+	local starter = LoadingGateService.getOwner() or current
+	if not LoadingGateService.confirmEntry(entryToken, starter, match.AreaId, match.Stage) then
+		RaidMatchService.markEnded("LoadFailed")
+		return
+	end
+	if InGameService.init(match.AreaId, match.Stage, starter, entryToken) == true then
+		RaidMatchService.markStarted()
+	else
+		RaidMatchService.markEnded("LoadFailed")
+	end
+end
 
 function GameManager.init()
 	StatUtil.init()
@@ -67,12 +115,23 @@ function GameManager.init()
 	PlacementManager.init()
 	LobbyTeleportService.init()
 	AreaTeleportService.init()
+	RaidSettlementService.init("Game")
+	RaidMatchService.init()
 
 	-- 로비 Play 버튼이 넘긴 AreaId / Stage 는 요청값입니다. 확정은 열린 저장 데이터 이후입니다.
 	task.spawn(function()
 		local owner = Players:GetPlayers()[1]
 		if owner == nil then
 			owner = Players.PlayerAdded:Wait()
+		end
+		if owner.Parent == nil and game.PrivateServerId == "" then
+			return
+		end
+
+		local raidPartyMatch = RaidMatchService.resolve(owner)
+		if raidPartyMatch ~= nil then
+			runRaidPartyEntry(raidPartyMatch)
+			return
 		end
 		if owner.Parent == nil then
 			return
@@ -111,6 +170,12 @@ function GameManager.init()
 		end
 
 		local entryToken = LoadingGateService.openEntry(owner, requestedAreaId, requestedStage)
+		local requestedArea = AreaData.getArea(requestedAreaId)
+		if not usedStudioTest and requestedArea ~= nil and requestedArea.AreaType == Enums.AreaType.Raid then
+			-- 레이드는 파티 출발로 열린 예약 서버에서만 시작합니다. 개인 입장 TeleportData 는 받지 않습니다.
+			LoadingGateService.fail(entryToken, "LD-PARTY", "레이드는 파티 대기실에서 출발해야 합니다.")
+			return
+		end
 		LoadingGateService.onApproved(function(approvedEntryId, approvedOwner, areaId, stage, token)
 			if approvedOwner == nil then
 				return

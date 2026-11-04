@@ -30,6 +30,8 @@ export type UnitModelStats = {
 	-- Anim_Walk 클립 재생 배율. 1.5면 150% 속도로 재생합니다. 유닛 이동 속도는 Speed 입니다.
 	Anim_Walk_Speed: number,
 	Anim_Attack: number,
+	-- 공격 애니 Y 값. 애셋 아이디가 아니며 0 이거나 음수일 수 있습니다.
+	Anim_AttackY: number,
 	-- 공격 애니 재생 중 데미지가 들어가는 비율(0~1). 0.5면 애니의 중간입니다.
 	HitTime: number,
 	-- 빈 칸이면 근거리 임팩트 없음. 양수면 그 값을 파티클 크기에 곱합니다. 0 이면 재생하지 않습니다.

@@ -394,6 +394,74 @@ local function onArenaActivated()
 end
 
 local function onPartyActivated()
+	require(Controllers:WaitForChild("RaidPartyUIController")).open(nil)
+end
+
+local PARTY_STROKE_NAME = "PartyStroke"
+local PARTY_CROWN_NAME = "PartyCrown"
+local PARTY_HUD_COLOR = Color3.fromRGB(98, 234, 212)
+
+-- 파티 소속이면 같은 버튼에 민트 테두리와 '내 파티 N/4'(N = 점유 자리 수), 파티장에게만 왕관을 표시합니다.
+local function applyPartyHud(refs: LeftMenuUIRefs, party: any)
+	local shortcut = refs.PartyButton
+	local button = shortcut.Button
+	local inParty = typeof(party) == "table" and typeof(party.Members) == "table"
+	local partyStroke = button:FindFirstChild(PARTY_STROKE_NAME)
+	if partyStroke == nil then
+		local created = Instance.new("UIStroke")
+		created.Name = PARTY_STROKE_NAME
+		created.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		created.Color = PARTY_HUD_COLOR
+		created.Thickness = 3
+		created.Parent = button
+		partyStroke = created
+	end
+	if partyStroke ~= nil and partyStroke:IsA("UIStroke") then
+		partyStroke.Enabled = inParty
+	end
+
+	local crown = button:FindFirstChild(PARTY_CROWN_NAME)
+	if crown == nil then
+		local created = Instance.new("ImageLabel")
+		created.Name = PARTY_CROWN_NAME
+		created.BackgroundTransparency = 1
+		created.AnchorPoint = Vector2.new(0.5, 0.5)
+		created.Position = UDim2.fromScale(0.85, 0.12)
+		created.Size = UDim2.fromScale(0.42, 0.42)
+		created.ScaleType = Enum.ScaleType.Fit
+		created.ZIndex = button.ZIndex + 5
+		ItemIconUtil.apply(created, UIIconIds.Crown)
+		created.Parent = button
+		crown = created
+	end
+	local player = Players.LocalPlayer
+	local isLeader = inParty and player ~= nil and party.LeaderUserId == player.UserId
+	if crown ~= nil and crown:IsA("GuiObject") then
+		crown.Visible = isLeader
+	end
+
+	if inParty then
+		local label = Localization.getText(LocalizationKeys.UI.RaidParty.HudMyParty, nil, {
+			count = #party.Members,
+			max = tonumber(party.MaxMembers) or 4,
+		})
+		if label == LocalizationKeys.UI.RaidParty.HudMyParty then
+			label = `{#party.Members}/{tonumber(party.MaxMembers) or 4}`
+		end
+		applyShortcutLabel(shortcut.Label, label)
+	else
+		applyShortcutLabel(shortcut.Label, fixedText(shortcut.Key, shortcut.Fallback))
+	end
+	MintTextStyle.showOnDark(shortcut.Label)
+end
+
+local function bindPartyHud(refs: LeftMenuUIRefs)
+	local RaidPartyUIController = require(Controllers:WaitForChild("RaidPartyUIController"))
+	RaidPartyUIController.onStateChanged(function(party: any)
+		if uiRefs == refs then
+			applyPartyHud(refs, party)
+		end
+	end)
 end
 
 local function onTitleActivated()
@@ -483,6 +551,7 @@ function LeftMenuUIController.init()
 			Localization.preloadAsync()
 			if uiRefs ~= nil then
 				applyStaticSection(uiRefs)
+				bindPartyHud(uiRefs)
 			end
 		end)
 

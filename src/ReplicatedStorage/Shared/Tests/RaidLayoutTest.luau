@@ -32,6 +32,7 @@ function RaidLayoutTest.run()
 		"raid focus arrow color"
 	)
 	check(IngameConstants.Raid.FocusArrowBobSeconds == 0.3, "raid focus arrow bob is 0.3")
+	check(IngameConstants.Raid.CircleYawDegreesPerSecond == 3, "raid circle spins at 3 degrees per second")
 	check(typeof(IngameConstants.StudioTest.RaidMember) == "boolean", "studio raid member flag")
 	check(
 		IngameConstants.StudioTest.RaidBotCount >= 1 and IngameConstants.StudioTest.RaidBotCount <= 3,
@@ -48,7 +49,7 @@ function RaidLayoutTest.run()
 	local boss = RaidLayout.bossPosition(50)
 	check(boss.X == 0 and boss.Y == 0 and boss.Z == 0, "boss summons at origin")
 
-	local hours = { 12, 6, 3, 9 }
+	local hours = { 1.5, 10.5, 7.5, 4.5 }
 	for slot, hour in hours do
 		check(RaidLayout.slotHour(slot) == hour, `slot {slot} hour`)
 		local theta = math.rad(hour * 30)

@@ -2326,6 +2326,11 @@ function AreaEntryUIController.open(areaId: number)
 		require(Controllers:WaitForChild("ElementDungeonEntryUIController")).open(math.floor(areaId))
 		return
 	end
+	-- 레이드는 개인 입장이 없습니다. 같은 레이드 파티 화면(모집 또는 내 대기실)을 엽니다.
+	if area.AreaType == Enums.AreaType.Raid then
+		require(Controllers:WaitForChild("RaidPartyUIController")).open(math.floor(areaId))
+		return
+	end
 
 	if currentAreaId == areaId and GuiController.getCurrent() == "AreaEntry" then
 		return
@@ -2357,6 +2362,9 @@ local function teleportToGame()
 	local player = Players.LocalPlayer
 	local areaId = currentAreaId
 	if player == nil or areaId == nil or isTeleporting then
+		return
+	end
+	if require(Controllers:WaitForChild("RaidPartyUIController")).guardSoloEntry(teleportToGame) then
 		return
 	end
 
@@ -3026,6 +3034,10 @@ function AreaEntryUIController.init()
 					if DeckEntryPrompt.showFromMessage(message, function()
 						GuiController.showUnitDeck()
 					end) then
+						LoadingSessionController.cancelTravel()
+						return
+					end
+					if require(Controllers:WaitForChild("RaidPartyUIController")).handleEntryError(message) then
 						LoadingSessionController.cancelTravel()
 						return
 					end

@@ -56,9 +56,13 @@ local DailyRewardService = require(Services:WaitForChild("DailyRewardService"))
 local AreaRewardService = require(Services:WaitForChild("AreaRewardService"))
 local StageClearGoldService = require(Services:WaitForChild("StageClearGoldService"))
 local ElementDungeonRewardService = require(Services:WaitForChild("ElementDungeonRewardService"))
+local RaidRewardService = require(Services:WaitForChild("RaidRewardService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 local AreaVisualService = require(Services:WaitForChild("AreaVisualService"))
 local RaidFocusService = require(Services:WaitForChild("RaidFocusService"))
+local RaidMatchService = require(Services:WaitForChild("RaidMatchService"))
+local RaidSettlementService = require(Services:WaitForChild("RaidSettlementService"))
+local RaidSettlementRules = require(Shared:WaitForChild("RaidSettlementRules"))
 local SmartSummonConfig = require(Services:WaitForChild("SmartSummonConfig"))
 local SmartSummonPolicy = require(Services:WaitForChild("SmartSummonPolicy"))
 local SmartSummonService = require(Services:WaitForChild("SmartSummonService"))
@@ -114,6 +118,12 @@ local bossRequired = false
 local raidMatch = false
 local raidClockArmed = false
 local raidCharacterConnections: { RBXScriptConnection } = {}
+-- 레이드 파티 예약 서버 매치인지. 슬롯은 도착 순서가 아니라 출발 명단 슬롯을 씁니다.
+local raidPartyMatch = false
+-- 이번 매치에서 이미 타워를 만든 레이드 슬롯. 늦은 도착·재접속에도 슬롯마다 한 번만 만듭니다.
+local raidTowerSpawnedSlots: { [number]: boolean } = {}
+local raidTowersPlaced = false
+local raidCharacterBound: { [Player]: boolean } = {}
 local bossGradeId = 0
 local bossUnitType = 0
 local bossArmed = false
@@ -134,6 +144,7 @@ local bossPrepareCancelled = false
 local bossPrepareFinished = false
 local bossPrepareGeneration = 0
 local discardPreparedBoss: () -> ()
+local onRaidPartyArrival: (Player, boolean) -> ()
 local noteUnitHealth: (UnitManager.SpawnedUnit) -> ()
 local beginBossCallout: () -> ()
 local spawnBoss: (number, { PreparedBoss }, boolean?) -> ()
@@ -357,8 +368,17 @@ local function registerListeners()
 		end
 		setPresentationHold(player, paused)
 	end)
+	RaidMatchService.onArrival(function(player: Player, firstTime: boolean)
+		-- 다른 PlayerAdded 처리(팀·에너지·덱)가 먼저 끝나도록 한 프레임 미룹니다.
+		task.defer(onRaidPartyArrival, player, firstTime)
+	end)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		animationPreloadReadyPlayers[player] = nil
+		raidCharacterBound[player] = nil
+		if raidMatch then
+			-- 이탈은 전투를 끝내지 않습니다. 주시 대상이면 다음 유효 대상으로 넘깁니다.
+			RaidFocusService.setAbsent(player.UserId, true)
+		end
 		setPresentationHold(player, false)
 		task.defer(function()
 			if #Players:GetPlayers() == 0 then
@@ -693,8 +713,13 @@ end
 endMatch = function(winner: TeamType?, reason: string)
 	if not InGameService.IsMatchActive then return end
 	RaidFocusService.stop()
-	-- 마지막 타격은 이미 반영되어 있습니다. 다음 입장 때 지웁니다.
-	require(script.Parent:WaitForChild("RaidDamageService")).stop(false)
+	-- 마지막 타격은 이미 반영되어 있습니다. 집계를 지우기 전에 승리 시점 피해를 고정합니다.
+	local raidDamageService = require(script.Parent:WaitForChild("RaidDamageService"))
+	local raidDamageSnapshot = raidDamageService.snapshot()
+	raidDamageService.stop(false)
+	if raidPartyMatch then
+		RaidMatchService.markEnded(if winner == Enums.TeamType.Blue then "Victory" else "Defeat")
+	end
 	SmartSummonService.stop(matchToken)
 	local remaining = InGameService.getRemainingSeconds()
 	InGameService.IsMatchActive = false
@@ -727,6 +752,7 @@ endMatch = function(winner: TeamType?, reason: string)
 		local stage = InGameService.CurrentStage
 		local area = AreaData.getArea(areaId)
 		local isElementDungeon = area ~= nil and area.AreaType == Enums.AreaType.Element
+		local isRaid = area ~= nil and area.AreaType == Enums.AreaType.Raid
 		if isElementDungeon then
 			-- 전투 중 월요일이 지나도, 이 승리 확정 시각의 주차로 한 번만 귀속합니다.
 			local victoryUnix = TimeUtil.getCurrentUnixTime()
@@ -734,6 +760,28 @@ endMatch = function(winner: TeamType?, reason: string)
 				if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
 					player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, AreaStageStars.formatEarnedStarsAttribute({ 1 }))
 					ElementDungeonRewardService.grantAfterVictory(player, areaId, stage, matchId, victoryUnix)
+				end
+			end
+		elseif isRaid then
+			-- 대상은 출발 명단 중 누적 실제 피해 1 이상. 타워 파괴·이탈·끊김 뒤의 남은 유닛 피해도 포함됩니다.
+			-- 미정산 기록을 먼저 저장소에 써서, 이 서버가 곧 꺼져도 로비 복귀 시 지급할 수 있게 합니다.
+			local victoryUnix = TimeUtil.getCurrentUnixTime()
+			local rosterSet = if raidPartyMatch then RaidMatchService.rosterSet() else nil
+			local eligible = RaidSettlementRules.eligibleFromSnapshot(raidDamageSnapshot, rosterSet)
+			if raidPartyMatch then
+				RaidSettlementService.recordVictory(matchId, areaId, stage, victoryUnix, eligible)
+			end
+			for _, player in Players:GetPlayers() do
+				if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
+					player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, AreaStageStars.formatEarnedStarsAttribute({ 1 }))
+					local damage = eligible[player.UserId]
+					if damage ~= nil then
+						task.spawn(RaidSettlementService.settleConnected, player, matchId, areaId, stage, damage, victoryUnix, function(result)
+							RaidRewardService.publishResult(player, result, false)
+						end)
+					else
+						RaidRewardService.publishResult(player, RaidRewardService.emptyResult(), true)
+					end
 				end
 			end
 		else
@@ -1359,6 +1407,24 @@ local function beginRaidDamageBoard()
 		begin: (entries: { { Slot: number, UserId: number, Name: string, Damage: number } }) -> (),
 	}
 	local entries: { { Slot: number, UserId: number, Name: string, Damage: number } } = {}
+	if raidPartyMatch then
+		-- 아직 도착하지 않은 확정 명단도 행을 둡니다. 늦게 도착하거나 끊긴 뒤 남은 유닛의 피해도 같은 행에 쌓입니다.
+		for _, entry in RaidMatchService.roster() do
+			local present = Players:GetPlayerByUserId(entry.UserId)
+			local name = entry.Name
+			if present ~= nil then
+				name = if present.DisplayName ~= "" then present.DisplayName else present.Name
+			end
+			table.insert(entries, {
+				Slot = entry.Slot,
+				UserId = entry.UserId,
+				Name = name,
+				Damage = 0,
+			})
+		end
+		damageService.begin(entries)
+		return
+	end
 	for _, player in Players:GetPlayers() do
 		local slot = player:GetAttribute("RaidSlot")
 		if typeof(slot) == "number" then
@@ -1470,6 +1536,7 @@ local function clearRaidCharacterPlacement()
 		connection:Disconnect()
 	end
 	table.clear(raidCharacterConnections)
+	table.clear(raidCharacterBound)
 	for _, player in Players:GetPlayers() do
 		player:SetAttribute("RaidSlot", nil)
 	end
@@ -1506,26 +1573,81 @@ local function placeRaidCharacter(player: Player)
 	root.AssemblyAngularVelocity = Vector3.zero
 end
 
+local function bindRaidPlayer(player: Player, slot: number)
+	player:SetAttribute("RaidSlot", slot)
+	placeRaidCharacter(player)
+	if raidCharacterBound[player] == true then
+		return
+	end
+	raidCharacterBound[player] = true
+	table.insert(raidCharacterConnections, player.CharacterAdded:Connect(function()
+		task.defer(function()
+			placeRaidCharacter(player)
+		end)
+	end))
+end
+
 local function bindRaidPlayers(owner: Player)
+	if raidPartyMatch then
+		for _, player in Players:GetPlayers() do
+			local slot = RaidMatchService.slotOf(player.UserId)
+			if slot ~= nil then
+				bindRaidPlayer(player, slot)
+			end
+		end
+		return
+	end
 	local assigned = 0
 	local function bind(player: Player)
 		if assigned >= IngameConstants.Raid.SlotCount then
 			return
 		end
 		assigned += 1
-		player:SetAttribute("RaidSlot", assigned)
-		placeRaidCharacter(player)
-		table.insert(raidCharacterConnections, player.CharacterAdded:Connect(function()
-			task.defer(function()
-				placeRaidCharacter(player)
-			end)
-		end))
+		bindRaidPlayer(player, assigned)
 	end
 	bind(owner)
 	for _, player in Players:GetPlayers() do
 		if player ~= owner then
 			bind(player)
 		end
+	end
+end
+
+-- 슬롯 타워를 한 번만 만듭니다. 이미 만들었거나 파괴된 슬롯은 다시 만들지 않습니다.
+local function spawnRaidSlotTower(userId: number, slot: number, token: number): boolean
+	if raidTowerSpawnedSlots[slot] == true then
+		return true
+	end
+	raidTowerSpawnedSlots[slot] = true
+	local spawned = spawnMainTower(Constants.Unit.BluePlayerTowerUnitId, Enums.TeamType.Blue, token, userId, slot)
+	if not spawned and token == matchToken then
+		raidTowerSpawnedSlots[slot] = nil
+	end
+	return spawned
+end
+
+-- 레이드 파티: 준비·전투 중 도착한 명단 유저입니다. 첫 도착이면 자기 슬롯 타워를 만들고,
+-- 재접속이면 그대로 복귀합니다(에너지·손패는 CostManager·DeckManager 가 UserId 로 복원).
+-- 난이도와 보스 체력은 다시 계산하지 않습니다.
+onRaidPartyArrival = function(player: Player, _firstTime: boolean)
+	if not raidMatch or not raidPartyMatch or player.Parent == nil then
+		return
+	end
+	local phase = ensureMatchState():GetAttribute("MatchPhase")
+	if phase ~= Enums.MatchPhase.Preparation and phase ~= Enums.MatchPhase.Playing then
+		return
+	end
+	local slot = RaidMatchService.slotOf(player.UserId)
+	if slot == nil then
+		return
+	end
+	bindRaidPlayer(player, slot)
+	if raidTowersPlaced then
+		spawnRaidSlotTower(player.UserId, slot, matchToken)
+	end
+	if InGameService.IsMatchActive then
+		RaidFocusService.addParticipant(player, slot)
+		RaidFocusService.setAbsent(player.UserId, false)
 	end
 end
 
@@ -1569,6 +1691,12 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 	bossUnitType = 0
 	local area = AreaData.getArea(areaId)
 	raidMatch = area ~= nil and area.AreaType == Enums.AreaType.Raid
+	raidPartyMatch = raidMatch and RaidMatchService.isPartyMatch()
+	table.clear(raidTowerSpawnedSlots)
+	raidTowersPlaced = false
+	-- 레이드는 전투 중 나갔다 돌아온 유저의 에너지·손패를 UserId 로 복원합니다.
+	CostManager.setRetainAcrossRejoin(raidMatch, if raidMatch then IngameConstants.Raid.StartingEnergy else nil)
+	DeckManager.setRetainAcrossRejoin(raidMatch)
 	raidClockArmed = false
 	if currentAreaStageEntry ~= nil and area ~= nil and BossRules.shouldArm(area.AreaType, currentAreaStageEntry.BossId) then
 		bossRequired = true
@@ -1687,8 +1815,9 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 		PlacementGeometryUtil.invalidateCaches()
 		if raidMatch then
 			bindRaidPlayers(owner)
+			-- 파티 매치는 비어 있는 명단 슬롯을 봇으로 채우지 않습니다.
 			local botModule = script.Parent:FindFirstChild("RaidBotService")
-			if botModule ~= nil and botModule:IsA("ModuleScript") then
+			if not raidPartyMatch and botModule ~= nil and botModule:IsA("ModuleScript") then
 				local raidBots = require(botModule) :: { spawn: (Player, number) -> () }
 				raidBots.spawn(owner, areaId)
 			end
@@ -1700,14 +1829,16 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 			for _, player in Players:GetPlayers() do
 				local slotValue = player:GetAttribute("RaidSlot")
 				if typeof(slotValue) == "number" then
-					local spawned = spawnMainTower(
-						blueTowerId,
-						Enums.TeamType.Blue,
-						token,
-						player.UserId,
-						slotValue
-					)
+					local spawned = spawnRaidSlotTower(player.UserId, slotValue, token)
 					spawnedAny = spawnedAny or spawned
+				end
+			end
+			-- 위 반복 중 도착한 유저도 빠지지 않게, 표시를 켠 뒤 한 번 더 훑습니다.
+			raidTowersPlaced = true
+			for _, player in Players:GetPlayers() do
+				local slotValue = player:GetAttribute("RaidSlot")
+				if typeof(slotValue) == "number" and raidTowerSpawnedSlots[slotValue] ~= true then
+					spawnedAny = spawnRaidSlotTower(player.UserId, slotValue, token) or spawnedAny
 				end
 			end
 			blueOk = spawnedAny

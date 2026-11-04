@@ -1775,6 +1775,9 @@ local function teleport()
 	if player == nil or areaId == nil or isTeleporting then
 		return
 	end
+	if require(Controllers:WaitForChild("RaidPartyUIController")).guardSoloEntry(teleport) then
+		return
+	end
 	local deckData = PlayerDataController.get()
 	if deckData == nil or areaId == nil or not DeckRules.canEnterElement(deckData, areaId) or UnitDeckScreenController.isSaving() then
 		SoundManager.playSfx("UIError")

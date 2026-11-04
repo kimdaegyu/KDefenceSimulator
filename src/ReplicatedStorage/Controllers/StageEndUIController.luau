@@ -1129,15 +1129,16 @@ local function applyStarFrame(isVictory: boolean, player: Player)
 	local matchState = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
 	local areaId = if matchState ~= nil then matchState:GetAttribute("AreaId") else nil
 	local area = if typeof(areaId) == "number" then AreaData.getArea(areaId) else nil
-	local elementClear = area ~= nil and area.AreaType == Enums.AreaType.Element
+	local singleStarClear = area ~= nil
+		and (area.AreaType == Enums.AreaType.Element or area.AreaType == Enums.AreaType.Raid)
 
 	for starIndex, icon in refs.StarIcons do
-		if elementClear and starIndex ~= 1 then
+		if singleStarClear and starIndex ~= 1 then
 			icon.Visible = false
 			continue
 		end
 		icon.Visible = true
-		local earned = if elementClear then earnedThisMatch[1] == true else earnedThisMatch[starIndex] == true
+		local earned = if singleStarClear then earnedThisMatch[1] == true else earnedThisMatch[starIndex] == true
 		applyItemIcon(
 			icon,
 			if earned then ITEM_ID_STAR_EARNED else ITEM_ID_STAR_UNEARNED,
@@ -1387,7 +1388,10 @@ local function populateButtons(isVictory: boolean, player: Player)
 
 	local playAgainText = Localization.getTextAsync(LocalizationKeys.UI.Result.PlayAgain, player)
 	local confirmText = Localization.getTextAsync(LocalizationKeys.UI.Result.Confirm, player)
-	local lobbyOnly = isVictory and player:GetAttribute(STAGE_CLEAR_LOBBY_ONLY_ATTRIBUTE) == true
+	local resultArea = AreaData.getArea(areaId)
+	-- 레이드는 로비 파티 대기실에서만 다시 출발합니다.
+	local isRaid = resultArea ~= nil and resultArea.AreaType == Enums.AreaType.Raid
+	local lobbyOnly = isRaid or (isVictory and player:GetAttribute(STAGE_CLEAR_LOBBY_ONLY_ATTRIBUTE) == true)
 	local layoutOrder = 1
 
 	createResultButton(refs, "PlayAgain", playAgainText, COLOR_PURPLE, layoutOrder, function()

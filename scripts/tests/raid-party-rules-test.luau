@@ -1,0 +1,237 @@
+-- Prepend RaidPartyRules.luau with its final `return RaidPartyRules` removed.
+local failures = 0
+local passed = 0
+
+local function check(condition: boolean, message: string)
+	if condition then
+		passed += 1
+		return
+	end
+	failures += 1
+	print("FAIL " .. message)
+end
+
+local R = RaidPartyRules
+local Reason = R.Reason
+
+local STAGE_TIER = { ["10001:1"] = 5, ["10001:2"] = 8 }
+local function stageTier(areaId: number, stage: number): number?
+	return STAGE_TIER[`{areaId}:{stage}`]
+end
+
+local function input(userId: number, tier: number, deckReady: boolean?): RaidPartyRules.MemberInput
+	return {
+		UserId = userId,
+		Name = `u{userId}`,
+		DisplayName = `U{userId}`,
+		TowerTier = tier,
+		DeckReady = if deckReady == nil then true else deckReady,
+	}
+end
+
+local now = 1000
+
+-- 생성과 정원: 1~4명, 5번째는 Full. 마지막 자리에 둘이 동시에 들어와도 UpdateAsync 직렬화로 한 명만 성공.
+local party = R.newParty("P1", input(1, 8), 10001, 1, "Public", now)
+check(R.occupied(party) == 1 and party.LeaderUserId == 1, "new party has leader only")
+check(R.addMember(party, input(2, 5), 5, now + 1), "tier 5 joins stage 1 (boundary)")
+check(R.addMember(party, input(3, 6), 5, now + 2), "member 3 joins")
+local lastA = table.clone(party)
+lastA.Members = table.clone(party.Members)
+local okA = R.addMember(party, input(4, 7), 5, now + 3)
+local okB, reasonB = R.addMember(party, input(5, 7), 5, now + 3)
+check(okA and not okB and reasonB == Reason.Full, "simultaneous last seat: only first succeeds, never 5")
+check(R.occupied(party) == 4, "occupied stays 4")
+local again, againReason = R.addMember(party, input(2, 5), 5, now + 4)
+check(not again and (againReason == Reason.AlreadyMember or againReason == Reason.Full), "same user cannot occupy twice")
+
+-- 타워 단계 경계
+local tierParty = R.newParty("P2", input(10, 8), 10001, 2, "Public", now)
+local low, lowReason = R.addMember(tierParty, input(11, 7), 8, now)
+check(not low and lowReason == Reason.Tier, "tier 7 rejected for stage 2 (needs 8)")
+check(R.addMember(tierParty, input(12, 8), 8, now), "tier 8 accepted for stage 2 (boundary)")
+
+-- 준비 / 덱
+local deckParty = R.newParty("P3", input(20, 8), 10001, 1, "Public", now)
+R.addMember(deckParty, input(21, 8, false), 5, now)
+local readyNoDeck, rnd = R.setReady(deckParty, 21, true)
+check(not readyNoDeck and rnd == Reason.Deck, "cannot ready with invalid raid deck")
+R.updateMemberProfile(deckParty, 21, 8, true, true)
+check(R.setReady(deckParty, 21, true), "ready after deck fixed")
+R.addMember(deckParty, input(22, 8), 5, now)
+R.setReady(deckParty, 22, true)
+R.updateMemberProfile(deckParty, 21, 8, true, true)
+local m21 = R.findMember(deckParty, 21)
+local m22 = R.findMember(deckParty, 22)
+check(m21 ~= nil and not m21.Ready, "own deck change resets own ready")
+check(m22 ~= nil and m22.Ready, "other member's ready is kept")
+
+-- 목적지 변경: 미달 멤버가 있으면 실패 + 원래 목적지 유지, 성공하면 모두 준비 해제
+local destParty = R.newParty("P4", input(30, 8), 10001, 1, "Public", now)
+R.addMember(destParty, input(31, 6), 5, now)
+R.addMember(destParty, input(32, 8), 5, now)
+R.setReady(destParty, 31, true)
+R.setReady(destParty, 32, true)
+local destOk, destReason, blockers = R.setDestination(destParty, 30, 10001, 2, 8)
+check(not destOk and destReason == Reason.Tier and #blockers == 1 and blockers[1] == 31, "destination change names blocker")
+check(destParty.Stage == 1, "original destination kept on failure")
+check((R.findMember(destParty, 32) :: any).Ready, "ready kept when change fails")
+local notLeader = R.setDestination(destParty, 31, 10001, 1, 5)
+check(not notLeader, "only leader changes destination")
+R.leave(destParty, 31, nil)
+local dest2 = R.setDestination(destParty, 30, 10001, 2, 8)
+check(dest2 and destParty.Stage == 2, "destination changes when all qualify")
+check(not (R.findMember(destParty, 32) :: any).Ready, "destination change resets ready")
+
+-- 공개/초대 전용 전환은 멤버 유지
+local visParty = R.newParty("P5", input(40, 8), 10001, 1, "Public", now)
+R.addMember(visParty, input(41, 8), 5, now)
+check(R.setVisibility(visParty, 40, "InviteOnly") and R.occupied(visParty) == 2, "visibility switch keeps members")
+check(not R.setVisibility(visParty, 41, "Public"), "member cannot switch visibility")
+local direct, directReason = R.canDirectJoin(visParty)
+check(not direct and directReason == Reason.InviteRequired, "invite-only room needs invite")
+
+-- 방장 나가기: 위임/해산 명시
+local leaveParty = R.newParty("P6", input(50, 8), 10001, 1, "Public", now)
+R.addMember(leaveParty, input(51, 8), 5, now + 1)
+R.addMember(leaveParty, input(52, 8), 5, now + 2)
+local implicit, implicitReason = R.leave(leaveParty, 50, nil)
+check(not implicit and implicitReason == Reason.BadValue, "leader must choose delegate or disband")
+check(R.leave(leaveParty, 50, "Delegate") and leaveParty.LeaderUserId == 51, "delegate to earliest joined")
+local disbandOk, _, removed = R.leave(leaveParty, 51, "Disband")
+check(disbandOk and leaveParty.State == "Closed" and #removed == 2, "disband closes and removes all")
+
+-- 연결 끊김: 준비 해제 + 30초 보류, 방장은 즉시 위임, 복귀 시 일반 멤버
+local dcParty = R.newParty("P7", input(60, 8), 10001, 1, "Public", now)
+R.addMember(dcParty, input(61, 8), 5, now + 1)
+R.addMember(dcParty, input(62, 8), 5, now + 2)
+R.setReady(dcParty, 61, true)
+R.markDisconnected(dcParty, 60, now + 10)
+check(dcParty.LeaderUserId == 61, "leader disconnect delegates immediately to earliest connected")
+check(not (R.findMember(dcParty, 61) :: any).Ready, "new leader ready flag cleared")
+check(R.occupied(dcParty) == 4 - 1, "seat held during reserve")
+R.markDisconnected(dcParty, 62, now + 10)
+local changed1, removed1 = R.normalize(dcParty, now + 10 + 29)
+check(#removed1 == 0 and R.occupied(dcParty) == 3, "seat kept at 29s")
+R.markConnected(dcParty, 60, now + 39)
+check(dcParty.LeaderUserId == 61 and (R.findMember(dcParty, 60) :: any).Connected, "old leader returns as member")
+local _, removed2 = R.normalize(dcParty, now + 40)
+check(#removed2 == 1 and removed2[1] == 62 and R.occupied(dcParty) == 2, "seat released at 30s")
+_ = changed1
+
+-- 서버 다운(하트비트 끊김)도 복구
+local crashParty = R.newParty("P8", input(70, 8), 10001, 1, "Public", now)
+R.addMember(crashParty, input(71, 8), 5, now)
+R.heartbeat(crashParty, { 71 }, now + 20)
+R.normalize(crashParty, now + 26)
+check(not (R.findMember(crashParty, 70) :: any).Connected, "stale heartbeat marks disconnected")
+check(crashParty.LeaderUserId == 71, "stale leader is delegated")
+R.heartbeat(crashParty, { 71 }, now + 40)
+R.normalize(crashParty, now + 26 + 30)
+check(R.findMember(crashParty, 70) == nil, "stale member removed after reserve")
+R.normalize(crashParty, now + 200)
+check(crashParty.State == "Closed", "room with no live members is cleaned up")
+
+-- 출발: 1~4명, 방장 + 준비 완료 연결 멤버. 중복 출발 차단.
+local departParty = R.newParty("P9", input(80, 8), 10001, 1, "Public", now)
+local soloOk, _, soloRoster = R.canDepart(departParty, 80, 5)
+check(soloOk and #soloRoster == 1 and soloRoster[1].Slot == 1, "solo leader can depart with 1")
+R.addMember(departParty, input(81, 8), 5, now + 1)
+R.addMember(departParty, input(82, 8), 5, now + 2)
+R.addMember(departParty, input(83, 8), 5, now + 3)
+R.setReady(departParty, 81, true)
+R.setReady(departParty, 83, true)
+local depOk, _, roster = R.canDepart(departParty, 80, 5)
+check(depOk and #roster == 3 and roster[2].UserId == 81 and roster[3].UserId == 83 and roster[3].Slot == 3, "roster = leader + ready members, slots by join order")
+local memberDep, memberDepReason = R.canDepart(departParty, 81, 5)
+check(not memberDep and memberDepReason == Reason.NotLeader, "member cannot depart")
+R.markDeparted(departParty, "M1", roster, now + 5)
+local dupOk, dupReason = R.canDepart(departParty, 80, 5)
+check(not dupOk and dupReason == Reason.Departed, "duplicate depart is rejected")
+local lateLeave, lateReason = R.leave(departParty, 82, nil)
+check(not lateLeave and lateReason == Reason.Departed, "leave after depart does not mutate roster")
+check(R.rosterHas(departParty.Roster, 82) == nil, "unready member not in roster")
+local lateJoin, lateJoinReason = R.addMember(departParty, input(84, 8), 5, now + 6)
+check(not lateJoin and lateJoinReason == Reason.Departed, "cannot join departed party")
+
+-- 목록/빠른 참가: 같은 필터, 초대 전용 제외, 만석 제외, 단계 미달 제외
+local summaries = {
+	R.summary(R.newParty("A", input(90, 8), 10001, 1, "Public", now)),
+	R.summary(R.newParty("B", input(91, 8), 10001, 2, "Public", now - 5)),
+	R.summary(R.newParty("C", input(92, 8), 10001, 1, "InviteOnly", now)),
+}
+local fuller = R.newParty("D", input(93, 8), 10001, 1, "Public", now + 1)
+R.addMember(fuller, input(94, 8), 5, now + 1)
+table.insert(summaries, R.summary(fuller))
+local full = R.newParty("E", input(95, 8), 10001, 1, "Public", now)
+for id = 96, 98 do
+	R.addMember(full, input(id, 8), 5, now)
+end
+table.insert(summaries, R.summary(full))
+local list6 = R.filterList(summaries, { MyTier = 6 }, stageTier, now + 2)
+check(#list6 == 2 and list6[1].Id == "D" and list6[2].Id == "A", "tier 6 sees only stage-1 public, not full, fullest first")
+local list8 = R.filterList(summaries, { MyTier = 8 }, stageTier, now + 2)
+check(#list8 == 3, "tier 8 also sees stage 2")
+local pick = R.pickQuickJoin(summaries, { MyTier = 6 }, stageTier, now + 2)
+check(pick ~= nil and pick.Id == "D", "quick join picks from the same list")
+local pickInvOnly = R.pickQuickJoin(summaries, { MyTier = 8, Stage = 1 }, stageTier, now + 2, { D = true, A = true })
+check(pickInvOnly == nil, "invite-only room is never quick-joined")
+local stale = R.filterList(summaries, { MyTier = 8 }, stageTier, now + 100)
+check(#stale == 0, "stale rooms hidden")
+local unknownArea = R.filterList({ R.summary(R.newParty("F", input(99, 8), 10002, 1, "Public", now)) }, { MyTier = 8 }, stageTier, now)
+check(#unknownArea == 0, "unregistered area/stage is not listed")
+
+-- 초대 권한과 수락 재검증
+local invParty = R.newParty("I1", input(100, 8), 10001, 1, "InviteOnly", now)
+R.addMember(invParty, input(101, 8), 5, now)
+check(R.canInvite(invParty, 100), "leader invites in invite-only room")
+local memberInv, memberInvReason = R.canInvite(invParty, 101)
+check(not memberInv and memberInvReason == Reason.NotLeader, "member cannot invite in invite-only room")
+R.setVisibility(invParty, 100, "Public")
+check(R.canInvite(invParty, 101), "any member invites in public room")
+local invite: RaidPartyRules.Invite = {
+	Id = "inv",
+	PartyId = "I1",
+	FromUserId = 101,
+	FromName = "U101",
+	ToUserId = 200,
+	AreaId = 10001,
+	Stage = 1,
+	CreatedAt = now,
+	ExpiresAt = now + 120,
+	Kind = "Ingame",
+}
+local vOk, _, vChanged = R.validateInvite(invParty, invite, 200, 8, 5, now + 1)
+check(vOk and not vChanged, "valid invite accepted")
+local wrongUser = R.validateInvite(invParty, invite, 201, 8, 5, now + 1)
+check(not wrongUser, "invite for another user rejected")
+local expired, expiredReason = R.validateInvite(invParty, invite, 200, 8, 5, now + 121)
+check(not expired and expiredReason == Reason.InviteExpired, "expired invite rejected")
+R.setVisibility(invParty, 100, "InviteOnly")
+local revoked, revokedReason = R.validateInvite(invParty, invite, 200, 8, 5, now + 1)
+check(not revoked and revokedReason == Reason.InviteRevoked, "member invite revoked when room becomes invite-only")
+R.setVisibility(invParty, 100, "Public")
+R.setDestination(invParty, 100, 10001, 2, 8)
+local cOk, _, cChanged = R.validateInvite(invParty, invite, 200, 8, 8, now + 1)
+check(cOk and cChanged, "destination change is flagged for reconfirm")
+local tierFail, tierFailReason = R.validateInvite(invParty, invite, 200, 7, 8, now + 1)
+check(not tierFail and tierFailReason == Reason.Tier, "tier rechecked on accept")
+R.addMember(invParty, input(102, 8), 8, now)
+R.addMember(invParty, input(103, 8), 8, now)
+local fullInv, fullInvReason = R.validateInvite(invParty, invite, 200, 8, 8, now + 1)
+check(not fullInv and fullInvReason == Reason.Full, "full room rejects invite accept (invite reserves nothing)")
+local launch = table.clone(invite)
+launch.ToUserId = 0
+launch.FromUserId = 100
+R.leave(invParty, 103, nil)
+check(R.validateInvite(invParty, launch, 555, 8, 8, now + 1), "launch invite (Roblox) works for any recipient")
+R.markDeparted(invParty, "M2", {}, now + 2)
+local depInv, depInvReason = R.validateInvite(invParty, launch, 555, 8, 8, now + 3)
+check(not depInv and depInvReason == Reason.Departed, "departed room rejects invite")
+local missing, missingReason = R.validateInvite(nil, launch, 555, 8, 8, now + 3)
+check(not missing and missingReason == Reason.NotFound, "missing room rejects invite")
+
+print(`raid-party-rules: {passed} passed, {failures} failed`)
+if failures > 0 then
+	error("raid-party-rules test failed")
+end

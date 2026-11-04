@@ -12,6 +12,7 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local ElementDungeonDecks = require(Shared:WaitForChild("ElementDungeonDecks"))
+local RaidDeck = require(Shared:WaitForChild("RaidDeck"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local DeckDataUtil = require(script.Parent:WaitForChild("DeckDataUtil"))
 
@@ -108,9 +109,63 @@ function DeckRules.canEnterElement(data: PlayerData, areaId: number): boolean
 	return DeckRules.elementValidCount(data, areaId) >= DeckRules.MAX_EQUIPPED
 end
 
+-- 레이드에 편성할 수 있는 유닛: 장착 가능하고 AttackType.Tower 가 아닌 유닛입니다.
+function DeckRules.isRaidEquippable(unitId: number): boolean
+	return DeckRules.isEquippable(unitId) and not RaidDeck.isBannedUnit(unitId)
+end
+
+function DeckRules.collectRaidUnits(data: PlayerData): { number }
+	local kept: { number } = {}
+	for _, unitId in DeckRules.collectDeckUnits(data, RaidDeck.get(data)) do
+		if not RaidDeck.isBannedUnit(unitId) then
+			table.insert(kept, unitId)
+		end
+	end
+	return kept
+end
+
+-- 레이드 덱에서 '덱 수정 필요'로 보여 줄 칸 번호입니다. 막힌 유닛·미보유·중복 칸이 해당합니다.
+function DeckRules.raidInvalidSlots(data: PlayerData): { number }
+	local deck = RaidDeck.get(data)
+	local seen: { [number]: boolean } = {}
+	local invalid: { number } = {}
+	for slotIndex = 1, DeckRules.MAX_EQUIPPED do
+		local unitId = DeckDataUtil.getSlotUnitId(deck, slotIndex)
+		if unitId <= 0 then
+			continue
+		end
+		if seen[unitId] == true or not DeckRules.isRaidEquippable(unitId) or not DeckRules.ownsUnit(data, unitId) then
+			table.insert(invalid, slotIndex)
+		end
+		seen[unitId] = true
+	end
+	return invalid
+end
+
+function DeckRules.raidRequiredCount(data: PlayerData): number
+	local count = 0
+	for _, unitId in UnitData.getAllUnitIds() do
+		if DeckRules.isRaidEquippable(unitId) and DeckRules.ownsUnit(data, unitId) then
+			count += 1
+		end
+	end
+	return math.max(1, math.min(count, DeckRules.MAX_EQUIPPED))
+end
+
+-- 레이드 출발·준비는 막힌 칸이 없고 유효 유닛이 필요 수 이상일 때만 허용합니다.
+function DeckRules.canEnterRaid(data: PlayerData): boolean
+	if #DeckRules.raidInvalidSlots(data) > 0 then
+		return false
+	end
+	return #DeckRules.collectRaidUnits(data) >= DeckRules.raidRequiredCount(data)
+end
+
 function DeckRules.allowsEntry(data: PlayerData, areaId: number): boolean
 	if ElementDungeonDecks.isElementArea(areaId) then
 		return DeckRules.canEnterElement(data, areaId)
+	end
+	if RaidDeck.isRaidArea(areaId) then
+		return DeckRules.canEnterRaid(data)
 	end
 	return DeckRules.canEnter(data)
 end
@@ -119,13 +174,19 @@ function DeckRules.entryCounts(data: PlayerData, areaId: number): (number, numbe
 	if ElementDungeonDecks.isElementArea(areaId) then
 		return DeckRules.MAX_EQUIPPED, DeckRules.elementValidCount(data, areaId)
 	end
+	if RaidDeck.isRaidArea(areaId) then
+		return DeckRules.raidRequiredCount(data), #DeckRules.collectRaidUnits(data)
+	end
 	return DeckRules.requiredEquipCount(data), DeckRules.equippedCount(data)
 end
 
--- 속성 던전은 그 지역 덱만 전투에 넘깁니다. 일반 덱으로 바꾸지 않습니다.
+-- 속성 던전은 그 지역 덱만, 레이드는 레이드 덱만 전투에 넘깁니다. 일반 덱으로 바꾸지 않습니다.
 function DeckRules.battleUnitsForMatch(data: PlayerData, areaId: number?): { number }
 	if areaId ~= nil and ElementDungeonDecks.isElementArea(areaId) then
 		return DeckRules.collectDeckUnits(data, ElementDungeonDecks.get(data, areaId))
+	end
+	if areaId ~= nil and RaidDeck.isRaidArea(areaId) then
+		return DeckRules.collectRaidUnits(data)
 	end
 	return DeckRules.collectBattleUnits(data)
 end

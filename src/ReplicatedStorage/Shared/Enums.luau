@@ -64,6 +64,8 @@ export type SoundKey =
 	| "BossSpawned2"
 	| "BossSpawned1"
 	| "BossSpawned"
+	| "RaidFocusSoon"
+	| "RaidFocusWatch"
 
 local Enums = {}
 
@@ -272,6 +274,8 @@ Enums.SoundKey = {
 	BossSpawned2 = "BossSpawned2" :: SoundKey,
 	BossSpawned1 = "BossSpawned1" :: SoundKey,
 	BossSpawned = "BossSpawned" :: SoundKey,
+	RaidFocusSoon = "RaidFocusSoon" :: SoundKey,
+	RaidFocusWatch = "RaidFocusWatch" :: SoundKey,
 }
 
 local VALID_ATTACK_TYPES: { [string]: AttackType } = {
@@ -436,6 +440,8 @@ local VALID_SOUND_KEYS: { [string]: SoundKey } = {
 	BossSpawned2 = "BossSpawned2",
 	BossSpawned1 = "BossSpawned1",
 	BossSpawned = "BossSpawned",
+	RaidFocusSoon = "RaidFocusSoon",
+	RaidFocusWatch = "RaidFocusWatch",
 }
 
 function Enums.parseAttackType(value: string): AttackType?

@@ -83,6 +83,7 @@ local REPEAT_REQUIRES_LAST_FREE_CLAIM = false
 local CLAIM_ALL_INCLUDES_REPEAT = true
 local SECONDS_PER_DAY = 86400
 local PASS_XP_CONST_ID = "PASS_STAGE_CLEAR_XP"
+local RAID_CLEAR_PASS_XP_CONST_ID = "RAID_CLEAR_PASS_XP"
 
 local PassProgress = {}
 
@@ -467,17 +468,24 @@ function PassProgress.applyPremiumPurchase(data: PlayerData, passId: number, now
 	return true
 end
 
-function PassProgress.getStageClearXp(): number
-	local value = ConstData.getNumber(PASS_XP_CONST_ID)
+local function readPositiveConst(constId: string): number
+	local value = ConstData.getNumber(constId)
 	if value == nil or value ~= value or value <= 0 then
 		return 0
 	end
 	return math.floor(value)
 end
 
--- 서버 전용. 클리어 시점에 진행 중인 패스에 경험치를 더합니다. 진행 중인 패스가 없으면 지급하지 않습니다.
-function PassProgress.addStageClearXp(data: PlayerData, now: number): (number?, number)
-	local amount = PassProgress.getStageClearXp()
+function PassProgress.getStageClearXp(): number
+	return readPositiveConst(PASS_XP_CONST_ID)
+end
+
+function PassProgress.getRaidClearXp(): number
+	return readPositiveConst(RAID_CLEAR_PASS_XP_CONST_ID)
+end
+
+-- 서버 전용. 진행 중인 패스에 경험치를 더합니다. 진행 중인 패스가 없으면 지급하지 않습니다.
+local function addActivePassXp(data: PlayerData, now: number, amount: number): (number?, number)
 	if amount <= 0 then
 		return nil, 0
 	end
@@ -488,6 +496,16 @@ function PassProgress.addStageClearXp(data: PlayerData, now: number): (number?, 
 	local record = PassProgress.ensureRecord(data, passId)
 	record.XP += amount
 	return passId, amount
+end
+
+-- 서버 전용. 클리어 시점에 진행 중인 패스에 경험치를 더합니다. 진행 중인 패스가 없으면 지급하지 않습니다.
+function PassProgress.addStageClearXp(data: PlayerData, now: number): (number?, number)
+	return addActivePassXp(data, now, PassProgress.getStageClearXp())
+end
+
+-- 서버 전용. 레이드 클리어 시점에 RAID_CLEAR_PASS_XP 만큼 진행 중인 패스에 더합니다.
+function PassProgress.addRaidClearXp(data: PlayerData, now: number): (number?, number)
+	return addActivePassXp(data, now, PassProgress.getRaidClearXp())
 end
 
 -- 종료되었지만 아직 정산하지 않은 패스. 기간·단계 데이터가 없는 기록은 지우지 않고 건너뜁니다.

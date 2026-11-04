@@ -322,28 +322,57 @@ local function getFlyLookTarget(unit: SpawnedUnit): (Vector3?, boolean)
 	return target.Position, target.MoveType ~= Enums.MoveType.Fly
 end
 
+-- 공격 클립이 재생되는 동안만 Yaw 에 Anim_AttackY(도)를 더합니다. 대기 동작으로 넘어가면 원복됩니다.
+local function applyAttackYaw(unit: SpawnedUnit, pose: CFrame): CFrame
+	if unit.State ~= Enums.UnitState.Attacking then
+		return pose
+	end
+
+	local model = unit.Model
+	if model == nil then
+		return pose
+	end
+
+	local degrees = model:GetAttribute("Anim_AttackY")
+	if typeof(degrees) ~= "number" or degrees == 0 then
+		return pose
+	end
+
+	local duration = model:GetAttribute("AttackDuration")
+	if typeof(duration) ~= "number" or duration <= 0 or unit.AttackElapsed >= duration then
+		return pose
+	end
+
+	local pitch, yaw, roll = pose:ToEulerAnglesYXZ()
+	return CFrame.new(pose.Position) * CFrame.fromEulerAnglesYXZ(pitch, yaw + math.rad(degrees), roll)
+end
+
 local function buildUnitModelCFrame(unit: SpawnedUnit, position: Vector3): CFrame
+	local pose: CFrame
 	if unit.MoveType == Enums.MoveType.Fly then
 		local hoverPosition = MovementService.applyFlyAltitude(position)
 		local targetPosition, lookDownAtGround = getFlyLookTarget(unit)
 		if targetPosition ~= nil then
-			return buildFlyAttackCFrame(hoverPosition, targetPosition, unit.FacingDirection, lookDownAtGround)
+			pose = buildFlyAttackCFrame(hoverPosition, targetPosition, unit.FacingDirection, lookDownAtGround)
+		else
+			pose = buildFlyMoveCFrame(hoverPosition, unit.FacingDirection)
 		end
-		return buildFlyMoveCFrame(hoverPosition, unit.FacingDirection)
+	else
+		local facingDirection = unit.FacingDirection
+		if facingDirection.Magnitude > 1e-4 then
+			pose = CFrame.lookAt(position, position + facingDirection)
+		else
+			local model = unit.Model
+			if model ~= nil then
+				local pivot = model:GetPivot()
+				pose = CFrame.new(position) * (pivot - pivot.Position)
+			else
+				pose = CFrame.new(position)
+			end
+		end
 	end
 
-	local facingDirection = unit.FacingDirection
-	if facingDirection.Magnitude > 1e-4 then
-		return CFrame.lookAt(position, position + facingDirection)
-	end
-
-	local model = unit.Model
-	if model ~= nil then
-		local pivot = model:GetPivot()
-		return CFrame.new(position) * (pivot - pivot.Position)
-	end
-
-	return CFrame.new(position)
+	return applyAttackYaw(unit, pose)
 end
 
 function UnitManager.getModelCFrame(unit: SpawnedUnit): CFrame

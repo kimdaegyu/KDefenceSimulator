@@ -16,10 +16,12 @@
 	      레이드는 Ground 를 숨기고 Size.X 를 속성 던전과 같이 200 으로 두고, Element 조명을 씁니다.
 	      레이드의 Blue/Red MainTower 는 Y -50, Transparency 1 로 두고 배치하지 않습니다.
 	      레이드는 Distance 기준으로 User1~User4 타워와 소환 좌표, BossPosition 을 둡니다.
+	      레이드의 Circle180 은 월드 Y축으로 시계방향 회전합니다.
 ]]
 
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -82,6 +84,79 @@ local TOWER_PLACEMENTS: { TowerPlacement } = {
 local AreaVisualService = {}
 local placedFolder: Folder? = nil
 local appliedAreaType: string? = nil
+local raidCircleSpin: RBXScriptConnection? = nil
+
+local function collectCircleTargets(circle: Instance): { PVInstance }
+	if circle:IsA("PVInstance") then
+		return { circle }
+	end
+
+	local targets = {}
+	for _, descendant in circle:GetDescendants() do
+		if not descendant:IsA("PVInstance") then
+			continue
+		end
+		local ancestor = descendant.Parent
+		local nested = false
+		while ancestor ~= nil and ancestor ~= circle do
+			if ancestor:IsA("PVInstance") then
+				nested = true
+				break
+			end
+			ancestor = ancestor.Parent
+		end
+		if not nested then
+			table.insert(targets, descendant)
+		end
+	end
+	return targets
+end
+
+local function stopRaidCircleSpin()
+	if raidCircleSpin ~= nil then
+		raidCircleSpin:Disconnect()
+		raidCircleSpin = nil
+	end
+end
+
+-- 피벗 위치는 유지하고, 월드 Y축으로 시계방향 회전합니다. 양수는 시계방향입니다.
+local function startRaidCircleSpin(circle: Instance)
+	stopRaidCircleSpin()
+	local targets = collectCircleTargets(circle)
+	if #targets == 0 then
+		warn(`[AreaVisualService] {circle:GetFullName()} 에서 회전할 오브젝트를 찾지 못했습니다.`)
+		return
+	end
+
+	local center = Vector3.zero
+	for _, target in targets do
+		center += target:GetPivot().Position
+	end
+	center /= #targets
+	local relative: { CFrame } = {}
+	local centerFrame = CFrame.new(center)
+	for index, target in targets do
+		relative[index] = centerFrame:Inverse() * target:GetPivot()
+	end
+
+	local startedAt = os.clock()
+	raidCircleSpin = RunService.Heartbeat:Connect(function()
+		if circle.Parent == nil then
+			stopRaidCircleSpin()
+			return
+		end
+		local elapsed = os.clock() - startedAt
+		local yaw = CFrame.Angles(0, -math.rad(IngameConstants.Raid.CircleYawDegreesPerSecond * elapsed), 0)
+		local spin = CFrame.new(center) * yaw
+		for index, target in targets do
+			local offset = relative[index]
+			if target.Parent == nil or offset == nil then
+				continue
+			end
+			target:PivotTo(spin * offset)
+		end
+	end)
+end
 -- 최초 월드 배치의 Z. Area 재적용 때 Distance 가 누적되지 않도록 이 값만 기준으로 씁니다.
 local baseZByPart: { [BasePart]: number } = {}
 -- 레이드에서 내린 진영 타워를 다음 일반 매치에서 되돌립니다.
@@ -662,6 +737,7 @@ local function placeFolderContentsAtOrigin(folder: Instance, origin: CFrame)
 end
 
 function AreaVisualService.clear()
+	stopRaidCircleSpin()
 	local map = Workspace:FindFirstChild(MAP_NAME)
 	if map == nil then
 		return
@@ -826,6 +902,12 @@ function AreaVisualService.apply(areaId: number): boolean
 			applyRaidPowerVisuals(areaClone, areaId, raidElement)
 		else
 			warn(`[AreaVisualService] Area {areaId} 의 Element 가 없어 레이드 파워 파트 색을 적용하지 못했습니다.`)
+		end
+		local circle = areaClone:FindFirstChild(AREA_CIRCLE_NAME)
+		if circle == nil then
+			warn(`[AreaVisualService] AreaAssets.{areaClone.Name}.{AREA_CIRCLE_NAME} 을 찾지 못해 회전하지 않습니다.`)
+		else
+			startRaidCircleSpin(circle)
 		end
 	end
 

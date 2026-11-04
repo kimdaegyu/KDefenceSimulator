@@ -37,4 +37,8 @@ function IngameDeckUtil.createMatchState(playerData: PlayerData, areaId: number?
 	return DeckRules.buildMatchDeck(shuffleUnitIds(DeckRules.battleUnitsForMatch(playerData, areaId)))
 end
 
+function IngameDeckUtil.createMatchStateFromUnits(unitIds: { number }): DeckState
+	return DeckRules.buildMatchDeck(shuffleUnitIds(unitIds))
+end
+
 return IngameDeckUtil

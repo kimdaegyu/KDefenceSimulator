@@ -497,6 +497,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	barBackground.Visible = not hideRaidBossHp
 	levelBadge.Visible = not hideRaidBossHp
 	healthValueLabel.Visible = not hideRaidBossHp
+	darkColumn.Visible = not hideRaidBossHp
 
 	return {
 		Billboard = billboard,
@@ -573,6 +574,13 @@ local function applyVisibility(widgets: BarWidgets, model: Model)
 	local badge = widgets.LevelLabel.Parent
 	if badge ~= nil and badge:IsA("GuiObject") and badge.Name == "LevelBadge" then
 		badge.Visible = not hideRaidBossHp
+	end
+	if hideRaidBossHp then
+		local container = widgets.Billboard:FindFirstChild("Container")
+		local darkColumn = if container ~= nil then container:FindFirstChild("ElementStatusDark") else nil
+		if darkColumn ~= nil and darkColumn:IsA("GuiObject") then
+			darkColumn.Visible = false
+		end
 	end
 end
 

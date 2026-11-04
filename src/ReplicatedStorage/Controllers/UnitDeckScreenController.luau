@@ -29,6 +29,7 @@ local GradeData = require(Data:WaitForChild("GradeData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local ElementDungeonDecks = require(Shared:WaitForChild("ElementDungeonDecks"))
+local RaidDeck = require(Shared:WaitForChild("RaidDeck"))
 local ElementRules = require(Util:WaitForChild("ElementRules"))
 local ElementInfoBridge = require(Controllers:WaitForChild("ElementInfoBridge"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
@@ -39,6 +40,7 @@ local UnitDeckGuiBuilder = require(Controllers:WaitForChild("UnitDeckGuiBuilder"
 local UnitDeckGuiLayout = require(Controllers:WaitForChild("UnitDeckGuiLayout"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
+local DeckRules = require(Util:WaitForChild("DeckRules"))
 local DeckScreenState = require(Util:WaitForChild("DeckScreenState"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
@@ -111,6 +113,8 @@ local actionToken = 0
 local actionSnapshot = ""
 local saveFailed = false
 local editingAreaId: number? = nil
+-- 레이드 덱에서 AttackType.Tower 처럼 넣을 수 없는 유닛이 남아 있는 칸 수입니다.
+local raidInvalidCount = 0
 local saveListeners: { () -> () } = {}
 local isInitialized = false
 local lastLayoutReport = ""
@@ -126,8 +130,15 @@ local portraitTweenToken = 0
 local PORTRAIT_TWEEN = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local afterLayout: (UnitDeckGuiRefs) -> () = function(_ui: UnitDeckGuiRefs) end
 
+local function isRaidEdit(): boolean
+	return editingAreaId ~= nil and RaidDeck.isRaidArea(editingAreaId)
+end
+
 local function activeDeck(data: PlayerData): PlayerDataSchema.DeckData
 	if editingAreaId ~= nil then
+		if RaidDeck.isRaidArea(editingAreaId) then
+			return RaidDeck.get(data)
+		end
 		return ElementDungeonDecks.get(data, editingAreaId)
 	end
 	return data.Deck
@@ -149,6 +160,9 @@ end
 
 local function elementName(areaId: number, player: Player): string
 	local area = AreaData.getArea(areaId)
+	if area ~= nil and RaidDeck.isRaidArea(areaId) then
+		return textOrEmpty(area.NameKey, player)
+	end
 	local element = if area ~= nil then area.Element else nil
 	if element == nil then
 		return ""
@@ -243,6 +257,9 @@ local function renderControls(ui: UnitDeckGuiRefs, player: Player)
 	elseif pickUnitId ~= nil then
 		ui.DeckLabel.Text = textOrEmpty(keys.PickSlot, player)
 		ui.DeckLabel.TextColor3 = MINT_COLOR
+	elseif isRaidEdit() and raidInvalidCount > 0 then
+		ui.DeckLabel.Text = textOrEmpty(LocalizationKeys.UI.RaidParty.DeckNeedsFix, player)
+		ui.DeckLabel.TextColor3 = INSUFFICIENT_TEXT_COLOR
 	elseif areaId ~= nil then
 		ui.DeckLabel.Text = textOrEmpty(dungeonKeys.EditDeck, player, { name = elementName(areaId, player) })
 		ui.DeckLabel.TextColor3 = COLOR.Text
@@ -553,10 +570,61 @@ local function formatDeckAverageLevel(weightedLevelSum: number, energySum: numbe
 	return "Lv " .. string.gsub(text, "0+$", "")
 end
 
+-- 슬롯 한가운데에 두고, 좌우는 외곽선 안쪽으로 띄웁니다.
+local RAID_FIX_INSET = 4
+local RAID_FIX_CORNER = 4
+
+local function applyRaidSlotMark(slot: UnitDeckGuiBuilder.DeckSlotRefs, invalid: boolean)
+	local mark = slot.Button:FindFirstChild("RaidFixMark")
+	if not invalid then
+		if mark ~= nil then
+			mark:Destroy()
+		end
+		return
+	end
+	local label = if mark ~= nil and mark:IsA("TextLabel") then mark else nil
+	if label == nil then
+		if mark ~= nil then
+			mark:Destroy()
+		end
+		local created = Instance.new("TextLabel")
+		created.Name = "RaidFixMark"
+		created.AutoLocalize = false
+		created.BackgroundColor3 = INSUFFICIENT_TEXT_COLOR
+		created.BackgroundTransparency = 0.1
+		created.BorderSizePixel = 0
+		created.TextColor3 = Color3.new(1, 1, 1)
+		created.TextScaled = true
+		created.Font = Enum.Font.GothamBold
+		created.ZIndex = 20
+		local badgeCorner = Instance.new("UICorner")
+		badgeCorner.CornerRadius = UDim.new(0, RAID_FIX_CORNER)
+		badgeCorner.Parent = created
+		local badgePadding = Instance.new("UIPadding")
+		badgePadding.PaddingLeft = UDim.new(0, 3)
+		badgePadding.PaddingRight = UDim.new(0, 3)
+		badgePadding.Parent = created
+		created.Parent = slot.Button
+		label = created
+	end
+	label.AnchorPoint = Vector2.new(0.5, 0.5)
+	label.Position = UDim2.fromScale(0.5, 0.5)
+	label.Size = UDim2.new(1, -RAID_FIX_INSET * 2, 0.28, 0)
+	local player = Players.LocalPlayer
+	label.Text = if player ~= nil then textOrEmpty(LocalizationKeys.UI.RaidParty.SlotNeedsFix, player) else ""
+end
+
 local function renderDeckSlots(ui: UnitDeckGuiRefs, template: Frame, data: PlayerData)
 	local weightedLevelSum = 0
 	local energySum = 0
+	local invalidSlots: { [number]: boolean } = {}
+	if isRaidEdit() then
+		for _, index in DeckRules.raidInvalidSlots(data) do
+			invalidSlots[index] = true
+		end
+	end
 	for slotIndex, slot in ui.DeckSlots do
+		applyRaidSlotMark(slot, invalidSlots[slotIndex] == true)
 		local unitId = DeckDataUtil.getSlotUnitId(activeDeck(data), slotIndex)
 		if unitId > 0 then
 			local level = getRecordLevel(data, unitId)
@@ -1174,8 +1242,12 @@ local function renderButtons(ui: UnitDeckGuiRefs, data: PlayerData, unitId: numb
 		return
 	end
 	local equipped = DeckDataUtil.isUnitInDeck(activeDeck(data), unitId)
-	ui.EquipButton.Text = if equipped then textOrEmpty(keys.Unequip, player) else textOrEmpty(keys.Equip, player)
-	local equipEnabled = owned and not actionPending
+	local raidBanned = isRaidEdit() and not equipped and not DeckRules.isRaidEquippable(unitId)
+	ui.EquipButton.Text = if raidBanned
+		then textOrEmpty(LocalizationKeys.UI.RaidParty.UnitBanned, player)
+		elseif equipped then textOrEmpty(keys.Unequip, player)
+		else textOrEmpty(keys.Equip, player)
+	local equipEnabled = owned and not actionPending and not raidBanned
 	local equipOnMint = equipEnabled and not equipped
 	setButtonState(
 		ui.EquipButton,
@@ -1227,6 +1299,54 @@ local function renderDetail(ui: UnitDeckGuiRefs, data: PlayerData, player: Playe
 	syncExpandedChrome(ui)
 end
 
+-- 레이드 덱 편집 중에만 보이는 '일반 덱 불러오기'입니다. 막힌 유닛 칸은 그대로 남아 '수정 필요'로 표시됩니다.
+local function renderRaidPresetButton(ui: UnitDeckGuiRefs, player: Player)
+	local block = ui.DeckLabel.Parent
+	if block == nil then
+		return
+	end
+	local existing = block:FindFirstChild("RaidPresetButton")
+	local button: TextButton
+	if existing ~= nil and existing:IsA("TextButton") then
+		button = existing
+	else
+		button = Instance.new("TextButton")
+		button.Name = "RaidPresetButton"
+		button.AutoLocalize = false
+		button.AutoButtonColor = true
+		button.BorderSizePixel = 0
+		button.BackgroundColor3 = PURPLE_COLOR
+		button.TextColor3 = COLOR.Text
+		button.Font = Enum.Font.GothamBold
+		button.TextScaled = true
+		local labelSize = ui.DeckLabel.Size
+		button.Size = UDim2.fromOffset(132, labelSize.Y.Offset)
+		button.Position = UDim2.fromOffset(ui.DeckCount.Position.X.Offset - 136, 0)
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 6)
+		corner.Parent = button
+		local padding = Instance.new("UIPadding")
+		padding.PaddingLeft = UDim.new(0, 6)
+		padding.PaddingRight = UDim.new(0, 6)
+		padding.PaddingTop = UDim.new(0, 2)
+		padding.PaddingBottom = UDim.new(0, 2)
+		padding.Parent = button
+		button.Activated:Connect(function()
+			if actionPending or not isRaidEdit() then
+				return
+			end
+			local folder = ReplicatedStorage:FindFirstChild(REMOTE_FOLDER_NAME)
+			local remote = if folder ~= nil then folder:FindFirstChild("LoadRaidPreset") else nil
+			if remote ~= nil and remote:IsA("RemoteEvent") then
+				remote:FireServer()
+			end
+		end)
+		button.Parent = block
+	end
+	button.Visible = isRaidEdit()
+	button.Text = textOrEmpty(LocalizationKeys.UI.RaidParty.LoadNormalDeck, player)
+end
+
 local function render(data: PlayerData)
 	local ui = refs
 	local template = unitTemplate
@@ -1235,6 +1355,8 @@ local function render(data: PlayerData)
 		return
 	end
 	ui.GoldAmount.Text = CurrencyUtil.format(data.Items.Gold)
+	raidInvalidCount = if isRaidEdit() then #DeckRules.raidInvalidSlots(data) else 0
+	renderRaidPresetButton(ui, player)
 	renderControls(ui, player)
 	applyFilterAndSort(ui, data)
 	renderCollection(data, player)
@@ -1537,6 +1659,21 @@ function UnitDeckScreenController.openElement(areaId: number)
 	renderLatest()
 end
 
+-- 레이드 파티 대기실의 '덱 편집'에서 엽니다. 닫으면 대기실로 돌아갑니다.
+function UnitDeckScreenController.openRaid(areaId: number)
+	if not RaidDeck.isRaidArea(areaId) then
+		return
+	end
+	editingAreaId = areaId
+	saveFailed = false
+	pinnedOrder = nil
+	if not GuiController.show("UnitDeck") then
+		editingAreaId = nil
+		return
+	end
+	renderLatest()
+end
+
 function UnitDeckScreenController.isSaving(): boolean
 	return actionPending
 end
@@ -1590,6 +1727,13 @@ function UnitDeckScreenController.init()
 		end)
 		ui.CloseButton.Activated:Connect(function()
 			local areaId = editingAreaId
+			if areaId ~= nil and RaidDeck.isRaidArea(areaId) then
+				editingAreaId = nil
+				saveFailed = false
+				renderLatest()
+				require(Controllers:WaitForChild("RaidPartyUIController")).returnFromDeck()
+				return
+			end
 			if areaId ~= nil then
 				GuiController.showElementDungeon()
 				editingAreaId = nil

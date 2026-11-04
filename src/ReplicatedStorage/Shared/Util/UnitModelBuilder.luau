@@ -1247,6 +1247,7 @@ local function applyModelMetadata(model: Model, unitId: number, modelStats: Unit
 	model:SetAttribute("Anim_Walk", pickPlayableClip(model, modelStats.Anim_Walk, "walk"))
 	model:SetAttribute("Anim_Walk_Speed", modelStats.Anim_Walk_Speed)
 	model:SetAttribute("Anim_Attack", pickPlayableClip(model, modelStats.Anim_Attack, nil))
+	model:SetAttribute("Anim_AttackY", modelStats.Anim_AttackY)
 
 	local unitStats = UnitData.getUnit(unitId)
 	if unitStats ~= nil and unitStats.ProjectileID ~= nil then

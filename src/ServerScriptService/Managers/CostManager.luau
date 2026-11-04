@@ -39,6 +39,19 @@ local energyGetSec = 1
 local matchStartClock = 0
 local extraRegen: (() -> ())? = nil
 
+-- 레이드 재접속용. 전투 중 나간 유저의 에너지·최대치·강화 단계·소환 차단을 UserId 로 보관합니다.
+type RetainedEnergy = {
+	Energy: number,
+	MaxEnergy: number,
+	UpgradeLevel: number,
+	Blocked: boolean,
+}
+local retainAcrossRejoin = false
+local lateStartingEnergy: number? = nil
+local retainedByUserId: { [number]: RetainedEnergy } = {}
+-- 이번 매치에서 에너지를 한 번이라도 초기화한 UserId. 늦은 첫 도착도 초기화는 한 번뿐입니다.
+local initializedUserIds: { [number]: boolean } = {}
+
 local function getMatchState(): Folder?
 	local existing = ReplicatedStorage:FindFirstChild(MATCH_STATE_NAME)
 	if existing ~= nil and existing:IsA("Folder") then
@@ -165,15 +178,52 @@ function CostManager.canUpgradeMaxEnergy(player: Player): boolean
 end
 
 function CostManager.initPlayer(player: Player)
+	local retained = if retainAcrossRejoin and isMatchActive then retainedByUserId[player.UserId] else nil
+	if retained ~= nil then
+		retainedByUserId[player.UserId] = nil
+		playerUpgradeLevel[player] = retained.UpgradeLevel
+		playerMaxEnergy[player] = retained.MaxEnergy
+		upgradeBusy[player] = false
+		publishUpgradeState(player)
+		setPlayerEnergy(player, retained.Energy)
+		summonBlocked[player] = if retained.Blocked then true else nil
+		return
+	end
 	resetUpgradeState(player)
-	setPlayerEnergy(player, IngameConstants.Energy.Starting)
+	if retainAcrossRejoin and isMatchActive and lateStartingEnergy ~= nil and initializedUserIds[player.UserId] ~= true then
+		setPlayerEnergy(player, lateStartingEnergy)
+	else
+		setPlayerEnergy(player, IngameConstants.Energy.Starting)
+	end
+	if isMatchActive then
+		initializedUserIds[player.UserId] = true
+	end
 end
 
 function CostManager.cleanupPlayer(player: Player)
+	if retainAcrossRejoin and isMatchActive and playerEnergy[player] ~= nil then
+		retainedByUserId[player.UserId] = {
+			Energy = playerEnergy[player],
+			MaxEnergy = getPlayerMaxEnergy(player),
+			UpgradeLevel = playerUpgradeLevel[player] or 0,
+			Blocked = summonBlocked[player] == true,
+		}
+	end
 	playerEnergy[player] = nil
 	playerMaxEnergy[player] = nil
 	playerUpgradeLevel[player] = nil
 	upgradeBusy[player] = nil
+	summonBlocked[player] = nil
+end
+
+-- 레이드 파티 매치에서만 켭니다. lateEnergy 는 전투 중 처음 도착한 유저의 시작 에너지입니다.
+function CostManager.setRetainAcrossRejoin(enabled: boolean, lateEnergy: number?)
+	retainAcrossRejoin = enabled
+	lateStartingEnergy = lateEnergy
+	if not enabled then
+		table.clear(retainedByUserId)
+		table.clear(initializedUserIds)
+	end
 end
 
 function CostManager.setSimulationPaused(paused: boolean)
@@ -204,11 +254,14 @@ end
 function CostManager.startMatch(startingEnergy: number?)
 	isMatchActive = true
 	matchStartClock = os.clock()
+	table.clear(retainedByUserId)
+	table.clear(initializedUserIds)
 
 	for player in playerEnergy do
 		resetUpgradeState(player)
 		local energy = if startingEnergy ~= nil then startingEnergy else CostManager.getCurrentEnergy(player)
 		setPlayerEnergy(player, energy)
+		initializedUserIds[player.UserId] = true
 	end
 end
 
@@ -217,6 +270,8 @@ function CostManager.stopMatch()
 	isRegenActive = false
 	matchStartClock = 0
 	table.clear(summonBlocked)
+	table.clear(retainedByUserId)
+	table.clear(initializedUserIds)
 	extraRegen = nil
 	publishRegenState()
 end

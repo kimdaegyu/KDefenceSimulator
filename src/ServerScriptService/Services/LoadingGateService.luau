@@ -55,6 +55,10 @@ local phaseStartedAt = 0
 local remoteBound = false
 local removingBound = false
 local approvedListeners: { (string, Player?, number, number, number) -> () } = {}
+-- 이번 입장에 준비 신호를 보낸 유저. 레이드 파티에서 오너가 바뀌면 새 오너의 신호를 다시 받지 않고 씁니다.
+local readyUserIds: { [number]: boolean } = {}
+-- 레이드 파티 매치에서 오너가 승인 전에 나가면 다음 오너를 고릅니다. nil 이면 기존처럼 실패합니다.
+local ownerHandoff: ((leaving: Player) -> Player?)? = nil
 
 local DATA_FAILURE_MESSAGE = "유저 데이터를 불러오지 못했습니다."
 
@@ -165,6 +169,9 @@ local function onClientReady(player: Player, incomingEntry: unknown, _attempt: u
 	if typeof(incomingEntry) ~= "string" then
 		return
 	end
+	if incomingEntry == entryId then
+		readyUserIds[player.UserId] = true
+	end
 	local ok, reason = LoadingPolicy.canApproveStart({
 		EntryId = incomingEntry,
 		CurrentEntryId = entryId,
@@ -220,6 +227,14 @@ local function bindRemoving()
 		if player.UserId ~= ownerUserId or approved or failed or currentToken == 0 then
 			return
 		end
+		local handoff = ownerHandoff
+		if handoff ~= nil then
+			local nextOwner = handoff(player)
+			if nextOwner ~= nil and nextOwner.Parent ~= nil then
+				LoadingGateService.transferOwner(currentToken, nextOwner)
+				return
+			end
+		end
 		if not serverDataReady then
 			publish("DataOpenResult", "Left")
 			log("DataOpen", {
@@ -271,6 +286,27 @@ function LoadingGateService.onApproved(callback: (string, Player?, number, numbe
 	table.insert(approvedListeners, callback)
 end
 
+function LoadingGateService.setOwnerHandoff(handoff: ((leaving: Player) -> Player?)?)
+	ownerHandoff = handoff
+end
+
+function LoadingGateService.getOwner(): Player?
+	return ownerPlayer
+end
+
+-- 같은 입장 식별자를 유지한 채 오너만 바꿉니다. 새 오너가 이미 준비 신호를 보냈으면 그대로 승인을 시도합니다.
+function LoadingGateService.transferOwner(token: number, nextOwner: Player): boolean
+	if token ~= currentToken or failed or approved then
+		return false
+	end
+	ownerUserId = nextOwner.UserId
+	ownerPlayer = nextOwner
+	pendingReady = readyUserIds[nextOwner.UserId] == true
+	log("OwnerTransferred", { PlayerUserId = nextOwner.UserId })
+	tryApprove()
+	return true
+end
+
 -- 지역을 확정하기 전에 입장 식별자와 준비 중 상태만 만듭니다.
 -- 요청 지역은 올리되, 확정 지역은 1지역 1스테이지로 채우지 않습니다.
 function LoadingGateService.openEntry(owner: Player, areaId: number, stage: number): number
@@ -289,6 +325,7 @@ function LoadingGateService.openEntry(owner: Player, areaId: number, stage: numb
 	failed = false
 	approved = false
 	pendingReady = false
+	table.clear(readyUserIds)
 	requiredUnitIds = {}
 	phaseStartedAt = os.clock()
 	bindRemote()

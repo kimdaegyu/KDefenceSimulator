@@ -182,6 +182,12 @@ export type RewardFlyState = {
 	SeenIds: { string },
 }
 
+-- 레이드 클리어 정산을 끝낸 매치 한 건입니다. 보상과 같은 저장에 남아 같은 매치를 두 번 지급하지 않습니다.
+export type RaidSettledEntry = {
+	MatchId: string,
+	SettledAt: number,
+}
+
 -- Game Place에서 유닛 보상 지급이 끝난 뒤, Lobby에서 소환 연출로 보여줄 한 줄입니다.
 -- 지급은 이미 Units에 반영되어 있고, 이 기록은 연출 대기열일 뿐입니다.
 export type RewardRevealEntry = {
@@ -268,6 +274,10 @@ export type PlayerData = {
 	ElementDungeons: ElementDungeonsData,
 	-- 속성 던전별 8칸 덱. 키는 areaKey. 주간 초기화와 일반 덱과 분리합니다.
 	ElementDungeonDecks: { [string]: DeckData },
+	-- 레이드 파티 전용 8칸 덱. 일반 덱과 분리하며 AttackType.Tower 유닛은 편성할 수 없습니다.
+	RaidDeck: DeckData,
+	-- 정산을 끝낸 레이드 매치 ID 목록(최근 순, 개수 제한). matchId + userId 기준 1회 지급에 씁니다.
+	RaidSettled: { RaidSettledEntry },
 }
 
 local UNIT_KEY_PREFIX = "Unit_"
@@ -682,6 +692,19 @@ function PlayerDataSchema.createDefault(): PlayerData
 			SeenGroupIds = {},
 		},
 		ElementDungeonDecks = {},
+		RaidDeck = {
+			MainTower = 0,
+			SubTower = 0,
+			UnitSlot1 = 0,
+			UnitSlot2 = 0,
+			UnitSlot3 = 0,
+			UnitSlot4 = 0,
+			UnitSlot5 = 0,
+			UnitSlot6 = 0,
+			UnitSlot7 = 0,
+			UnitSlot8 = 0,
+		},
+		RaidSettled = {},
 		ElementDungeons = {
 			Areas = {},
 			LastSettlement = {
@@ -1301,6 +1324,26 @@ local function toElementDungeonDecks(value: any): { [string]: DeckData }
 	return decks
 end
 
+local MAX_RAID_SETTLED = 64
+
+local function toRaidSettled(value: any): { RaidSettledEntry }
+	local entries: { RaidSettledEntry } = {}
+	local seen: { [string]: boolean } = {}
+	for _, record in ipairs(toTable(value)) do
+		if #entries >= MAX_RAID_SETTLED then
+			break
+		end
+		if typeof(record) == "table" and isNonEmptyString(record.MatchId) and seen[record.MatchId] ~= true then
+			seen[record.MatchId] = true
+			table.insert(entries, {
+				MatchId = record.MatchId,
+				SettledAt = math.max(0, toInteger(record.SettledAt, 0)),
+			})
+		end
+	end
+	return entries
+end
+
 --[[
 	저장되어 있던 값을 현재 스키마에 맞는 완전한 PlayerData 로 보정합니다.
 
@@ -1398,6 +1441,8 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 			ReducedVFX = toBoolean(settings.ReducedVFX, defaults.Settings.ReducedVFX),
 		},
 		Deck = toDeckData(source.Deck, defaults.Deck),
+		RaidDeck = toDeckData(source.RaidDeck, EMPTY_DECK),
+		RaidSettled = toRaidSettled(source.RaidSettled),
 	}
 end
 
