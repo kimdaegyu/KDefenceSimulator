@@ -121,6 +121,10 @@ UI.AreaEntry.AreaClearGrant,Granted on the first clear of the area's last stage,
 UI.AreaEntry.AreaClearReward,Area Clear Reward,Area entry area clear reward title,,지역 클리어 보상
 UI.AreaEntry.AutoGrant,Granted automatically on clear after the condition is met,Area entry reward notice,,조건 달성 후 클리어 시 자동 지급
 UI.AreaEntry.BossMark,BOSS,Boss badge on the selected stage enemy slot,,BOSS
+UI.AreaEntry.ClearGoldLine,Gold +{gold},Selected stage clear gold. Parameter gold is already formatted,,골드 +{gold}
+UI.AreaEntry.ClearOrbCost,Uses {cost} Orbs automatically on clear,Orb cost for clear gold and pass XP only,,클리어 시 구슬 {cost}개 자동 소모
+UI.AreaEntry.ClearPassLine,Pass XP +{xp},Selected stage clear pass XP,,패스 XP +{xp}
+UI.AreaEntry.ClearReward,Clear Reward,Clear gold and pass XP card title,,클리어 보상
 UI.AreaEntry.Condition1,Clear the stage,Area entry star condition 1,,스테이지를 클리어하세요
 UI.AreaEntry.Condition2,Clear without the tower taking damage,Area entry star condition 2,,타워에 데미지 없이 클리어
 UI.AreaEntry.Condition3,Clear with 3 minutes remaining,Area entry star condition 3,,3분 이상 남기고 클리어
@@ -135,6 +139,7 @@ UI.AreaEntry.FirstClearClaimed,First-clear reward claimed.,Selected stage first-
 UI.AreaEntry.FirstClearGrant,Granted on the first clear,Selected stage first-clear reward before it is claimed,,첫 클리어 시 획득
 UI.AreaEntry.FirstClearReward,First Clear Reward,Selected stage first-clear reward title when the reward has no name,,첫 클리어 보상
 UI.AreaEntry.OrbGrant,Granted when Orbs are consumed,Stage clear gold grant note. Does not add an entry cost,,오브 소모 시 획득
+UI.AreaEntry.OrbShortage,Not enough Orbs · {available}/{cost},Shown on the clear reward card when spendable orbs are below ReqOrb,,구슬 부족 · 현재 {available}/{cost}개
 UI.AreaEntry.Selected,Selected,Area entry selected stage label,,선택
 UI.AreaEntry.Stage,Stage,Area entry stage cell label,,스테이지
 UI.AreaEntry.StageClearGold,Stage Clear Gold,Selected stage RewardGold label,,스테이지 클리어 골드
@@ -191,6 +196,7 @@ UI.Deck.DamageSingle,Single,Deck damage application single,,단일
 UI.Deck.DamageSingleHelp,Single attack: Damages one target.,Deck damage type Single help,,단일 공격: 한 대상에게 피해를 줍니다.
 UI.Deck.DamageTargetArea,Target Area,Deck damage application around the struck target,,대상 범위
 UI.Deck.DamageTargetAreaHelp,Target area attack: Also damages enemies around the struck target.,Deck damage type TargetMulti help,,대상 중심 범위 공격: 공격한 대상을 중심으로 주변 적에게도 피해를 줍니다.
+UI.Deck.ElementDeck,{name} Dungeon,Unit deck picker row for one element dungeon. name is the element name,,{name} 던전
 UI.Deck.ElementInfo,Element Info,Deck element info button. Opens the element info popup,,속성 정보
 UI.Deck.EntryShort,Equip {required} unit types to enter battle. You have {equipped} equipped.,Blocks battle entry until the required number of units is equipped,,유닛을 {required}종 장착해야 전투에 입장할 수 있어요. 현재 {equipped}종 장착 중입니다.
 UI.Deck.Equip,Equip,Deck equip button,,장착
@@ -212,13 +218,16 @@ UI.Deck.MaxShort,MAX,Unit deck card footer when the unit is at max level. Keep v
 UI.Deck.Melee,Melee,Deck info melee range type,,근접
 UI.Deck.MoveSpeed,Move Speed {speed},Deck info movement speed. speed is UnitDataSheet.Speed,,이동속도 {speed}
 UI.Deck.NextLocked,Cards start cycling from 5 unit types.,Locked Next slot when fewer than 5 units are equipped,,유닛 5종부터 카드가 순환해요.
+UI.Deck.NormalNight,Normal · Night,Unit deck picker row for the shared normal and night deck,,일반·나이트
 UI.Deck.OpenDeck,Deck,Opens the deck editor from the entry warning,,덱 설정
 UI.Deck.PickCancel,Cancel,Unit deck equip button while choosing a slot to replace,,취소
 UI.Deck.PickSlot,Choose a slot to replace,Unit deck header while the deck is full and a slot must be chosen,,교체할 슬롯을 선택하세요
 UI.Deck.PortraitFailed,Image unavailable,Deck portrait load failure,,이미지를 표시할 수 없습니다
+UI.Deck.RaidDeck,Raid,Unit deck picker row for the raid deck,,레이드
 UI.Deck.Range,Range,Deck info range stat,,사정 거리
 UI.Deck.Remove,Remove,Deck etc button remove label,,제거
 UI.Deck.Second,sec,Time unit seconds,,초
+UI.Deck.SelectDeck,Select Deck,Button that opens the unit deck picker,,덱 선택
 UI.Deck.Skill,Skill,Deck info skill unit type,,기술
 UI.Deck.SortGrade,Grade,Unit deck sort option. Ties fall back to unit id,,등급
 UI.Deck.SortId,Unit order,Deck list sort. Existing order is unit id,,번호순
@@ -399,20 +408,34 @@ UI.Loading.SavingProgress,Saving progress,Loading status,,진행 정보를 저�
 UI.Loading.Traveling,Traveling to the battle,Loading status,,전장으로 이동하고 있습니다
 UI.LobbyPlayers.AuraPower,AuraPower,Lobby player list column and profile stat,,AuraPower
 UI.LobbyPlayers.Collapse,Collapse,Lobby player list collapse button,,줄이기
-UI.LobbyPlayers.DeckTitle,Equipped Deck,Lobby player profile deck section,,장착 덱
+UI.LobbyPlayers.CreateAndInvite,Create Party and Invite,Lobby profile button that opens party creation and then invites the selected player,,파티 만들고 초대
+UI.LobbyPlayers.DeckTitle,Raid Deck,Lobby player profile raid deck section,,레이드 덱
 UI.LobbyPlayers.Failed,Couldn't load players,Lobby player list load failure,,플레이어 정보를 불러오지 못했습니다
 UI.LobbyPlayers.Header,Players({count}/{max}),Lobby player list header with player count and capacity,Players(18/50),플레이어({count}/{max})
 UI.LobbyPlayers.Hint,Drag to scroll · Select a player,Lobby player list footer hint,,끌어서 스크롤 · 플레이어 선택
 UI.LobbyPlayers.HintShort,Select a player,Short lobby player list footer hint when the full hint does not fit,,플레이어 선택
+UI.LobbyPlayers.InMyParty,In Your Party,Lobby profile status when the selected player is already in your party,,내 파티원
+UI.LobbyPlayers.InOtherParty,In Another Party,Lobby profile status when the selected player is in a different party,,다른 파티에 참가 중
+UI.LobbyPlayers.InviteClosed,Recruiting ended,Lobby profile status when the party is no longer recruiting,,모집이 끝났습니다
+UI.LobbyPlayers.InviteDeparting,Already departing,Lobby profile status when the selected player is leaving for a raid,,출발 중입니다
+UI.LobbyPlayers.InviteFull,Party is full,Lobby profile status when the party has no open seat,,정원이 찼습니다
+UI.LobbyPlayers.InviteNoPermission,Can't invite,Lobby profile status when this player cannot send an invite,,초대할 수 없습니다
+UI.LobbyPlayers.InviteNotFriend,Friends only,Lobby profile status when an invite-only party cannot invite this player,,친구만 초대할 수 있습니다
+UI.LobbyPlayers.InviteOffline,Not in the lobby,Lobby profile status when the selected player is not in a lobby,,로비에 없습니다
+UI.LobbyPlayers.InviteOtherLobby,Not in this lobby,Lobby profile status when the selected player is in another lobby server,,이 로비에 없습니다
+UI.LobbyPlayers.InviteRetry,Couldn't check. Try again,Lobby profile status when a friend or party lookup failed and can be retried,,확인하지 못했습니다. 다시 시도
+UI.LobbyPlayers.InviteSent,Invite Sent,Lobby profile status after an invite was sent to this player,,초대 보냄
 UI.LobbyPlayers.Loading,Loading players...,Lobby player list loading status,,플레이어 정보를 불러오는 중...
-UI.LobbyPlayers.PartyInvite,#NAME?,Disabled party invite button in the lobby player profile,,#NAME?
+UI.LobbyPlayers.PartyInvite,Invite to Party,Lobby player profile party invite button,,파티 초대
 UI.LobbyPlayers.ProfileFailed,Couldn't load this player,Lobby player profile data load failure,,이 플레이어 정보를 불러오지 못했습니다
 UI.LobbyPlayers.ProfileLoading,Loading profile...,Lobby player profile data still loading,,프로필을 불러오는 중...
 UI.LobbyPlayers.ProfileTitle,Player Profile,Lobby player profile title,,플레이어 프로필
+UI.LobbyPlayers.RaidDeckEmpty,Raid deck is not set,Shown when the viewed player has no units in the raid deck,,레이드 덱 미편성
 UI.LobbyPlayers.Retry,Retry,Lobby player list retry button,,다시 시도
 UI.LobbyPlayers.Toggle,Players {count}/{capacity},Collapsed lobby player list button. Keep the word Players in every language.,Players 12/50,Players {count}/{capacity}
 UI.LobbyPlayers.TowerTier,TowerTier,Lobby player list column and profile stat,,TowerTier
 UI.LobbyPlayers.UserId,User ID,Caption under the username in the lobby player profile,,유저ID
+UI.LobbyPlayers.You,You,Shown beside the local player's name in their own lobby profile,,나
 UI.Options.Applied,Applied,Options status after the server session accepts the change,,적용됨
 UI.Options.Applying,Applying,Options status while a change is in flight,,적용 중
 UI.Options.Bgm,Music,Options background music label,,배경 음악
@@ -444,6 +467,9 @@ UI.OrbDetail.OwnedHint,Obtained from purchases and rewards,Owned orb explanatory
 UI.OrbDetail.OwnedLabel,Owned Orbs,Inventory orbs including purchases and rewards,,보유 구슬
 UI.OrbDetail.OwnedValue,{amount},Formatted inventory orb balance,24,{amount}
 UI.OrbDetail.Title,Orb Details,Popup title,,구슬 상세
+UI.OrbDetail.UsageLead,"Clearing Normal mode, Night mode, or an Element Dungeon automatically spends Orbs and grants Clear Gold and Pass XP. The required amount is shown on the stage select screen.",Shared orb usage explanation,,일반·나이트 모드와 속성 던전을 클리어하면 구슬을 자동으로 사용해 클리어 골드와 패스 XP를 받습니다. 필요한 구슬 수는 스테이지 선택 화면에서 확인할 수 있습니다.
+UI.OrbDetail.UsageShort,"You can still challenge without enough Orbs, but Clear Gold and Pass XP are not granted.",Shared orb shortage explanation,,"구슬이 부족해도 도전할 수 있지만, 클리어 골드와 패스 XP는 지급되지 않습니다."
+UI.OrbDetail.UsageTitle,Where Orbs Are Used,Section under the next free orb row,,구슬 사용처
 UI.Pass.BuyPremium,Buy Premium,Premium purchase button,,프리미엄 구매
 UI.Pass.Claim,Claim,Claim one pass reward,,받기
 UI.Pass.ClaimableCount,{count} claimable,Number of claimable step and track rewards,,수령 가능 {count}개
@@ -553,6 +579,7 @@ UI.RaidParty.Notice.Reconnected,You rejoined your party.,Raid party reconnect no
 UI.RaidParty.Notice.Removed,You left the party after being disconnected.,Raid party seat released after disconnect,,연결이 끊겨 파티에서 빠졌습니다.
 UI.RaidParty.OpenRobloxInvite,Open Roblox Friends List,Raid invite: open Roblox invite prompt,,Roblox 친구 목록 열기
 UI.RaidParty.OrbShortNote,You have {have} Orbs. Without {orb} Orbs only the repeat reward is skipped.,Raid personal orb shortage note,,보유 구슬 {have}개 · 구슬 {orb}개가 없으면 반복 보상만 받지 못합니다
+UI.RaidParty.ProfilePublicRequired,This player is not a friend. The party must be public.,Shown when creating a party to invite a same-lobby player who is not a friend,,친구가 아닙니다. 공개 모집으로 만들어야 초대할 수 있습니다.
 UI.RaidParty.QuickJoin,Quick Join,Raid recruit quick join,,빠른 참가
 UI.RaidParty.QuickTitle,Recommended Room,Raid quick join dialog title,,추천 방
 UI.RaidParty.Ready,Ready,Raid party member ready button,,준비 완료
@@ -568,6 +595,7 @@ UI.RaidParty.Reason.Departing,Moving to the raid.,Raid party error,,레이드로
 UI.RaidParty.Reason.Disconnected,You need to be connected to do that.,Raid party error,,연결된 상태에서만 할 수 있습니다.
 UI.RaidParty.Reason.Empty,No room to recommend right now.,Raid party error,,지금 추천할 방이 없습니다.
 UI.RaidParty.Reason.Error,Couldn't complete the request. Try again.,Raid party error,,요청을 처리하지 못했습니다. 다시 시도해 주세요.
+UI.RaidParty.Reason.FriendCheck,Couldn't check the friend list. Try again.,Raid party error when the friend lookup fails,,친구 여부를 확인하지 못했습니다. 다시 시도해 주세요.
 UI.RaidParty.Reason.Full,The party is full.,Raid party error,,파티가 가득 찼습니다.
 UI.RaidParty.Reason.InParty,That friend is already in a party.,Raid party error,,친구가 이미 파티에 참가 중입니다.
 UI.RaidParty.Reason.InviteExpired,The invite expired.,Raid party error,,초대가 만료되었습니다.
@@ -580,6 +608,7 @@ UI.RaidParty.Reason.NoTicket,There's no raid to rejoin.,Raid party error,,다시
 UI.RaidParty.Reason.NotLeader,Only the leader can do that.,Raid party error,,파티장만 할 수 있습니다.
 UI.RaidParty.Reason.NotMember,You're not in that party.,Raid party error,,파티에 참가하고 있지 않습니다.
 UI.RaidParty.Reason.Offline,That friend isn't in the lobby.,Raid party error,,친구가 로비에 없습니다.
+UI.RaidParty.Reason.OtherLobby,That player is not in this lobby.,Raid party error when a profile invite target is on another server,,이 로비에 없는 플레이어입니다.
 UI.RaidParty.Reason.Reserve,Couldn't prepare the raid server. Try again.,Raid party error,,레이드 서버를 준비하지 못했습니다. 다시 시도해 주세요.
 UI.RaidParty.Reason.Store,The server is busy. Try again.,Raid party error,,서버가 혼잡합니다. 다시 시도해 주세요.
 UI.RaidParty.Reason.Tier,Your Tower Tier is too low.,Raid party error,,타워 티어가 부족합니다.

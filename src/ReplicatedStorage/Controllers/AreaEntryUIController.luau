@@ -24,6 +24,8 @@ local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
+local Orb = require(Shared:WaitForChild("Orb"))
+local PassProgress = require(Shared:WaitForChild("PassProgress"))
 local AreaLiberation = require(Shared:WaitForChild("AreaLiberation"))
 local AreaSignStyle = require(Shared:WaitForChild("AreaSignStyle"))
 local AreaReward = require(Shared:WaitForChild("AreaReward"))
@@ -86,6 +88,8 @@ local CLEAR_REWARD_NAME = "StageFirstClearReward"
 local GOLD_REWARD_NAME = "StageGoldReward"
 local AREA_BOSS_REWARD_NAME = "AreaBossReward"
 local COLOR_GOLD = Color3.fromRGB(255, 214, 74)
+local COLOR_NOTE = Color3.fromRGB(176, 168, 198)
+local COLOR_SHORT = Color3.fromRGB(255, 156, 122)
 local CLEAR_FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Bold)
 local CLEAR_FONT_BLACK = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.ExtraBold)
 local STAR_YELLOW_HEX = "#FFD64A"
@@ -1051,10 +1055,34 @@ local function ensureAreaClearReward(host: Instance, cardName: string?): Frame
 		grant = ensureClearLabel(textColumn, "GrantNote", 2)
 	end
 	grant.Parent = textColumn
-	grant.LayoutOrder = 3
+	grant.LayoutOrder = if name == GOLD_REWARD_NAME then 4 else 3
 	grant.TextXAlignment = Enum.TextXAlignment.Left
 	grant.TextTruncate = Enum.TextTruncate.None
 	grant.TextWrapped = true
+
+	if name == GOLD_REWARD_NAME then
+		local passLine = textColumn:FindFirstChild("PassLine")
+		if passLine == nil or not passLine:IsA("TextLabel") then
+			passLine = ensureClearLabel(textColumn, "PassLine", 3)
+		end
+		passLine.Parent = textColumn
+		passLine.LayoutOrder = 3
+		passLine.TextXAlignment = Enum.TextXAlignment.Left
+		passLine.TextTruncate = Enum.TextTruncate.None
+		passLine.TextWrapped = true
+		passLine.Visible = false
+
+		local shortage = textColumn:FindFirstChild("ShortageNote")
+		if shortage == nil or not shortage:IsA("TextLabel") then
+			shortage = ensureClearLabel(textColumn, "ShortageNote", 5)
+		end
+		shortage.Parent = textColumn
+		shortage.LayoutOrder = 5
+		shortage.TextXAlignment = Enum.TextXAlignment.Left
+		shortage.TextTruncate = Enum.TextTruncate.None
+		shortage.TextWrapped = true
+		shortage.Visible = false
+	end
 	return panel
 end
 
@@ -1273,10 +1301,129 @@ local function fillRewardCard(
 	if grantNote ~= nil and grantNote:IsA("TextLabel") then
 		grantNote.Text = noteText
 	end
+	local passLine = panel:FindFirstChild("PassLine", true)
+	if passLine ~= nil and passLine:IsA("TextLabel") then
+		passLine.Visible = false
+		passLine.Text = ""
+	end
+	local shortageNote = panel:FindFirstChild("ShortageNote", true)
+	if shortageNote ~= nil and shortageNote:IsA("TextLabel") then
+		shortageNote.Visible = false
+		shortageNote.Text = ""
+	end
 	if iconHost ~= nil and iconHost:IsA("GuiObject") then
 		setClaimOverlay(iconHost, claimed)
 		syncAreaBossCrown(iconHost, showCrown)
 	end
+end
+
+local function countText(value: number): string
+	return tostring(math.max(0, math.floor(value)))
+end
+
+-- 지급에 쓸 수 있는 수량은 무료 구슬, 보유 구슬, 아직 반영 전인 무료 충전을 합친 값입니다.
+local function clearRewardCopy(player: Player, areaId: number, stage: number, playerData: PlayerData?): (string, string, string, string, string, boolean)
+	local keys = LocalizationKeys.UI.AreaEntry
+	local entry = AreaStageData.getStage(areaId, stage)
+	local gold = if entry ~= nil then CurrencyUtil.format(entry.RewardGold) else "0"
+	local cost = Orb.getReqOrb(areaId, stage)
+	local available = Orb.getAvailable(playerData)
+	local short = available < cost
+	local shortage = if short
+		then Localization.getTextAsync(keys.OrbShortage, player, {
+			available = countText(available),
+			cost = countText(cost),
+		})
+		else ""
+	return Localization.getTextAsync(keys.ClearReward, player),
+		Localization.getTextAsync(keys.ClearGoldLine, player, { gold = gold }),
+		Localization.getTextAsync(keys.ClearPassLine, player, {
+			xp = countText(PassProgress.getStageClearXp()),
+		}),
+		Localization.getTextAsync(keys.ClearOrbCost, player, { cost = countText(cost) }),
+		shortage,
+		short
+end
+
+local function applyGoldSpend(panel: Frame, player: Player, areaId: number, stage: number, playerData: PlayerData?)
+	local nameText, amountText, passText, noteText, shortageText, short = clearRewardCopy(player, areaId, stage, playerData)
+	local rewardName = panel:FindFirstChild("RewardName", true)
+	local amount = panel:FindFirstChild("Amount", true)
+	local passLine = panel:FindFirstChild("PassLine", true)
+	local grantNote = panel:FindFirstChild("GrantNote", true)
+	local shortageNote = panel:FindFirstChild("ShortageNote", true)
+	if rewardName ~= nil and rewardName:IsA("TextLabel") then
+		rewardName.Text = nameText
+	end
+	if amount ~= nil and amount:IsA("TextLabel") then
+		amount.Text = amountText
+		amount.Visible = true
+		amount.TextColor3 = COLOR_GOLD
+	end
+	if passLine ~= nil and passLine:IsA("TextLabel") then
+		passLine.Text = passText
+		passLine.Visible = true
+		passLine.TextColor3 = COLOR_TEXT
+	end
+	if grantNote ~= nil and grantNote:IsA("TextLabel") then
+		grantNote.Text = noteText
+		grantNote.TextColor3 = COLOR_NOTE
+	end
+	if shortageNote ~= nil and shortageNote:IsA("TextLabel") then
+		shortageNote.Text = shortageText
+		shortageNote.Visible = short
+		shortageNote.TextColor3 = COLOR_SHORT
+	end
+end
+
+type GoldCardLayout = {
+	panel: number,
+	textWidth: number,
+	iconSide: number,
+	name: number,
+	amount: number,
+	pass: number,
+	note: number,
+	shortage: number,
+}
+
+local function wrappedTextHeight(text: string, width: number, textSize: number, minimum: number): number
+	if text == "" then
+		return 0
+	end
+	local bounds = TextService:GetTextSize(text, textSize, Enum.Font.GothamBold, Vector2.new(math.max(1, width - 12), 1200))
+	return math.max(minimum, math.ceil(bounds.Y) + 6)
+end
+
+local function measureGoldCard(
+	cardWidth: number,
+	compact: boolean,
+	player: Player,
+	areaId: number,
+	stage: number,
+	playerData: PlayerData?
+): GoldCardLayout
+	local pad = 8
+	local iconSide = if compact then 52 else 60
+	local textWidth = math.max(40, cardWidth - (pad * 2) - iconSide - 10)
+	local _nameText, amountText, passText, noteText, shortageText, _short = clearRewardCopy(player, areaId, stage, playerData)
+	local nameHeight = 22
+	local amountHeight = wrappedTextHeight(amountText, textWidth, 16, 22)
+	local passHeight = wrappedTextHeight(passText, textWidth, 16, 22)
+	local noteHeight = wrappedTextHeight(noteText, textWidth, 14, 18)
+	local shortageHeight = wrappedTextHeight(shortageText, textWidth, 14, 18)
+	local lines = 4 + (if shortageHeight > 0 then 1 else 0)
+	local textHeight = nameHeight + amountHeight + passHeight + noteHeight + shortageHeight + (4 * (lines - 1))
+	return {
+		panel = (pad * 2) + math.max(iconSide, textHeight) + 6,
+		textWidth = textWidth,
+		iconSide = iconSide,
+		name = nameHeight,
+		amount = amountHeight,
+		pass = passHeight,
+		note = noteHeight,
+		shortage = shortageHeight,
+	}
 end
 
 local function refreshAreaClearReward()
@@ -1310,18 +1457,8 @@ local function refreshAreaClearReward()
 	local keys = LocalizationKeys.UI.AreaEntry
 	if stageEntry ~= nil and player ~= nil then
 		gold.Visible = true
-		fillRewardCard(
-			gold,
-			player,
-			0,
-			false,
-			Localization.getTextAsync(keys.StageClearGold, player),
-			`+{CurrencyUtil.format(stageEntry.RewardGold)}`,
-			Localization.getTextAsync(keys.OrbGrant, player),
-			COLOR_GOLD,
-			false,
-			false
-		)
+		fillRewardCard(gold, player, 0, false, "", "", "", COLOR_GOLD, false, false)
+		applyGoldSpend(gold, player, areaId, selectedStage, playerData)
 	end
 
 	local rewardId = stageFirstClearId(areaId, selectedStage)
@@ -1357,7 +1494,14 @@ local function refreshAreaClearReward()
 	end
 end
 
-local function layoutAreaClearReward(panel: Frame, clearWidth: number, panelHeight: number, compact: boolean, showTitle: boolean)
+local function layoutAreaClearReward(
+	panel: Frame,
+	clearWidth: number,
+	panelHeight: number,
+	compact: boolean,
+	showTitle: boolean,
+	goldLayout: GoldCardLayout?
+)
 	local pad = 8
 	local padding = panel:FindFirstChildOfClass("UIPadding")
 	if padding ~= nil then
@@ -1368,10 +1512,17 @@ local function layoutAreaClearReward(panel: Frame, clearWidth: number, panelHeig
 		padding.PaddingRight = padDim
 	end
 
+	local cardList = panel:FindFirstChild("ClearRewardLayout")
+	if goldLayout ~= nil and cardList ~= nil and cardList:IsA("UIListLayout") then
+		cardList.Padding = UDim.new(0, 0)
+	end
+
 	local titleHeight = if showTitle then (if compact then 20 else 22) else 0
-	local nameHeight = 20
-	local amountHeight = 20
-	local grantHeight = 20
+	local nameHeight = if goldLayout ~= nil then goldLayout.name else 20
+	local amountHeight = if goldLayout ~= nil then goldLayout.amount else 20
+	local passHeight = if goldLayout ~= nil then goldLayout.pass else 0
+	local grantHeight = if goldLayout ~= nil then goldLayout.note else 20
+	local shortageHeight = if goldLayout ~= nil then goldLayout.shortage else 0
 	local title = panel:FindFirstChild("Title")
 	if title ~= nil and title:IsA("TextLabel") then
 		title.Visible = showTitle
@@ -1385,8 +1536,8 @@ local function layoutAreaClearReward(panel: Frame, clearWidth: number, panelHeig
 	local innerWidth = math.max(1, clearWidth - (pad * 2))
 	local titleGap = if showTitle then 4 else 0
 	local bodyHeight = math.max(1, panelHeight - (pad * 2) - titleHeight - titleGap)
-	local iconSide = math.clamp(bodyHeight, 36, if compact then 52 else 60)
-	local textWidth = math.max(40, innerWidth - iconSide - 10)
+	local iconSide = if goldLayout ~= nil then goldLayout.iconSide else math.clamp(bodyHeight, 36, if compact then 52 else 60)
+	local textWidth = if goldLayout ~= nil then goldLayout.textWidth else math.max(40, innerWidth - iconSide - 10)
 	local rewardBody = panel:FindFirstChild("RewardBody")
 	if rewardBody ~= nil and rewardBody:IsA("GuiObject") then
 		rewardBody.Size = UDim2.fromOffset(innerWidth, bodyHeight)
@@ -1396,32 +1547,70 @@ local function layoutAreaClearReward(panel: Frame, clearWidth: number, panelHeig
 		iconHost.Size = UDim2.fromOffset(iconSide, iconSide)
 	end
 	local textColumn = if rewardBody ~= nil then rewardBody:FindFirstChild("TextColumn") else nil
+	local textHeight = nameHeight + amountHeight + grantHeight
+	if goldLayout ~= nil then
+		local lineCount = 3 + (if passHeight > 0 then 1 else 0) + (if shortageHeight > 0 then 1 else 0)
+		textHeight = nameHeight + amountHeight + passHeight + grantHeight + shortageHeight + (4 * math.max(0, lineCount - 1))
+	end
 	if textColumn ~= nil and textColumn:IsA("GuiObject") then
-		textColumn.Size = UDim2.fromOffset(textWidth, math.max(iconSide, nameHeight + amountHeight + grantHeight))
+		textColumn.Size = UDim2.fromOffset(textWidth, math.max(iconSide, textHeight))
+		local textList = textColumn:FindFirstChild("TextColumnLayout")
+		if textList ~= nil and textList:IsA("UIListLayout") then
+			textList.VerticalAlignment = if goldLayout ~= nil then Enum.VerticalAlignment.Top else Enum.VerticalAlignment.Center
+		end
 	end
 	local rewardName = panel:FindFirstChild("RewardName", true)
 	if rewardName ~= nil and rewardName:IsA("TextLabel") then
 		rewardName.Size = UDim2.fromOffset(textWidth, nameHeight)
-		styleClearText(rewardName, 18, false)
+		styleClearText(rewardName, if goldLayout ~= nil then 16 else 18, false)
 		rewardName.TextXAlignment = Enum.TextXAlignment.Left
-		rewardName.TextTruncate = Enum.TextTruncate.AtEnd
+		rewardName.TextTruncate = if goldLayout ~= nil then Enum.TextTruncate.None else Enum.TextTruncate.AtEnd
 	end
 	local amount = panel:FindFirstChild("Amount", true)
 	if amount ~= nil and amount:IsA("TextLabel") then
 		amount.Size = UDim2.fromOffset(textWidth, amountHeight)
-		styleClearText(amount, 18, false)
+		styleClearText(amount, if goldLayout ~= nil then 16 else 18, goldLayout ~= nil)
 		amount.TextXAlignment = Enum.TextXAlignment.Left
+		amount.TextYAlignment = Enum.TextYAlignment.Center
+		amount.TextTruncate = if goldLayout ~= nil then Enum.TextTruncate.None else Enum.TextTruncate.AtEnd
 		if panel.Name == GOLD_REWARD_NAME then
 			amount.TextColor3 = COLOR_GOLD
+		end
+	end
+	local passLine = panel:FindFirstChild("PassLine", true)
+	if passLine ~= nil and passLine:IsA("TextLabel") then
+		passLine.Visible = goldLayout ~= nil
+		passLine.Size = UDim2.fromOffset(textWidth, passHeight)
+		if goldLayout ~= nil then
+			styleClearText(passLine, 16, true)
+			passLine.TextXAlignment = Enum.TextXAlignment.Left
+			passLine.TextYAlignment = Enum.TextYAlignment.Center
+			passLine.TextTruncate = Enum.TextTruncate.None
+			passLine.TextColor3 = COLOR_TEXT
 		end
 	end
 	local grant = panel:FindFirstChild("GrantNote", true)
 	if grant ~= nil and grant:IsA("TextLabel") then
 		grant.Size = UDim2.fromOffset(textWidth, grantHeight)
-		styleClearText(grant, 18, false)
+		styleClearText(grant, if goldLayout ~= nil then 14 else 18, goldLayout ~= nil)
 		grant.TextXAlignment = Enum.TextXAlignment.Left
 		grant.TextYAlignment = Enum.TextYAlignment.Top
-		grant.TextTruncate = Enum.TextTruncate.AtEnd
+		grant.TextTruncate = if goldLayout ~= nil then Enum.TextTruncate.None else Enum.TextTruncate.AtEnd
+		if goldLayout ~= nil then
+			grant.TextColor3 = COLOR_NOTE
+		end
+	end
+	local shortage = panel:FindFirstChild("ShortageNote", true)
+	if shortage ~= nil and shortage:IsA("TextLabel") then
+		shortage.Visible = goldLayout ~= nil and shortageHeight > 0
+		shortage.Size = UDim2.fromOffset(textWidth, shortageHeight)
+		if goldLayout ~= nil and shortageHeight > 0 then
+			styleClearText(shortage, 14, true)
+			shortage.TextXAlignment = Enum.TextXAlignment.Left
+			shortage.TextYAlignment = Enum.TextYAlignment.Top
+			shortage.TextTruncate = Enum.TextTruncate.None
+			shortage.TextColor3 = COLOR_SHORT
+		end
 	end
 
 	local fragmentBadge = if iconHost ~= nil then iconHost:FindFirstChild("FragmentBadge") else nil
@@ -2599,11 +2788,16 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 		showGold = AreaStageData.getStage(currentAreaId, selectedStage) ~= nil
 		showFirst = stageFirstClearId(currentAreaId, selectedStage) > 0
 	end
+	local goldLayout: GoldCardLayout? = nil
+	local layoutPlayer = Players.LocalPlayer
+	if showGold and currentAreaId ~= nil and layoutPlayer ~= nil then
+		goldLayout = measureGoldCard(leftWidth, compact, layoutPlayer, currentAreaId, selectedStage, PlayerDataController.get())
+	end
 	local infoGap = if compact then 6 else 8
 	local infoHeight = 0
 	local infoCount = 0
 	if showGold then
-		infoHeight += rewardStripHeight()
+		infoHeight += if goldLayout ~= nil then goldLayout.panel else rewardStripHeight()
 		infoCount += 1
 	end
 	if showFirst then
@@ -2737,10 +2931,14 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 			card.LayoutOrder = order
 			card.Visible = shown
 			card.AutomaticSize = Enum.AutomaticSize.None
-			local cardHeight = if shown then rewardStripHeight() else 0
+			local cardHeight = if not shown
+				then 0
+				elseif cardName == GOLD_REWARD_NAME and goldLayout ~= nil then goldLayout.panel
+				else rewardStripHeight()
 			card.Size = UDim2.fromOffset(if shown then leftWidth else 0, cardHeight)
 			if shown then
-				layoutAreaClearReward(card, leftWidth, cardHeight, compact, false)
+				local cardLayout = if cardName == GOLD_REWARD_NAME then goldLayout else nil
+				layoutAreaClearReward(card, leftWidth, cardHeight, compact, false, cardLayout)
 			end
 		end
 		placeRewardCard(GOLD_REWARD_NAME, 2, showGold)

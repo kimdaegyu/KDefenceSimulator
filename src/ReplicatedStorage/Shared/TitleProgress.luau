@@ -35,6 +35,7 @@ function TitleProgress.read(data: PlayerData): TitleRecord
 		RewardGranted = data.Achievements.RewardGranted,
 		Unseen = data.Achievements.Unseen,
 		Pending = data.Achievements.Pending,
+		BadgeGranted = data.Achievements.BadgeGranted or {},
 		EquippedTitle = data.Account.EquippedTitle,
 	}
 end
@@ -57,6 +58,20 @@ end
 
 function TitleProgress.catalogHas(titleId: number): boolean
 	return AchievementData.getAchievement(titleId) ~= nil
+end
+
+function TitleProgress.badgesToAward(data: PlayerData): { TitleRules.BadgeLink }
+	local links = {}
+	for _, titleId in AchievementData.getAllAchievementIds() do
+		local achievement = AchievementData.getAchievement(titleId)
+		if achievement ~= nil and achievement.RobloxBadgeId > 0 then
+			table.insert(links, {
+				TitleId = titleId,
+				BadgeId = achievement.RobloxBadgeId,
+			})
+		end
+	end
+	return TitleRules.badgesToAward(TitleProgress.read(data), links)
 end
 
 local function catalogRows(): { TitleRules.CatalogRow }

@@ -4,7 +4,7 @@
 	역할: 유닛·덱 화면(UnitDeckGui)을 만들고 안전 영역 크기에 맞춰 배율을 적용합니다.
 	      컬렉션 카드와 장착 슬롯에는 공용 UnitTemplate 을 복제해 넣고, PlayerData 로 표시를 갱신합니다.
 	      필터·정렬·구매·레벨업·장착 요청은 DeckRemotes 와 DeckService 검증 규칙을 그대로 사용합니다.
-	      속성 던전에서 열면 그 지역 전용 덱만 편집하고, 로비에서 열면 일반 덱으로 돌아갑니다.
+	      화면 안에서 일반·나이트, 레이드, 속성 던전 덱을 바꿀 수 있습니다. 닫으면 연 곳으로 돌아갑니다.
 	      속성 던전 편집 중 Sort:None 이면 그 던전에 상성 우위인 속성 유닛을 앞에 둡니다.
 	      GuiController.showDeck() 이 이 화면을 엽니다.
 ]]
@@ -12,6 +12,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -113,6 +114,11 @@ local actionToken = 0
 local actionSnapshot = ""
 local saveFailed = false
 local editingAreaId: number? = nil
+local openedFrom: "Main" | "Raid" | "Element" = "Main"
+local deckMenu: ScrollingFrame? = nil
+local deckMenuCatcher: TextButton? = nil
+local openDeckMenu: (UnitDeckGuiRefs, Player) -> ()
+local closeDeckMenu: () -> ()
 -- 레이드 덱에서 AttackType.Tower 처럼 넣을 수 없는 유닛이 남아 있는 칸 수입니다.
 local raidInvalidCount = 0
 local saveListeners: { () -> () } = {}
@@ -234,6 +240,111 @@ local function sortName(mode: SortMode, player: Player): string
 	return textOrEmpty(keys.SortNone, player)
 end
 
+local function headerButton(parent: Instance, name: string): TextButton
+	local existing = parent:FindFirstChild(name)
+	if existing ~= nil and existing:IsA("TextButton") then
+		return existing
+	end
+	local button = Instance.new("TextButton")
+	button.Name = name
+	button.AutoLocalize = false
+	button.AutoButtonColor = false
+	button.BorderSizePixel = 0
+	button.BackgroundColor3 = Color3.fromRGB(41, 33, 58)
+	button.TextColor3 = COLOR.Text
+	button.Font = Enum.Font.GothamBold
+	button.TextSize = 12
+	button.TextTruncate = Enum.TextTruncate.AtEnd
+	button.Parent = parent
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = button
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = COLOR.TrayStroke
+	stroke.Thickness = 1
+	stroke.Parent = button
+	return button
+end
+
+local function headerNotice(parent: Instance): TextLabel
+	local existing = parent:FindFirstChild("DeckNotice")
+	if existing ~= nil and existing:IsA("TextLabel") then
+		return existing
+	end
+	local notice = Instance.new("TextLabel")
+	notice.Name = "DeckNotice"
+	notice.BackgroundTransparency = 1
+	notice.Font = Enum.Font.GothamBold
+	notice.TextSize = 12
+	notice.TextXAlignment = Enum.TextXAlignment.Left
+	notice.TextTruncate = Enum.TextTruncate.AtEnd
+	notice.AutoLocalize = false
+	notice.Parent = parent
+	return notice
+end
+
+local function textWidth(text: string): number
+	return math.ceil(TextService:GetTextSize(text, 12, Enum.Font.GothamBold, Vector2.new(400, 30)).X)
+end
+
+local function layoutDeckHeader(ui: UnitDeckGuiRefs, player: Player, noticeText: string, noticeColor: Color3)
+	local block = ui.DeckLabel.Parent
+	if block == nil or not block:IsA("GuiObject") then
+		return
+	end
+	local rowHeight = math.max(ui.DeckLabel.Size.Y.Offset, 22)
+	local gap = 6
+	local edge = 2
+	local countWidth = 92
+	local selectText = textOrEmpty(LocalizationKeys.UI.Deck.SelectDeck, player)
+	local selectWidth = math.clamp(textWidth(selectText) + 16, 64, 104)
+	local preset = block:FindFirstChild("RaidPresetButton")
+	local presetVisible = preset ~= nil and preset:IsA("GuiObject") and preset.Visible
+	local presetWidth = if presetVisible then 112 else 0
+	local blockWidth = math.max(block.Size.X.Offset, 1)
+	local fixedLeft = edge + selectWidth + gap
+	local fixedRight = edge + countWidth + if presetWidth > 0 then gap + presetWidth else 0
+	local room = blockWidth - fixedLeft - fixedRight - gap
+	local nameWidth = math.clamp(textWidth(ui.DeckLabel.Text) + 8, 48, 160)
+	local noticeWidth = room - nameWidth
+	if noticeText ~= "" and noticeWidth < 48 then
+		nameWidth = math.clamp(room - 48, 48, nameWidth)
+		noticeWidth = math.max(0, room - nameWidth)
+	else
+		noticeWidth = math.max(0, noticeWidth)
+	end
+	ui.DeckLabel.Position = UDim2.fromOffset(edge, 0)
+	ui.DeckLabel.Size = UDim2.fromOffset(nameWidth, rowHeight)
+	local selectButton = headerButton(block, "DeckSelectButton")
+	selectButton.Text = selectText
+	selectButton.Size = UDim2.fromOffset(selectWidth, rowHeight)
+	selectButton.Position = UDim2.fromOffset(edge + nameWidth + gap, 0)
+	if selectButton:GetAttribute("DeckSelectBound") ~= true then
+		selectButton:SetAttribute("DeckSelectBound", true)
+		selectButton.Activated:Connect(function()
+			local currentPlayer = Players.LocalPlayer
+			if currentPlayer ~= nil then
+				openDeckMenu(ui, currentPlayer)
+			end
+		end)
+	end
+	ui.DeckCount.AnchorPoint = Vector2.new(1, 0)
+	ui.DeckCount.Position = UDim2.new(1, -edge, 0, 0)
+	ui.DeckCount.Size = UDim2.fromOffset(countWidth, rowHeight)
+	if preset ~= nil and preset:IsA("GuiObject") then
+		preset.Size = UDim2.fromOffset(if presetWidth > 0 then presetWidth else 112, rowHeight)
+		preset.Position = UDim2.new(1, -(edge + countWidth + gap + presetWidth), 0, 0)
+	end
+	local notice = headerNotice(block)
+	notice.Text = noticeText
+	notice.TextColor3 = noticeColor
+	notice.Visible = noticeText ~= "" and noticeWidth > 0
+	local noticeX = edge + nameWidth + gap + selectWidth + gap
+	notice.Position = UDim2.fromOffset(noticeX, 0)
+	notice.Size = UDim2.fromOffset(noticeWidth, rowHeight)
+end
+
 local function renderControls(ui: UnitDeckGuiRefs, player: Player)
 	for index, button in ui.FilterButtons do
 		local selected = FILTER_ORDER[index] == listFilter
@@ -251,23 +362,27 @@ local function renderControls(ui: UnitDeckGuiRefs, player: Player)
 	local keys = LocalizationKeys.UI.Deck
 	local dungeonKeys = LocalizationKeys.UI.ElementDungeon
 	local areaId = editingAreaId
-	if saveFailed then
-		ui.DeckLabel.Text = textOrEmpty(dungeonKeys.SaveFailed, player)
-		ui.DeckLabel.TextColor3 = COLOR.Text
-	elseif pickUnitId ~= nil then
-		ui.DeckLabel.Text = textOrEmpty(keys.PickSlot, player)
-		ui.DeckLabel.TextColor3 = MINT_COLOR
-	elseif isRaidEdit() and raidInvalidCount > 0 then
-		ui.DeckLabel.Text = textOrEmpty(LocalizationKeys.UI.RaidParty.DeckNeedsFix, player)
-		ui.DeckLabel.TextColor3 = INSUFFICIENT_TEXT_COLOR
+	local deckName = textOrEmpty(keys.NormalNight, player)
+	if areaId ~= nil and RaidDeck.isRaidArea(areaId) then
+		deckName = textOrEmpty(keys.RaidDeck, player)
 	elseif areaId ~= nil then
-		ui.DeckLabel.Text = textOrEmpty(dungeonKeys.EditDeck, player, { name = elementName(areaId, player) })
-		ui.DeckLabel.TextColor3 = COLOR.Text
-	else
-		ui.DeckLabel.Text = textOrEmpty(keys.EquippedDeck, player)
-		ui.DeckLabel.TextColor3 = COLOR.Text
+		deckName = textOrEmpty(keys.ElementDeck, player, { name = elementName(areaId, player) })
 	end
-	if areaId ~= nil then
+	ui.DeckLabel.Text = deckName
+	ui.DeckLabel.TextColor3 = COLOR.Text
+	local notice = ""
+	local noticeColor = COLOR.Text
+	if saveFailed then
+		notice = textOrEmpty(dungeonKeys.SaveFailed, player)
+	elseif pickUnitId ~= nil then
+		notice = textOrEmpty(keys.PickSlot, player)
+		noticeColor = MINT_COLOR
+	elseif isRaidEdit() and raidInvalidCount > 0 then
+		notice = textOrEmpty(LocalizationKeys.UI.RaidParty.DeckNeedsFix, player)
+		noticeColor = INSUFFICIENT_TEXT_COLOR
+	end
+	layoutDeckHeader(ui, player, notice, noticeColor)
+	if areaId ~= nil and not RaidDeck.isRaidArea(areaId) then
 		ui.TitleLabel.Text = textOrEmpty(dungeonKeys.EditTitle, player, { name = elementName(areaId, player) })
 	else
 		ui.TitleLabel.Text = textOrEmpty(keys.Title, player)
@@ -1425,6 +1540,158 @@ local function exitPick()
 	pickUnitId = nil
 end
 
+closeDeckMenu = function()
+	if deckMenu ~= nil then
+		deckMenu.Visible = false
+	end
+	if deckMenuCatcher ~= nil then
+		deckMenuCatcher.Visible = false
+	end
+end
+
+openDeckMenu = function(ui: UnitDeckGuiRefs, player: Player)
+	if actionPending then
+		return
+	end
+	if deckMenu ~= nil and deckMenu.Visible then
+		closeDeckMenu()
+		return
+	end
+	local screen = ui.ScreenGui
+	local catcher = deckMenuCatcher
+	if catcher == nil then
+		catcher = Instance.new("TextButton")
+		catcher.Name = "DeckMenuCatcher"
+		catcher.BackgroundTransparency = 1
+		catcher.Text = ""
+		catcher.AutoButtonColor = false
+		catcher.Size = UDim2.fromScale(1, 1)
+		catcher.ZIndex = 70
+		catcher.Visible = false
+		catcher.Parent = screen
+		catcher.Activated:Connect(closeDeckMenu)
+		deckMenuCatcher = catcher
+	end
+	local menu = deckMenu
+	if menu == nil then
+		menu = Instance.new("ScrollingFrame")
+		menu.Name = "DeckMenu"
+		menu.BackgroundColor3 = COLOR.Tray
+		menu.BorderSizePixel = 0
+		menu.ScrollBarThickness = 4
+		menu.ScrollBarImageColor3 = COLOR.TrayStroke
+		menu.ScrollingDirection = Enum.ScrollingDirection.Y
+		menu.AutomaticCanvasSize = Enum.AutomaticSize.None
+		menu.CanvasSize = UDim2.fromOffset(0, 0)
+		menu.ElasticBehavior = Enum.ElasticBehavior.Never
+		menu.ZIndex = 80
+		menu.Visible = false
+		menu.Parent = screen
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 8)
+		corner.Parent = menu
+		local stroke = Instance.new("UIStroke")
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Color = COLOR.TrayStroke
+		stroke.Thickness = 1
+		stroke.Parent = menu
+		local list = Instance.new("UIListLayout")
+		list.SortOrder = Enum.SortOrder.LayoutOrder
+		list.Padding = UDim.new(0, 2)
+		list.Parent = menu
+		local padding = Instance.new("UIPadding")
+		padding.PaddingTop = UDim.new(0, 4)
+		padding.PaddingBottom = UDim.new(0, 4)
+		padding.PaddingLeft = UDim.new(0, 4)
+		padding.PaddingRight = UDim.new(0, 4)
+		padding.Parent = menu
+		deckMenu = menu
+	end
+	for _, child in menu:GetChildren() do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
+	local keys = LocalizationKeys.UI.Deck
+	local options: { { AreaId: number?, Text: string } } = {
+		{ AreaId = nil, Text = textOrEmpty(keys.NormalNight, player) },
+	}
+	local raidId = RaidDeck.firstRaidAreaId()
+	if raidId ~= nil then
+		table.insert(options, { AreaId = raidId, Text = textOrEmpty(keys.RaidDeck, player) })
+	end
+	local elementIds = AreaData.getAreaIdsByType(Enums.AreaType.Element)
+	table.sort(elementIds)
+	for _, areaId in elementIds do
+		table.insert(options, {
+			AreaId = areaId,
+			Text = textOrEmpty(keys.ElementDeck, player, { name = elementName(areaId, player) }),
+		})
+	end
+	local rowHeight = 28
+	local menuWidth = 188
+	for index, option in options do
+		local row = Instance.new("TextButton")
+		row.Name = `DeckOption_{index}`
+		row.LayoutOrder = index
+		row.AutoButtonColor = false
+		row.AutoLocalize = false
+		row.BackgroundTransparency = 1
+		row.Size = UDim2.fromOffset(menuWidth - 8, rowHeight)
+		row.Font = Enum.Font.GothamBold
+		row.TextSize = 13
+		row.TextXAlignment = Enum.TextXAlignment.Left
+		row.TextTruncate = Enum.TextTruncate.AtEnd
+		row.Text = option.Text
+		local selected = option.AreaId == editingAreaId
+		row.TextColor3 = if selected then MINT_COLOR else COLOR.Text
+		row.ZIndex = 81
+		local rowPad = Instance.new("UIPadding")
+		rowPad.PaddingLeft = UDim.new(0, 8)
+		rowPad.PaddingRight = UDim.new(0, 8)
+		rowPad.Parent = row
+		local areaId = option.AreaId
+		row.Activated:Connect(function()
+			if actionPending then
+				closeDeckMenu()
+				return
+			end
+			if areaId ~= editingAreaId then
+				if pickUnitId ~= nil then
+					exitPick()
+				end
+				editingAreaId = areaId
+				saveFailed = false
+				pinnedOrder = nil
+			end
+			closeDeckMenu()
+			renderLatest()
+		end)
+		row.Parent = menu
+	end
+	local anchor = ui.DeckLabel.Parent
+	local selectButton = if anchor ~= nil then anchor:FindFirstChild("DeckSelectButton") else nil
+	local origin = screen.AbsolutePosition
+	local point = if selectButton ~= nil and selectButton:IsA("GuiObject") then selectButton.AbsolutePosition else ui.DeckLabel.AbsolutePosition
+	local anchorSize = if selectButton ~= nil and selectButton:IsA("GuiObject") then selectButton.AbsoluteSize else ui.DeckLabel.AbsoluteSize
+	local contentHeight = 8 + #options * rowHeight + math.max(0, #options - 1) * 2
+	local anchorTop = point.Y - origin.Y
+	local below = screen.AbsoluteSize.Y - (anchorTop + anchorSize.Y + 8)
+	local above = anchorTop - 8
+	-- 덱 줄은 화면 하단에 있어 아래로 열면 물·번개·자연·땅 던전이 잘립니다.
+	local openUp = contentHeight > below and above > below
+	local menuHeight = math.min(contentHeight, math.max(rowHeight + 8, if openUp then above else below))
+	local menuY = if openUp then anchorTop - 4 - menuHeight else anchorTop + anchorSize.Y + 4
+	menu.ClipsDescendants = true
+	menu.CanvasSize = UDim2.fromOffset(0, contentHeight)
+	menu.CanvasPosition = Vector2.zero
+	menu.ScrollingEnabled = contentHeight > menuHeight + 1
+	menu.Position = UDim2.fromOffset(point.X - origin.X, math.max(8, menuY))
+	menu.Size = UDim2.fromOffset(menuWidth, menuHeight)
+	catcher.Visible = true
+	menu.Visible = true
+end
+
 local function selectUnit(unitId: number)
 	if unitId <= 0 or selectedUnitId == unitId then
 		return
@@ -1637,6 +1904,7 @@ local function bindControls(ui: UnitDeckGuiRefs)
 end
 
 function UnitDeckScreenController.prepareNormalEdit()
+	openedFrom = "Main"
 	if editingAreaId == nil and not saveFailed then
 		return
 	end
@@ -1649,6 +1917,7 @@ function UnitDeckScreenController.openElement(areaId: number)
 	if not ElementDungeonDecks.isElementArea(areaId) then
 		return
 	end
+	openedFrom = "Element"
 	editingAreaId = areaId
 	saveFailed = false
 	pinnedOrder = nil
@@ -1664,6 +1933,7 @@ function UnitDeckScreenController.openRaid(areaId: number)
 	if not RaidDeck.isRaidArea(areaId) then
 		return
 	end
+	openedFrom = "Raid"
 	editingAreaId = areaId
 	saveFailed = false
 	pinnedOrder = nil
@@ -1710,6 +1980,7 @@ function UnitDeckScreenController.init()
 				return
 			end
 			ElementInfoBridge.Close()
+			closeDeckMenu()
 			closeDamageHelp(ui)
 			resetPortraitExpand(ui)
 			if pickUnitId ~= nil then
@@ -1726,19 +1997,17 @@ function UnitDeckScreenController.init()
 			cancelPortraitTween()
 		end)
 		ui.CloseButton.Activated:Connect(function()
-			local areaId = editingAreaId
-			if areaId ~= nil and RaidDeck.isRaidArea(areaId) then
-				editingAreaId = nil
-				saveFailed = false
-				renderLatest()
+			closeDeckMenu()
+			local returnTo = openedFrom
+			editingAreaId = nil
+			saveFailed = false
+			renderLatest()
+			if returnTo == "Raid" then
 				require(Controllers:WaitForChild("RaidPartyUIController")).returnFromDeck()
 				return
 			end
-			if areaId ~= nil then
+			if returnTo == "Element" then
 				GuiController.showElementDungeon()
-				editingAreaId = nil
-				saveFailed = false
-				renderLatest()
 				local entry = require(Controllers:WaitForChild("ElementDungeonEntryUIController"))
 				entry.refreshAfterDeckEdit()
 				return

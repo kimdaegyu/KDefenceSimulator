@@ -1422,22 +1422,21 @@ local function beginRaidDamageBoard()
 				Damage = 0,
 			})
 		end
-		damageService.begin(entries)
-		return
-	end
-	for _, player in Players:GetPlayers() do
-		local slot = player:GetAttribute("RaidSlot")
-		if typeof(slot) == "number" then
-			local displayName = player.DisplayName
-			if displayName == "" then
-				displayName = player.Name
+	else
+		for _, player in Players:GetPlayers() do
+			local slot = player:GetAttribute("RaidSlot")
+			if typeof(slot) == "number" then
+				local displayName = player.DisplayName
+				if displayName == "" then
+					displayName = player.Name
+				end
+				table.insert(entries, {
+					Slot = slot,
+					UserId = player.UserId,
+					Name = displayName,
+					Damage = 0,
+				})
 			end
-			table.insert(entries, {
-				Slot = slot,
-				UserId = player.UserId,
-				Name = displayName,
-				Damage = 0,
-			})
 		end
 	end
 	local botModule = script.Parent:FindFirstChild("RaidBotService")
@@ -1626,6 +1625,24 @@ local function spawnRaidSlotTower(userId: number, slot: number, token: number): 
 	return spawned
 end
 
+-- 스튜디오 봇이 맡아 둔 슬롯에 명단 유저가 도착하면 그 타워의 주인을 바꿉니다.
+local function adoptRaidSlotTower(slot: number, userId: number)
+	for unitId, record in towerRecords do
+		if record.RaidSlot ~= slot or record.TeamType ~= Enums.TeamType.Blue then
+			continue
+		end
+		record.OwnerUserId = userId
+		local unit = UnitManager.getUnit(unitId)
+		if unit ~= nil then
+			unit.OwnerUserId = userId
+			local model = unit.Model
+			if model ~= nil then
+				model:SetAttribute("OwnerUserId", userId)
+			end
+		end
+	end
+end
+
 -- 레이드 파티: 준비·전투 중 도착한 명단 유저입니다. 첫 도착이면 자기 슬롯 타워를 만들고,
 -- 재접속이면 그대로 복귀합니다(에너지·손패는 CostManager·DeckManager 가 UserId 로 복원).
 -- 난이도와 보스 체력은 다시 계산하지 않습니다.
@@ -1641,11 +1658,24 @@ onRaidPartyArrival = function(player: Player, _firstTime: boolean)
 	if slot == nil then
 		return
 	end
+	local botModule = script.Parent:FindFirstChild("RaidBotService")
+	local releasedBotUserId: number? = nil
+	if botModule ~= nil and botModule:IsA("ModuleScript") then
+		local raidBots = require(botModule) :: { releaseSlot: (number) -> number? }
+		releasedBotUserId = raidBots.releaseSlot(slot)
+	end
 	bindRaidPlayer(player, slot)
 	if raidTowersPlaced then
-		spawnRaidSlotTower(player.UserId, slot, matchToken)
+		if releasedBotUserId ~= nil then
+			adoptRaidSlotTower(slot, player.UserId)
+		else
+			spawnRaidSlotTower(player.UserId, slot, matchToken)
+		end
 	end
 	if InGameService.IsMatchActive then
+		if releasedBotUserId ~= nil then
+			RaidFocusService.removeParticipant(releasedBotUserId)
+		end
 		RaidFocusService.addParticipant(player, slot)
 		RaidFocusService.setAbsent(player.UserId, false)
 	end
@@ -1815,9 +1845,10 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 		PlacementGeometryUtil.invalidateCaches()
 		if raidMatch then
 			bindRaidPlayers(owner)
-			-- 파티 매치는 비어 있는 명단 슬롯을 봇으로 채우지 않습니다.
+			-- StudioTest.Enabled 인 스튜디오에서는 파티 매치의 빈 슬롯도 봇으로 채웁니다.
+			-- 실제 서버는 RaidBotService 가 스튜디오가 아니면 바로 반환합니다.
 			local botModule = script.Parent:FindFirstChild("RaidBotService")
-			if not raidPartyMatch and botModule ~= nil and botModule:IsA("ModuleScript") then
+			if botModule ~= nil and botModule:IsA("ModuleScript") then
 				local raidBots = require(botModule) :: { spawn: (Player, number) -> () }
 				raidBots.spawn(owner, areaId)
 			end

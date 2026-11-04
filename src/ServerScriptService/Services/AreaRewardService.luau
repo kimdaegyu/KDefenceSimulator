@@ -103,6 +103,10 @@ function AreaRewardService.grantAfterStageClear(
 				.. table.concat(titleIds, ", ")
 		)
 		player:SetAttribute(TitleRules.RESULT_ATTRIBUTE, TitleRules.formatGrants(titleRewards))
+		task.spawn(function()
+			local TitleService = require(Services:WaitForChild("TitleService"))
+			TitleService.awardLinkedBadges(player)
+		end)
 	end
 
 	return grantedRewardIds

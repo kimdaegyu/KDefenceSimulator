@@ -231,6 +231,72 @@ check(not depInv and depInvReason == Reason.Departed, "departed room rejects inv
 local missing, missingReason = R.validateInvite(nil, launch, 555, 8, 8, now + 3)
 check(not missing and missingReason == Reason.NotFound, "missing room rejects invite")
 
+-- 프로필 초대: 공개 파티의 같은 로비 비친구만 추가로 허용하고, 초대 전용 권한은 유지합니다.
+local function profileFacts(overrides: { [string]: any }): RaidPartyRules.ProfileInviteFacts
+	local facts: RaidPartyRules.ProfileInviteFacts = {
+		IsSelf = false,
+		OnThisServer = true,
+		Departing = false,
+		Presence = "Lobby",
+		Relation = "None",
+		FriendKnown = true,
+		IsFriend = false,
+		HasParty = true,
+		CanSend = true,
+		SendReason = nil,
+		Visibility = "Public",
+		Pending = false,
+	}
+	for key, value in overrides do
+		(facts :: any)[key] = value
+	end
+	return facts
+end
+
+local hidden = R.profileInviteStatus(profileFacts({ IsSelf = true }))
+check(hidden == "Hidden", "self profile hides the invite row")
+check(R.profileInviteStatus(profileFacts({ Relation = "Mine" })) == "Member", "member of my party is not invitable")
+check(R.profileInviteStatus(profileFacts({ Relation = "Other" })) == "OtherParty", "member of another party is not invitable")
+check(select(2, R.profileInviteStatus(profileFacts({ Departing = true }))) == "Departing", "departing player is blocked")
+check(select(2, R.profileInviteStatus(profileFacts({ OnThisServer = false }))) == "OtherLobby", "other lobby is blocked without a client flag")
+check(select(2, R.profileInviteStatus(profileFacts({ Presence = "Unknown" }))) == "Unknown", "presence lookup failure stays retryable")
+local createState, _, createPublic = R.profileInviteStatus(profileFacts({ HasParty = false, IsFriend = false }))
+check(createState == "Create" and createPublic, "non-friend without a party must create a public party")
+local friendCreate, _, friendPublic = R.profileInviteStatus(profileFacts({ HasParty = false, IsFriend = true }))
+check(friendCreate == "Create" and not friendPublic, "friend without a party can create either visibility")
+check(select(2, R.profileInviteStatus(profileFacts({ HasParty = false, FriendKnown = false }))) == "FriendCheck", "friend lookup failure is not a rejection")
+check(R.profileInviteStatus(profileFacts({})) == "Invite", "public party can invite a same-lobby non-friend")
+check(R.profileInviteStatus(profileFacts({ Pending = true, CanSend = false, SendReason = Reason.Full })) == "Sent", "pending invite stays sent")
+check(select(2, R.profileInviteStatus(profileFacts({ CanSend = false, SendReason = Reason.Full }))) == Reason.Full, "full party blocks profile invite")
+check(select(2, R.profileInviteStatus(profileFacts({ Visibility = "InviteOnly", CanSend = false, SendReason = Reason.NotLeader }))) == Reason.NotLeader, "invite-only member still cannot invite")
+check(select(2, R.profileInviteStatus(profileFacts({ Visibility = "InviteOnly" }))) == "NotFriend", "invite-only leader cannot invite a non-friend")
+check(R.profileInviteStatus(profileFacts({ Visibility = "InviteOnly", IsFriend = true })) == "Invite", "invite-only leader can invite a friend")
+check(select(2, R.profileInviteStatus(profileFacts({ Visibility = "InviteOnly", FriendKnown = false }))) == "FriendCheck", "invite-only friend lookup failure is retryable")
+
+local profileParty = R.newParty("IP", input(100, 8), 10001, 1, "Public", now)
+local profileInvite: RaidPartyRules.Invite = {
+	Id = "profile",
+	PartyId = "IP",
+	FromUserId = 100,
+	FromName = "U100",
+	ToUserId = 200,
+	AreaId = 10001,
+	Stage = 1,
+	CreatedAt = now,
+	ExpiresAt = now + 120,
+	Kind = "Ingame",
+	NonFriend = true,
+}
+local publicNonFriend = R.validateInvite(profileParty, profileInvite, 200, 8, 5, now + 1)
+check(publicNonFriend, "public non-friend invite can be accepted")
+R.setVisibility(profileParty, 100, "InviteOnly")
+local unknownFriend, unknownFriendReason = R.validateInvite(profileParty, profileInvite, 200, 8, 5, now + 1, false, false)
+check(not unknownFriend and unknownFriendReason == "FriendCheck", "accept retries when the friend check fails")
+local revokedNonFriend, revokedNonFriendReason = R.validateInvite(profileParty, profileInvite, 200, 8, 5, now + 1, true, false)
+check(not revokedNonFriend and revokedNonFriendReason == Reason.InviteRevoked, "non-friend invite dies when the party becomes invite-only")
+local becameFriend = R.validateInvite(profileParty, profileInvite, 200, 8, 5, now + 1, true, true)
+check(becameFriend, "invite-only accept still allows a friend")
+
 print(`raid-party-rules: {passed} passed, {failures} failed`)
 if failures > 0 then
 	error("raid-party-rules test failed")

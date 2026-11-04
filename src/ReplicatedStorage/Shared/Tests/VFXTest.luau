@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
 local Shared = script.Parent.Parent
 local Enums = require(Shared:WaitForChild("Enums"))
+local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
 local DataLoader = require(Shared:WaitForChild("DataLoader"))
 local VFXData = require(Shared:WaitForChild("Data"):WaitForChild("VFXData"))
 local CombatVFXUtil = require(Shared:WaitForChild("Util"):WaitForChild("CombatVFXUtil"))
@@ -118,12 +119,25 @@ function VFXTest.run(): number
 		local removed = UnitFlashVFX.getState(model)
 		check(removed ~= nil and removed.ActiveId == nil, "Early removal")
 		local part = model.PrimaryPart :: BasePart
-		for index = 1, 8 do
-			local element = pickElement(index)
-			CombatVFXUtil.applyProjectile(part, element :: Enums.ElementType, 1)
-			local trail = part:FindFirstChildWhichIsA("Trail")
-			check(trail ~= nil and trail.Enabled, `Trail survives missing texture {element}`)
-			CombatVFXUtil.stopProjectile(part, true)
+		local reusedBeam: Beam? = nil
+		local previousCount = 0
+		for _, shape in { ProjectileEnums.ShapeType.Arrow, ProjectileEnums.ShapeType.Orb, ProjectileEnums.ShapeType.Bolt } do
+			for index = 1, 8 do
+				local element = pickElement(index)
+				CombatVFXUtil.applyProjectile(part, element :: Enums.ElementType, 1, shape)
+				local trail = part:FindFirstChildWhichIsA("Trail")
+				check(trail ~= nil and trail.Enabled, `Trail survives missing texture {element}`)
+				local beam = part:FindFirstChildWhichIsA("Beam")
+				assert(beam and beam.Attachment0 and beam.Attachment1)
+				local extendsForward = beam.Attachment1.Position.Z < beam.Attachment0.Position.Z
+				check(beam.Enabled and extendsForward == (shape == "Arrow"), `Silhouette direction {shape}/{element}`)
+				local countNow = #part:GetDescendants()
+				check(reusedBeam == nil or (reusedBeam == beam and previousCount == countNow), "Stable pooled effects")
+				reusedBeam = beam
+				previousCount = countNow
+				CombatVFXUtil.stopProjectile(part, true)
+				check(not beam.Enabled and trail ~= nil and not trail.Enabled, "Pooled silhouette cleared")
+			end
 		end
 		model:Destroy()
 		UnitFlashVFX.update(now + 3)

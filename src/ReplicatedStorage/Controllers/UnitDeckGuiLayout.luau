@@ -43,7 +43,7 @@ UnitDeckGuiLayout.FILTER_HEIGHT = 28
 UnitDeckGuiLayout.FILTER_WIDTH = 80
 UnitDeckGuiLayout.SORT_WIDTH = 128
 
-UnitDeckGuiLayout.DECK_LABEL_HEIGHT = 16
+UnitDeckGuiLayout.DECK_LABEL_HEIGHT = 22
 -- 8칸이 왼쪽 열 안에서 끝나도록 간격과 칸 크기를 나눕니다.
 UnitDeckGuiLayout.DECK_SLOT_GAP = 6
 UnitDeckGuiLayout.DECK_SLOT_COUNT = Constants.Deck.SlotCount

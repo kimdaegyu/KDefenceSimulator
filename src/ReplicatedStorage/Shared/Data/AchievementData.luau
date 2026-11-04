@@ -20,6 +20,8 @@ export type AchievementStats = {
 	RewardId: number,
 	-- 개발용 메모. UI 에 넘기지 않습니다.
 	Desc: string,
+	-- 0 이면 이 타이틀에 연결된 로블록스 배지가 없습니다.
+	RobloxBadgeId: number,
 }
 
 local AchievementData = {}

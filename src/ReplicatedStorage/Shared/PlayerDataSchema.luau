@@ -79,6 +79,8 @@ export type AchievementsData = {
 	Unseen: FlagMap,
 	-- Pending[achievementId] = 첫 클리어 정산에서 보상이 끝나지 않아 다음 정산에서 다시 시도.
 	Pending: FlagMap,
+	-- BadgeGranted[achievementId] = 연결된 로블록스 배지 지급이 확인됐는지.
+	BadgeGranted: FlagMap,
 }
 
 export type UnitRecord = {
@@ -670,6 +672,7 @@ function PlayerDataSchema.createDefault(): PlayerData
 			RewardGranted = {},
 			Unseen = {},
 			Pending = {},
+			BadgeGranted = {},
 		},
 		Units = {},
 		Areas = {},
@@ -1423,6 +1426,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 			RewardGranted = toFlagMap(achievements.RewardGranted),
 			Unseen = toFlagMap(achievements.Unseen),
 			Pending = toFlagMap(achievements.Pending),
+			BadgeGranted = toFlagMap(achievements.BadgeGranted),
 		},
 		Units = toUnitsData(source.Units),
 		Areas = toAreasData(normalizeAreasSource(source)),

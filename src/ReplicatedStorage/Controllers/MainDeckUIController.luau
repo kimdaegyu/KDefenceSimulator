@@ -223,15 +223,18 @@ layoutLobbyDeck = function(_screen: ScreenGui, refs: MainDeckUIRefs)
 
 	local slotRowWidth = UNIT_SLOT_COUNT * slotSize + gaps
 	local panelWidth = slotRowWidth + FRAME_SIDE_PADDING * 2
-	container.AnchorPoint = Vector2.new(0.5, container.AnchorPoint.Y)
-	container.Position = UDim2.new(0.5, 0, container.Position.Y.Scale, container.Position.Y.Offset)
-	container.Size = UDim2.fromOffset(slotRowWidth, container.Size.Y.Offset)
-	panel.Size = UDim2.fromOffset(panelWidth, panel.Size.Y.Offset)
+	local gaugeHeight = math.max(refs.ExpGaugeContainer.Size.Y.Offset, 36)
+	container.Visible = false
+	panel.BackgroundTransparency = 1
+	refs.ExpGaugeContainer.AnchorPoint = Vector2.new(0, 0.5)
+	refs.ExpGaugeContainer.Position = UDim2.fromScale(0, 0.5)
+	refs.ExpGaugeContainer.Size = UDim2.new(1, 0, 0, gaugeHeight)
+	panel.Size = UDim2.fromOffset(panelWidth, gaugeHeight)
 
 	local baseTierWidth = math.floor(TIER_BUTTON_WIDTH * TIER_BUTTON_WIDTH_SCALE + 0.5)
 	local tierWidth = math.floor(baseTierWidth * TIER_SIZE_SCALE + 0.5)
 	local tierHeight = math.floor(TIER_BUTTON_HEIGHT * TIER_SIZE_SCALE + 0.5)
-	local gaugeHeight = math.max(1, TIER_BUTTON_HEIGHT - (tierHeight - TIER_BUTTON_HEIGHT))
+	local barHeight = math.max(1, TIER_BUTTON_HEIGHT - (tierHeight - TIER_BUTTON_HEIGHT))
 	local gaugeX = TIER_BUTTON_X + tierWidth + TIER_GAUGE_GAP
 	local tierHost = refs.ExpGaugeContainer:FindFirstChild("LevelLabel")
 	if tierHost ~= nil and tierHost:IsA("GuiObject") then
@@ -243,7 +246,7 @@ layoutLobbyDeck = function(_screen: ScreenGui, refs: MainDeckUIRefs)
 			return
 		end
 		gauge.Position = UDim2.new(gauge.Position.X.Scale, gaugeX, gauge.Position.Y.Scale, gauge.Position.Y.Offset)
-		gauge.Size = UDim2.new(1, -gaugeX, 0, gaugeHeight)
+		gauge.Size = UDim2.new(1, -gaugeX, 0, barHeight)
 	end
 	stretchGauge(EXP_BACKGROUND_NAME)
 	stretchGauge("ExpLabel")

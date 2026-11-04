@@ -26,6 +26,7 @@ local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local ElementDungeonNotice = require(Shared:WaitForChild("ElementDungeonNotice"))
 local ElementDungeonState = require(Shared:WaitForChild("ElementDungeonState"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local Orb = require(Shared:WaitForChild("Orb"))
 local PassProgress = require(Shared:WaitForChild("PassProgress"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
@@ -134,6 +135,8 @@ type BuiltGui = {
 	TimerUnit: TextLabel,
 	EnemyPanel: Frame,
 	ClearTitle: TextLabel,
+	ClearNote: TextLabel,
+	ClearShortage: TextLabel,
 	ClearGold: TextLabel,
 	PassLabel: TextLabel,
 	PassAmount: TextLabel,
@@ -376,7 +379,8 @@ local function applyStaticText(gui: BuiltGui, player: Player)
 	gui.InfoFree.Text = Localization.getTextAsync(keys.FreeChallenge, player)
 	gui.InfoDuplicate.Text = Localization.getTextAsync(keys.DuplicateReward, player)
 	gui.ResetLabel.Text = Localization.getTextAsync(keys.WeeklyReset, player)
-	gui.ClearTitle.Text = Localization.getTextAsync(keys.OrbClearReward, player)
+	gui.ClearTitle.Text = Localization.getTextAsync(entry.ClearReward, player)
+	gui.ClearTitle.TextColor3 = COLOR_TEXT
 	gui.PassLabel.Text = Localization.getTextAsync(keys.PassXp, player)
 	gui.DailyTitle.Text = Localization.getTextAsync(entry.DailyReward, player)
 	gui.PlayButton.Text = Localization.getTextAsync(keys.Challenge, player)
@@ -443,6 +447,7 @@ local function clearEnemies()
 end
 
 local layout: (BuiltGui) -> ()
+local applyClearReward: (BuiltGui, Player, number, number, PlayerData?) -> ()
 
 local function selectStage(stageId: number, silent: boolean?)
 	if isTeleporting then
@@ -467,9 +472,7 @@ local function selectStage(stageId: number, silent: boolean?)
 		row.ClaimedOverlay.Visible = claimedNow(playerData, areaId, row.StageId)
 	end
 	gui.InfoGrant.Text = grantText(player, areaId, stageId, playerData)
-	local entry = AreaStageData.getStage(areaId, stageId)
-	gui.ClearGold.Text = if entry ~= nil then `+{CurrencyUtil.format(entry.RewardGold)}` else ""
-	gui.PassAmount.Text = `+{CurrencyUtil.format(PassProgress.getStageClearXp())}`
+	applyClearReward(gui, player, areaId, stageId, playerData)
 	StageEnemyPanel.refresh(gui.EnemyPanel, areaId, stageId, player)
 	layout(gui)
 end
@@ -680,6 +683,41 @@ local function wrappedHeight(source: string, width: number, textSize: number): n
 	return math.max(textSize + 4, bounds.Y + 2)
 end
 
+local function clearLineHeight(source: string, width: number, textSize: number): number
+	local bounds = TextService:GetTextSize(source, textSize, Enum.Font.GothamBold, Vector2.new(math.max(1, width - 16), 1000))
+	return math.max(textSize + 6, bounds.Y + 6)
+end
+
+local function measureTextWidth(source: string, textSize: number): number
+	return math.ceil(TextService:GetTextSize(source, textSize, Enum.Font.GothamBold, Vector2.new(4000, textSize + 8)).X)
+end
+
+local function countText(value: number): string
+	return tostring(math.max(0, math.floor(value)))
+end
+
+-- 지급에 쓸 수 있는 수량은 무료 구슬, 보유 구슬, 아직 반영 전인 무료 충전을 합친 값입니다.
+applyClearReward = function(gui: BuiltGui, player: Player, areaId: number, stageId: number, playerData: PlayerData?)
+	local keys = LocalizationKeys.UI.AreaEntry
+	local entry = AreaStageData.getStage(areaId, stageId)
+	local gold = if entry ~= nil then CurrencyUtil.format(entry.RewardGold) else "0"
+	local cost = Orb.getReqOrb(areaId, stageId)
+	local available = Orb.getAvailable(playerData)
+	local short = available < cost
+	gui.ClearGold.Text = Localization.getTextAsync(keys.ClearGoldLine, player, { gold = gold })
+	gui.PassAmount.Text = Localization.getTextAsync(keys.ClearPassLine, player, {
+		xp = countText(PassProgress.getStageClearXp()),
+	})
+	gui.ClearNote.Text = Localization.getTextAsync(keys.ClearOrbCost, player, { cost = countText(cost) })
+	gui.ClearShortage.Visible = short
+	gui.ClearShortage.Text = if short
+		then Localization.getTextAsync(keys.OrbShortage, player, {
+			available = countText(available),
+			cost = countText(cost),
+		})
+		else ""
+end
+
 local MATCHUP_TEXT = 16
 local MATCHUP_ICON = 22
 
@@ -736,9 +774,16 @@ local function layoutMatchup(gui: BuiltGui, width: number): number
 	return height
 end
 
-local function minimumContentBody(rightWidth: number): number
+local function minimumContentBody(gui: BuiltGui, rightWidth: number): number
 	local enemyHeight = StageEnemyPanel.preferredHeight(rightWidth, 8, { Compact = true, FitBossLabel = true })
-	local clearHeight = (4 * 2) + 18 + 2 + 28
+	local inner = math.max(40, rightWidth - 8)
+	local note = clearLineHeight(if gui.ClearNote.Text ~= "" then gui.ClearNote.Text else "Uses 20 Orbs automatically on clear", inner, 13)
+	local shortage = clearLineHeight(
+		if gui.ClearShortage.Text ~= "" then gui.ClearShortage.Text else "Not enough Orbs · 19/20",
+		inner,
+		13
+	)
+	local clearHeight = 8 + 20 + note + 26 + shortage + 8
 	local dailyTitleHeight = 16
 	local dailyMin = 16 + 24
 	local actionHeight = 16 + 2 + 44
@@ -770,7 +815,7 @@ function layout(gui: BuiltGui)
 	local maxPanelHeight = usableHeight / math.max(widthScale, 0.05)
 	local overflow = panelHeight - maxPanelHeight
 	if overflow > 1 then
-		local spare = math.max(0, contentBody - minimumContentBody(rightWidth))
+		local spare = math.max(0, contentBody - minimumContentBody(gui, rightWidth))
 		local shrink = math.min(overflow, spare)
 		contentBody -= shrink
 		panelHeight -= shrink
@@ -1011,28 +1056,40 @@ function layout(gui: BuiltGui)
 	local enemyOptions: StageEnemyPanel.Options = { Compact = true, FitBossLabel = true }
 	local enemyGrid = StageEnemyPanel.getGrid(gui.EnemyPanel)
 	local slotCount = if enemyGrid ~= nil then #StageEnemySlot.collect(enemyGrid) else 0
-	local enemyHeight = StageEnemyPanel.preferredHeight(rightWidth, math.max(slotCount, 8), enemyOptions)
+	local enemyPreferred = StageEnemyPanel.preferredHeight(rightWidth, math.max(slotCount, 8), enemyOptions)
 	local dailyGap = 8
 	local dailyCardWidth = math.floor((rightWidth - (dailyGap * 3)) / 4)
 	local sectionGap = 6
 	local clearPad = 4
-	local clearTitleHeight = 18
-	local clearValueHeight = 28
-	local clearHeight = (clearPad * 2) + clearTitleHeight + 2 + clearValueHeight
+	local clearTitleHeight = 20
+	local noteSize = 13
+	local valueSize = 15
+	local valueIcon = 22
+	local rowHeight = 26
+	local lineGap = 2
+	local innerWidth = math.max(40, rightWidth - (clearPad * 2))
+	local noteHeight = clearLineHeight(gui.ClearNote.Text, innerWidth, noteSize)
+	local showShortage = gui.ClearShortage.Visible and gui.ClearShortage.Text ~= ""
+	local shortageHeight = if showShortage then clearLineHeight(gui.ClearShortage.Text, innerWidth, noteSize) else 0
+	local halfText = math.max(40, math.floor(rightWidth * 0.5) - clearPad - valueIcon - 12)
+	local stackValues = measureTextWidth(gui.ClearGold.Text, valueSize) > halfText
+		or measureTextWidth(gui.PassAmount.Text, valueSize) > halfText
+	local clearValueHeight = if stackValues then (rowHeight * 2) + lineGap else rowHeight
+	local clearHeight = (clearPad * 2) + clearTitleHeight + lineGap + noteHeight + lineGap + clearValueHeight
+	if shortageHeight > 0 then
+		clearHeight += lineGap + shortageHeight
+	end
 	local dailyTitleHeight = 16
 	local countHeight = 16
 	local buttonHeight = 44
 	local noticeHeight = 16
 	local actionHeight = noticeHeight + 2 + buttonHeight
-	local dailyHeight = bodyHeight
-		- enemyHeight
-		- sectionGap
-		- clearHeight
-		- sectionGap
-		- dailyTitleHeight
-		- sectionGap
-		- actionHeight
-	dailyHeight = math.clamp(dailyHeight, countHeight + 24, math.floor(dailyCardWidth * 72 / 64))
+	local dailyFloor = countHeight + 24
+	local reserved = sectionGap + clearHeight + sectionGap + dailyTitleHeight + sectionGap + actionHeight + dailyFloor
+	local enemyHeight = math.min(enemyPreferred, math.max(64, bodyHeight - reserved))
+	local dailyRoom = bodyHeight - enemyHeight - sectionGap - clearHeight - sectionGap - dailyTitleHeight - sectionGap - actionHeight
+	local dailyCap = math.max(1, math.floor(dailyCardWidth * 72 / 64))
+	local dailyHeight = math.clamp(dailyRoom, math.min(dailyFloor, math.max(1, dailyRoom)), dailyCap)
 	local cardIcon = math.max(1, math.min(dailyCardWidth - 12, dailyHeight - countHeight - 8))
 	gui.EnemyPanel.Position = UDim2.fromOffset(0, 0)
 	gui.EnemyPanel.Size = UDim2.fromOffset(rightWidth, enemyHeight)
@@ -1040,10 +1097,10 @@ function layout(gui: BuiltGui)
 
 	local clearY = enemyHeight + sectionGap
 	gui.ClearTitle.Position = UDim2.fromOffset(clearPad, clearPad)
-	gui.ClearTitle.Size = UDim2.new(1, -(clearPad * 2), 0, clearTitleHeight)
+	gui.ClearTitle.Size = UDim2.fromOffset(innerWidth, clearTitleHeight)
 	gui.ClearTitle.TextSize = 15
-	gui.ClearTitle.TextWrapped = false
-	gui.ClearTitle.TextTruncate = Enum.TextTruncate.AtEnd
+	gui.ClearTitle.TextWrapped = true
+	gui.ClearTitle.TextTruncate = Enum.TextTruncate.None
 	gui.ClearTitle.TextYAlignment = Enum.TextYAlignment.Center
 	gui.ClearTitle.TextXAlignment = Enum.TextXAlignment.Left
 	local clearPanel = gui.ClearTitle.Parent
@@ -1052,33 +1109,45 @@ function layout(gui: BuiltGui)
 		clearPanel.Position = UDim2.fromOffset(0, clearY)
 		clearPanel.Size = UDim2.fromOffset(rightWidth, clearHeight)
 	end
-	local valueY = clearPad + clearTitleHeight + 2
-	local valueIcon = math.min(26, clearValueHeight)
-	local valueMid = math.floor(rightWidth * 0.48)
-	local goldIcon = if clearPanel ~= nil then clearPanel:FindFirstChild("GoldIcon") else nil
-	if goldIcon ~= nil and goldIcon:IsA("ImageLabel") then
-		goldIcon.Position = UDim2.fromOffset(clearPad, valueY + math.floor((clearValueHeight - valueIcon) / 2))
-		goldIcon.Size = UDim2.fromOffset(valueIcon, valueIcon)
+	local noteY = clearPad + clearTitleHeight + lineGap
+	gui.ClearNote.Position = UDim2.fromOffset(clearPad, noteY)
+	gui.ClearNote.Size = UDim2.fromOffset(innerWidth, noteHeight)
+	gui.ClearNote.TextSize = noteSize
+	gui.ClearNote.TextWrapped = true
+	gui.ClearNote.TextTruncate = Enum.TextTruncate.None
+	gui.ClearNote.TextYAlignment = Enum.TextYAlignment.Top
+	gui.ClearNote.TextXAlignment = Enum.TextXAlignment.Left
+	local valueY = noteY + noteHeight + lineGap
+	gui.PassLabel.Visible = false
+	local function placeValue(iconName: string, label: TextLabel, x: number, y: number, labelWidth: number)
+		local icon = if clearPanel ~= nil then clearPanel:FindFirstChild(iconName) else nil
+		if icon ~= nil and icon:IsA("ImageLabel") then
+			icon.Position = UDim2.fromOffset(x, y + math.floor((rowHeight - valueIcon) / 2))
+			icon.Size = UDim2.fromOffset(valueIcon, valueIcon)
+		end
+		label.Position = UDim2.fromOffset(x + valueIcon + 6, y)
+		label.Size = UDim2.fromOffset(labelWidth, rowHeight)
+		label.TextSize = valueSize
+		label.TextWrapped = false
+		label.TextTruncate = Enum.TextTruncate.None
+		label.TextYAlignment = Enum.TextYAlignment.Center
+		label.TextXAlignment = Enum.TextXAlignment.Left
 	end
-	gui.ClearGold.Position = UDim2.fromOffset(clearPad + valueIcon + 6, valueY)
-	gui.ClearGold.Size = UDim2.fromOffset(math.max(48, valueMid - (clearPad + valueIcon + 12)), clearValueHeight)
-	gui.ClearGold.TextSize = 18
-	gui.ClearGold.TextYAlignment = Enum.TextYAlignment.Center
-	local passIcon = if clearPanel ~= nil then clearPanel:FindFirstChild("PassIcon") else nil
-	if passIcon ~= nil and passIcon:IsA("ImageLabel") then
-		passIcon.Position = UDim2.fromOffset(valueMid, valueY + math.floor((clearValueHeight - valueIcon) / 2))
-		passIcon.Size = UDim2.fromOffset(valueIcon, valueIcon)
+	if stackValues then
+		placeValue("GoldIcon", gui.ClearGold, clearPad, valueY, math.max(40, innerWidth - valueIcon - 6))
+		placeValue("PassIcon", gui.PassAmount, clearPad, valueY + rowHeight + lineGap, math.max(40, innerWidth - valueIcon - 6))
+	else
+		local mid = math.floor(rightWidth * 0.5)
+		placeValue("GoldIcon", gui.ClearGold, clearPad, valueY, math.max(40, mid - clearPad - valueIcon - 12))
+		placeValue("PassIcon", gui.PassAmount, mid, valueY, math.max(40, rightWidth - mid - valueIcon - 6 - clearPad))
 	end
-	gui.PassLabel.Position = UDim2.fromOffset(valueMid + valueIcon + 6, valueY)
-	gui.PassLabel.Size = UDim2.fromOffset(72, clearValueHeight)
-	gui.PassLabel.TextSize = 15
-	gui.PassLabel.TextWrapped = false
-	gui.PassLabel.TextXAlignment = Enum.TextXAlignment.Left
-	gui.PassLabel.TextYAlignment = Enum.TextYAlignment.Center
-	gui.PassAmount.Position = UDim2.fromOffset(valueMid + valueIcon + 6 + 72, valueY)
-	gui.PassAmount.Size = UDim2.new(1, -(valueMid + valueIcon + 6 + 72 + clearPad), 0, clearValueHeight)
-	gui.PassAmount.TextSize = 18
-	gui.PassAmount.TextYAlignment = Enum.TextYAlignment.Center
+	gui.ClearShortage.Position = UDim2.fromOffset(clearPad, valueY + clearValueHeight + lineGap)
+	gui.ClearShortage.Size = UDim2.fromOffset(innerWidth, shortageHeight)
+	gui.ClearShortage.TextSize = noteSize
+	gui.ClearShortage.TextWrapped = true
+	gui.ClearShortage.TextTruncate = Enum.TextTruncate.None
+	gui.ClearShortage.TextYAlignment = Enum.TextYAlignment.Top
+	gui.ClearShortage.TextXAlignment = Enum.TextXAlignment.Left
 
 	local dailyY = clearY + clearHeight + sectionGap
 	gui.DailyTitle.AnchorPoint = Vector2.zero
@@ -1550,9 +1619,18 @@ local function build(screenGui: ScreenGui): BuiltGui
 	clearPanel.Size = UDim2.new(1, 0, 0, 58)
 	clearPanel.Parent = right
 	corner(clearPanel, 10)
-	local clearTitle = text(clearPanel, "Title", 13, COLOR_HEADER, Enum.TextXAlignment.Left)
-	clearTitle.Position = UDim2.fromOffset(8, 2)
-	clearTitle.Size = UDim2.new(1, -16, 0, 18)
+	local clearTitle = text(clearPanel, "Title", 15, COLOR_TEXT, Enum.TextXAlignment.Left)
+	clearTitle.Position = UDim2.fromOffset(8, 4)
+	clearTitle.Size = UDim2.new(1, -16, 0, 20)
+	local clearNote = text(clearPanel, "ClearNote", 13, COLOR_HEADER, Enum.TextXAlignment.Left)
+	clearNote.Position = UDim2.fromOffset(8, 26)
+	clearNote.Size = UDim2.new(1, -16, 0, 18)
+	clearNote.TextYAlignment = Enum.TextYAlignment.Top
+	local clearShortage = text(clearPanel, "ClearShortage", 13, COLOR_CORAL, Enum.TextXAlignment.Left)
+	clearShortage.Position = UDim2.fromOffset(8, 72)
+	clearShortage.Size = UDim2.new(1, -16, 0, 18)
+	clearShortage.TextYAlignment = Enum.TextYAlignment.Top
+	clearShortage.Visible = false
 	local clearGoldIcon = Instance.new("ImageLabel")
 	clearGoldIcon.Name = "GoldIcon"
 	clearGoldIcon.BackgroundTransparency = 1
@@ -1728,6 +1806,8 @@ local function build(screenGui: ScreenGui): BuiltGui
 		TimerUnit = timerUnit,
 		EnemyPanel = enemyPanel,
 		ClearTitle = clearTitle,
+		ClearNote = clearNote,
+		ClearShortage = clearShortage,
 		ClearGold = clearGold,
 		PassLabel = passLabel,
 		PassAmount = passAmount,
@@ -1859,6 +1939,7 @@ function ElementDungeonEntryUIController.open(areaId: number)
 					row.ClaimedOverlay.Visible = claimedNow(playerData, currentAreaId, row.StageId)
 				end
 				built.InfoGrant.Text = grantText(player, currentAreaId, selectedStage, playerData)
+				applyClearReward(built, player, currentAreaId, selectedStage, playerData)
 				refreshDaily(built, playerData)
 				applyTimer(built, player)
 				applyDeckAction(built, player, playerData)
@@ -1872,6 +1953,15 @@ function ElementDungeonEntryUIController.open(areaId: number)
 			applyDeckAction(built, player, PlayerDataController.get())
 		end
 	end)
+	local localePlayer = Players.LocalPlayer
+	if localePlayer ~= nil then
+		track(localePlayer:GetPropertyChangedSignal("LocaleId"):Connect(function()
+			Localization.invalidate(localePlayer)
+			if built ~= nil and built.ScreenGui.Enabled then
+				refreshOpen()
+			end
+		end))
+	end
 	startTimer()
 	track(gui.CloseButton.Activated:Connect(function()
 		ElementDungeonEntryUIController.close()

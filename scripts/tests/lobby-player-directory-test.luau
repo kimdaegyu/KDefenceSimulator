@@ -21,7 +21,7 @@ local OPTIONS: LobbyPlayerDirectory.BuildOptions = {
 local function loaded(userId: number, name: string, tier: number, aura: number): LobbyPlayerDirectory.Entry
 	return LobbyPlayerDirectory.buildEntry(userId, name, "Loaded", {
 		Account = { AuraPower = aura },
-		Deck = {},
+		RaidDeck = {},
 		Units = {},
 	}, tier, OPTIONS)
 end
@@ -46,6 +46,9 @@ local fullData = {
 	Purchases = { ["123"] = true },
 	Passes = { Season = true },
 	Deck = {
+		UnitSlot1 = 999,
+	},
+	RaidDeck = {
 		UnitSlot1 = 101,
 		UnitSlot2 = 0,
 		UnitSlot3 = 105,
@@ -99,7 +102,7 @@ for index, slot in entry.DeckSlots do
 	end
 end
 check(slotsInOrder, "slots are 1..8 with only SlotIndex/UnitId/Level")
-check(entry.DeckSlots[1].UnitId == 101 and entry.DeckSlots[1].Level == 11, "slot 1 keeps its unit and level")
+check(entry.DeckSlots[1].UnitId == 101 and entry.DeckSlots[1].Level == 11, "slot 1 uses the raid deck, not the normal deck")
 check(entry.DeckSlots[2].UnitId == 0 and entry.DeckSlots[2].Level == 0, "empty slot 2 stays empty in place")
 check(entry.DeckSlots[3].UnitId == 105 and entry.DeckSlots[3].Level == 3, "slot 3 is not shifted left")
 check(entry.DeckSlots[8].UnitId == 107 and entry.DeckSlots[8].Level == 8, "slot 8 keeps its unit and level")
@@ -115,7 +118,7 @@ check(entry.DeckSlots ~= (fullData :: any).Deck, "DTO does not reference the sav
 
 local emptyDeck = LobbyPlayerDirectory.buildEntry(7, "Empty", "Loaded", {
 	Account = { AuraPower = 0 },
-	Deck = {},
+	RaidDeck = {},
 	Units = {},
 }, 1, OPTIONS)
 check(#emptyDeck.DeckSlots == 8 and LobbyPlayerDirectory.countEquipped(emptyDeck) == 0, "empty deck keeps eight empty slots")
@@ -186,9 +189,9 @@ check(
 )
 check(not LobbyPlayerDirectory.listsEqual({ loaded(1, "A", 1, 1) }, { loaded(1, "A", 1, 2) }), "aura change is a change")
 local deckA = LobbyPlayerDirectory.buildEntry(1, "A", "Loaded", fullData :: any, 11, OPTIONS)
-local swapped = table.clone(fullData.Deck)
+local swapped = table.clone(fullData.RaidDeck)
 swapped.UnitSlot1, swapped.UnitSlot3 = swapped.UnitSlot3, swapped.UnitSlot1
-local deckB = LobbyPlayerDirectory.buildEntry(1, "A", "Loaded", { Account = fullData.Account, Deck = swapped, Units = fullData.Units } :: any, 11, OPTIONS)
+local deckB = LobbyPlayerDirectory.buildEntry(1, "A", "Loaded", { Account = fullData.Account, RaidDeck = swapped, Units = fullData.Units } :: any, 11, OPTIONS)
 check(not LobbyPlayerDirectory.entriesEqual(deckA, deckB), "deck slot swap is a change")
 
 check(LobbyPlayerDirectory.formatNumber(0) == "0", "zero format")

@@ -255,7 +255,8 @@ function RaidPartyStore.removeInvite(inviteId: string): boolean
 end
 
 -- 같은 방에서 같은 대상에게 ttl 안에 다시 보내지 않도록 키를 선점합니다.
-function RaidPartyStore.claimInviteSlot(partyId: string, toUserId: number, ttl: number): boolean
+-- 저장 실패와 이미 선점된 경우는 구분합니다.
+function RaidPartyStore.claimInviteSlot(partyId: string, toUserId: number, ttl: number): (boolean, string?)
 	local claimed = false
 	local ok = updateIn("InviteDedupe", `{partyId}:{toUserId}`, ttl, function(old: any)
 		if old ~= nil then
@@ -265,7 +266,25 @@ function RaidPartyStore.claimInviteSlot(partyId: string, toUserId: number, ttl: 
 		claimed = true
 		return true
 	end)
-	return ok and claimed
+	if not ok then
+		return false, "Store"
+	end
+	if not claimed then
+		return false, "AlreadyInvited"
+	end
+	return true, nil
+end
+
+function RaidPartyStore.hasInviteSlot(partyId: string, toUserId: number): (boolean, boolean)
+	local ok, value = getFrom("InviteDedupe", `{partyId}:{toUserId}`, "high")
+	if not ok then
+		return false, false
+	end
+	return true, value ~= nil
+end
+
+function RaidPartyStore.releaseInviteSlot(partyId: string, toUserId: number): boolean
+	return removeFrom("InviteDedupe", `{partyId}:{toUserId}`)
 end
 
 -- 출발 티켓

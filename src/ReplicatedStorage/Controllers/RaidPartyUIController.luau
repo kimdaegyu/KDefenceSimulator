@@ -170,6 +170,9 @@ local listLoading = false
 local listLoadedAt = -math.huge
 local selectedStage: { AreaId: number, Stage: number }? = nil
 local selectedVisibility = "Public"
+-- 프로필에서 파티를 만든 뒤 한 번만 초대할 UserId. 닫기·뒤로·다른 생성에서는 비웁니다.
+local pendingProfileInvite: number? = nil
+local pendingRequirePublic = false
 local busy: { [string]: boolean } = {}
 local inviteQueue: { any } = {}
 local showingInvite: any = nil
@@ -873,11 +876,15 @@ local function renderCreate(ui: Refs)
 		label.Text = if name ~= nil then `{name}\n{t(Keys.Upcoming)}` else t(Keys.Upcoming)
 		label.TextWrapped = true
 	end
+	local lockPublic = pendingProfileInvite ~= nil and pendingRequirePublic
+	if lockPublic then
+		selectedVisibility = "Public"
+	end
 	ui.VisibilityRow.Visible = createMode == "Create"
 	styleButton(ui.PublicButton, if selectedVisibility == "Public" then "Mint" else "Dark", true)
-	styleButton(ui.InviteOnlyButton, if selectedVisibility == "InviteOnly" then "Mint" else "Dark", true)
+	styleButton(ui.InviteOnlyButton, if selectedVisibility == "InviteOnly" then "Mint" else "Dark", not lockPublic)
 	ui.PublicButton.Text = t(Keys.VisibilityPublicOption)
-	ui.InviteOnlyButton.Text = t(Keys.VisibilityInviteOption)
+	ui.InviteOnlyButton.Text = if lockPublic then t(Keys.ProfilePublicRequired) else t(Keys.VisibilityInviteOption)
 	ui.BackButton.Text = t(Keys.Back)
 	ui.ConfirmCreateButton.Text = if createMode == "Change" then t(Keys.Change) else t(Keys.Create)
 	local canConfirm = selectedStage ~= nil
@@ -917,11 +924,26 @@ local function confirmCreate()
 		end)
 		return
 	end
+	if pendingRequirePublic then
+		selectedVisibility = "Public"
+	end
 	guarded("Create", function()
 		local result = request("Create", { AreaId = target.AreaId, Stage = target.Stage, Visibility = selectedVisibility })
 		if result.Ok then
+			local targetUserId = pendingProfileInvite
+			pendingProfileInvite = nil
+			pendingRequirePublic = false
 			SoundManager.playSfx("UIConfirm")
 			applyParty(result.Party)
+			if targetUserId ~= nil then
+				local sent = request("ProfileInvite", { UserId = targetUserId })
+				if sent.Ok then
+					showToast(t(Keys.InviteSent), nil, COLOR_MINT)
+				else
+					SoundManager.playSfx("UIError")
+					showToast(reasonText(sent.Reason), nil, COLOR_CORAL)
+				end
+			end
 			return
 		end
 		SoundManager.playSfx("UIError")
@@ -1356,6 +1378,10 @@ local function answerInvite(invite: any, accept: boolean)
 				changed.Occupied = result.Occupied or invite.Occupied
 				changed.Changed = true
 				table.insert(inviteQueue, 1, changed)
+			elseif result.Reason == "FriendCheck" or result.Reason == "Store" or result.Reason == "Unknown" then
+				table.insert(inviteQueue, 1, invite)
+				SoundManager.playSfx("UIError")
+				showToast(reasonText(result.Reason), nil, COLOR_CORAL)
 			else
 				SoundManager.playSfx("UIError")
 				showToast(reasonText(result.Reason), nil, COLOR_CORAL)
@@ -1722,6 +1748,8 @@ local function build(playerGui: PlayerGui): Refs
 	publicButton.LayoutOrder = 1
 	local inviteOnlyButton = button(visibilityRow, "InviteOnly", UDim2.new(0.5, -6, 1, 0), "Dark", 15)
 	inviteOnlyButton.LayoutOrder = 2
+	inviteOnlyButton.TextWrapped = true
+	inviteOnlyButton.TextTruncate = Enum.TextTruncate.AtEnd
 	local createNotice = text(create, "Notice", 15, COLOR_MUTED, Enum.TextXAlignment.Center)
 	createNotice.AnchorPoint = Vector2.new(0, 1)
 	createNotice.Position = UDim2.new(0, 0, 1, 0)
@@ -1981,11 +2009,15 @@ local function build(playerGui: PlayerGui): Refs
 		quickJoin({})
 	end)
 	bind(createButton, function()
+		pendingProfileInvite = nil
+		pendingRequirePublic = false
 		createMode = "Create"
 		selectedStage = defaultStage()
 		showView("Create")
 	end)
 	bind(emptyCreate, function()
+		pendingProfileInvite = nil
+		pendingRequirePublic = false
 		createMode = "Create"
 		selectedStage = defaultStage()
 		showView("Create")
@@ -1995,10 +2027,15 @@ local function build(playerGui: PlayerGui): Refs
 		renderAll()
 	end)
 	bind(inviteOnlyButton, function()
+		if pendingRequirePublic then
+			return
+		end
 		selectedVisibility = "InviteOnly"
 		renderAll()
 	end)
 	bind(back, function()
+		pendingProfileInvite = nil
+		pendingRequirePublic = false
 		local wasChange = createMode == "Change"
 		createMode = "Create"
 		showView(if wasChange and party ~= nil then "Room" else "Recruit")
@@ -2133,6 +2170,34 @@ function RaidPartyUIController.isInParty(): boolean
 end
 
 -- 소속이면 대기실, 아니면 모집 목록을 엽니다. 레이드 입구에서 열면 그 지역으로 목록을 거릅니다.
+function RaidPartyUIController.requestAction(action: string, payload: { [string]: any }?): any
+	return request(action, payload)
+end
+
+-- 프로필의 '파티 만들고 초대'. 성공하면 그 UserId 에게 초대를 한 번만 보냅니다.
+function RaidPartyUIController.openCreateForInvite(userId: number, requirePublic: boolean)
+	if refs == nil or userId <= 0 then
+		return
+	end
+	pendingProfileInvite = userId
+	pendingRequirePublic = requirePublic
+	selectedVisibility = "Public"
+	createMode = "Create"
+	selectedStage = defaultStage()
+	currentView = "Create"
+	closeDialog()
+	if not GuiController.showRaidParty() then
+		return
+	end
+	renderAll()
+	if requirePublic then
+		local notice = t(Keys.ProfilePublicRequired)
+		if notice ~= "" then
+			showToast(notice, nil, COLOR_GOLD)
+		end
+	end
+end
+
 function RaidPartyUIController.open(areaId: number?)
 	if refs == nil then
 		return
@@ -2174,6 +2239,8 @@ end
 -- X 는 닫기만 합니다. 파티 소속은 그대로입니다.
 function RaidPartyUIController.close()
 	closeDialog()
+	pendingProfileInvite = nil
+	pendingRequirePublic = false
 	if createMode == "Change" then
 		createMode = "Create"
 	end

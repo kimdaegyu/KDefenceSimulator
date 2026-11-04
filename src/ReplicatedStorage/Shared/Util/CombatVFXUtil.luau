@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local Shared = script.Parent.Parent
 local Enums = require(Shared:WaitForChild("Enums"))
+local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
 local SettingsRules = require(Shared:WaitForChild("SettingsRules"))
 local VFXData = require(Shared:WaitForChild("Data"):WaitForChild("VFXData"))
 
@@ -215,7 +216,7 @@ local function scaledTrailAnchor(part: BasePart, name: string, fallback: Vector3
 	return host
 end
 
-local function tailEmitter(host: Attachment, presetId: string, rate: number)
+local function tailEmitter(host: Attachment, presetId: string, rate: number, scale: number)
 	local found = host:FindFirstChild("TailParticle")
 	local emitter: ParticleEmitter
 	if found ~= nil and found:IsA("ParticleEmitter") then
@@ -226,19 +227,71 @@ local function tailEmitter(host: Attachment, presetId: string, rate: number)
 		emitter.Parent = host
 	end
 	CombatVFXUtil.configureEmitter(emitter, presetId)
-	-- Back 은 파트 +Z. 깃 Attachment 가 +Z 끝에 있으므로 꼬리 뒤로 남습니다.
+	local preset = VFXData.Particle[presetId]
+	emitter.Size = CombatVFXUtil.sequence(preset.SizeStart * scale, preset.SizeEnd * scale)
 	emitter.EmissionDirection = Enum.NormalId.Back
-	emitter.Acceleration = Vector3.zero
 	emitter.LockedToPart = false
 	CombatVFXUtil.startEmitter(emitter, rate)
 end
 
-function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementType, scale: number)
+-- Width and reach in core diameters. The persistent silhouette stays readable
+-- even when the particle budget is exhausted or a shot has barely moved.
+type Silhouette = { width: number, reach: number }
+local silhouettes: { [Enums.ElementType]: Silhouette } = {
+	None = { width = 0.75, reach = 1.1 },
+	Fire = { width = 1.35, reach = 2.3 },
+	Water = { width = 1.05, reach = 1.8 },
+	Lightning = { width = 0.55, reach = 2.6 },
+	Nature = { width = 1.1, reach = 1.4 },
+	Earth = { width = 1.25, reach = 0.9 },
+	Light = { width = 0.75, reach = 2.2 },
+	Dark = { width = 1.4, reach = 1.5 },
+}
+
+local function shapeBeam(part: BasePart, shape: ProjectileEnums.ProjectileShapeType, profile: Silhouette, colors: ColorSequence)
+	local width = part.Size.X * profile.width
+	local startZ = 0
+	local endZ = part.Size.X * profile.reach
+	if shape == "Arrow" then
+		-- The wedge at the nose gives the shaft a distinct arrowhead.
+		startZ = -part.Size.Z * 0.36
+		endZ = -part.Size.Z * 0.8
+		width *= 3
+	elseif shape == "Bolt" then
+		startZ = part.Size.Z * 0.3
+		endZ = startZ + part.Size.Z * profile.reach
+		width *= 1.3
+	end
+	local root = attachment(part, "SilhouetteRoot")
+	local tip = attachment(part, "SilhouetteTip")
+	root.Position = Vector3.new(0, 0, startZ)
+	tip.Position = Vector3.new(0, 0, endZ)
+	local beam = part:FindFirstChildWhichIsA("Beam") or Instance.new("Beam")
+	beam.Name = "ProjectileSilhouette"
+	beam.Attachment0 = root
+	beam.Attachment1 = tip
+	beam.FaceCamera = true
+	beam.Segments = 1
+	beam.Width0 = width
+	beam.Width1 = 0
+	beam.Color = colors
+	beam.Transparency = CombatVFXUtil.sequence(0.04, if shape == "Arrow" then 0.08 else 0.75)
+	beam.LightEmission = if shape == "Arrow" then 0.25 else 0.55
+	beam.LightInfluence = 0
+	beam.Enabled = true
+	beam.Parent = part
+end
+
+function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementType, scale: number, shapeType: ProjectileEnums.ProjectileShapeType?)
+	local shape = shapeType or "Orb"
+	local profile = silhouettes[element]
 	local row = VFXData.Projectile[element]
-	local color = VFXData.Element[element].Color
-	part.Color = color
+	local palette = VFXData.Element[element]
+	local colors = ColorSequence.new(palette.AccentColor, palette.Color)
+	part.Color = if element == "Earth" or element == "Dark" then palette.Color else palette.AccentColor
 	part.Material = row.CoreMaterial
 	part.Transparency = row.CoreTransparency
+	shapeBeam(part, shape, profile, colors)
 	local trail = part:FindFirstChildWhichIsA("Trail") or Instance.new("Trail")
 	trail.Parent = part
 	trail.Enabled = false
@@ -249,12 +302,17 @@ function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementTyp
 		part:SetAttribute("TrailAnchorsAuthored", has0 and has1)
 	end
 	local authored = part:GetAttribute("TrailAnchorsAuthored") == true
-	local half = row.TrailWidthStart / 2
-	local a = scaledTrailAnchor(part, "TrailAttachment0", Vector3.new(-half, 0, 0), scale)
-	local b = scaledTrailAnchor(part, "TrailAttachment1", Vector3.new(half, 0, 0), scale)
+	local half = row.TrailWidthStart * scale * profile.width / 2
+	local a = scaledTrailAnchor(part, "TrailAttachment0", Vector3.zero, scale)
+	local b = scaledTrailAnchor(part, "TrailAttachment1", Vector3.zero, scale)
+	if not authored then
+		local rear = part.Size.Z * 0.4
+		a.Position = Vector3.new(-half, 0, rear)
+		b.Position = Vector3.new(half, 0, rear)
+	end
 	trail.Attachment0 = a
 	trail.Attachment1 = b
-	trail.Color = ColorSequence.new(color)
+	trail.Color = colors
 	local particleTexture = VFXData.Particle[row.ParticlePresetId].ParticleTextureAssetId
 	trail.Texture = CombatVFXUtil.asset(if row.TrailTextureAssetId == particleTexture then "" else row.TrailTextureAssetId)
 	trail.TextureMode = Enum.TextureMode.Stretch
@@ -263,34 +321,15 @@ function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementTyp
 	trail.LightInfluence = 0
 	trail.Lifetime = row.TrailLifetime
 	trail.MinLength = 0
-	trail.MaxLength = 0
+	trail.MaxLength = part.Size.Z * (if shape == "Orb" then profile.reach + 1 else 2)
 	trail.Transparency = CombatVFXUtil.sequence(row.TrailTransparencyStart, row.TrailTransparencyEnd)
 	trail.WidthScale = CombatVFXUtil.sequence(1, if row.TrailWidthStart > 0 then row.TrailWidthEnd / row.TrailWidthStart else 0)
 	local trailEnabled = row.TrailEnabled and row.TrailWidthStart > 0
 	trailIntent[trail] = trailEnabled
 	trail.Enabled = trailEnabled and not reducedDecorative
-	local center = part:FindFirstChild("ParticleOrigin")
-	if center ~= nil then
-		local old = center:FindFirstChildWhichIsA("ParticleEmitter")
-		if old ~= nil then
-			CombatVFXUtil.stopEmitter(old)
-			old:Clear()
-		end
-	end
-	if authored then
-		-- 스튜디오에서 깃에 둔 TrailAttachment 위치에서 꼬리 뒤로 입자를 남깁니다.
-		tailEmitter(a, row.ParticlePresetId, row.ParticleRate)
-		tailEmitter(b, row.ParticlePresetId, row.ParticleRate)
-	else
-		local origin = attachment(part, "ParticleOrigin")
-		origin.CFrame = CFrame.new()
-		local emitter = origin:FindFirstChildWhichIsA("ParticleEmitter") or Instance.new("ParticleEmitter")
-		emitter.Parent = origin
-		CombatVFXUtil.configureEmitter(emitter, row.ParticlePresetId)
-		emitter.EmissionDirection = Enum.NormalId.Back
-		emitter.Acceleration = Vector3.zero
-		CombatVFXUtil.startEmitter(emitter, row.ParticleRate)
-	end
+	local origin = attachment(part, "ParticleOrigin")
+	origin.Position = (a.Position + b.Position) * 0.5
+	tailEmitter(origin, row.ParticlePresetId, row.ParticleRate, scale)
 end
 
 function CombatVFXUtil.stopProjectile(part: BasePart, clear: boolean?): number
@@ -299,6 +338,8 @@ function CombatVFXUtil.stopProjectile(part: BasePart, clear: boolean?): number
 		if child:IsA("ParticleEmitter") then
 			lifetime = math.max(lifetime, CombatVFXUtil.stopEmitter(child))
 			if clear then child:Clear() end
+		elseif child:IsA("Beam") then
+			child.Enabled = false
 		elseif child:IsA("Trail") then
 			trailIntent[child] = nil
 			child.Enabled = false

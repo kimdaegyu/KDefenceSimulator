@@ -5,7 +5,7 @@
 	      서버(LobbyPlayerDirectoryService)와 클라이언트(LobbyPlayerDirectoryController)가 같이 씁니다.
 	      다른 모듈을 require 하지 않아 scripts/tests 에서 그대로 검증할 수 있습니다.
 
-	공개 범위: UserId, Username(Player.Name), 로딩 상태, TowerTier, AuraPower, 일반 덱 8슬롯(유닛 ID·레벨).
+	공개 범위: UserId, Username(Player.Name), 로딩 상태, TowerTier, AuraPower, 레이드 덱 8슬롯(유닛 ID·레벨).
 	재화·아이템·패스·구매·설정·보유 유닛 전체·저장 문서 참조는 DTO 에 넣지 않습니다.
 ]]
 
@@ -40,7 +40,7 @@ export type Snapshot = {
 -- 저장 데이터 중 공개 DTO 를 만드는 데 읽는 부분만 구조적으로 표현합니다.
 export type SourceData = {
 	Account: { AuraPower: number },
-	Deck: { [string]: number },
+	RaidDeck: { [string]: number }?,
 	Units: { [string]: { Level: number } },
 }
 
@@ -93,8 +93,9 @@ function LobbyPlayerDirectory.buildEntry(
 	end
 
 	local slots: { DeckSlot } = {}
+	local raidDeck = data.RaidDeck or {}
 	for index = 1, options.SlotCount do
-		local unitId = toCount(data.Deck[`UnitSlot{index}`]) or 0
+		local unitId = toCount(raidDeck[`UnitSlot{index}`]) or 0
 		local level = 0
 		if unitId > 0 then
 			local record = data.Units[options.UnitKey(unitId)]

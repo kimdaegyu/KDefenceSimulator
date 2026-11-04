@@ -1,10 +1,12 @@
 --!strict
 --[[
 	RaidBotService (Server)
-	역할: Studio 레이드 테스트에서 User1 과 같은 스펙의 봇을 User2~User4 에 둡니다.
+	역할: Studio 레이드 테스트에서 입장한 유저와 같은 스펙의 봇을 빈 슬롯에 둡니다.
+	      파티 매치도 StudioTest.Enabled 이면 같은 방식으로 채웁니다.
 	      봇은 이동하지 않고, 자신의 에너지를 랜덤하게 써 소환만 합니다.
 ]]
 
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -261,6 +263,35 @@ function RaidBotService.clear()
 	destroyBots()
 end
 
+-- 이미 접속한 유저가 선 슬롯은 봇이 쓰지 않습니다. 파티에서 아직 없는 슬롯은 채웁니다.
+local function occupiedSlots(): { [number]: boolean }
+	local occupied: { [number]: boolean } = {}
+	for _, player in Players:GetPlayers() do
+		local slotValue = player:GetAttribute("RaidSlot")
+		if typeof(slotValue) == "number" then
+			occupied[slotValue] = true
+		end
+	end
+	return occupied
+end
+
+function RaidBotService.releaseSlot(slot: number): number?
+	local released: number? = nil
+	local kept: { Bot } = {}
+	for _, bot in bots do
+		if bot.Slot == slot then
+			released = bot.UserId
+			if bot.Model.Parent ~= nil then
+				bot.Model:Destroy()
+			end
+		else
+			table.insert(kept, bot)
+		end
+	end
+	bots = kept
+	return released
+end
+
 function RaidBotService.spawn(owner: Player, areaId: number)
 	RaidBotService.clear()
 	if not enabled() or owner.Parent == nil then
@@ -268,13 +299,17 @@ function RaidBotService.spawn(owner: Player, areaId: number)
 	end
 	local data = PlayerDataService.waitFor(owner)
 	if data == nil then
-		warn("[RaidBotService] User1 데이터를 찾지 못해 레이드 봇을 만들지 않습니다.")
+		warn("[RaidBotService] 입장 유저 데이터를 찾지 못해 레이드 봇을 만들지 않습니다.")
 		return
 	end
 	local count = botCount()
+	local occupied = occupiedSlots()
 	local maxEnergy = EnergyUpgradeData.getMaxEnergy(0)
-	for offset = 1, count do
-		local slot = offset + 1
+	local placed = 0
+	for slot = 1, IngameConstants.Raid.SlotCount do
+		if placed >= count or occupied[slot] == true then
+			continue
+		end
 		local model = createModel(owner, slot)
 		freezeModel(model)
 		placeModel(model, slot)
@@ -292,9 +327,11 @@ function RaidBotService.spawn(owner: Player, areaId: number)
 			AuraType = data.Account.AuraType,
 			AuraPower = data.Account.AuraPower,
 		})
+		placed += 1
 	end
-	local lastSlot = 1 + count
-	print(`[RaidBotService] Studio 레이드 봇 {count}명을 User2~User{lastSlot} 에 User1 스펙으로 배치했습니다.`)
+	if placed > 0 then
+		print(`[RaidBotService] Studio 레이드 봇 {placed}명을 빈 슬롯에 입장 유저 스펙으로 배치했습니다.`)
+	end
 end
 
 function RaidBotService.beginMatch(startingEnergy: number)

@@ -91,6 +91,26 @@ export type Invite = {
 	CreatedAt: number,
 	ExpiresAt: number,
 	Kind: string,
+	-- 프로필에서 친구 확인 없이 보낸 초대. 공개 모집이 아니면 수락 때 다시 친구를 확인합니다.
+	NonFriend: boolean?,
+}
+
+-- 로비 프로필 초대 버튼이 쓸 사실입니다. 클라이언트 플래그는 넣지 않습니다.
+export type ProfileInviteFacts = {
+	IsSelf: boolean,
+	OnThisServer: boolean,
+	Departing: boolean,
+	-- Lobby, Offline, Unknown, InParty
+	Presence: string,
+	-- None, Mine, Other
+	Relation: string,
+	FriendKnown: boolean,
+	IsFriend: boolean,
+	HasParty: boolean,
+	CanSend: boolean,
+	SendReason: string?,
+	Visibility: string?,
+	Pending: boolean,
 }
 
 local RaidPartyRules = {}
@@ -633,6 +653,53 @@ function RaidPartyRules.canInvite(party: Party, senderUserId: number): (boolean,
 	return true, nil
 end
 
+-- 프로필 초대 버튼 상태입니다. 발송도 이 결과만 따릅니다.
+-- 공개 파티의 같은 로비 비친구는 Invite, 초대 전용은 기존 권한에 더해 친구만 통과합니다.
+function RaidPartyRules.profileInviteStatus(facts: ProfileInviteFacts): (string, string?, boolean)
+	if facts.IsSelf then
+		return "Hidden", nil, false
+	end
+	if facts.Relation == "Mine" then
+		return "Member", nil, false
+	end
+	if facts.Relation == "Other" or facts.Presence == "InParty" then
+		return "OtherParty", nil, false
+	end
+	if facts.Departing then
+		return "Blocked", "Departing", false
+	end
+	if not facts.OnThisServer then
+		return "Blocked", "OtherLobby", false
+	end
+	if facts.Presence == "Unknown" then
+		return "Blocked", "Unknown", false
+	end
+	if facts.Presence ~= "Lobby" then
+		return "Blocked", if facts.Presence == "" then "Offline" else facts.Presence, false
+	end
+	if not facts.HasParty then
+		if not facts.FriendKnown then
+			return "Blocked", "FriendCheck", false
+		end
+		return "Create", nil, not facts.IsFriend
+	end
+	if facts.Pending then
+		return "Sent", nil, false
+	end
+	if not facts.CanSend then
+		return "Blocked", facts.SendReason or Reason.NotMember, false
+	end
+	if facts.Visibility ~= Visibility.Public then
+		if not facts.FriendKnown then
+			return "Blocked", "FriendCheck", false
+		end
+		if not facts.IsFriend then
+			return "Blocked", "NotFriend", false
+		end
+	end
+	return "Invite", nil, false
+end
+
 -- 초대 수락 재검증입니다. 대상·만료·보낸 사람 권한·방 상태·정원·타워 단계를 다시 확인합니다.
 -- 세 번째 반환값은 초대 이후 목적지가 바뀌었는지입니다(바뀌었으면 새 조건을 다시 확인받습니다).
 function RaidPartyRules.validateInvite(
@@ -641,7 +708,9 @@ function RaidPartyRules.validateInvite(
 	userId: number,
 	tier: number,
 	reqTier: number,
-	now: number
+	now: number,
+	friendKnown: boolean?,
+	isFriend: boolean?
 ): (boolean, string?, boolean)
 	if now > invite.ExpiresAt then
 		return false, Reason.InviteExpired, false
@@ -661,6 +730,15 @@ function RaidPartyRules.validateInvite(
 			return false, Reason.InviteRevoked, false
 		end
 		return false, sendReason, false
+	end
+	-- 공개 방에서 친구 확인 없이 보낸 초대는, 그 사이 초대 전용이 되면 친구가 아닐 때 수락되지 않습니다.
+	if invite.NonFriend == true and party.Visibility ~= Visibility.Public then
+		if friendKnown ~= true then
+			return false, "FriendCheck", false
+		end
+		if isFriend ~= true then
+			return false, Reason.InviteRevoked, false
+		end
 	end
 	local ok, reason = RaidPartyRules.canJoin(party, userId, tier, reqTier)
 	if not ok then

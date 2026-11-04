@@ -391,6 +391,31 @@ function RaidFocusService.onTowerDestroyed(userId: number)
 	applyFocus(previous)
 end
 
+-- 슬롯을 넘겨받은 유저가 그 봇의 타워를 쓰므로, 봇은 주시 명단에서 뺍니다.
+function RaidFocusService.removeParticipant(userId: number)
+	if not running then
+		return
+	end
+	local kept: { Participant } = {}
+	local removed = false
+	for _, person in participants do
+		if person.UserId == userId then
+			removed = true
+		else
+			table.insert(kept, person)
+		end
+	end
+	if not removed then
+		return
+	end
+	participants = kept
+	eliminated[userId] = nil
+	absent[userId] = nil
+	local previous = order.current
+	order = RaidFocusOrder.without(order, userId, eligibleIds())
+	applyFocus(previous)
+end
+
 -- 전투 중 처음 도착한 명단 유저를 참가자로 넣습니다. 이미 있으면 아무것도 하지 않습니다.
 function RaidFocusService.addParticipant(player: Player, slot: number)
 	if not running or isParticipant(player.UserId) then

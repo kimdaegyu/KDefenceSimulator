@@ -13,6 +13,7 @@
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
+local TextService = game:GetService("TextService")
 local UserInputService = game:GetService("UserInputService")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -61,6 +62,7 @@ local chargeValue: TextLabel? = nil
 type StaticDetailLabel = { Label: TextLabel, Key: string }
 
 local staticDetailLabels: { StaticDetailLabel } = {}
+local placeDetail: () -> ()
 
 local function translated(key: string): string?
 	local text = Localization.getText(key)
@@ -68,6 +70,15 @@ local function translated(key: string): string?
 		return nil
 	end
 	return text
+end
+
+local function usageBodyText(): string
+	local lead = translated(ORB_DETAIL.UsageLead) or ""
+	local shortText = translated(ORB_DETAIL.UsageShort) or ""
+	if lead ~= "" and shortText ~= "" then
+		return lead .. "\n\n" .. shortText
+	end
+	return if lead ~= "" then lead else shortText
 end
 
 local function applyStaticDetail()
@@ -79,6 +90,9 @@ local function applyStaticDetail()
 		if text ~= nil then
 			entry.Label.Text = text
 		end
+	end
+	if detailOpen then
+		placeDetail()
 	end
 end
 
@@ -274,7 +288,7 @@ local function movementZoneTop(screen: ScreenGui): number?
 	return zoneTop
 end
 
-local function placeDetail()
+placeDetail = function()
 	local screen = screenGui
 	local detail = detailFrame
 	if screen == nil or detail == nil or not detail.Visible then
@@ -288,10 +302,56 @@ local function placeDetail()
 
 	local origin = screen.AbsolutePosition
 	local size = screen.AbsoluteSize
-	local width = math.clamp(size.X * 0.42, 260, 320)
-	local height = math.clamp(width * 236 / 320, 200, 236)
+	local width = math.min(math.clamp(size.X * 0.46, 260, 360), math.max(160, size.X - 16))
+	local side = 16
+	local inner = math.max(40, width - (side * 2))
+	local chargeBottom = 164
+	local footerHeight = 28
+	local titleHeight = 18
+	local bodyText = usageBodyText()
+	local textSize = 13
+	local function measuredBody(sizePx: number): number
+		if bodyText == "" then
+			return 0
+		end
+		local bounds = TextService:GetTextSize(bodyText, sizePx, Enum.Font.Gotham, Vector2.new(math.max(1, inner - 8), 2000))
+		return math.ceil(bounds.Y) + 6
+	end
+	local bodyHeight = measuredBody(textSize)
+	local gap = 8
+	local height = chargeBottom + gap + titleHeight + 4 + bodyHeight + gap + footerHeight
+	local maxHeight = math.max(220, size.Y - 16)
+	if height > maxHeight then
+		textSize = 12
+		bodyHeight = measuredBody(textSize)
+		height = chargeBottom + gap + titleHeight + 4 + bodyHeight + gap + footerHeight
+	end
+	if height > maxHeight then
+		height = maxHeight
+		bodyHeight = math.max(textSize + 4, height - chargeBottom - gap - titleHeight - 4 - gap - footerHeight)
+	end
 	detail.Size = UDim2.fromOffset(width, height)
 	detail.AnchorPoint = Vector2.zero
+
+	local usageTop = chargeBottom + gap
+	local usageTitle = detail:FindFirstChild("UsageTitle")
+	if usageTitle ~= nil and usageTitle:IsA("TextLabel") then
+		usageTitle.Position = UDim2.fromOffset(side, usageTop)
+		usageTitle.Size = UDim2.fromOffset(inner, titleHeight)
+		usageTitle.TextWrapped = false
+		usageTitle.TextTruncate = Enum.TextTruncate.None
+		usageTitle.TextYAlignment = Enum.TextYAlignment.Center
+	end
+	local usageBody = detail:FindFirstChild("UsageBody")
+	if usageBody ~= nil and usageBody:IsA("TextLabel") then
+		usageBody.Text = bodyText
+		usageBody.TextSize = textSize
+		usageBody.TextWrapped = true
+		usageBody.TextTruncate = Enum.TextTruncate.None
+		usageBody.TextYAlignment = Enum.TextYAlignment.Top
+		usageBody.Position = UDim2.fromOffset(side, usageTop + titleHeight + 4)
+		usageBody.Size = UDim2.fromOffset(inner, math.max(textSize, bodyHeight))
+	end
 
 	local chip = toggle.AbsolutePosition
 	local chipSize = toggle.AbsoluteSize
@@ -402,8 +462,51 @@ local function buttonCenterFromTop(frame: GuiObject): number
 	return top + button.Size.Y.Offset * 0.5
 end
 
+local function buttonBottomFromTop(frame: GuiObject): number
+	local button = frame:FindFirstChildWhichIsA("GuiButton")
+	if button == nil then
+		return frame.Size.Y.Offset
+	end
+	local top = frame.Size.Y.Offset * button.Position.Y.Scale + button.Position.Y.Offset
+	return top + button.Size.Y.Offset
+end
+
+-- 카드가 숨겨진 로비 하단에서는 게이지의 보이는 하단을 반환합니다.
+local function gaugeBottomFromTop(deck: GuiObject): number?
+	local slot = deck:FindFirstChild("UnitSlotContainer")
+	if slot ~= nil and slot:IsA("GuiObject") and slot.Visible then
+		return nil
+	end
+	local gauge = deck:FindFirstChild("ExpGaugeContainer")
+	if gauge == nil or not gauge:IsA("GuiObject") then
+		return nil
+	end
+	local gaugeH = math.max(gauge.Size.Y.Offset, 1)
+	local gaugeTop = deck.Size.Y.Offset * gauge.Position.Y.Scale + gauge.Position.Y.Offset - gauge.AnchorPoint.Y * gaugeH
+	local bottom = gaugeTop
+	local found = false
+	for _, child in gauge:GetChildren() do
+		if child:IsA("GuiObject") and child.Visible and child.BackgroundTransparency < 1 then
+			local childH = math.max(child.Size.Y.Offset, 0)
+			local childTop = gaugeH * child.Position.Y.Scale + child.Position.Y.Offset - child.AnchorPoint.Y * childH
+			bottom = math.max(bottom, gaugeTop + childTop + childH)
+			found = true
+		end
+	end
+	if not found then
+		return gaugeTop + gaugeH
+	end
+	return bottom
+end
+
 local function cardCenterFromTop(deck: GuiObject): number
 	local slot = deck:FindFirstChild("UnitSlotContainer")
+	local gauge = deck:FindFirstChild("ExpGaugeContainer")
+	if (slot == nil or not slot:IsA("GuiObject") or not slot.Visible) and gauge ~= nil and gauge:IsA("GuiObject") then
+		local anchorLine = deck.Size.Y.Offset * gauge.Position.Y.Scale + gauge.Position.Y.Offset
+		local gaugeH = math.max(gauge.Size.Y.Offset, 1)
+		return anchorLine + (0.5 - gauge.AnchorPoint.Y) * gaugeH
+	end
 	if slot == nil or not slot:IsA("GuiObject") then
 		return deck.Size.Y.Offset * 0.5
 	end
@@ -529,6 +632,12 @@ local function applyLayout(screen: ScreenGui)
 	end
 	local shiftBottom = sideBottom(shift)
 	local auraBottom = sideBottom(aura)
+	local gaugeBottomInDeck = gaugeBottomFromTop(deck)
+	if gaugeBottomInDeck ~= nil then
+		local gaugeBottom = deckBottom - deckH * bottomScale + gaugeBottomInDeck * bottomScale
+		local shiftButtonBottom = shiftBottom - shift.Size.Y.Offset * bottomScale + buttonBottomFromTop(shift) * bottomScale
+		deckBottom += shiftButtonBottom - gaugeBottom
+	end
 	local lowest = math.max(deckBottom, shiftBottom, auraBottom)
 	local lift = lowest - (height - clearance)
 	if lift > 0 then
@@ -650,11 +759,37 @@ local function bindHud(screen: ScreenGui)
 	detail.AutoLocalize = false
 	detailFrame = detail
 	blocker = block
+	local function ensureUsageLabel(name: string, size: number, color: Color3, bold: boolean): TextLabel
+		local existing = detail:FindFirstChild(name)
+		if existing ~= nil and existing:IsA("TextLabel") then
+			return existing
+		end
+		local label = Instance.new("TextLabel")
+		label.Name = name
+		label.BackgroundTransparency = 1
+		label.BorderSizePixel = 0
+		label.Font = if bold then Enum.Font.GothamBold else Enum.Font.Gotham
+		label.TextSize = size
+		label.TextColor3 = color
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.TextYAlignment = Enum.TextYAlignment.Top
+		label.TextWrapped = true
+		label.TextTruncate = Enum.TextTruncate.None
+		label.Text = ""
+		label.AutoLocalize = false
+		label.Active = false
+		label.ZIndex = 2
+		label.Parent = detail
+		return label
+	end
+	ensureUsageLabel("UsageTitle", 14, Color3.fromRGB(245, 247, 251), true)
+	ensureUsageLabel("UsageBody", 13, Color3.fromRGB(196, 186, 220), false)
 	rememberStatic(detail, "Title", ORB_DETAIL.Title)
 	rememberStatic(detail, "FreeLabel", ORB_DETAIL.FreeLabel)
 	rememberStatic(detail, "PaidLabel", ORB_DETAIL.OwnedLabel)
 	rememberStatic(detail, "PaidHint", ORB_DETAIL.OwnedHint)
 	rememberStatic(detail, "ChargeLabel", ORB_DETAIL.ChargeLabel)
+	rememberStatic(detail, "UsageTitle", ORB_DETAIL.UsageTitle)
 	rememberStatic(detail, "Footer", ORB_DETAIL.Footer)
 	local shift = screen:FindFirstChild("Shift")
 	local auraFrame = screen:FindFirstChild("Aura")
@@ -770,6 +905,13 @@ local function bindHud(screen: ScreenGui)
 	end)
 	applyStaticDetail()
 	refreshOrb()
+	local owner = Players.LocalPlayer
+	if owner ~= nil then
+		owner:GetPropertyChangedSignal("LocaleId"):Connect(function()
+			Localization.invalidate(owner)
+			applyStaticDetail()
+		end)
+	end
 	task.spawn(function()
 		Localization.preloadAsync()
 		if screen.Parent == nil then

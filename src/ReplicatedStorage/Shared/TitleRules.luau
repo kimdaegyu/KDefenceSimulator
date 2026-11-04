@@ -11,6 +11,8 @@ export type TitleRecord = {
 	Unseen: { [string]: boolean },
 	-- 이번 첫 클리어에서 지급이 끝나지 않은 타이틀. 다음 정산에서만 다시 시도합니다.
 	Pending: { [string]: boolean },
+	-- 연결된 로블록스 배지 지급이 확인된 타이틀.
+	BadgeGranted: { [string]: boolean },
 	EquippedTitle: number,
 }
 
@@ -27,6 +29,11 @@ export type GrantLine = {
 	Kind: string,
 	Id: number,
 	Amount: number,
+}
+
+export type BadgeLink = {
+	TitleId: number,
+	BadgeId: number,
 }
 
 local TitleRules = {}
@@ -215,6 +222,42 @@ function TitleRules.sanitizeEquipped(record: TitleRecord, catalogHas: (number) -
 		return true
 	end
 	return false
+end
+
+-- 보유 중이고 배지 번호가 있으며, 아직 지급 확인이 안 된 타이틀만 반환합니다.
+function TitleRules.badgesToAward(record: TitleRecord, links: { BadgeLink }): { BadgeLink }
+	local pending = {}
+	for _, link in links do
+		if not isPositiveInt(link.TitleId) or not isPositiveInt(link.BadgeId) then
+			continue
+		end
+		if not TitleRules.owns(record, link.TitleId) then
+			continue
+		end
+		if record.BadgeGranted[TitleRules.idKey(link.TitleId)] == true then
+			continue
+		end
+		table.insert(pending, {
+			TitleId = link.TitleId,
+			BadgeId = link.BadgeId,
+		})
+	end
+	table.sort(pending, function(left, right)
+		return left.TitleId < right.TitleId
+	end)
+	return pending
+end
+
+function TitleRules.markBadgeGranted(record: TitleRecord, titleId: number): boolean
+	if not TitleRules.owns(record, titleId) then
+		return false
+	end
+	local key = TitleRules.idKey(titleId)
+	if record.BadgeGranted[key] == true then
+		return false
+	end
+	record.BadgeGranted[key] = true
+	return true
 end
 
 function TitleRules.defaultSelection(sortedIds: { number }, record: TitleRecord): number?

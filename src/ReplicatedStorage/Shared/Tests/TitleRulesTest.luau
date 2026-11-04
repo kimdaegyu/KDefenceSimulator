@@ -10,6 +10,7 @@ local function record(): TitleRules.TitleRecord
 		RewardGranted = {},
 		Unseen = {},
 		Pending = {},
+		BadgeGranted = {},
 		EquippedTitle = 0,
 	}
 end
@@ -184,6 +185,21 @@ function TitleRulesTest.run()
 	check(TitleRules.resolvedTitle("Title.A", "Title.A", "unset") == "unset", "missing translation uses the safe label")
 	check(TitleRules.resolvedTitle("Title.A", "Keeper", "unset") == "Keeper", "a real translation is shown")
 
+	local badgeRecord = record()
+	badgeRecord.ClearIds["1"] = 10
+	badgeRecord.ClearIds["2"] = 10
+	local badgeLinks = {
+		{ TitleId = 2, BadgeId = 200 },
+		{ TitleId = 1, BadgeId = 100 },
+		{ TitleId = 3, BadgeId = 300 },
+		{ TitleId = 4, BadgeId = 0 },
+	}
+	local pendingBadges = TitleRules.badgesToAward(badgeRecord, badgeLinks)
+	check(#pendingBadges == 2 and pendingBadges[1].TitleId == 1 and pendingBadges[2].BadgeId == 200, "owned titles with a badge are awarded in id order")
+	check(TitleRules.markBadgeGranted(badgeRecord, 1), "badge grant is recorded")
+	check(#TitleRules.badgesToAward(badgeRecord, badgeLinks) == 1, "a recorded badge is not requested again")
+	check(not TitleRules.markBadgeGranted(badgeRecord, 3), "an unowned title cannot record a badge")
+
 	local schemaOk, schemaOrError = pcall(function()
 		local PlayerDataSchema = require(script.Parent.Parent:WaitForChild("PlayerDataSchema"))
 		local data = PlayerDataSchema.reconcile({})
@@ -191,6 +207,7 @@ function TitleRulesTest.run()
 		check(next(data.Achievements.ClearIds) == nil, "missing save owns nothing")
 		check(next(data.Achievements.Unseen) == nil, "missing save has no unseen titles")
 		check(next(data.Achievements.Pending) == nil, "missing save has no pending grants")
+		check(next(data.Achievements.BadgeGranted) == nil, "missing save has no granted badges")
 		check(data.Items.Gold == 0, "title migration does not invent currency")
 		local kept = PlayerDataSchema.reconcile({
 			Items = { Gold = 25 },

@@ -1,7 +1,7 @@
 --!strict
 --[[
 	LobbyPlayerDirectoryService (Server, Lobby 전용)
-	역할: 같은 Lobby 서버 접속자의 공개 정보(사용자명·TowerTier·AuraPower·일반 덱 8슬롯)를
+	역할: 같은 Lobby 서버 접속자의 공개 정보(사용자명·TowerTier·AuraPower·레이드 덱 8슬롯)를
 	      PlayerDataService 세션 캐시에서 만들어 revision 스냅샷으로 모든 클라이언트에 보냅니다.
 
 	- 별도 DataStore·저장 스키마를 쓰지 않습니다. 세션 캐시만 읽고 쓰지 않습니다.

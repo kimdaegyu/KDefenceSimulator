@@ -1261,6 +1261,8 @@ function DataLoader.loadAchievementRows(): { [number]: {
 	Stage: number,
 	RewardId: number,
 	Desc: string,
+	-- 0 이면 로블록스 배지를 지급하지 않습니다.
+	RobloxBadgeId: number,
 } }
 	local csvContent = getCsvContent(DATA_INSTANCES.Achievement)
 	local parsedRows = CsvParser.parse(csvContent)
@@ -1273,11 +1275,17 @@ function DataLoader.loadAchievementRows(): { [number]: {
 			error(`[DataLoader] Duplicate Achievement Id '{rowId}'.`)
 		end
 
+		local badgeText = row.RobloxBadgeId
+		local badgeId = 0
+		if badgeText ~= nil and badgeText ~= "" then
+			badgeId = parseAssetId(badgeText, "RobloxBadgeId", rowId)
+		end
 		achievements[id] = {
 			TitleKey = parseOptionalString(row.TitleKey or "") or "",
 			Stage = parsePositiveInteger(requireField(row, "Stage", rowId), "Stage", rowId),
 			RewardId = parsePositiveInteger(requireField(row, "RewardId", rowId), "RewardId", rowId),
 			Desc = parseOptionalString(row.Desc or "") or "",
+			RobloxBadgeId = badgeId,
 		}
 	end
 

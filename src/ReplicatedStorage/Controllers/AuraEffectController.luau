@@ -72,6 +72,7 @@ type AuraVisual = {
 	Column: ParticleEmitter,
 	CoreFlare: ParticleEmitter,
 	FloorGradient: UIGradient?,
+	RangeOutline: UIStroke,
 	Light: PointLight,
 	Radius: number,
 	MoteCount: number,
@@ -302,7 +303,7 @@ local function createRing(config: RingConfig, parent: Instance): RingLayer
 	}
 end
 
-local function createFloorSoftOverlay(floor: Part): UIGradient
+local function createFloorSoftOverlay(floor: Part): (UIGradient, UIStroke)
 	local surfaceGui = Instance.new("SurfaceGui")
 	surfaceGui.Name = "SoftEdge"
 	-- Cylinder 축은 X 입니다. Floor 를 Z 90도 회전하면 Right(+X) 가 월드 위를 향합니다.
@@ -331,7 +332,28 @@ local function createFloorSoftOverlay(floor: Part): UIGradient
 	gradient.Transparency = FLOOR_EDGE_FADE
 	gradient.Parent = fill
 
-	return gradient
+	-- Share the floor canvas so the outside edge follows the gameplay radius.
+	-- A sibling of Fill keeps the outline independent of the soft edge fade.
+	local boundary = Instance.new("Frame")
+	boundary.Name = "RangeBoundary"
+	boundary.Size = UDim2.fromScale(1, 1)
+	boundary.BackgroundTransparency = 1
+	boundary.BorderSizePixel = 0
+	boundary.ZIndex = 2
+	boundary.Parent = surfaceGui
+
+	local boundaryCorner = Instance.new("UICorner")
+	boundaryCorner.CornerRadius = UDim.new(1, 0)
+	boundaryCorner.Parent = boundary
+
+	local outline = Instance.new("UIStroke")
+	outline.Name = "RangeOutline"
+	outline.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	outline.BorderStrokePosition = Enum.BorderStrokePosition.Inner
+	outline.Thickness = 4 -- pixels on the 512px floor canvas
+	outline.Transparency = 0.22
+	outline.Parent = boundary
+	return gradient, outline
 end
 
 local function buildMoteConfig(index: number, total: number): MoteConfig
@@ -501,7 +523,7 @@ local function createVisual(player: Player): AuraVisual
 	floor.Shape = Enum.PartType.Cylinder
 	floor.Material = Enum.Material.Neon
 	floor.Transparency = fadeTransparency(0.93)
-	local floorGradient = createFloorSoftOverlay(floor)
+	local floorGradient, rangeOutline = createFloorSoftOverlay(floor)
 
 	local core = createEffectPart("Core", model)
 	core.Transparency = 1
@@ -528,6 +550,7 @@ local function createVisual(player: Player): AuraVisual
 		Column = createColumn(findRingRoot(rings, MID_RING_NAME)),
 		CoreFlare = createCoreFlare(core),
 		FloorGradient = floorGradient,
+		RangeOutline = rangeOutline,
 		Light = light,
 		Radius = 0,
 		MoteCount = 0,
@@ -616,6 +639,7 @@ local function applyColor(visual: AuraVisual, color: Color3)
 	})
 
 	visual.Floor.Color = color
+	visual.RangeOutline.Color = color:Lerp(WHITE, 0.4)
 	if visual.FloorGradient ~= nil then
 		visual.FloorGradient.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, color),

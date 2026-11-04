@@ -106,7 +106,7 @@ local function configurePart(part: BasePart)
 	part.Massless = true
 end
 
-local function applyElementStyle(part: BasePart, element: Enums.ElementType, visualScale: number)
+local function applyElementStyle(part: BasePart, shape: ProjectileEnums.ProjectileShapeType, element: Enums.ElementType, visualScale: number)
 	local scale = math.max(0.01, visualScale)
 	if part:GetAttribute("BaseSizeX") == nil then
 		part:SetAttribute("BaseSizeX", part.Size.X)
@@ -117,9 +117,9 @@ local function applyElementStyle(part: BasePart, element: Enums.ElementType, vis
 		(part:GetAttribute("BaseSizeX") :: number) * scale,
 		(part:GetAttribute("BaseSizeY") :: number) * scale,
 		(part:GetAttribute("BaseSizeZ") :: number) * scale
-	)
+	) * (if shape == "Orb" then 0.78 else 1)
 
-	CombatVFXUtil.applyProjectile(part, element, scale)
+	CombatVFXUtil.applyProjectile(part, element, scale, shape)
 end
 
 local function createFromTemplate(shapeType: ProjectileEnums.ProjectileShapeType): BasePart?
@@ -164,15 +164,6 @@ local function acquirePart(shapeType: ProjectileEnums.ProjectileShapeType): Base
 	return created
 end
 
-local function clearTrail(part: BasePart)
-	local trail = part:FindFirstChildWhichIsA("Trail")
-	if trail == nil then
-		return
-	end
-	trail.Enabled = false
-	trail:Clear()
-end
-
 local function getFacingOffset(part: BasePart, _shapeType: ProjectileEnums.ProjectileShapeType): CFrame
 	local degrees = part:GetAttribute("FacingOffsetDegrees")
 	if typeof(degrees) == "Vector3" then
@@ -185,8 +176,6 @@ end
 
 local function releasePart(shapeType: ProjectileEnums.ProjectileShapeType, part: BasePart)
 	CombatVFXUtil.stopProjectile(part, true)
-	clearTrail(part)
-	part.Transparency = 1
 	part.CFrame = CFrame.new(0, -1000, 0)
 	if #pools[shapeType] < 128 then table.insert(pools[shapeType], part) else part:Destroy() end
 end
@@ -430,7 +419,7 @@ local function spawnVisual(payload: { [string]: any })
 	local facingOffset = getFacingOffset(part, stats.ShapeType)
 	part.CFrame = lookAtOrIdentity(startPosition, fallbackGoal) * facingOffset
 	local element = if typeof(payload.ElementType) == "string" then Enums.parseElementType(payload.ElementType) else nil
-	applyElementStyle(part, (element or stats.ElementType) :: Enums.ElementType, visualScale)
+	applyElementStyle(part, stats.ShapeType, (element or stats.ElementType) :: Enums.ElementType, visualScale)
 
 	local targetNetId = if typeof(payload.TargetNetId) == "number" then payload.TargetNetId else nil
 	if targetNetId ~= nil and findUnitModel(targetNetId) == nil then
@@ -536,10 +525,13 @@ local function onRenderStepped(deltaTime: number)
 		visual.Goal = goal
 
 		local lookTarget = goal
-		if visual.RotationMode == ProjectileEnums.RotationMode.FaceVelocity then
+		local orb = visual.ShapeType == ProjectileEnums.ShapeType.Orb
+		if orb or visual.RotationMode == ProjectileEnums.RotationMode.FaceVelocity then
 			local delta = position - previous
 			if delta.Magnitude > 1e-4 then
 				lookTarget = position + delta
+			elseif orb then
+				lookTarget = position + visual.Part.CFrame.LookVector
 			end
 		end
 		if isLongProjectile(visual.ShapeType) then
@@ -551,7 +543,7 @@ local function onRenderStepped(deltaTime: number)
 		if visual.RotationMode == ProjectileEnums.RotationMode.Spin then
 			visual.SpinRadians += SPIN_SPEED * deltaTime
 			cf = facing * CFrame.Angles(0, 0, visual.SpinRadians)
-		elseif visual.RotationMode == ProjectileEnums.RotationMode.Fixed then
+		elseif not orb and visual.RotationMode == ProjectileEnums.RotationMode.Fixed then
 			cf = CFrame.new(position) * (visual.InitialLook - visual.InitialLook.Position) * visual.FacingOffset
 		else
 			cf = facing

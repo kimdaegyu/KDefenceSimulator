@@ -53,6 +53,8 @@ local ACTION_COOLDOWN: { [string]: number } = {
 	QuickPick = 1.5,
 	InviteCandidates = 3,
 	Invite = 0.8,
+	ProfileInvite = 0.8,
+	ProfileInviteStatus = 0,
 	LaunchCode = 2,
 }
 local DEFAULT_COOLDOWN = 0.3
@@ -622,6 +624,9 @@ local function readInvite(value: any): RaidPartyRules.Invite?
 	return value :: RaidPartyRules.Invite
 end
 
+-- deliverInvite 보다 아래에서 채웁니다. 친구 확인 실패와 거절을 구분합니다.
+local friendship: (player: Player, userId: number) -> (boolean, boolean)
+
 -- 받는 사람 서버에서 초대를 다시 검증한 뒤 한 장씩 보여 주도록 클라이언트에 넘깁니다.
 local function deliverInvite(player: Player, inviteId: string)
 	if localParty[player.UserId] ~= nil then
@@ -638,8 +643,13 @@ local function deliverInvite(player: Player, inviteId: string)
 	end
 	RaidPartyRules.normalize(party, now())
 	local reqTier = stageTier(party.AreaId, party.Stage) or math.huge
-	local valid, reason = RaidPartyRules.validateInvite(party, invite, player.UserId, myTier(player), reqTier, now())
-	if not valid and reason ~= Reason.Tier then
+	local friendKnown: boolean? = nil
+	local isFriendNow = false
+	if invite.NonFriend == true then
+		friendKnown, isFriendNow = friendship(player, invite.FromUserId)
+	end
+	local valid, reason = RaidPartyRules.validateInvite(party, invite, player.UserId, myTier(player), reqTier, now(), friendKnown, isFriendNow)
+	if not valid and reason ~= Reason.Tier and reason ~= "FriendCheck" then
 		if invite.Kind == "Launch" then
 			push(player, { K = "Notice", Code = `Invite{reason or "Invalid"}` })
 		end
@@ -650,11 +660,20 @@ local function deliverInvite(player: Player, inviteId: string)
 	push(player, { K = "Invite", Invite = view })
 end
 
-local function isFriend(player: Player, userId: number): boolean
+-- 친구 확인 실패는 '친구가 아님'과 구분합니다. 첫 값은 확인 성공 여부입니다.
+friendship = function(player: Player, userId: number): (boolean, boolean)
 	local ok, result = pcall(function()
 		return player:IsFriendsWith(userId)
 	end)
-	return ok and result == true
+	if not ok or typeof(result) ~= "boolean" then
+		return false, false
+	end
+	return true, result
+end
+
+local function isFriend(player: Player, userId: number): boolean
+	local known, friend = friendship(player, userId)
+	return known and friend
 end
 
 -- 로비 Place 에 있고 파티가 없는 친구인지 확인합니다. Game Place 유저에게는 보내지 않습니다.
@@ -702,8 +721,9 @@ local function sendInvite(player: Player, targetUserId: number): Result
 	if status ~= "Lobby" then
 		return fail(status)
 	end
-	if not RaidPartyStore.claimInviteSlot(partyId, targetUserId, Config.InviteSeconds) then
-		return fail("AlreadyInvited")
+	local claimed, claimReason = RaidPartyStore.claimInviteSlot(partyId, targetUserId, Config.InviteSeconds)
+	if not claimed then
+		return fail(claimReason or "Store")
 	end
 	local stamp = now()
 	local invite: RaidPartyRules.Invite = {
@@ -719,6 +739,7 @@ local function sendInvite(player: Player, targetUserId: number): Result
 		Kind = "Ingame",
 	}
 	if not RaidPartyStore.putInvite(invite :: any, Config.InviteSeconds + 10) then
+		RaidPartyStore.releaseInviteSlot(partyId, targetUserId)
 		return fail("Store")
 	end
 	local local_ = Players:GetPlayerByUserId(targetUserId)
@@ -728,6 +749,196 @@ local function sendInvite(player: Player, targetUserId: number): Result
 		RaidPartyStore.publish({ K = "I", To = targetUserId, Id = invite.Id })
 	end
 	return { Ok = true }
+end
+
+-- 프로필 초대 판단에 필요한 값입니다. 같은 로비 여부는 이 서버의 Players 로만 확인합니다.
+local function profileFacts(player: Player, targetUserId: number): (RaidPartyRules.ProfileInviteFacts?, string?)
+	if targetUserId == player.UserId then
+		return {
+			IsSelf = true,
+			OnThisServer = true,
+			Departing = false,
+			Presence = "Lobby",
+			Relation = "None",
+			FriendKnown = true,
+			IsFriend = false,
+			HasParty = false,
+			CanSend = false,
+			SendReason = nil,
+			Visibility = nil,
+			Pending = false,
+		}, nil
+	end
+
+	local target = Players:GetPlayerByUserId(targetUserId)
+	local onServer = target ~= nil and target.Parent == Players
+	local memberOk, memberPartyId = RaidPartyStore.getMember(targetUserId)
+	if not memberOk then
+		return nil, "Store"
+	end
+
+	local presence = "Lobby"
+	local relation = "None"
+	local departing = onServer and target ~= nil and departingPlayers[target] ~= nil
+	if memberPartyId ~= nil then
+		local partyOk, partyValue = RaidPartyStore.getParty(memberPartyId)
+		if not partyOk then
+			return nil, "Store"
+		end
+		local memberParty = readParty(partyValue)
+		if memberParty ~= nil and RaidPartyRules.findMember(memberParty, targetUserId) ~= nil then
+			if memberParty.State == RaidPartyRules.State.Waiting then
+				presence = "InParty"
+				relation = if localParty[player.UserId] == memberPartyId then "Mine" else "Other"
+			elseif memberParty.State == RaidPartyRules.State.Departed then
+				departing = true
+			end
+		end
+	end
+	if not onServer and relation == "None" and not departing then
+		presence = "Offline"
+	end
+
+	local friendKnown = true
+	local isFriendNow = false
+	if relation == "None" and onServer and not departing then
+		friendKnown, isFriendNow = friendship(player, targetUserId)
+	end
+
+	local partyId = localParty[player.UserId]
+	local hasParty = partyId ~= nil
+	local canSend = false
+	local sendReason: string? = nil
+	local visibility: string? = nil
+	local pending = false
+	if partyId ~= nil then
+		local party = fetchParty(partyId)
+		if party == nil then
+			return nil, "Store"
+		end
+		visibility = party.Visibility
+		canSend, sendReason = RaidPartyRules.canInvite(party, player.UserId)
+		local slotOk, exists = RaidPartyStore.hasInviteSlot(partyId, targetUserId)
+		if not slotOk then
+			return nil, "Store"
+		end
+		pending = exists
+	end
+
+	return {
+		IsSelf = false,
+		OnThisServer = onServer,
+		Departing = departing,
+		Presence = presence,
+		Relation = relation,
+		FriendKnown = friendKnown,
+		IsFriend = isFriendNow,
+		HasParty = hasParty,
+		CanSend = canSend,
+		SendReason = sendReason,
+		Visibility = visibility,
+		Pending = pending,
+	}, nil
+end
+
+-- 프로필에서 고른 유저에게만 보냅니다. 대기실 친구 목록과 Roblox 초대는 sendInvite 를 그대로 씁니다.
+local function sendProfileInvite(player: Player, targetUserId: number): Result
+	local facts, factsReason = profileFacts(player, targetUserId)
+	if facts == nil then
+		return fail(factsReason or "Store")
+	end
+	local state, reason = RaidPartyRules.profileInviteStatus(facts)
+	if state == "Sent" then
+		return fail("AlreadyInvited")
+	end
+	if state ~= "Invite" then
+		return fail(reason or Reason.BadValue)
+	end
+	local partyId = localParty[player.UserId]
+	local party = if partyId ~= nil then fetchParty(partyId) else nil
+	if partyId == nil or party == nil then
+		return fail("Store")
+	end
+	local claimed, claimReason = RaidPartyStore.claimInviteSlot(partyId, targetUserId, Config.InviteSeconds)
+	if not claimed then
+		return fail(claimReason or "Store")
+	end
+	local target = Players:GetPlayerByUserId(targetUserId)
+	if target == nil or target.Parent ~= Players then
+		RaidPartyStore.releaseInviteSlot(partyId, targetUserId)
+		return fail("OtherLobby")
+	end
+	if departingPlayers[target] ~= nil then
+		RaidPartyStore.releaseInviteSlot(partyId, targetUserId)
+		return fail("Departing")
+	end
+	local fresh = fetchParty(partyId)
+	if fresh == nil then
+		RaidPartyStore.releaseInviteSlot(partyId, targetUserId)
+		return fail("Store")
+	end
+	local canSend, sendReason = RaidPartyRules.canInvite(fresh, player.UserId)
+	if not canSend then
+		RaidPartyStore.releaseInviteSlot(partyId, targetUserId)
+		return fail(sendReason or Reason.BadValue)
+	end
+	if fresh.Visibility ~= RaidPartyRules.Visibility.Public and not (facts.FriendKnown and facts.IsFriend) then
+		RaidPartyStore.releaseInviteSlot(partyId, targetUserId)
+		return fail(if facts.FriendKnown then "NotFriend" else "FriendCheck")
+	end
+	local memberOk, memberPartyId = RaidPartyStore.getMember(targetUserId)
+	if not memberOk then
+		RaidPartyStore.releaseInviteSlot(partyId, targetUserId)
+		return fail("Store")
+	end
+	if memberPartyId ~= nil then
+		local partyOk, partyValue = RaidPartyStore.getParty(memberPartyId)
+		if not partyOk then
+			RaidPartyStore.releaseInviteSlot(partyId, targetUserId)
+			return fail("Store")
+		end
+		local memberParty = readParty(partyValue)
+		if memberParty ~= nil and RaidPartyRules.findMember(memberParty, targetUserId) ~= nil then
+			if memberParty.State == RaidPartyRules.State.Waiting then
+				RaidPartyStore.releaseInviteSlot(partyId, targetUserId)
+				return fail(if memberPartyId == partyId then "Mine" else "InParty")
+			end
+			if memberParty.State == RaidPartyRules.State.Departed then
+				RaidPartyStore.releaseInviteSlot(partyId, targetUserId)
+				return fail("Departing")
+			end
+		end
+	end
+	local stamp = now()
+	local invite: RaidPartyRules.Invite = {
+		Id = HttpService:GenerateGUID(false),
+		PartyId = partyId,
+		FromUserId = player.UserId,
+		FromName = displayName(player),
+		ToUserId = targetUserId,
+		AreaId = fresh.AreaId,
+		Stage = fresh.Stage,
+		CreatedAt = stamp,
+		ExpiresAt = stamp + Config.InviteSeconds,
+		Kind = "Ingame",
+		NonFriend = not (facts.FriendKnown and facts.IsFriend),
+	}
+	if not RaidPartyStore.putInvite(invite :: any, Config.InviteSeconds + 10) then
+		RaidPartyStore.releaseInviteSlot(partyId, targetUserId)
+		return fail("Store")
+	end
+	-- 같은 서버에 한 번만 전달합니다. 다른 로비로 다시 보내지 않습니다.
+	task.spawn(deliverInvite, target, invite.Id)
+	return { Ok = true }
+end
+
+local function profileInviteStatus(player: Player, targetUserId: number): Result
+	local facts, factsReason = profileFacts(player, targetUserId)
+	if facts == nil then
+		return fail(factsReason or "Store")
+	end
+	local state, reason, requirePublic = RaidPartyRules.profileInviteStatus(facts)
+	return { Ok = true, State = state, Reason = reason, RequirePublic = requirePublic }
 end
 
 -- Roblox 친구 초대(PromptGameInvite) LaunchData 에 넣을 짧은 만료형 초대 ID 입니다. 서버가 다시 검증합니다.
@@ -812,6 +1023,12 @@ local function joinParty(player: Player, partyId: string, inviteId: string?, exp
 	if expectedArea ~= nil and expectedStage ~= nil and (preview.AreaId ~= expectedArea or preview.Stage ~= expectedStage) then
 		return fail("DestinationChanged", { Info = stageInfo(preview.AreaId, preview.Stage), Occupied = #preview.Members })
 	end
+	-- UpdateAsync 안에서는 친구 조회를 하지 않습니다. 재시도마다 외부 호출이 반복되기 때문입니다.
+	local friendKnown: boolean? = nil
+	local isFriendNow = false
+	if invite ~= nil and invite.NonFriend == true then
+		friendKnown, isFriendNow = friendship(player, invite.FromUserId)
+	end
 	local claimed, holder = claimFor(player.UserId, partyId)
 	if not claimed then
 		if holder ~= nil then
@@ -826,7 +1043,16 @@ local function joinParty(player: Player, partyId: string, inviteId: string?, exp
 			return false, Reason.BadValue
 		end
 		if invite ~= nil then
-			local valid, why = RaidPartyRules.validateInvite(party, invite, player.UserId, input.TowerTier, reqTier, stamp)
+			local valid, why = RaidPartyRules.validateInvite(
+				party,
+				invite,
+				player.UserId,
+				input.TowerTier,
+				reqTier,
+				stamp,
+				friendKnown,
+				isFriendNow
+			)
 			if not valid then
 				return false, why
 			end
@@ -1080,6 +1306,18 @@ local function handleRequest(player: Player, action: unknown, payload: unknown):
 			return fail(Reason.BadValue)
 		end
 		return sendInvite(player, targetUserId)
+	elseif action == "ProfileInviteStatus" then
+		local targetUserId = readInt(body.UserId)
+		if targetUserId == nil or targetUserId <= 0 then
+			return fail(Reason.BadValue)
+		end
+		return profileInviteStatus(player, targetUserId)
+	elseif action == "ProfileInvite" then
+		local targetUserId = readInt(body.UserId)
+		if targetUserId == nil or targetUserId <= 0 then
+			return fail(Reason.BadValue)
+		end
+		return sendProfileInvite(player, targetUserId)
 	elseif action == "LaunchCode" then
 		return createLaunchCode(player)
 	elseif action == "InviteAnswer" then

@@ -4,13 +4,16 @@
 	역할: 타이틀 착용·해제·확인을 검증하고, 공개 착용 Id 만 Attribute 로 복제합니다.
 	      획득과 보상은 스테이지 정산만 지급합니다. 이 요청으로는 생기지 않습니다.
 	      요청 Id 가 같거나 오래된 응답은 적용하지 않고, 짧은 구간에 반복 요청을 막습니다.
+	      연결된 로블록스 배지는 보유가 확인될 때까지 같은 접속에서 간격을 두고 다시 요청합니다.
 ]]
 
 local Players = game:GetService("Players")
+local BadgeService = game:GetService("BadgeService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local BadgeAwardRetry = require(Shared:WaitForChild("BadgeAwardRetry"))
 local TitleProgress = require(Shared:WaitForChild("TitleProgress"))
 local TitleRules = require(Shared:WaitForChild("TitleRules"))
 
@@ -25,6 +28,8 @@ local TitleService = {}
 local isInitialized = false
 local lastRequestId: { [Player]: number } = {}
 local requestTimes: { [Player]: { number } } = {}
+local badgeSessions: { [Player]: BadgeAwardRetry.Session } = {}
+local retryThreads: { [Player]: thread } = {}
 
 local function ensureRemote(): RemoteFunction
 	local folder = ReplicatedStorage:FindFirstChild(REMOTE_FOLDER_NAME)
@@ -74,19 +79,145 @@ local function sanitizeLoaded(player: Player)
 	local equipped = data.Account.EquippedTitle
 	if equipped == 0 then
 		syncAttribute(player)
-		return
-	end
-	if TitleProgress.publicEquippedId(data) == equipped then
+	elseif TitleProgress.publicEquippedId(data) == equipped then
 		syncAttribute(player)
+	else
+		warn(`[TitleService] {player.Name} 착용 타이틀 {equipped} 이 보유 목록이나 데이터에 없어 해제합니다.`)
+		PlayerDataService.update(player, function(draft)
+			TitleProgress.sanitizeEquipped(draft)
+		end)
+		task.spawn(PlayerDataService.saveNow, player)
+		syncAttribute(player)
+	end
+	task.spawn(TitleService.awardLinkedBadges, player)
+end
+
+local function cancelRetry(player: Player)
+	local thread = retryThreads[player]
+	retryThreads[player] = nil
+	if thread ~= nil then
+		task.cancel(thread)
+	end
+end
+
+local function clearPlayerBadgeState(player: Player)
+	cancelRetry(player)
+	local session = badgeSessions[player]
+	if session ~= nil then
+		BadgeAwardRetry.clear(session)
+	end
+	badgeSessions[player] = nil
+end
+
+local function sessionFor(player: Player): BadgeAwardRetry.Session
+	local session = badgeSessions[player]
+	if session == nil then
+		session = BadgeAwardRetry.newSession()
+		badgeSessions[player] = session
+	end
+	return session
+end
+
+local function badgeDeps(player: Player): BadgeAwardRetry.AwardDeps
+	return {
+		now = function()
+			return os.clock()
+		end,
+		left = function()
+			return player.Parent == nil
+		end,
+		userId = function()
+			return player.UserId
+		end,
+		links = function()
+			local data = PlayerDataService.get(player)
+			if data == nil then
+				return {}
+			end
+			return TitleProgress.badgesToAward(data)
+		end,
+		tryAward = function(link)
+			local status, reason = BadgeAwardRetry.resolve(function()
+				return BadgeService:AwardBadgeAsync(player.UserId, link.BadgeId)
+			end, function()
+				return BadgeService:UserHasBadgeAsync(player.UserId, link.BadgeId)
+			end)
+			if status == "awarded" then
+				print(`[TitleService] {player.Name} 타이틀 Id {link.TitleId} 로블록스 배지 {link.BadgeId} 를 지급했습니다.`)
+				return true, ""
+			end
+			if status == "owned" then
+				return true, ""
+			end
+			return false, reason
+		end,
+		markGranted = function(titleIds)
+			local updated = PlayerDataService.update(player, function(draft)
+				if draft.Achievements.BadgeGranted == nil then
+					draft.Achievements.BadgeGranted = {}
+				end
+				local record = TitleProgress.read(draft)
+				for _, titleId in titleIds do
+					TitleRules.markBadgeGranted(record, titleId)
+				end
+			end)
+			if updated ~= nil then
+				task.spawn(PlayerDataService.saveNow, player)
+			else
+				warn(`[TitleService] {player.Name} 로블록스 배지 지급은 확인됐지만 저장하지 못했습니다.`)
+			end
+		end,
+		onFailed = function(info)
+			warn(
+				`[TitleService] 로블록스 배지 지급에 실패해 다시 시도합니다. UserId={info.UserId} TitleId={info.TitleId} BadgeId={info.BadgeId} Attempts={info.Attempts} Reason={info.Reason}`
+			)
+		end,
+		onExhausted = function(info)
+			warn(`[TitleService] {BadgeAwardRetry.exhaustionMessage(info)}`)
+		end,
+		onError = function(err)
+			warn(`[TitleService] {player.Name} 로블록스 배지 지급을 마치지 못했습니다. {err}`)
+		end,
+	}
+end
+
+local function armRetry(player: Player, session: BadgeAwardRetry.Session, result: BadgeAwardRetry.DriveResult)
+	cancelRetry(player)
+	local retryIn = result.RetryIn
+	local generation = result.TimerGeneration
+	if retryIn == nil or generation == nil then
 		return
 	end
-
-	warn(`[TitleService] {player.Name} 착용 타이틀 {equipped} 이 보유 목록이나 데이터에 없어 해제합니다.`)
-	PlayerDataService.update(player, function(draft)
-		TitleProgress.sanitizeEquipped(draft)
+	retryThreads[player] = task.delay(retryIn, function()
+		retryThreads[player] = nil
+		if badgeSessions[player] ~= session or player.Parent == nil then
+			return
+		end
+		if not BadgeAwardRetry.acceptTimer(session, generation) then
+			return
+		end
+		BadgeAwardRetry.disarm(session)
+		TitleService.awardLinkedBadges(player)
 	end)
-	task.spawn(PlayerDataService.saveNow, player)
-	syncAttribute(player)
+end
+
+function TitleService.awardLinkedBadges(player: Player)
+	if player.Parent == nil then
+		clearPlayerBadgeState(player)
+		return
+	end
+	local session = sessionFor(player)
+	-- 대기 중인 타이머가 새 타이틀의 첫 지급을 늦추지 않도록 지금 계산을 시작합니다.
+	cancelRetry(player)
+	local result = BadgeAwardRetry.drive(session, badgeDeps(player))
+	if not result.Started then
+		return
+	end
+	if result.Left or player.Parent == nil or badgeSessions[player] ~= session then
+		cancelRetry(player)
+		return
+	end
+	armRetry(player, session, result)
 end
 
 local function response(ok: boolean, reason: string, requestId: number): { Ok: boolean, Reason: string, RequestId: number }
@@ -173,6 +304,7 @@ function TitleService.init()
 	Players.PlayerRemoving:Connect(function(player)
 		lastRequestId[player] = nil
 		requestTimes[player] = nil
+		clearPlayerBadgeState(player)
 	end)
 
 	for _, player in Players:GetPlayers() do
