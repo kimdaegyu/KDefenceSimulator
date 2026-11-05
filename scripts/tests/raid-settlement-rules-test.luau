@@ -71,6 +71,66 @@ check(stalePending.m4 ~= nil, "pending kept within grace")
 S.prune(stalePending, victory + 600 + S.Config.PendingGraceSeconds + 1)
 check(stalePending.m4 == nil, "pending pruned after grace")
 
+-- prune 반환값과 저장 결정: 정리만 일어나도 쓰고, 아무것도 없으면 쓰지 않음
+local function deepCopy(value: any): any
+	if typeof(value) ~= "table" then
+		return value
+	end
+	local copy = {}
+	for key, inner in value do
+		copy[key] = deepCopy(inner)
+	end
+	return copy
+end
+
+-- RaidSettlementService.updateRecords 의 UpdateAsync 흉내(transform 이 nil 이면 쓰지 않음)
+local storeValue: any = nil
+local storeWrites = 0
+local function updateRecords(at: number, transform: ({ [string]: RaidSettlementRules.Record }) -> boolean): { [string]: RaidSettlementRules.Record }
+	local records = if storeValue ~= nil then deepCopy(storeValue.Records) else {}
+	if S.applyUpdate(records, at, transform) then
+		storeValue = { Records = records }
+		storeWrites += 1
+	end
+	return records
+end
+
+local unchanged = function(_records: { [string]: RaidSettlementRules.Record }): boolean
+	return false
+end
+updateRecords(victory, unchanged)
+check(storeWrites == 0 and storeValue == nil, "no write for an empty key with no change")
+
+updateRecords(victory, function(recs)
+	recs.k1 = record("k1")
+	return true
+end)
+check(storeWrites == 1 and storeValue.Records.k1 ~= nil, "changed records are written")
+
+-- 수령 기한 + 여유가 지난 Pending 은 다음 접근에서 정리만 일어남
+local staleAt = victory + 600 + S.Config.PendingGraceSeconds + 1
+local prunedOnly = updateRecords(staleAt, unchanged)
+check(storeWrites == 2 and prunedOnly.k1 == nil and storeValue.Records.k1 == nil, "prune-only change is written")
+updateRecords(staleAt + 10, unchanged)
+check(storeWrites == 2, "nothing to prune means no write")
+
+check(S.prune({ a = record("a") }, victory) == false, "prune returns false when nothing is removed")
+local settledSet = { b = record("b") }
+settledSet.b.State = S.State.Settled
+check(S.prune(settledSet, victory) == true, "prune returns true when a record is removed")
+
+-- 유효한 미지급 기록은 정리로 일찍 사라지지 않음
+updateRecords(victory + 30, function(recs)
+	local fresh = record("k2")
+	fresh.State = S.State.Accepted
+	recs.k2 = fresh
+	return true
+end)
+updateRecords(victory + S.Config.RecordKeepSeconds - 1, unchanged)
+check(storeValue.Records.k2 ~= nil, "accepted unpaid record is kept within the keep window")
+updateRecords(victory + S.Config.RecordKeepSeconds + 1, unchanged)
+check(storeValue.Records.k2 == nil, "accepted record is dropped only after the keep window")
+
 print(`raid-settlement-rules: {passed} passed, {failures} failed`)
 if failures > 0 then
 	error("raid-settlement-rules test failed")

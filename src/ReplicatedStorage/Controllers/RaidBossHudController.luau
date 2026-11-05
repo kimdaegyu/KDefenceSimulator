@@ -34,8 +34,9 @@ local STAGE_HEIGHT_MAX = 48
 local GAUGE_TOP_GAP = 8
 local GAUGE_HEIGHT = 28 * 0.8
 local NOTICE_GAP = 8
-local DARK_SLOT_WIDTH = 16
-local DARK_SLOT_INSET = 4
+local DARK_SLOT_WIDTH = 24
+local DARK_SLOT_HEIGHT = (28 * 0.8) * 1.5
+local DARK_SLOT_GAP = 2
 local BOARD_MARGIN = 8
 local BOARD_TITLE_HEIGHT = 20
 local BOARD_TITLE_GAP = 4
@@ -58,6 +59,7 @@ local started = false
 local gui: ScreenGui? = nil
 local bossRoot: Frame? = nil
 local bossNameLabel: TextLabel? = nil
+local bossLevelLabel: TextLabel? = nil
 local bossIcon: ImageLabel? = nil
 local bossFill: Frame? = nil
 local bossValue: TextLabel? = nil
@@ -157,6 +159,16 @@ local function readBoard(): { RaidDamageBoard.Entry }
 	return entries
 end
 
+local function placeBossLevel()
+	local name = bossNameLabel
+	local level = bossLevelLabel
+	if name == nil or level == nil or not level.Visible then
+		return
+	end
+	local nameWidth = math.max(name.AbsoluteSize.X, name.TextBounds.X)
+	level.Position = UDim2.fromOffset(name.Position.X.Offset + nameWidth + 6, 0)
+end
+
 local function layout()
 	local currentGui = gui
 	local boss = bossRoot
@@ -201,6 +213,10 @@ local function layout()
 	if bossNameLabel ~= nil then
 		bossNameLabel.TextSize = if compact then 15 else 18
 	end
+	if bossLevelLabel ~= nil then
+		bossLevelLabel.TextSize = if compact then 13 else 16
+	end
+	placeBossLevel()
 end
 
 local function refreshBoss()
@@ -273,12 +289,26 @@ local function refreshBossIdentity()
 	nameToken += 1
 	local token = nameToken
 	local player = Players.LocalPlayer
+	local levelLabel = bossLevelLabel
+	local unitLevel = boss:GetAttribute("UnitLevel")
+	if levelLabel ~= nil then
+		if typeof(unitLevel) == "number" and unitLevel > 0 then
+			levelLabel.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.EnemyLevel, player, {
+				level = math.floor(unitLevel),
+			})
+			levelLabel.Visible = true
+		else
+			levelLabel.Text = ""
+			levelLabel.Visible = false
+		end
+	end
 	task.spawn(function()
 		local name = if typeof(unitType) == "number" then UnitData.getLocalizedName(unitType, player) else nil
 		if token ~= nameToken or nameLabel.Parent == nil then
 			return
 		end
 		nameLabel.Text = if typeof(name) == "string" then name else ""
+		task.defer(placeBossLevel)
 	end)
 end
 
@@ -302,6 +332,11 @@ local function bindBoss(model: Model?)
 	table.insert(bossConnections, model:GetAttributeChangedSignal("Health"):Connect(onHealth))
 	table.insert(bossConnections, model:GetAttributeChangedSignal("MaxHealth"):Connect(onHealth))
 	table.insert(bossConnections, model:GetAttributeChangedSignal("UnitType"):Connect(function()
+		if boundBoss == model then
+			refreshBossIdentity()
+		end
+	end))
+	table.insert(bossConnections, model:GetAttributeChangedSignal("UnitLevel"):Connect(function()
 		if boundBoss == model then
 			refreshBossIdentity()
 		end
@@ -417,6 +452,14 @@ local function build(playerGui: PlayerGui)
 	nameLabel.Size = UDim2.fromOffset(0, GAUGE_HEIGHT)
 	nameLabel.ZIndex = 4
 	bossNameLabel = nameLabel
+	local levelLabel = makeLabel("BossLevel", nameRow, 16)
+	levelLabel.Size = UDim2.fromOffset(0, GAUGE_HEIGHT)
+	levelLabel.AutomaticSize = Enum.AutomaticSize.X
+	levelLabel.TextTruncate = Enum.TextTruncate.None
+	levelLabel.TextXAlignment = Enum.TextXAlignment.Left
+	levelLabel.Visible = false
+	levelLabel.ZIndex = 4
+	bossLevelLabel = levelLabel
 	local nameLimit = Instance.new("UISizeConstraint")
 	nameLimit.MaxSize = Vector2.new(220, GAUGE_HEIGHT)
 	nameLimit.Parent = nameLabel
@@ -427,8 +470,8 @@ local function build(playerGui: PlayerGui)
 	darkColumn.BackgroundTransparency = 1
 	darkColumn.BorderSizePixel = 0
 	darkColumn.AnchorPoint = Vector2.new(1, 0.5)
-	darkColumn.Position = UDim2.new(0, DARK_SLOT_INSET, 0.5, 0)
-	darkColumn.Size = UDim2.fromOffset(DARK_SLOT_WIDTH, GAUGE_HEIGHT)
+	darkColumn.Position = UDim2.new(0, -DARK_SLOT_GAP, 0.5, 0)
+	darkColumn.Size = UDim2.fromOffset(DARK_SLOT_WIDTH, DARK_SLOT_HEIGHT)
 	darkColumn.ZIndex = 6
 	darkColumn.Parent = boss
 	ElementStatusVisualUtil.buildDarkColumn(darkColumn)

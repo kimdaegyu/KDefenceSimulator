@@ -11,6 +11,7 @@ local Util = Shared:WaitForChild("Util")
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
+require(Controllers:WaitForChild("VersionLabelController")).init()
 require(Controllers:WaitForChild("GuiController")).init()
 require(Controllers:WaitForChild("PlayerDataController")).init()
 require(Controllers:WaitForChild("LobbyArrivalController")).init()

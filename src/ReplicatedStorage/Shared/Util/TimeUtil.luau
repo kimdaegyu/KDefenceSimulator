@@ -74,18 +74,81 @@ end
 	오늘 날짜(UTC)를 YYYYMMDD 정수로 돌려줍니다. 예) 20260823
 	일일 초기화처럼 '날짜가 바뀌었는지'를 비교할 때 씁니다.
 ]]
-function TimeUtil.getUtcDateStamp(): number
-	local utc = toUniversalParts(TimeUtil.getCurrentDateTime())
+-- 넘겨받은 Unix 시각의 UTC 날짜. 소탕 한 건은 이 값과 패스 기간을 같은 시각으로 판정합니다.
+function TimeUtil.dateStampFromUnix(unix: number): number
+	local utc = toUniversalParts(DateTime.fromUnixTimestamp(unix))
 	return utc.Year * 10000 + utc.Month * 100 + utc.Day
+end
+
+function TimeUtil.getUtcDateStamp(): number
+	return TimeUtil.dateStampFromUnix(TimeUtil.getCurrentUnixTime())
 end
 
 --[[
 	다음 UTC 0시까지 남은 초. 일일 보상 UI 를 날짜 경계에서 다시 그릴 때 씁니다.
+	설정창 카운트다운은 formatDailyResetCountdown 을 씁니다. 이 값은 경계 직후를
+	넘긴 뒤에 다시 그리도록 최소 0.05초를 남깁니다.
 ]]
 function TimeUtil.getSecondsUntilNextUtcMidnight(): number
 	local utc = toUniversalParts(TimeUtil.getCurrentDateTime())
 	local elapsed = utc.Hour * 3600 + utc.Minute * 60 + utc.Second + utc.Millisecond / 1000
 	return math.max(0.05, 86400 - elapsed)
+end
+
+local DAY_SECONDS = 86400
+local COUNTDOWN_PLACEHOLDER = "--:--:--"
+
+-- GetServerTimeNow 가 아직 0이면 기기 시각으로 대신 세지 않습니다.
+function TimeUtil.isServerUnixReady(unix: number): boolean
+	return typeof(unix) == "number" and unix == unix and unix > 0 and unix < math.huge
+end
+
+-- 일일 보상 LastDailyReset 과 같은 다음 UTC 0시입니다.
+function TimeUtil.getNextDailyResetUnix(unix: number): number
+	return TimeUtil.getUtcMidnightUnix(unix) + DAY_SECONDS
+end
+
+function TimeUtil.getSecondsUntilDailyReset(unix: number): number
+	local remaining = TimeUtil.getNextDailyResetUnix(unix) - unix
+	if remaining <= 0 then
+		remaining += DAY_SECONDS
+	end
+	if remaining <= 0 then
+		return DAY_SECONDS
+	end
+	return remaining
+end
+
+-- 음수와 하루를 넘긴 값은 다음 주기로 맞추고, HH:MM:SS 두 자리로 표시합니다.
+function TimeUtil.formatCountdownHms(seconds: number): string
+	if typeof(seconds) ~= "number" or seconds ~= seconds or seconds == math.huge or seconds == -math.huge then
+		return COUNTDOWN_PLACEHOLDER
+	end
+
+	local whole = math.floor(seconds)
+	if whole < 0 or whole > DAY_SECONDS then
+		whole = whole % DAY_SECONDS
+		if whole == 0 then
+			whole = DAY_SECONDS
+		end
+	end
+
+	local hours = math.floor(whole / 3600)
+	local minutes = math.floor((whole % 3600) / 60)
+	local secs = whole % 60
+	return string.format("%02d:%02d:%02d", hours, minutes, secs)
+end
+
+function TimeUtil.formatDailyResetCountdown(unix: number?): string
+	if unix == nil or not TimeUtil.isServerUnixReady(unix) then
+		return COUNTDOWN_PLACEHOLDER
+	end
+
+	local ok, remaining = pcall(TimeUtil.getSecondsUntilDailyReset, unix)
+	if not ok or typeof(remaining) ~= "number" then
+		return COUNTDOWN_PLACEHOLDER
+	end
+	return TimeUtil.formatCountdownHms(remaining)
 end
 
 -- 일일 보상과 같은 UTC 달력입니다. 요일은 Unix 일수와 1970-01-01(목)로 계산하고, 기기 시간대는 쓰지 않습니다.

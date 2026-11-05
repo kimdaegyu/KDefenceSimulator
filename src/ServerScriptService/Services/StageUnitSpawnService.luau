@@ -218,10 +218,44 @@ function StageUnitSpawnService.spawnRedOrder(request: {
 			return { X = goal.X, Y = goal.Y, Z = goal.Z }
 		end,
 		getPositions = function(unitId: number, origin: Vec3): { Vec3 }
-			local positions = PlacementGeometryUtil.getSummonPositions(unitId, Vector3.new(origin.X, origin.Y, origin.Z))
+			local center = Vector3.new(origin.X, origin.Y, origin.Z)
+			local desired = PlacementGeometryUtil.getSummonPositions(unitId, center)
+			local bodyRadius = PlacementGeometryUtil.getBodyRadius(unitId)
+			local moveType = request.MoveType :: Enums.MoveType
+			local layer = MovementService.getOccupancyLayer(moveType)
+			local circles: { PlacementGeometryUtil.SummonCircle } = {}
+			for _, alive in UnitManager.AliveUnits do
+				if alive.Model == nil or alive.Model.Parent == nil then
+					continue
+				end
+				if MovementService.getOccupancyLayer(alive.MoveType) ~= layer then
+					continue
+				end
+				local occupiedRadius = if alive.CollisionRadius > 0
+					then alive.CollisionRadius
+					else PlacementGeometryUtil.getBodyRadius(alive.UnitType)
+				table.insert(circles, {
+					X = alive.Position.X,
+					Z = alive.Position.Z,
+					Radius = occupiedRadius,
+				})
+			end
+
 			local plain: { Vec3 } = {}
-			for _, position in positions do
-				table.insert(plain, { X = position.X, Y = position.Y, Z = position.Z })
+			for index = 1, math.max(1, request.SummonCount) do
+				local spot = desired[index] or center
+				local x = PlacementGeometryUtil.chooseSummonX(spot.X, spot.Z, bodyRadius, circles, function(candidateX: number): boolean
+					if moveType == Enums.MoveType.Fly then
+						return true
+					end
+					return MovementService.isWalkablePosition(Vector3.new(candidateX, spot.Y, spot.Z))
+				end)
+				table.insert(plain, { X = x, Y = spot.Y, Z = spot.Z })
+				table.insert(circles, {
+					X = x,
+					Z = spot.Z,
+					Radius = bodyRadius,
+				})
 			end
 			return plain
 		end,

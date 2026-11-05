@@ -13,6 +13,26 @@ local UnitData = require(script.Parent.Data.UnitData)
 
 export type AuraType = Enums.AuraType
 
+export type SweepBonus = {
+	Id: number,
+	-- "Clear" | "Star" | "Title"
+	Kind: string,
+}
+
+export type SweepReceipt = {
+	RequestId: number,
+	AreaId: number,
+	Stage: number,
+	Count: number,
+	Gold: number,
+	PassXp: number,
+	OrbSpent: number,
+	Remaining: number,
+	Limit: number,
+	DailyRewardIds: { number },
+	Bonus: { SweepBonus },
+}
+
 -- Id 를 문자열 키로 쓰는 맵. 예) RewardIds["10101"] = 2 (10101 보상 2개 보유)
 export type CountMap = { [string]: number }
 export type FlagMap = { [string]: boolean }
@@ -53,6 +73,12 @@ export type AccountData = {
 	SeenCardCycleGuide: boolean,
 	-- 자동 장착 안내를 아직 보여 주지 않은 유닛. 확인하면 비웁니다.
 	PendingAutoEquipUnitIds: { number },
+	-- 오늘 소탕한 횟수. SweepDate 가 UTC 날짜와 같으면 유효합니다. 일반·나이트 합산입니다.
+	SweepCount: number,
+	-- 소탕 횟수를 센 UTC 날짜(YYYYMMDD). 0 이면 아직 소탕하지 않았습니다.
+	SweepDate: number,
+	-- 처리가 끝난 소탕 요청. 응답을 못 받은 재전송은 같은 RequestId 의 결과를 다시 돌려줍니다.
+	SweepReceipts: { SweepReceipt },
 }
 
 export type ItemsData = {
@@ -294,6 +320,7 @@ local PlayerDataSchema = {}
 ]]
 PlayerDataSchema.VERSION = 2
 PlayerDataSchema.MAX_REWARD_REVEAL = 128
+PlayerDataSchema.MAX_SWEEP_RECEIPTS = 8
 
 local STARTER_DECK_SLOT_COUNT = Constants.Deck.SlotCount
 
@@ -653,6 +680,9 @@ function PlayerDataSchema.createDefault(): PlayerData
 			AcknowledgedTowerTier = 0,
 			SeenCardCycleGuide = false,
 			PendingAutoEquipUnitIds = {},
+			SweepCount = 0,
+			SweepDate = 0,
+			SweepReceipts = {},
 		},
 		Items = {
 			Gold = 0,
@@ -1263,6 +1293,76 @@ local function toRewardRevealState(value: any): RewardRevealState
 	}
 end
 
+local function toSweepBonusList(value: any): { SweepBonus }
+	local bonus: { SweepBonus } = {}
+	if typeof(value) ~= "table" then
+		return bonus
+	end
+	for _, entry in value do
+		if typeof(entry) ~= "table" then
+			continue
+		end
+		local rewardId = toInteger(entry.Id, 0)
+		local kind = entry.Kind
+		if rewardId > 0 and (kind == "Clear" or kind == "Star" or kind == "Title") then
+			table.insert(bonus, {
+				Id = rewardId,
+				Kind = kind,
+			})
+		end
+	end
+	return bonus
+end
+
+local function toSweepIdList(value: any): { number }
+	local ids: { number } = {}
+	if typeof(value) ~= "table" then
+		return ids
+	end
+	for _, entry in value do
+		local rewardId = toInteger(entry, 0)
+		if rewardId > 0 then
+			table.insert(ids, rewardId)
+		end
+	end
+	return ids
+end
+
+local function toSweepReceipts(value: any): { SweepReceipt }
+	local receipts: { SweepReceipt } = {}
+	local seen: { [number]: boolean } = {}
+	if typeof(value) ~= "table" then
+		return receipts
+	end
+	for _, entry in value do
+		if typeof(entry) ~= "table" then
+			continue
+		end
+		local requestId = toInteger(entry.RequestId, 0)
+		if requestId <= 0 or seen[requestId] then
+			continue
+		end
+		seen[requestId] = true
+		table.insert(receipts, {
+			RequestId = requestId,
+			AreaId = math.max(toInteger(entry.AreaId, 0), 0),
+			Stage = math.max(toInteger(entry.Stage, 0), 0),
+			Count = math.max(toInteger(entry.Count, 0), 0),
+			Gold = math.max(toInteger(entry.Gold, 0), 0),
+			PassXp = math.max(toInteger(entry.PassXp, 0), 0),
+			OrbSpent = math.max(toInteger(entry.OrbSpent, 0), 0),
+			Remaining = math.max(toInteger(entry.Remaining, 0), 0),
+			Limit = math.max(toInteger(entry.Limit, 0), 0),
+			DailyRewardIds = toSweepIdList(entry.DailyRewardIds),
+			Bonus = toSweepBonusList(entry.Bonus),
+		})
+	end
+	while #receipts > PlayerDataSchema.MAX_SWEEP_RECEIPTS do
+		table.remove(receipts, 1)
+	end
+	return receipts
+end
+
 local function toPendingAutoEquipUnitIds(value: any): { number }
 	local pending: { number } = {}
 	local seen: { [number]: boolean } = {}
@@ -1395,6 +1495,9 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 			),
 			SeenCardCycleGuide = account.SeenCardCycleGuide == true,
 			PendingAutoEquipUnitIds = toPendingAutoEquipUnitIds(account.PendingAutoEquipUnitIds),
+			SweepCount = math.max(toInteger(account.SweepCount, defaults.Account.SweepCount), 0),
+			SweepDate = math.max(toInteger(account.SweepDate, defaults.Account.SweepDate), 0),
+			SweepReceipts = toSweepReceipts(account.SweepReceipts),
 		},
 		Items = {
 			Gold = math.max(toInteger(items.Gold, defaults.Items.Gold), 0),

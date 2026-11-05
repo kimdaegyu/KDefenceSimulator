@@ -136,6 +136,7 @@ type PreparedBoss = {
 local bossIds: { [number]: boolean } = {}
 local bossDefeated = false
 local redTowerDestroyed = false
+local destroyedRedTowerPosition: Vector3? = nil
 local blueBossMarchConnection: RBXScriptConnection? = nil
 local bossSpawnThread: thread? = nil
 local bossCalloutSerial = 0
@@ -617,13 +618,58 @@ local function bossMarchGoal(): Vector3?
 	return nil
 end
 
+local function isNormalOrNightMatch(): boolean
+	local area = AreaData.getArea(InGameService.CurrentAreaId)
+	if area == nil then
+		return false
+	end
+	return area.AreaType == Enums.AreaType.Normal or area.AreaType == Enums.AreaType.Night
+end
+
+local function isTowerAttackUnit(unit: UnitManager.SpawnedUnit): boolean
+	local stats = UnitData.getUnit(unit.UnitType)
+	return stats ~= nil and stats.AttackType == Enums.AttackType.Tower
+end
+
+-- 일반·나이트에서 보스가 나온 뒤 타워가 없으면, 타워 공격 유닛은 타워가 있던 자리로 갑니다.
+local function fallenTowerMarchGoal(): Vector3?
+	if raidMatch or not redTowerDestroyed or destroyedRedTowerPosition == nil or next(bossIds) == nil then
+		return nil
+	end
+	if not isNormalOrNightMatch() then
+		return nil
+	end
+	return destroyedRedTowerPosition
+end
+
+local function redirectTowerAttackersToFallenTower()
+	local goal = fallenTowerMarchGoal()
+	if goal == nil then
+		return
+	end
+	for _, unit in UnitManager.AliveUnits do
+		if unit.TeamType ~= Enums.TeamType.Blue or unit.Health <= 0 or not isTowerAttackUnit(unit) then
+			continue
+		end
+		local moveType = unit.MoveType
+		if moveType == Enums.MoveType.Base or moveType == Enums.MoveType.Fix then
+			continue
+		end
+		MovementService.setUnitMarchGoal(unit.Id, goal)
+	end
+end
+
 local function redirectBlueUnitsToBoss(goal: Vector3)
+	local towerGoal = fallenTowerMarchGoal()
 	for _, unit in UnitManager.AliveUnits do
 		if unit.TeamType ~= Enums.TeamType.Blue or unit.Health <= 0 then
 			continue
 		end
 		local moveType = unit.MoveType
 		if moveType == Enums.MoveType.Base or moveType == Enums.MoveType.Fix then
+			continue
+		end
+		if towerGoal ~= nil and isTowerAttackUnit(unit) then
 			continue
 		end
 		MovementService.setUnitMarchGoal(unit.Id, goal)
@@ -666,6 +712,12 @@ local function assignMarchGoal(unitId: number, teamType: TeamType)
 			if liveBoss ~= nil then
 				MovementService.setUnitMarchGoal(unitId, liveBoss)
 			end
+			return
+		end
+		local towerGoal = fallenTowerMarchGoal()
+		local unit = UnitManager.getUnit(unitId)
+		if towerGoal ~= nil and unit ~= nil and isTowerAttackUnit(unit) then
+			MovementService.setUnitMarchGoal(unitId, towerGoal)
 			return
 		end
 		local bossGoal = bossMarchGoal()
@@ -945,6 +997,7 @@ function spawnBoss(token: number, prepared: { PreparedBoss }, requireActive: boo
 	if next(bossIds) ~= nil then
 		if not raidMatch and redTowerDestroyed then
 			beginBlueBossMarch()
+			redirectTowerAttackersToFallenTower()
 		end
 		return
 	end
@@ -1130,10 +1183,12 @@ local function onUnitRemoved(unit: UnitManager.SpawnedUnit)
 	collapseTower(visualTarget)
 	if record.TeamType == Enums.TeamType.Red then
 		redTowerDestroyed = true
+		destroyedRedTowerPosition = destroyPosition
 		if BossRules.stageCleared(bossRequired, true, bossDefeated) then
 			endMatch(Enums.TeamType.Blue, "Red MainTower destroyed")
 		elseif next(bossIds) ~= nil then
 			beginBlueBossMarch()
+			redirectTowerAttackersToFallenTower()
 		end
 	elseif raidMatch and record.OwnerUserId ~= nil then
 		RaidFocusService.onTowerDestroyed(record.OwnerUserId)
@@ -1289,17 +1344,25 @@ local function buildUnitRecords(level: number, levelByUnitId: { [number]: number
 	return records, levelDefined
 end
 
-local function towerView(teamType: TeamType): SmartSummonPolicy.TowerView?
+local function towerViews(teamType: TeamType): { SmartSummonPolicy.TowerView }
+	local views: { SmartSummonPolicy.TowerView } = {}
 	for id, record in towerRecords do
 		if record.TeamType == teamType then
 			local unit = UnitManager.getUnit(id)
 			local position = getTowerPosition(record.TowerObject)
 			if unit ~= nil then
-				return { Id = id, Hp = unit.Health, MaxHp = unit.MaxHealth, X = position.X, Z = position.Z }
+				table.insert(views, { Id = id, Hp = unit.Health, MaxHp = unit.MaxHealth, X = position.X, Z = position.Z, Radius = unit.CollisionRadius })
 			end
 		end
 	end
-	return nil
+	table.sort(views, function(a, b)
+		return a.Id < b.Id
+	end)
+	return views
+end
+
+local function towerView(teamType: TeamType): SmartSummonPolicy.TowerView?
+	return towerViews(teamType)[1]
 end
 
 local function stageCatalog(stageEntry: AreaStageData.AreaStageEntry): { SmartSummonPolicy.UnitRecord }
@@ -1356,11 +1419,13 @@ local function startSmartSummon(token: number)
 					ElementType = unit.ElementType,
 				})
 			end
+			local redTowers = towerViews(Enums.TeamType.Red)
 			return {
 				Units = units,
-				RedTower = towerView(Enums.TeamType.Red),
+				RedTower = redTowers[1],
 				BlueTower = towerView(Enums.TeamType.Blue),
 				Remaining = InGameService.getRemainingSeconds(),
+				RedTowers = redTowers,
 			}
 		end,
 		spawnOrder = function(unitId: number, summonCount: number, stamp: number): SmartSummonService.SpawnOrderResult
@@ -1484,7 +1549,7 @@ local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token
 	CombatService.setEnabled(true)
 	CombatService.start()
 	if raidMatch then
-		CostManager.startMatch(IngameConstants.Raid.StartingEnergy)
+		CostManager.startMatch(IngameConstants.Raid.StartingEnergy, true)
 		CostManager.setRegen(false, resolvePlayerEnergyGetSec())
 		local botModule = script.Parent:FindFirstChild("RaidBotService")
 		if botModule ~= nil and botModule:IsA("ModuleScript") then
@@ -1716,6 +1781,7 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 	table.clear(bossIds)
 	bossDefeated = false
 	redTowerDestroyed = false
+	destroyedRedTowerPosition = nil
 	bossRequired = false
 	bossGradeId = 0
 	bossUnitType = 0

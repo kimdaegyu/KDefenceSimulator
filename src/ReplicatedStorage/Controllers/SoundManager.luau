@@ -6,6 +6,7 @@
 
 	SFX voice 는 행 Id + SpatialMode 풀로 재사용합니다.
 	전역 활성 32, 인스턴스 64, BGM 은 별도 2트랙입니다.
+	Raid 전투음만 RaidSoundPolicy 의 동시 재생, SoundKey 간격, 볼륨 배율을 사용합니다.
 ]]
 
 local ContentProvider = game:GetService("ContentProvider")
@@ -23,7 +24,11 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local SoundVoiceBudget = require(Shared:WaitForChild("Util"):WaitForChild("SoundVoiceBudget"))
+local RaidSoundPolicy = require(Shared:WaitForChild("Util"):WaitForChild("RaidSoundPolicy"))
+local BossRules = require(Shared:WaitForChild("Util"):WaitForChild("BossRules"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
+local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
+local BossGradeData = require(Shared:WaitForChild("Data"):WaitForChild("BossGradeData"))
 local UnitData = require(Shared:WaitForChild("Data"):WaitForChild("UnitData"))
 local UnitModelData = require(Shared:WaitForChild("Data"):WaitForChild("UnitModelData"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
@@ -35,6 +40,12 @@ type SfxOptions = {
 	Volume: number?,
 	PlaybackSpeed: number?,
 	UnitId: number?,
+	Dangerous: boolean?,
+	AreaStrike: boolean?,
+	AttackId: string?,
+	AttackerInstanceId: number?,
+	AttackSwing: number?,
+	HitSource: string?,
 }
 
 type SoundRow = {
@@ -131,10 +142,20 @@ local lastAppliedPhase: string? = nil
 local clickGeneration = 0
 local bgmPlace: "Lobby" | "Game" = "Lobby"
 local feverThread: thread? = nil
+local feverCueThread: thread? = nil
 
 local groups: { [string]: SoundGroup } = {}
 local pools: { [string]: VoicePool } = {}
 local lastPlayClock: { [number]: number } = {}
+local lastPlayByKey: { [string]: number } = {}
+local raidPolicyActive = false
+local duckState = RaidSoundPolicy.createDuck()
+local duckSerial = 0
+local duckTween: Tween? = nil
+local duckCompleted: RBXScriptConnection? = nil
+local hitClaims = RaidSoundPolicy.createClaims()
+local predictedHits = RaidSoundPolicy.createLinks()
+local serverHits = RaidSoundPolicy.createLinks()
 local failedAssets: { [string]: boolean } = {}
 local warnedKeys: { [string]: boolean } = {}
 local preloadSounds: { [Sound]: boolean } = {}
@@ -272,7 +293,9 @@ local function ensureGroups()
 	ensureGroup("BGM", master)
 	ensureGroup("UI", master)
 	ensureGroup("System", master)
-	ensureGroup("Combat", master)
+	local combat = ensureGroup("Combat", master)
+	ensureGroup("CombatBed", combat)
+	ensureGroup("CombatAlert", combat)
 	ensureGroup("BossSpawned", master)
 end
 
@@ -310,7 +333,13 @@ local function applyGroupVolumes()
 		groups.System.Volume = sfxGroupVolume
 	end
 	if groups.Combat ~= nil then
-		groups.Combat.Volume = sfxGroupVolume
+		groups.Combat.Volume = RaidSoundPolicy.combatGroupVolume(Constants.Sound.SfxVolume, userSfx, raidPolicyActive)
+	end
+	if groups.CombatAlert ~= nil then
+		groups.CombatAlert.Volume = 1
+	end
+	if groups.CombatBed ~= nil and duckState.Phase == "Idle" then
+		groups.CombatBed.Volume = 1
 	end
 	if groups.BossSpawned ~= nil then
 		groups.BossSpawned.Volume = sfxGroupVolume
@@ -417,13 +446,27 @@ local function invalidateVoice(voice: Voice)
 	removeActive(voice)
 end
 
-local function acquireVoice(row: SoundRow): Voice?
+local function acquireVoice(row: SoundRow, admitPriority: number, combatCapped: boolean): Voice?
 	local refs, voices = collectActive()
+	if combatCapped then
+		local combatRefs = {}
+		local combatVoices = {}
+		for index, voice in voices do
+			if voice.Category == Enums.SoundCategory.Combat then
+				table.insert(combatRefs, refs[index])
+				table.insert(combatVoices, voice)
+			end
+		end
+		refs = combatRefs
+		voices = combatVoices
+	end
+
+	local cap = if combatCapped then RaidSoundPolicy.CombatVoiceCap else MAX_ACTIVE_SFX
 	local decision = SoundVoiceBudget.admit(refs, {
 		RowId = row.Id,
-		Priority = row.Priority,
+		Priority = admitPriority,
 		StartedAt = os.clock(),
-	}, MAX_ACTIVE_SFX, row.MaxConcurrent)
+	}, cap, row.MaxConcurrent, combatCapped)
 
 	if decision.Action == "drop" then
 		return nil
@@ -502,10 +545,18 @@ local function resolveSpeed(row: SoundRow, override: number?): number
 	return row.PlaybackSpeedMin + math.random() * (row.PlaybackSpeedMax - row.PlaybackSpeedMin)
 end
 
-local function assignVoice(voice: Voice, row: SoundRow, position: Vector3?, volume: number, speed: number)
+local function assignVoice(
+	voice: Voice,
+	row: SoundRow,
+	position: Vector3?,
+	volume: number,
+	speed: number,
+	admitPriority: number,
+	role: string
+)
 	voice.RowId = row.Id
 	voice.PoolKey = poolKey(row.Id, row.SpatialMode)
-	voice.Priority = row.Priority
+	voice.Priority = admitPriority
 	voice.Category = row.Category
 	voice.StartedAt = os.clock()
 
@@ -515,7 +566,14 @@ local function assignVoice(voice: Voice, row: SoundRow, position: Vector3?, volu
 	sound.Looped = row.Looped == true
 	sound.PlaybackSpeed = speed
 	sound.TimePosition = 0
-	local group = groups[row.Category]
+	local groupName = row.Category
+	if row.Category == Enums.SoundCategory.Combat then
+		groupName = if raidPolicyActive and role == "Danger" then "CombatAlert" else "CombatBed"
+	end
+	local group = groups[groupName]
+	if group == nil then
+		group = groups[row.Category]
+	end
 	if group ~= nil then
 		sound.SoundGroup = group
 	end
@@ -611,8 +669,199 @@ local function markAssetFailed(row: SoundRow)
 	)
 end
 
+local function viewportOnScreen(position: Vector3): boolean?
+	local camera = Workspace.CurrentCamera
+	if camera == nil then
+		return nil
+	end
+
+	local ok, point, visible = pcall(function()
+		return camera:WorldToViewportPoint(position)
+	end)
+	if not ok or typeof(point) ~= "Vector3" then
+		return nil
+	end
+	if visible ~= true or point.Z <= 0 then
+		return false
+	end
+	local size = camera.ViewportSize
+	if point.X < 0 or point.Y < 0 or point.X > size.X or point.Y > size.Y then
+		return false
+	end
+	return true
+end
+
+local function resolveAuditionRole(row: SoundRow, options: SfxOptions?): string
+	if not raidPolicyActive then
+		return "Default"
+	end
+
+	local damageType: string? = nil
+	local moveType: string? = nil
+	local unitId = if options ~= nil then options.UnitId else nil
+	if unitId ~= nil and unitId > 0 then
+		local stats = UnitData.getUnit(unitId)
+		if stats ~= nil then
+			damageType = stats.DamageType
+			moveType = stats.MoveType
+		end
+	end
+	if options ~= nil and options.AreaStrike == true then
+		damageType = "Multi"
+	end
+	local dangerous = options ~= nil and options.Dangerous == true
+	return RaidSoundPolicy.roleFor(row.SoundKey, damageType, moveType, dangerous)
+end
+
+local function cancelDuckPlayback()
+	duckSerial += 1
+	if duckCompleted ~= nil then
+		duckCompleted:Disconnect()
+		duckCompleted = nil
+	end
+	if duckTween ~= nil then
+		duckTween:Cancel()
+		duckTween = nil
+	end
+end
+
+local function armDuckRelease(serial: number, releaseAfter: number)
+	task.delay(math.max(0, releaseAfter), function()
+		if serial ~= duckSerial or not raidPolicyActive then
+			return
+		end
+		local step = RaidSoundPolicy.beginRelease(duckState, os.clock())
+		duckState = step.State
+		local bed = groups.CombatBed
+		if bed == nil then
+			return
+		end
+		if duckCompleted ~= nil then
+			duckCompleted:Disconnect()
+			duckCompleted = nil
+		end
+		if duckTween ~= nil then
+			duckTween:Cancel()
+			duckTween = nil
+		end
+		local tween = TweenService:Create(bed, TweenInfo.new(step.Duration, Enum.EasingStyle.Linear), {
+			Volume = step.Target,
+		})
+		duckTween = tween
+		duckCompleted = tween.Completed:Connect(function()
+			if duckTween == tween then
+				duckTween = nil
+			end
+			if serial ~= duckSerial then
+				return
+			end
+			duckState = {
+				Serial = duckState.Serial,
+				Phase = "Idle",
+				Bed = 1,
+				AttackEndsAt = 0,
+				HoldUntil = 0,
+				ReleaseEndsAt = 0,
+			}
+			if groups.CombatBed ~= nil then
+				groups.CombatBed.Volume = 1
+			end
+		end)
+		tween:Play()
+	end)
+end
+
+local function triggerCombatDuck()
+	if not raidPolicyActive or groups.CombatBed == nil then
+		return
+	end
+
+	local keepAttackTween = duckState.Phase == "Attack"
+	local step = RaidSoundPolicy.beginAlert(duckState, os.clock())
+	duckState = step.State
+	duckSerial = duckState.Serial
+	if step.Kind == "Attack" or not keepAttackTween then
+		if duckCompleted ~= nil then
+			duckCompleted:Disconnect()
+			duckCompleted = nil
+		end
+		if duckTween ~= nil then
+			duckTween:Cancel()
+			duckTween = nil
+		end
+		if step.Kind == "Attack" then
+			local tween = TweenService:Create(groups.CombatBed, TweenInfo.new(step.Duration, Enum.EasingStyle.Linear), {
+				Volume = step.Target,
+			})
+			duckTween = tween
+			tween:Play()
+		end
+	end
+	armDuckRelease(duckSerial, step.ReleaseAfter)
+end
+
+local function clearRaidTransient()
+	RaidSoundPolicy.clearClaims(hitClaims)
+	RaidSoundPolicy.clearLinks(predictedHits)
+	RaidSoundPolicy.clearLinks(serverHits)
+	table.clear(lastPlayByKey)
+end
+
+local function leaveRaidAudio()
+	local wasActive = raidPolicyActive
+	local wasDucked = duckState.Phase ~= "Idle"
+	raidPolicyActive = false
+	if not wasActive and not wasDucked then
+		return
+	end
+
+	cancelDuckPlayback()
+	duckState = RaidSoundPolicy.resetDuck(duckState)
+	duckSerial = duckState.Serial
+	if groups.CombatBed ~= nil then
+		groups.CombatBed.Volume = 1
+	end
+	clearRaidTransient()
+	applyGroupVolumes()
+end
+
+local function enterRaidAudio()
+	if raidPolicyActive then
+		return
+	end
+	raidPolicyActive = true
+	clearRaidTransient()
+	applyGroupVolumes()
+end
+
+local function raidSessionActive(): boolean
+	if matchState == nil or matchState.Parent == nil then
+		return false
+	end
+	if currentPhase == Enums.MatchPhase.Ended then
+		return false
+	end
+
+	local areaId = matchState:GetAttribute("AreaId")
+	if typeof(areaId) ~= "number" or areaId <= 0 then
+		return false
+	end
+	local area = AreaData.getArea(areaId)
+	return area ~= nil and area.AreaType == Enums.AreaType.Raid
+end
+
+local function syncRaidPolicy()
+	if raidSessionActive() then
+		enterRaidAudio()
+	else
+		leaveRaidAudio()
+	end
+end
+
 playResolved = function(row: SoundRow, options: SfxOptions?, allowFallback: boolean): boolean
 	local position = if options ~= nil then options.Position else nil
+	local role = resolveAuditionRole(row, options)
+	local admitPriority = RaidSoundPolicy.admitPriority(row.Priority, role, raidPolicyActive)
 	if row.SpatialMode == Enums.SoundSpatialMode.World3D then
 		if typeof(position) ~= "Vector3" then
 			return false
@@ -621,18 +870,25 @@ playResolved = function(row: SoundRow, options: SfxOptions?, allowFallback: bool
 		if tooFar then
 			return false
 		end
+		if RaidSoundPolicy.cullOffScreen(role, row.Priority, viewportOnScreen(position)) then
+			return false
+		end
 	end
 
 	local now = os.clock()
-	local previousClock = lastPlayClock[row.Id]
+	local raidKey = RaidSoundPolicy.usesSharedKeyInterval(row.Category, role, raidPolicyActive)
+	local cooldown = RaidSoundPolicy.intervalSeconds(row.Cooldown, raidKey)
+	local previousKey = lastPlayByKey[row.SoundKey]
+	local previousRow = lastPlayClock[row.Id]
+	local previousClock = if raidKey then previousKey else previousRow
 	if previousClock == nil then
 		previousClock = -math.huge
 	end
-	if not SoundVoiceBudget.allowCooldown(previousClock, now, row.Cooldown) then
+	if role ~= "Danger" and not RaidSoundPolicy.intervalOpen(previousClock, now, cooldown) then
 		return false
 	end
 
-	local voice = acquireVoice(row)
+	local voice = acquireVoice(row, admitPriority, RaidSoundPolicy.usesCombatCap(row.Category, raidPolicyActive))
 	if voice == nil then
 		return false
 	end
@@ -641,16 +897,46 @@ playResolved = function(row: SoundRow, options: SfxOptions?, allowFallback: bool
 	local generation = voice.Generation
 	local volume = resolveVolume(row, if options ~= nil then options.Volume else nil)
 	local speed = resolveSpeed(row, if options ~= nil then options.PlaybackSpeed else nil)
-	assignVoice(voice, row, if typeof(position) == "Vector3" then position else nil, volume, speed)
+	assignVoice(voice, row, if typeof(position) == "Vector3" then position else nil, volume, speed, admitPriority, role)
 	activateVoice(voice)
+	local clockReserved = false
+	if raidPolicyActive and row.Category == Enums.SoundCategory.Combat then
+		local stamp = os.clock()
+		lastPlayByKey[row.SoundKey] = stamp
+		lastPlayClock[row.Id] = stamp
+		clockReserved = true
+	end
+	if RaidSoundPolicy.shouldDuck(role) then
+		triggerCombatDuck()
+	end
 
 	local committed = false
+	local function restoreRaidClock()
+		if not clockReserved or committed then
+			return
+		end
+		clockReserved = false
+		if previousKey == nil then
+			lastPlayByKey[row.SoundKey] = nil
+		else
+			lastPlayByKey[row.SoundKey] = previousKey
+		end
+		if previousRow == nil then
+			lastPlayClock[row.Id] = nil
+		else
+			lastPlayClock[row.Id] = previousRow
+		end
+	end
 	local function commitStart()
 		if committed or not SoundVoiceBudget.isCurrentGeneration(voice.Generation, generation) then
 			return
 		end
 		committed = true
-		lastPlayClock[row.Id] = os.clock()
+		local stamp = os.clock()
+		lastPlayClock[row.Id] = stamp
+		if raidPolicyActive and row.Category == Enums.SoundCategory.Combat then
+			lastPlayByKey[row.SoundKey] = stamp
+		end
 		voice.StartedAt = os.clock()
 		scheduleMaxDuration(voice, generation, row)
 	end
@@ -659,6 +945,7 @@ playResolved = function(row: SoundRow, options: SfxOptions?, allowFallback: bool
 		if not SoundVoiceBudget.isCurrentGeneration(voice.Generation, generation) then
 			return
 		end
+		restoreRaidClock()
 		markAssetFailed(row)
 		retireVoice(voice, generation)
 		if not allowFallback or soundDataModule == nil then
@@ -854,6 +1141,29 @@ local function cancelFever()
 	end
 end
 
+local function cancelFeverCue()
+	if feverCueThread ~= nil then
+		pcall(task.cancel, feverCueThread)
+		feverCueThread = nil
+	end
+end
+
+-- 피버 알림은 남은 전투 시간이 줄어드는 동안만 셉니다. 레이드는 MatchEndUnix 가 0 이면 시계가 멈춘 상태입니다.
+local function combatClockElapsed(): number?
+	if matchState == nil or matchState:GetAttribute("PresentationPaused") == true then
+		return nil
+	end
+	local matchEndUnix = matchState:GetAttribute("MatchEndUnix")
+	if typeof(matchEndUnix) ~= "number" or matchEndUnix <= 0 then
+		return nil
+	end
+	local areaId = matchState:GetAttribute("AreaId")
+	local area = if typeof(areaId) == "number" then AreaData.getArea(areaId) else nil
+	local duration = Constants.getMatchDurationSeconds(if area ~= nil then area.AreaType else nil)
+	local remaining = matchEndUnix - TimeUtil.getCurrentUnixTime()
+	return math.max(0, duration - remaining)
+end
+
 local function isBgmAllowed(soundKey: string): boolean
 	if soundKey == "BgmLobby" then
 		return bgmPlace == "Lobby"
@@ -1021,7 +1331,7 @@ function SoundManager.playSoundRow(rowId: number, position: Vector3?): boolean
 	return playResolved(row, options, false)
 end
 
-function SoundManager.playUnitAction(soundKey: string, unitId: number, position: Vector3?): boolean
+function SoundManager.playUnitAction(soundKey: string, unitId: number, position: Vector3?, extra: SfxOptions?): boolean
 	if not isInitialized or soundDataModule == nil or unitId <= 0 then
 		return false
 	end
@@ -1031,7 +1341,14 @@ function SoundManager.playUnitAction(soundKey: string, unitId: number, position:
 		return false
 	end
 
-	local options: SfxOptions? = if typeof(position) == "Vector3" then { Position = position } else nil
+	local options: SfxOptions = {
+		Position = if typeof(position) == "Vector3" then position else if extra ~= nil then extra.Position else nil,
+		UnitId = unitId,
+		Volume = if extra ~= nil then extra.Volume else nil,
+		PlaybackSpeed = if extra ~= nil then extra.PlaybackSpeed else nil,
+		Dangerous = if extra ~= nil then extra.Dangerous else nil,
+		AreaStrike = if extra ~= nil then extra.AreaStrike else nil,
+	}
 	return playResolved(row, options, false)
 end
 
@@ -1430,14 +1747,98 @@ local function stopAttackWatch(binding: ModelBinding)
 	end
 end
 
-function SoundManager.playPredictedHit(attackerUnitType: number, position: Vector3, targetIsTower: boolean)
-	if targetIsTower then
-		SoundManager.playSfx("TowerHit", { Position = position })
+local function classifyAttacker(unitType: number, attackerInstanceId: number?, forcedDanger: boolean?, forcedArea: boolean?): (boolean, boolean)
+	if forcedDanger == true then
+		return true, true
+	end
+
+	local stats = if unitType > 0 then UnitData.getUnit(unitType) else nil
+	local damageType = if stats ~= nil then stats.DamageType else nil
+	local moveType = if stats ~= nil then stats.MoveType else nil
+	local area = RaidSoundPolicy.areaStrike(damageType, moveType)
+	local model = if attackerInstanceId ~= nil then findUnitModel(attackerInstanceId) else nil
+	local isBoss = model ~= nil and (model:GetAttribute("IsBoss") == true or model:GetAttribute("IsRaidBoss") == true)
+	local range = 0
+	if isBoss and model ~= nil and stats ~= nil then
+		local gradeId = model:GetAttribute("BossGrade")
+		local grade = if typeof(gradeId) == "number" then BossGradeData.get(gradeId) else nil
+		range = if grade ~= nil then grade.AreaDamageRange else 0
+		if grade ~= nil then
+			local converted = BossRules.areaDamage(stats.DamageType, stats.RangeType, stats.ProjectileDamageRange, range)
+			area = RaidSoundPolicy.areaStrike(converted, stats.MoveType)
+		end
+	end
+	if forcedArea == true then
+		area = true
+	end
+	return RaidSoundPolicy.bossDanger(isBoss == true, range, area), area
+end
+
+local function hitOptions(position: Vector3, unitType: number, dangerous: boolean, area: boolean): SfxOptions
+	return {
+		Position = position,
+		UnitId = if unitType > 0 then unitType else nil,
+		Dangerous = if dangerous then true else nil,
+		AreaStrike = if area then true else nil,
+	}
+end
+
+local function finishHitLink(link: SfxOptions, played: boolean)
+	if not raidPolicyActive or not played then
 		return
 	end
 
-	if attackerUnitType > 0 and SoundManager.playUnitAction("UnitHit", attackerUnitType, position) then
+	local now = os.clock()
+	local attackId = link.AttackId
+	local swingKey = if link.AttackerInstanceId ~= nil and link.AttackSwing ~= nil
+		then RaidSoundPolicy.swingKey(link.AttackerInstanceId, link.AttackSwing)
+		else nil
+	if attackId ~= nil then
+		RaidSoundPolicy.claim(hitClaims, attackId, now)
+	end
+	if swingKey == nil or attackId == nil or RaidSoundPolicy.projectileToken(attackId) then
+		if attackId == nil and swingKey ~= nil and link.HitSource ~= "Server" then
+			RaidSoundPolicy.noteLink(predictedHits, swingKey, now)
+		end
 		return
+	end
+	if link.HitSource == "Server" then
+		RaidSoundPolicy.noteLink(serverHits, swingKey, now)
+	end
+end
+
+local function reserveHitLink(link: SfxOptions): boolean
+	if not raidPolicyActive then
+		return true
+	end
+
+	local now = os.clock()
+	local attackId = link.AttackId
+	if attackId ~= nil and not RaidSoundPolicy.claimOpen(hitClaims, attackId, now) then
+		return false
+	end
+
+	local swingKey = if link.AttackerInstanceId ~= nil and link.AttackSwing ~= nil
+		then RaidSoundPolicy.swingKey(link.AttackerInstanceId, link.AttackSwing)
+		else nil
+	if link.HitSource ~= "Server" and attackId == nil and swingKey ~= nil and RaidSoundPolicy.takeLink(serverHits, swingKey, now) then
+		return false
+	end
+	if link.HitSource == "Server" and attackId ~= nil and swingKey ~= nil and not RaidSoundPolicy.projectileToken(attackId) then
+		if RaidSoundPolicy.takeLink(predictedHits, swingKey, now) then
+			RaidSoundPolicy.claim(hitClaims, attackId, now)
+			return false
+		end
+	end
+	return true
+end
+
+local function playHitChoice(attackerUnitType: number, position: Vector3, targetIsTower: boolean, options: SfxOptions): boolean
+	if targetIsTower then
+		return SoundManager.playSfx("TowerHit", options)
+	end
+	if attackerUnitType > 0 and SoundManager.playUnitAction("UnitHit", attackerUnitType, position, options) then
+		return true
 	end
 
 	local stats = if attackerUnitType > 0 then UnitData.getUnit(attackerUnitType) else nil
@@ -1446,7 +1847,32 @@ function SoundManager.playPredictedHit(attackerUnitType: number, position: Vecto
 	if impactRowId == nil then
 		impactRowId = IMPACT_ROW_BY_ELEMENT.None
 	end
-	SoundManager.playSoundRow(impactRowId, position)
+	if soundDataModule == nil then
+		return false
+	end
+	local row = soundDataModule.getById(impactRowId)
+	if row == nil or row.Enabled ~= true or row.AssetId == "" then
+		return false
+	end
+	return playResolved(row, options, false)
+end
+
+function SoundManager.playPredictedHit(attackerUnitType: number, position: Vector3, targetIsTower: boolean, link: SfxOptions?)
+	local source = if link ~= nil and link.HitSource ~= nil then link.HitSource else "Prediction"
+	local request: SfxOptions = if link ~= nil then link else {}
+	request.HitSource = source
+	if not reserveHitLink(request) then
+		return
+	end
+
+	local dangerous, area = classifyAttacker(
+		attackerUnitType,
+		request.AttackerInstanceId,
+		request.Dangerous,
+		request.AreaStrike
+	)
+	local played = playHitChoice(attackerUnitType, position, targetIsTower, hitOptions(position, attackerUnitType, dangerous, area))
+	finishHitLink(request, played)
 end
 
 local function playAttack(model: Model, swing: number, binding: ModelBinding)
@@ -1494,7 +1920,13 @@ local function playAttack(model: Model, swing: number, binding: ModelBinding)
 		if target == nil or hitPosition == nil then
 			return false
 		end
-		SoundManager.playPredictedHit(unitType, hitPosition, isTowerModel(target))
+		local attackerId = model:GetAttribute("InstanceId")
+		local swingId = model:GetAttribute("AttackSwing")
+		SoundManager.playPredictedHit(unitType, hitPosition, isTowerModel(target), {
+			AttackerInstanceId = if typeof(attackerId) == "number" then attackerId else nil,
+			AttackSwing = if typeof(swingId) == "number" then swingId else nil,
+			HitSource = "Prediction",
+		})
 		return true
 	end
 
@@ -1632,6 +2064,7 @@ local function bindModel(model: Model, silentSummon: boolean)
 		playAttack(model, nextSwing, binding)
 	end))
 	table.insert(binding.Connections, model:GetAttributeChangedSignal("Health"):Connect(function()
+		-- 피격음은 Health 변화가 아니라 공격 연출과 명중 이벤트가 담당합니다.
 		observeTowerDanger(model)
 	end))
 	table.insert(binding.Connections, model:GetAttributeChangedSignal("MaxHealth"):Connect(function()
@@ -1691,7 +2124,9 @@ end
 
 function SoundManager.resetMatch()
 	cancelFever()
+	cancelFeverCue()
 	stopCombatVoices()
+	clearRaidTransient()
 	table.clear(hitTokens)
 	table.clear(playedCues)
 	table.clear(dangerState)
@@ -1706,6 +2141,53 @@ end
 
 local function onCombatEvent(_event: { [string]: any })
 	-- 피격음은 서버 판정이 도착한 뒤가 아니라, 클라이언트가 보는 공격 애니의 HitTime 또는 발사체 도착에 재생합니다.
+	-- Raid 의 광역 명중은 playRaidHitBatch 가 SoundToken 으로 한 번만 고릅니다.
+end
+
+local function playRaidHitBatch(events: { any })
+	if not raidPolicyActive then
+		return
+	end
+
+	local points: { RaidSoundPolicy.HitPoint } = {}
+	local owners: { [string]: { [string]: any } } = {}
+	for _, event in events do
+		if typeof(event) ~= "table" or event.Action ~= "Hit" or typeof(event.SoundToken) ~= "string" then
+			continue
+		end
+		if typeof(event.Position) ~= "Vector3" then
+			continue
+		end
+		table.insert(points, {
+			Token = event.SoundToken,
+			X = event.Position.X,
+			Y = event.Position.Y,
+			Z = event.Position.Z,
+			Dangerous = event.Dangerous == true,
+			DamageKind = if typeof(event.DamageKind) == "string" then event.DamageKind else nil,
+		})
+		if owners[event.SoundToken] == nil or event.Dangerous == true then
+			owners[event.SoundToken] = event
+		end
+	end
+
+	for _, group in RaidSoundPolicy.groupHits(points) do
+		local event = owners[group.Token]
+		if event == nil then
+			continue
+		end
+		local attackerUnitType = if typeof(event.AttackerUnitType) == "number" then event.AttackerUnitType else 0
+		local attackerId = if typeof(event.AttackerId) == "number" then event.AttackerId else nil
+		local swing = if typeof(event.AttackSwing) == "number" then event.AttackSwing else nil
+		SoundManager.playPredictedHit(attackerUnitType, Vector3.new(group.X, group.Y, group.Z), event.IsTower == true, {
+			AttackId = group.Token,
+			AttackerInstanceId = attackerId,
+			AttackSwing = swing,
+			Dangerous = group.Dangerous,
+			AreaStrike = event.AreaStrike == true,
+			HitSource = "Server",
+		})
+	end
 end
 
 local function onWorldPlay(payload: { [string]: any })
@@ -1740,6 +2222,7 @@ local function onWorldVfx(payload: any)
 		return
 	end
 	if payload.Action == "Batch" and typeof(payload.Events) == "table" then
+		playRaidHitBatch(payload.Events)
 		for _, event in payload.Events do
 			if typeof(event) == "table" then
 				onCombatEvent(event)
@@ -1752,15 +2235,27 @@ local function onWorldVfx(payload: any)
 	end
 end
 
-local function armFever(matchKey: string, elapsed: number)
-	local remain = Constants.Match.FeverStartSeconds - elapsed
-	if remain <= 0 then
+local function scheduleFeverCue(matchKey: string)
+	cancelFeverCue()
+	if bgmPlace ~= "Game" or currentPhase ~= Enums.MatchPhase.Playing then
+		return
+	end
+	local elapsed = combatClockElapsed()
+	if elapsed == nil then
+		return
+	end
+	if elapsed >= Constants.Match.FeverStartSeconds then
+		playedCues[`{matchKey}:FeverStart`] = true
 		return
 	end
 
-	feverThread = task.delay(remain, function()
-		feverThread = nil
+	local remain = Constants.Match.FeverStartSeconds - elapsed
+	feverCueThread = task.delay(remain, function()
+		feverCueThread = nil
 		if not isInitialized or currentMatchKey() ~= matchKey or currentPhase ~= Enums.MatchPhase.Playing then
+			return
+		end
+		if combatClockElapsed() == nil then
 			return
 		end
 		SoundManager.playMatchCue("FeverStart")
@@ -1773,16 +2268,7 @@ local function startMatchBgm(matchKey: string)
 	end
 
 	SoundManager.playBgm("BgmMatch")
-	local elapsed = elapsedSinceMatchStart()
-	if elapsed == nil then
-		return
-	end
-	if elapsed >= Constants.Match.FeverStartSeconds then
-		playedCues[`{matchKey}:FeverStart`] = true
-		return
-	end
-
-	armFever(matchKey, elapsed)
+	scheduleFeverCue(matchKey)
 end
 
 -- Go 표시 시각은 MatchStartUnix 보다 PrepGoSeconds 만큼 앞입니다.
@@ -1835,6 +2321,7 @@ end
 local function syncMatchAudio()
 	if matchState == nil then
 		currentPhase = nil
+		syncRaidPolicy()
 		if bgmPlace == "Lobby" then
 			SoundManager.playBgm("BgmLobby")
 		end
@@ -1843,6 +2330,7 @@ local function syncMatchAudio()
 
 	local phase = matchState:GetAttribute("MatchPhase")
 	currentPhase = if typeof(phase) == "string" then phase else nil
+	syncRaidPolicy()
 	if currentPhase == Enums.MatchPhase.Preparation then
 		if lastAppliedPhase ~= Enums.MatchPhase.Preparation then
 			SoundManager.resetMatch()
@@ -1865,6 +2353,7 @@ local function syncMatchAudio()
 	if currentPhase == Enums.MatchPhase.Ended then
 		lastAppliedPhase = Enums.MatchPhase.Ended
 		cancelFever()
+		cancelFeverCue()
 		SoundManager.stopBgm(0.4)
 	end
 end
@@ -1877,9 +2366,27 @@ local function attachMatchState(folder: Folder)
 
 	matchState = folder
 	table.insert(connections, folder:GetAttributeChangedSignal("MatchPhase"):Connect(syncMatchAudio))
+	table.insert(connections, folder:GetAttributeChangedSignal("AreaId"):Connect(syncMatchAudio))
+	table.insert(connections, folder.Destroying:Connect(function()
+		if matchState == folder then
+			matchState = nil
+			currentPhase = nil
+			leaveRaidAudio()
+		end
+	end))
 	table.insert(connections, folder:GetAttributeChangedSignal("MatchStartUnix"):Connect(function()
 		if currentPhase == Enums.MatchPhase.Playing then
 			scheduleFever(currentMatchKey())
+		end
+	end))
+	table.insert(connections, folder:GetAttributeChangedSignal("MatchEndUnix"):Connect(function()
+		if currentPhase == Enums.MatchPhase.Playing then
+			scheduleFeverCue(currentMatchKey())
+		end
+	end))
+	table.insert(connections, folder:GetAttributeChangedSignal("PresentationPaused"):Connect(function()
+		if currentPhase == Enums.MatchPhase.Playing then
+			scheduleFeverCue(currentMatchKey())
 		end
 	end))
 	syncMatchAudio()
@@ -2121,6 +2628,7 @@ function SoundManager.destroy()
 	table.clear(preloadSounds)
 	clickGeneration += 1
 	cancelFever()
+	leaveRaidAudio()
 	if playerDataDisconnect ~= nil then
 		playerDataDisconnect()
 		playerDataDisconnect = nil
@@ -2153,6 +2661,8 @@ function SoundManager.destroy()
 	table.clear(failedAssets)
 	table.clear(warnedKeys)
 	table.clear(lastPlayClock)
+	table.clear(lastPlayByKey)
+	clearRaidTransient()
 	for _, connection in cueLoadConnections do
 		connection:Disconnect()
 	end

@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
 local UIIconIds = require(Shared:WaitForChild("Util"):WaitForChild("UIIconIds"))
+local SettingsRules = require(Shared:WaitForChild("SettingsRules"))
 local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 
 export type SliderRefs = {
@@ -38,6 +39,9 @@ export type OptionsRefs = {
 	GearScale: UIScale,
 	Title: TextLabel,
 	Close: TextButton,
+	DailyResetTitle: TextLabel,
+	DailyResetHint: TextLabel,
+	DailyResetCountdown: TextLabel,
 	SoundTab: TextButton,
 	DisplayTab: TextButton,
 	SoundPage: Frame,
@@ -57,8 +61,6 @@ export type OptionsRefs = {
 }
 
 local COLOR = ColorConstants.Options
-local PANEL_WIDTH = 360
-local PANEL_HEIGHT = 320
 
 local SettingsUIBuilder = {}
 
@@ -251,6 +253,77 @@ local function toggle(parent: Frame, name: string, key: string, rowY: number, ic
 	}
 end
 
+local function plainLabel(textLabel: TextLabel)
+	textLabel.TextWrapped = false
+	textLabel.TextTruncate = Enum.TextTruncate.None
+	textLabel.ZIndex = 4
+end
+
+-- 제목과 탭 사이의 공통 카드입니다. Sound / Display 페이지 밖에 두어 두 탭에서 같이 보입니다.
+-- 등록된 시계 아이콘이 없어 글자만 둡니다.
+local function dailyResetCard(panel: Frame): (TextLabel, TextLabel, TextLabel)
+	local card = Instance.new("Frame")
+	card.Name = "DailyReset"
+	card.BackgroundColor3 = COLOR.PanelInner
+	card.BorderSizePixel = 0
+	card.Position = UDim2.fromOffset(SettingsRules.CONTENT_X, SettingsRules.DAILY_RESET_Y)
+	card.Size = UDim2.fromOffset(SettingsRules.CONTENT_WIDTH, SettingsRules.DAILY_RESET_HEIGHT)
+	card.Active = false
+	card.ZIndex = 3
+	card.Parent = panel
+	corner(card, 16)
+
+	local title = label(
+		card,
+		"Title",
+		UDim2.fromOffset(SettingsRules.DAILY_RESET_TITLE_X, 0),
+		UDim2.fromOffset(SettingsRules.DAILY_RESET_TITLE_WIDTH, SettingsRules.DAILY_RESET_HEIGHT),
+		16,
+		COLOR.Text,
+		Enum.TextXAlignment.Left
+	)
+	title.Font = Enum.Font.GothamBold
+	plainLabel(title)
+
+	local divider = Instance.new("Frame")
+	divider.Name = "Divider"
+	divider.BackgroundColor3 = COLOR.Active
+	divider.BackgroundTransparency = 0.25
+	divider.BorderSizePixel = 0
+	divider.AnchorPoint = Vector2.new(0.5, 0.5)
+	divider.Position = UDim2.new(0, SettingsRules.DAILY_RESET_VALUE_X - 10, 0.5, 0)
+	divider.Size = UDim2.fromOffset(1, 28)
+	divider.Active = false
+	divider.ZIndex = 4
+	divider.Parent = card
+
+	local hint = label(
+		card,
+		"Hint",
+		UDim2.fromOffset(SettingsRules.DAILY_RESET_VALUE_X, SettingsRules.DAILY_RESET_HINT_Y),
+		UDim2.fromOffset(SettingsRules.DAILY_RESET_VALUE_WIDTH, SettingsRules.DAILY_RESET_HINT_HEIGHT),
+		12,
+		COLOR.TextMuted,
+		Enum.TextXAlignment.Right
+	)
+	plainLabel(hint)
+
+	local countdown = label(
+		card,
+		"Countdown",
+		UDim2.fromOffset(SettingsRules.DAILY_RESET_VALUE_X, SettingsRules.DAILY_RESET_COUNT_Y),
+		UDim2.fromOffset(SettingsRules.DAILY_RESET_VALUE_WIDTH, SettingsRules.DAILY_RESET_COUNT_HEIGHT),
+		18,
+		COLOR.Active,
+		Enum.TextXAlignment.Right
+	)
+	countdown.Font = Enum.Font.GothamBold
+	countdown.Text = "--:--:--"
+	plainLabel(countdown)
+
+	return title, hint, countdown
+end
+
 function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 	local blocker = button(safeRoot, "InputBlocker", UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), COLOR.Dim, true)
 	blocker.BackgroundTransparency = 1
@@ -279,7 +352,7 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 	panel.BorderSizePixel = 0
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromOffset(PANEL_WIDTH, PANEL_HEIGHT)
+	panel.Size = UDim2.fromOffset(SettingsRules.PANEL_WIDTH, SettingsRules.PANEL_HEIGHT)
 	panel.Visible = false
 	panel.ZIndex = 3
 	panel.Parent = scroll
@@ -295,24 +368,42 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 	panelScale.Scale = 1
 	panelScale.Parent = panel
 
-	local title = label(panel, "Title", UDim2.fromOffset(48, 0), UDim2.fromOffset(264, 48), 24, COLOR.Text, Enum.TextXAlignment.Center)
+	local title = label(
+		panel,
+		"Title",
+		UDim2.fromOffset(48, 0),
+		UDim2.fromOffset(264, SettingsRules.TITLE_HEIGHT),
+		24,
+		COLOR.Text,
+		Enum.TextXAlignment.Center
+	)
 	title.Font = Enum.Font.GothamBold
 
-	local closeButton = button(panel, "Close", UDim2.fromOffset(304, 0), UDim2.fromOffset(48, 48), COLOR.Panel)
+	local closeButton = button(panel, "Close", UDim2.fromOffset(304, 0), UDim2.fromOffset(48, SettingsRules.TITLE_HEIGHT), COLOR.Panel)
 	closeButton.BackgroundTransparency = 1
 	closeButton.Font = Enum.Font.GothamBold
 	closeButton.TextSize = 24
 	closeButton.Text = "X"
 	closeButton.ZIndex = 5
 
-	local soundTab = button(panel, "SoundTab", UDim2.fromOffset(16, 48), UDim2.fromOffset(160, 52), COLOR.Panel)
+	local dailyResetTitle, dailyResetHint, dailyResetCountdown = dailyResetCard(panel)
+
+	local tabWidth = 160
+	local tabGap = 8
+	local soundTab = button(
+		panel,
+		"SoundTab",
+		UDim2.fromOffset(SettingsRules.CONTENT_X, SettingsRules.TAB_Y),
+		UDim2.fromOffset(tabWidth, SettingsRules.TAB_HIT),
+		COLOR.Panel
+	)
 	soundTab.BackgroundTransparency = 1
 	soundTab.TextSize = 18
 	local soundPill = Instance.new("Frame")
 	soundPill.Name = "Pill"
 	soundPill.BackgroundColor3 = COLOR.Active
 	soundPill.BorderSizePixel = 0
-	soundPill.Size = UDim2.fromOffset(160, 44)
+	soundPill.Size = UDim2.fromOffset(tabWidth, 44)
 	soundPill.Active = false
 	soundPill.ZIndex = 3
 	soundPill.Parent = soundTab
@@ -321,14 +412,20 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 	soundLabel.Font = Enum.Font.GothamBold
 	soundLabel.ZIndex = 4
 
-	local displayTab = button(panel, "DisplayTab", UDim2.fromOffset(184, 48), UDim2.fromOffset(160, 52), COLOR.Panel)
+	local displayTab = button(
+		panel,
+		"DisplayTab",
+		UDim2.fromOffset(SettingsRules.CONTENT_X + tabWidth + tabGap, SettingsRules.TAB_Y),
+		UDim2.fromOffset(tabWidth, SettingsRules.TAB_HIT),
+		COLOR.Panel
+	)
 	displayTab.BackgroundTransparency = 1
 	displayTab.TextSize = 18
 	local displayPill = Instance.new("Frame")
 	displayPill.Name = "Pill"
 	displayPill.BackgroundColor3 = COLOR.PanelInner
 	displayPill.BorderSizePixel = 0
-	displayPill.Size = UDim2.fromOffset(160, 44)
+	displayPill.Size = UDim2.fromOffset(tabWidth, 44)
 	displayPill.Active = false
 	displayPill.ZIndex = 3
 	displayPill.Parent = displayTab
@@ -340,16 +437,16 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 	local soundPage = Instance.new("Frame")
 	soundPage.Name = "SoundPage"
 	soundPage.BackgroundTransparency = 1
-	soundPage.Position = UDim2.fromOffset(16, 100)
-	soundPage.Size = UDim2.fromOffset(328, 160)
+	soundPage.Position = UDim2.fromOffset(SettingsRules.CONTENT_X, SettingsRules.PAGE_Y)
+	soundPage.Size = UDim2.fromOffset(SettingsRules.CONTENT_WIDTH, SettingsRules.PAGE_HEIGHT)
 	soundPage.ZIndex = 3
 	soundPage.Parent = panel
 
 	local displayPage = Instance.new("Frame")
 	displayPage.Name = "DisplayPage"
 	displayPage.BackgroundTransparency = 1
-	displayPage.Position = UDim2.fromOffset(16, 100)
-	displayPage.Size = UDim2.fromOffset(328, 160)
+	displayPage.Position = UDim2.fromOffset(SettingsRules.CONTENT_X, SettingsRules.PAGE_Y)
+	displayPage.Size = UDim2.fromOffset(SettingsRules.CONTENT_WIDTH, SettingsRules.PAGE_HEIGHT)
 	displayPage.Visible = false
 	displayPage.ZIndex = 3
 	displayPage.Parent = panel
@@ -360,18 +457,36 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 	local health = toggle(displayPage, "HealthRow", "ShowHealthNumbers", 56, "+")
 	local effects = toggle(displayPage, "EffectsRow", "ReducedVFX", 112, "~")
 
-	local reset = button(panel, "Reset", UDim2.fromOffset(16, 272), UDim2.fromOffset(104, 36), COLOR.PanelInner)
+	local reset = button(
+		panel,
+		"Reset",
+		UDim2.fromOffset(SettingsRules.CONTENT_X, SettingsRules.FOOTER_Y),
+		UDim2.fromOffset(104, SettingsRules.FOOTER_HEIGHT),
+		COLOR.PanelInner
+	)
 	reset.Font = Enum.Font.GothamBold
 	reset.TextSize = 16
 	corner(reset, 10)
 
-	local leave = button(panel, "Leave", UDim2.fromOffset(128, 272), UDim2.fromOffset(96, 36), COLOR.PanelInner)
+	local leave = button(
+		panel,
+		"Leave",
+		UDim2.fromOffset(128, SettingsRules.FOOTER_Y),
+		UDim2.fromOffset(96, SettingsRules.FOOTER_HEIGHT),
+		COLOR.PanelInner
+	)
 	leave.Font = Enum.Font.GothamBold
 	leave.TextSize = 16
 	leave.Visible = false
 	corner(leave, 10)
 
-	local status = button(panel, "Status", UDim2.fromOffset(128, 272), UDim2.fromOffset(216, 36), COLOR.Panel)
+	local status = button(
+		panel,
+		"Status",
+		UDim2.fromOffset(128, SettingsRules.FOOTER_Y),
+		UDim2.fromOffset(216, SettingsRules.FOOTER_HEIGHT),
+		COLOR.Panel
+	)
 	status.BackgroundTransparency = 1
 	status.Font = Enum.Font.Gotham
 	status.TextSize = 16
@@ -452,6 +567,9 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 		GearScale = gearScale,
 		Title = title,
 		Close = closeButton,
+		DailyResetTitle = dailyResetTitle,
+		DailyResetHint = dailyResetHint,
+		DailyResetCountdown = dailyResetCountdown,
 		SoundTab = soundTab,
 		DisplayTab = displayTab,
 		SoundPage = soundPage,

@@ -286,6 +286,8 @@ local function acquirePooledModel(unitId: number, instanceId: number): Model?
 	model.Name = tostring(instanceId)
 	model:SetAttribute("InstanceId", instanceId)
 	resetPooledModelRuntime(model)
+	-- 반납 직후 스케일을 맞추지만, 그 사이에 보스 ScaleTo 가 다시 들어간 모델을 전장에 올리기 전에 한 번 더 되돌립니다.
+	UnitModelBuilder.resetRuntimeScale(model)
 	requestPoolRefill(unitId)
 	return model
 end
@@ -311,7 +313,9 @@ local function releasePooledModel(model: Model)
 	resetPooledModelRuntime(model)
 	model.Name = "Pooled"
 	model:SetAttribute("InstanceId", 0)
+	-- Workspace 에 있는 동안 ScaleTo 하면 클라이언트 게이지까지 커집니다. 복제되지 않는 풀로 옮긴 뒤에 되돌립니다.
 	model.Parent = getUnitTypeFolder(getPoolIdleRoot(), unitType)
+	UnitModelBuilder.resetRuntimeScale(model)
 	table.insert(entry.Idle, model)
 end
 

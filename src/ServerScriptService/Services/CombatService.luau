@@ -39,6 +39,7 @@ local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
 local CollisionRules = require(Util:WaitForChild("CollisionRules"))
 local CombatBalance = require(Util:WaitForChild("CombatBalance"))
 local BossRules = require(Util:WaitForChild("BossRules"))
+local RaidSoundPolicy = require(Util:WaitForChild("RaidSoundPolicy"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
@@ -231,6 +232,30 @@ local function bossGradeOf(unit: UnitManager.SpawnedUnit)
 	return BossGradeData.get(gradeId)
 end
 
+local function strikeIsArea(damageType: string?, moveType: string?): boolean
+	return RaidSoundPolicy.areaStrike(damageType, moveType)
+end
+
+local function strikeIsDanger(attacker: UnitManager.SpawnedUnit?, area: boolean): boolean
+	if attacker == nil then
+		return false
+	end
+	local grade = bossGradeOf(attacker)
+	local range = if grade ~= nil then grade.AreaDamageRange else 0
+	return RaidSoundPolicy.bossDanger(attacker.BossElementImmune == true, range, area)
+end
+
+local function attackSwingOf(attacker: UnitManager.SpawnedUnit?): number
+	if attacker == nil or attacker.Model == nil then
+		return 0
+	end
+	local swing = attacker.Model:GetAttribute("AttackSwing")
+	if typeof(swing) ~= "number" then
+		return 0
+	end
+	return swing
+end
+
 local function attackRangeOf(unit: UnitManager.SpawnedUnit, sheetRange: number): number
 	if unit.BossElementImmune == true then
 		local grade = bossGradeOf(unit)
@@ -286,6 +311,9 @@ type DamageRequest = {
 	-- 공격자가 투사체 비행 중 사라져도 직접 피해 보정에 씁니다.
 	AttackerMoveType: Enums.MoveType?,
 	AttackerRangeType: Enums.RangeType?,
+	-- 소리 분류만 전달합니다. 피해량에는 쓰이지 않습니다.
+	Dangerous: boolean?,
+	AreaStrike: boolean?,
 }
 
 local dealDamageToUnit: (DamageRequest) -> ()
@@ -487,6 +515,10 @@ dealDamageToUnit = function(request: DamageRequest)
 			Lethal = isDead,
 			DamageKind = request.DamageKind,
 			SoundToken = request.SoundToken,
+			AttackerId = request.AttackerId,
+			AttackSwing = attackSwingOf(attacker),
+			Dangerous = request.Dangerous == true,
+			AreaStrike = request.AreaStrike == true,
 			AppliedDamage = applied,
 		})
 	end
@@ -638,6 +670,8 @@ local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitDa
 	local splashCenter = if stats.DamageType == Enums.DamageType.TargetMulti then primaryTarget.Position else attacker.Position
 	local splashRadius = if stats.DamageType == Enums.DamageType.TargetMulti then stats.ProjectileDamageRange else stats.Range
 	local soundToken = nextHitSoundToken()
+	local areaStrike = strikeIsArea(stats.DamageType, attacker.MoveType)
+	local dangerousStrike = strikeIsDanger(attacker, areaStrike)
 	if stats.DamageType == Enums.DamageType.Multi or stats.DamageType == Enums.DamageType.TargetMulti then
 		collectHostileInRadius(splashCenter, splashRadius, attacker.TeamType, stats.AttackType, splashBuffer)
 		if stats.DamageType == Enums.DamageType.Multi and acceptsDirectHit(primaryTarget, attacker.TeamType, stats.AttackType) then
@@ -673,6 +707,8 @@ local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitDa
 				Facing = attacker.FacingDirection,
 				AttackerTeam = attacker.TeamType,
 				SoundToken = soundToken,
+				Dangerous = dangerousStrike,
+				AreaStrike = areaStrike,
 			})
 			if showImpact and impactScale ~= nil then
 				playMeleeHitImpact(attacker, victim, impactScale)
@@ -691,6 +727,8 @@ local function applyMeleeDamage(attacker: UnitManager.SpawnedUnit, stats: UnitDa
 			Facing = attacker.FacingDirection,
 			AttackerTeam = attacker.TeamType,
 			SoundToken = soundToken,
+			Dangerous = dangerousStrike,
+			AreaStrike = areaStrike,
 		})
 		if showImpact and impactScale ~= nil then
 			playMeleeHitImpact(attacker, primaryTarget, impactScale)
@@ -711,6 +749,10 @@ local function fireProjectile(attacker: UnitManager.SpawnedUnit, stats: UnitData
 end
 
 function CombatService.applyProjectileImpact(impact: ProjectileService.ImpactContext)
+	local owner = UnitManager.getUnit(impact.OwnerId)
+	local ownerMove = if owner ~= nil then owner.MoveType else impact.OwnerMoveType
+	local areaStrike = strikeIsArea(impact.DamageType, ownerMove)
+	local dangerousStrike = strikeIsDanger(owner, areaStrike)
 	if impact.DamageType == Enums.DamageType.Multi then
 		CombatService.playCombatVFX({ Action = "Impact", InstanceId = impact.InstanceId,
 			Position = impact.Position, ElementType = impact.VisualElementType,
@@ -739,6 +781,8 @@ function CombatService.applyProjectileImpact(impact: ProjectileService.ImpactCon
 			SoundToken = impact.InstanceId,
 			AttackerMoveType = impact.OwnerMoveType,
 			AttackerRangeType = impact.OwnerRangeType,
+			Dangerous = dangerousStrike,
+			AreaStrike = areaStrike,
 		})
 		end
 		return
@@ -771,6 +815,8 @@ function CombatService.applyProjectileImpact(impact: ProjectileService.ImpactCon
 			SoundToken = impact.InstanceId,
 			AttackerMoveType = impact.OwnerMoveType,
 			AttackerRangeType = impact.OwnerRangeType,
+			Dangerous = dangerousStrike,
+			AreaStrike = areaStrike,
 		})
 end
 
@@ -1041,6 +1087,8 @@ local function detonateCollision(unit: UnitManager.SpawnedUnit, target: UnitMana
 	local facing = unit.FacingDirection
 	local attackerTeam = unit.TeamType
 	local soundToken = nextHitSoundToken()
+	local areaStrike = strikeIsArea(stats.DamageType, unit.MoveType)
+	local dangerousStrike = strikeIsDanger(unit, areaStrike)
 	CombatService.playCombatVFX({
 		Action = "Area",
 		Position = center,
@@ -1064,6 +1112,8 @@ local function detonateCollision(unit: UnitManager.SpawnedUnit, target: UnitMana
 			Facing = facing,
 			AttackerTeam = attackerTeam,
 			SoundToken = soundToken,
+			Dangerous = dangerousStrike,
+			AreaStrike = areaStrike,
 		})
 	end
 

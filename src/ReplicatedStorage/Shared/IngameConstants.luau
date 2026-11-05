@@ -1,12 +1,18 @@
 --!strict
 --[[
 	IngameConstants
-	역할: 인게임 매치에서만 쓰는 상수. 계정/로비 데이터와 분리합니다.
+	역할: 인게임 매치에서 쓰는 상수. 계정 데이터와 분리합니다.
+	      소탕 일일 횟수만 로비와 인게임이 같은 값을 씁니다.
 ]]
 
 export type EnergyConstants = {
 	-- 인게임 시작 시 유저에게 최초 지급하는 에너지
 	Starting: number,
+}
+
+export type SweepConstants = {
+	-- 일반·나이트 소탕을 합산한 유저당 일일 횟수. UTC 0시에 초기화합니다.
+	DailyLimit: number,
 }
 
 export type AreaEntryPadConstants = {
@@ -164,6 +170,9 @@ export type CombatBalanceConstants = {
 
 local IngameConstants = {}
 
+-- Lobby Place 와 Game Place 화면 우하단에 표시하는 빌드 버전입니다.
+IngameConstants.Version = "0.0.1"
+
 -- 서버 판정 주기와 별개인 화면 위치 전송/표시 설정 (초).
 IngameConstants.UnitMotion = {
 	SendRate = 15,
@@ -186,6 +195,10 @@ IngameConstants.MovementRecovery = {
 IngameConstants.Energy = {
 	Starting = 1,
 } :: EnergyConstants
+
+IngameConstants.Sweep = {
+	DailyLimit = 10,
+} :: SweepConstants
 
 IngameConstants.AreaEntryPad = {
 	StandSeconds = 1.2,
@@ -317,7 +330,7 @@ IngameConstants.Raid = {
 	SummonInset = 8,
 	TowerY = 1.5,
 	TowerRollDegrees = -90,
-	SummonY = 0,
+	SummonY = 0.5,
 	BossY = 0,
 	HiddenFactionTowerY = -50,
 	FocusIntervalSeconds = 35,
@@ -343,8 +356,8 @@ IngameConstants.TowerCollapse = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 7,
-	Stage = 3,
+	AreaId = 10001,
+	Stage = 1,
 	RaidMember = true,
 	RaidBotCount = 2,
 } :: StudioTestConstants

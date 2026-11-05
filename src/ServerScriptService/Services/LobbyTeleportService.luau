@@ -24,6 +24,7 @@ local DialogueCueService = require(Services:WaitForChild("DialogueCueService"))
 local REMOTE_FOLDER_NAME = "LobbyTeleportRemotes"
 local REQUEST_REMOTE_NAME = "RequestReturnToLobby"
 local ELEMENT_SPAWN_FIELD = "ElementSpawnAreaId"
+local RAID_SPAWN_FIELD = "RaidSpawnAreaId"
 local REQUEST_COOLDOWN_SECONDS = 1
 
 local LobbyTeleportService = {}
@@ -110,6 +111,21 @@ local function readElementReturnAreaId(): number?
 	return areaId
 end
 
+local function readRaidReturnAreaId(): number?
+	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+	local areaId = if matchState ~= nil then matchState:GetAttribute("AreaId") else nil
+	if typeof(areaId) ~= "number" or areaId ~= math.floor(areaId) or areaId <= 0 then
+		return nil
+	end
+
+	local area = AreaData.getArea(areaId)
+	if area == nil or area.AreaType ~= Enums.AreaType.Raid then
+		return nil
+	end
+
+	return areaId
+end
+
 local function buildLobbyTeleportOptions(player: Player): TeleportOptions
 	local teleportOptions = Instance.new("TeleportOptions")
 	local payload: { [string]: number } = {}
@@ -120,6 +136,10 @@ local function buildLobbyTeleportOptions(player: Player): TeleportOptions
 	local elementAreaId = readElementReturnAreaId()
 	if elementAreaId ~= nil then
 		payload[ELEMENT_SPAWN_FIELD] = elementAreaId
+	end
+	local raidAreaId = readRaidReturnAreaId()
+	if raidAreaId ~= nil then
+		payload[RAID_SPAWN_FIELD] = raidAreaId
 	end
 	if next(payload) ~= nil then
 		teleportOptions:SetTeleportData(payload)

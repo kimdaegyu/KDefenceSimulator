@@ -15,6 +15,7 @@
 ]]
 
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
@@ -25,6 +26,7 @@ local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local ElementDungeonProgress = require(Shared:WaitForChild("ElementDungeonProgress"))
 local Orb = require(Shared:WaitForChild("Orb"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local ReceiptLedger = require(Shared:WaitForChild("ReceiptLedger"))
 local TowerTierUtil = require(Shared:WaitForChild("Util"):WaitForChild("TowerTierUtil"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
 
@@ -42,6 +44,7 @@ local DocumentServiceModule = Packages:FindFirstChild("DocumentService")
 assert(DocumentServiceModule, "[PlayerDataService] ServerStorage.Packages.DocumentService 를 찾을 수 없습니다.")
 
 local DocumentService = require(DocumentServiceModule)
+local OpenRecordTracker = require(script.Parent:WaitForChild("OpenRecordTracker"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -54,14 +57,7 @@ export type DataOpenResult = {
 	Elapsed: number,
 }
 
-export type OpenRecordStatus = "Pending" | "Opened" | "Failed" | "Left"
-
-type OpenRecord = {
-	Status: OpenRecordStatus,
-	Reason: string,
-	StartedAt: number,
-	FinishedAt: number?,
-}
+export type OpenRecordStatus = OpenRecordTracker.Status
 
 type Document = DocumentService.Document<PlayerData>
 
@@ -85,7 +81,8 @@ local PlayerDataService = {}
 
 local documentStore: DocumentService.DocumentStore<PlayerData>? = nil
 local sessions: { [Player]: Session } = {}
-local openRecords: { [Player]: OpenRecord } = {}
+-- 접속 중인 유저의 문서 열기 결과만 보관합니다. 퇴장하면 바로 지우고, 늦게 끝난 열기는 세대 토큰으로 무시합니다.
+local openRecords: OpenRecordTracker.OpenRecordTracker<Player> = OpenRecordTracker.new(os.clock)
 -- 문서를 여는 동안에는 sessions 에 아직 들어가지 않으므로, 같은 유저를 두 번 여는 것을
 -- 막기 위해 별도로 표시해 둡니다. Document:Open 은 이미 열린 문서에 대해 에러를 냅니다.
 local openingPlayers: { [Player]: boolean } = {}
@@ -201,8 +198,37 @@ end
 
 -- 문서 열기 결과만 조회합니다. 아직 열기를 시작하지 않았으면 nil 입니다.
 function PlayerDataService.getOpenStatus(player: Player): OpenRecordStatus?
-	local record = openRecords[player]
+	local record = openRecords:get(player)
 	return if record ~= nil then record.Status else nil
+end
+
+-- 명시적 진단 호출용입니다. 주기적으로 기록하지 않습니다.
+function PlayerDataService.getDiagnostics(): { [string]: number }
+	local sessionCount = 0
+	for _ in sessions do
+		sessionCount += 1
+	end
+	return {
+		OpenRecords = openRecords:count(),
+		LateOpenResultsIgnored = openRecords:ignored(),
+		Sessions = sessionCount,
+	}
+end
+
+-- 한 유저의 영수증 장부 항목 수와 프로필 직렬화 크기(바이트)입니다. 명시적으로 부를 때만 계산하며
+-- PurchaseId 는 기록하지 않습니다. 장기 보관 방식은 docs/GhostRush-ReceiptLedger-Retention-Proposal.ko.md 참고.
+function PlayerDataService.getProfileDiagnostics(player: Player): { ProcessedReceipts: number, ProfileBytes: number }?
+	local data = PlayerDataService.get(player)
+	if data == nil then
+		return nil
+	end
+	local ok, encoded = pcall(function()
+		return HttpService:JSONEncode(data)
+	end)
+	return {
+		ProcessedReceipts = ReceiptLedger.count(data),
+		ProfileBytes = if ok and typeof(encoded) == "string" then #encoded else -1,
+	}
 end
 
 --[[
@@ -232,25 +258,6 @@ function PlayerDataService.waitFor(player: Player, timeoutSeconds: number?): Pla
 	return PlayerDataService.get(player)
 end
 
-local function finishOpenRecord(player: Player, status: OpenRecordStatus, reason: string)
-	local record = openRecords[player]
-	if record == nil then
-		openRecords[player] = {
-			Status = status,
-			Reason = reason,
-			StartedAt = os.clock(),
-			FinishedAt = os.clock(),
-		}
-		return
-	end
-	if record.Status ~= "Pending" then
-		return
-	end
-	record.Status = status
-	record.Reason = reason
-	record.FinishedAt = os.clock()
-end
-
 local function openResult(
 	status: DataOpenStatus,
 	data: PlayerData?,
@@ -276,7 +283,7 @@ function PlayerDataService.waitForOpen(player: Player, timeoutSeconds: number): 
 	local deadline = startedAt + timeoutSeconds
 
 	while true do
-		local record = openRecords[player]
+		local record = openRecords:get(player)
 		if record ~= nil and record.Status == "Failed" then
 			return openResult("Failed", nil, record.Reason, startedAt)
 		end
@@ -545,22 +552,17 @@ local function openDocument(player: Player): (Document?, string?)
 end
 
 local function onPlayerAdded(player: Player)
-	if sessions[player] ~= nil or openingPlayers[player] then
+	if sessions[player] ~= nil or openingPlayers[player] or player.Parent == nil then
 		return
 	end
 
 	openingPlayers[player] = true
-	openRecords[player] = {
-		Status = "Pending",
-		Reason = "",
-		StartedAt = os.clock(),
-		FinishedAt = nil,
-	}
+	local token = openRecords:begin(player)
 	local document, reason = openDocument(player)
 	openingPlayers[player] = nil
 
 	if document == nil then
-		finishOpenRecord(player, "Failed", reason or "")
+		openRecords:finish(player, token, "Failed", reason or "")
 		warn(`[PlayerDataService] {player.Name} 데이터 로드 실패: {reason}`)
 		player:Kick("데이터를 불러오지 못했습니다. 잠시 후 다시 접속해 주세요.")
 		return
@@ -568,7 +570,8 @@ local function onPlayerAdded(player: Player)
 
 	if player.Parent == nil then
 		-- 로드 도중 나간 경우입니다. 잠금을 그대로 두면 다음 접속이 막히므로 바로 닫습니다.
-		finishOpenRecord(player, "Left", "Left")
+		-- 퇴장 처리에서 기록을 이미 지웠으므로 여기서는 다시 만들지 않습니다.
+		openRecords:finish(player, token, "Left", "Left")
 		document:Close()
 		return
 	end
@@ -582,7 +585,7 @@ local function onPlayerAdded(player: Player)
 		Saving = false,
 		SettingsRevision = 0,
 	}
-	finishOpenRecord(player, "Opened", "")
+	openRecords:finish(player, token, "Opened", "")
 
 	applyDefaultAura(player)
 
@@ -601,10 +604,8 @@ function PlayerDataService.onLoaded(callback: (Player) -> ())
 end
 
 local function onPlayerRemoving(player: Player)
-	local record = openRecords[player]
-	if record ~= nil and record.Status == "Pending" then
-		finishOpenRecord(player, "Left", "Left")
-	end
+	-- 기다리던 waitForOpen 은 기록이 없고 유저가 나간 것을 보고 Left 로 끝납니다.
+	openRecords:leave(player)
 
 	local session = sessions[player]
 	if session == nil then

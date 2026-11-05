@@ -60,24 +60,51 @@ function SoundVoiceBudget.pickPlayable<T>(preferred: T?, common: T?, failedAsset
 	return common
 end
 
+local function lowerOrOlder(active: { VoiceRef }, currentIndex: number, candidateIndex: number): boolean
+	local current = active[currentIndex]
+	local candidate = active[candidateIndex]
+	if candidate.Priority < current.Priority then
+		return true
+	end
+	return candidate.Priority == current.Priority and candidate.StartedAt < current.StartedAt
+end
+
 function SoundVoiceBudget.admit(
 	active: { VoiceRef },
 	request: VoiceRef,
 	maxActive: number,
-	maxPerRow: number
+	maxPerRow: number,
+	priorityRowCap: boolean?
 ): AdmitResult
 	local rowCount = 0
 	local oldestRowIndex: number? = nil
+	local rowVictimIndex: number? = nil
 	for index, voice in active do
 		if voice.RowId == request.RowId then
 			rowCount += 1
 			if oldestRowIndex == nil or voice.StartedAt < active[oldestRowIndex].StartedAt then
 				oldestRowIndex = index
 			end
+			if priorityRowCap == true and voice.Priority <= request.Priority then
+				if rowVictimIndex == nil or lowerOrOlder(active, rowVictimIndex, index) then
+					rowVictimIndex = index
+				end
+			end
 		end
 	end
 
 	if rowCount >= maxPerRow then
+		if priorityRowCap == true then
+			if rowVictimIndex == nil then
+				return {
+					Action = "drop",
+				}
+			end
+			return {
+				Action = "steal",
+				VictimIndex = rowVictimIndex,
+			}
+		end
 		return {
 			Action = "steal",
 			VictimIndex = oldestRowIndex,

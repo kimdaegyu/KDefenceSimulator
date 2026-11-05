@@ -73,6 +73,13 @@ check(not ElementStatusVisualData.useTowerProfile("Walk", true, 20), "headed wal
 check(not ElementStatusVisualData.useTowerProfile("Fly", true, 6), "flyer keeps the unit anchor")
 check(ElementStatusVisualData.useTowerProfile("Fix", false, 9), "large headless model uses the tower anchor")
 check(not ElementStatusVisualData.useTowerProfile("Fix", false, 3), "small headless model keeps the unit anchor")
+check(ElementStatusVisualData.gaugeBoundsHeight(16, 4, 1) == 4, "stale pool scale does not inflate the gauge profile")
+check(
+	not ElementStatusVisualData.useTowerProfile("Walk", false, ElementStatusVisualData.gaugeBoundsHeight(16, 4, 1)),
+	"pooled boss scale keeps a headless unit on the unit gauge"
+)
+check(math.abs(ElementStatusVisualData.gaugeBoundsHeight(0.2, 0.05, 1) - 4) < 1e-9, "shrunk collision scale restores the authored height")
+check(ElementStatusVisualData.gaugeBoundsHeight(9, 1.5, 1.5) == 9, "matching sheet scale keeps the measured height")
 local towerTop = ElementStatusVisualData.towerAnchorY(10, 20)
 check(towerTop == 20.4, "tower anchor uses the visual top")
 check(towerTop ~= 13, "tower anchor is not a fixed head offset")

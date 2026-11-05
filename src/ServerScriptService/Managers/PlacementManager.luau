@@ -514,6 +514,7 @@ function PlacementManager.requestPlacement(
 
 	finish(true)
 
+	CostManager.noteSummonEnergySpent(player)
 	markFirstUnitSummoned(player)
 	local notices: { SummonVFXService.Notice } = {}
 	for _, spawnedUnit in spawnedUnits do

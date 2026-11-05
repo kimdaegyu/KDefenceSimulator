@@ -1304,6 +1304,29 @@ local function applySheetScaleToImportedModel(model: Model, scale: number)
 	model:ScaleTo(scale)
 end
 
+-- 풀에 돌아가기 전 스케일을 시트 값으로 되돌립니다.
+-- UnitAssets 는 ScaleTo 가 시트 Scale 입니다. 그 외 모델의 Model.Scale 1 이 제작 크기이고, 보스 ScaleTo 만 되돌려야 합니다.
+local function resetRuntimeScale(model: Model)
+	if model:GetAttribute("PlayerAppearance") == true then
+		return
+	end
+
+	local unitType = model:GetAttribute("UnitType")
+	if typeof(unitType) ~= "number" then
+		return
+	end
+
+	local modelStats = UnitModelData.getModel(unitType)
+	if modelStats == nil then
+		return
+	end
+
+	local target = if model:GetAttribute("UsesUnitAsset") == true then modelStats.Scale else 1
+	applySheetScaleToImportedModel(model, target)
+end
+
+UnitModelBuilder.resetRuntimeScale = resetRuntimeScale
+
 local function jointBindsHandle(joint: Instance, handle: BasePart): boolean
 	if joint:IsA("JointInstance") or joint:IsA("WeldConstraint") then
 		local part0 = (joint :: any).Part0
@@ -1876,6 +1899,11 @@ function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: 
 		preservedWeapons = detachImportedHandWeapons(model)
 	end
 
+	-- 부모에 올린 뒤에 ScaleTo 하면 클라이언트가 이전 스케일을 먼저 보고 게이지를 그 크기로 만듭니다.
+	if not playerAppearance then
+		resetRuntimeScale(model)
+	end
+
 	model.Parent = parent
 
 	if description ~= nil then
@@ -1902,8 +1930,11 @@ function UnitModelBuilder.presentModel(model: Model, parent: Instance, options: 
 
 	-- UnitAssets 는 HumanoidDescription 스케일을 쓰지 않으므로 시트 Scale 을 Model:ScaleTo 로 적용합니다.
 	-- 유저 외형 타워는 ScaleTo 대신 Humanoid 몸 배율을 사용해 관절이 흩어지지 않게 합니다.
+	-- ApplyDescription 이 스케일을 되돌릴 수 있어, 표시 이후에 한 번 더 맞춥니다.
+	if not playerAppearance then
+		resetRuntimeScale(model)
+	end
 	if usesUnitAsset and modelStats ~= nil and not playerAppearance then
-		applySheetScaleToImportedModel(model, modelStats.Scale)
 		local gripMotor = UnitModelBuilder.getHandGrip(model)
 		if gripMotor ~= nil then
 			saveRestGripC0(gripMotor)

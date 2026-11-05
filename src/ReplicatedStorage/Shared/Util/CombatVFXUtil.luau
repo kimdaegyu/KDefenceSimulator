@@ -248,11 +248,21 @@ local silhouettes: { [Enums.ElementType]: Silhouette } = {
 	Dark = { width = 1.4, reach = 1.5 },
 }
 
+-- Average the original silhouette and the compact, capped revision.
+local function orbTailLength(diameter: number, profile: Silhouette): number
+	local original = diameter * profile.reach
+	return (original + math.min(original * 0.45, 1.1)) * 0.5
+end
+
 local function shapeBeam(part: BasePart, shape: ProjectileEnums.ProjectileShapeType, profile: Silhouette, colors: ColorSequence)
 	local width = part.Size.X * profile.width
 	local startZ = 0
 	local endZ = part.Size.X * profile.reach
-	if shape == "Arrow" then
+	if shape == "Orb" then
+		startZ = part.Size.Z * 0.16
+		endZ = startZ + orbTailLength(part.Size.Z, profile)
+		width = (width + math.min(width * 0.48, 0.65)) * 0.5
+	elseif shape == "Arrow" then
 		-- The wedge at the nose gives the shaft a distinct arrowhead.
 		startZ = -part.Size.Z * 0.36
 		endZ = -part.Size.Z * 0.8
@@ -303,6 +313,9 @@ function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementTyp
 	end
 	local authored = part:GetAttribute("TrailAnchorsAuthored") == true
 	local half = row.TrailWidthStart * scale * profile.width / 2
+	if shape == "Orb" then
+		half = (half + math.min(half * 0.65, 0.16)) * 0.5
+	end
 	local a = scaledTrailAnchor(part, "TrailAttachment0", Vector3.zero, scale)
 	local b = scaledTrailAnchor(part, "TrailAttachment1", Vector3.zero, scale)
 	if not authored then
@@ -321,7 +334,7 @@ function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementTyp
 	trail.LightInfluence = 0
 	trail.Lifetime = row.TrailLifetime
 	trail.MinLength = 0
-	trail.MaxLength = part.Size.Z * (if shape == "Orb" then profile.reach + 1 else 2)
+	trail.MaxLength = if shape == "Orb" then orbTailLength(part.Size.Z, profile) + part.Size.Z * 0.5 else part.Size.Z * 2
 	trail.Transparency = CombatVFXUtil.sequence(row.TrailTransparencyStart, row.TrailTransparencyEnd)
 	trail.WidthScale = CombatVFXUtil.sequence(1, if row.TrailWidthStart > 0 then row.TrailWidthEnd / row.TrailWidthStart else 0)
 	local trailEnabled = row.TrailEnabled and row.TrailWidthStart > 0
@@ -329,7 +342,8 @@ function CombatVFXUtil.applyProjectile(part: BasePart, element: Enums.ElementTyp
 	trail.Enabled = trailEnabled and not reducedDecorative
 	local origin = attachment(part, "ParticleOrigin")
 	origin.Position = (a.Position + b.Position) * 0.5
-	tailEmitter(origin, row.ParticlePresetId, row.ParticleRate, scale)
+	local particleScale = if shape == "Orb" then (scale + math.min(scale * 0.7, 1.3)) * 0.5 else scale
+	tailEmitter(origin, row.ParticlePresetId, row.ParticleRate, particleScale)
 end
 
 function CombatVFXUtil.stopProjectile(part: BasePart, clear: boolean?): number

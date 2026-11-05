@@ -107,10 +107,11 @@ local function updateRecords(userId: number, transform: ({ [string]: Record }) -
 		local ok, err = pcall(function()
 			dataStore:UpdateAsync(recordKey(userId), function(old: any)
 				local records = readRecords(old)
-				local changed = transform(records)
-				RaidSettlementRules.prune(records, now())
+				-- 정리만 일어난 경우도 저장해야 지운 기록이 다시 읽히지 않습니다.
+				-- 바뀐 것이 없으면(빈 키 포함) 쓰지 않습니다.
+				local shouldWrite = RaidSettlementRules.applyUpdate(records, now(), transform)
 				latest = records
-				if not changed and old ~= nil then
+				if not shouldWrite then
 					return nil
 				end
 				return { Records = records }

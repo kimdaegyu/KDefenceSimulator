@@ -57,7 +57,7 @@ type PlayerData = PlayerDataSchema.PlayerData
 type UnitCardRefs = UnitTemplateUtil.UnitCardRefs
 type UpgradeView = DeckScreenState.UpgradeView
 type FilterName = DeckScreenState.FilterName
-type SortMode = "None" | "Level" | "Grade"
+type SortMode = "None" | "Level" | "Grade" | "Dps" | "Hp"
 
 type CollectionEntry = {
 	UnitId: number,
@@ -74,7 +74,7 @@ local CONTEXT_NAME = "UnitDeckScreenController"
 local LOCKED_TRANSPARENCY = 0.55
 local ACTION_TIMEOUT_SECONDS = 1.8
 local FILTER_ORDER: { FilterName } = { "All", "Owned", "Equipped" }
-local SORT_ORDER: { SortMode } = { "None", "Level", "Grade" }
+local SORT_ORDER: { SortMode } = { "None", "Level", "Grade", "Dps", "Hp" }
 -- GradeDataSheet.MaxLevel 은 전 등급이 같아서 정렬 키로 쓸 수 없습니다.
 local GRADE_SORT_RANK: { [string]: number } = {
 	[Enums.Grade.Common] = 1,
@@ -236,6 +236,12 @@ local function sortName(mode: SortMode, player: Player): string
 	end
 	if mode == "Grade" then
 		return textOrEmpty(keys.SortGrade, player)
+	end
+	if mode == "Dps" then
+		return textOrEmpty(keys.SortDps, player)
+	end
+	if mode == "Hp" then
+		return textOrEmpty(keys.SortHp, player)
 	end
 	return textOrEmpty(keys.SortNone, player)
 end
@@ -437,6 +443,32 @@ local function gradeSortRank(unitId: number): number
 	return rank or 0
 end
 
+-- 상세 패널과 같은 숫자입니다. 보유 중이면 현재 레벨, 아니면 시작 레벨입니다.
+local function displayedStatLevel(data: PlayerData, unitId: number): number
+	local level = getRecordLevel(data, unitId)
+	if level ~= nil then
+		return level
+	end
+	return UnitData.getStartLevel(unitId)
+end
+
+local function combatSortValue(data: PlayerData, unitId: number, mode: "Dps" | "Hp"): number
+	local stats = UnitData.getUnit(unitId)
+	if stats == nil then
+		return 0
+	end
+	local resolved = StatUtil.resolveCombatStats(unitId, displayedStatLevel(data, unitId))
+	local damage = if resolved ~= nil then resolved.Damage else stats.Damage
+	local hp = if resolved ~= nil then resolved.Hp else stats.Hp
+	if mode == "Hp" then
+		return hp
+	end
+	if stats.MoveType == Enums.MoveType.Collision or stats.AttackSpeed <= 0 then
+		return damage
+	end
+	return damage / stats.AttackSpeed
+end
+
 local function fragmentText(view: UpgradeView, player: Player, compact: boolean): string
 	local separator = if compact then "/" else " / "
 	if view.Status == "Unowned" then
@@ -601,6 +633,13 @@ local function applyFilterAndSort(ui: UnitDeckGuiRefs, data: PlayerData)
 			favoredUnit[entry.UnitId] = stats ~= nil and stats.ElementType == favoredElement
 		end
 	end
+	local combatRank: { [number]: number } = {}
+	if heldOrder == nil and (sortMode == "Dps" or sortMode == "Hp") then
+		local mode = sortMode
+		for _, entry in visible do
+			combatRank[entry.UnitId] = combatSortValue(data, entry.UnitId, mode)
+		end
+	end
 	table.sort(visible, function(a: CollectionEntry, b: CollectionEntry): boolean
 		if heldOrder ~= nil then
 			local orderA = heldOrder[a.UnitId]
@@ -645,6 +684,12 @@ local function applyFilterAndSort(ui: UnitDeckGuiRefs, data: PlayerData)
 			end
 		elseif sortMode == "Level" and levelA ~= levelB then
 			return levelA > levelB
+		elseif sortMode == "Dps" or sortMode == "Hp" then
+			local valueA = combatRank[a.UnitId] or 0
+			local valueB = combatRank[b.UnitId] or 0
+			if valueA ~= valueB then
+				return valueA > valueB
+			end
 		end
 		return a.UnitId < b.UnitId
 	end)

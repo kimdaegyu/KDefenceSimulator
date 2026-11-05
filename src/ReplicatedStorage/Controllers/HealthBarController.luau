@@ -110,12 +110,20 @@ type BarWidgets = {
 	SettledCenter: Vector3?,
 	HasHead: boolean?,
 	BoundsHeight: number?,
+	-- 모델 안 앵커를 따라갑니다. 게이지 자체는 모델 밖에 두어 ScaleTo 가 크기를 바꾸지 않습니다.
+	NamedAnchor: boolean?,
 	UseBoundsTop: boolean?,
 	BoundsOffset: Vector3?,
 	BoundsMeasuredAt: number?,
 }
 
 local ANCHOR_FOLDER_NAME = "UnitHealthBarAnchors"
+local DESIGNED_WIDTH_ATTRIBUTE = "DesignedWidth"
+local DESIGNED_HEIGHT_ATTRIBUTE = "DesignedHeight"
+local DESIGNED_DISTANCE_ATTRIBUTE = "DesignedDistance"
+local DESIGNED_UI_SCALE_ATTRIBUTE = "DesignedScale"
+
+local getAnchorFolder: () -> Folder
 
 local trackedModels: { [Model]: boolean } = {}
 local barWidgets: { [Model]: BarWidgets } = {}
@@ -296,6 +304,65 @@ local function waitForUnitReady(model: Model): boolean
 	return adornee ~= nil and adornee.Parent ~= nil
 end
 
+local function readLiveModelScale(model: Model): number
+	local ok, scale = pcall(function()
+		return model:GetScale()
+	end)
+	if ok and typeof(scale) == "number" and scale > 0 and scale == scale then
+		return scale
+	end
+	return 1
+end
+
+-- 보스 등급 스케일은 큰 게이지가 맞습니다. 풀에 남은 스케일은 시트 크기로 되돌려 프로필을 고릅니다.
+local function gaugeProfileHeight(model: Model, rawHeight: number): number
+	if model:GetAttribute("IsBoss") == true then
+		return rawHeight
+	end
+
+	local unitType = model:GetAttribute("UnitType")
+	if typeof(unitType) ~= "number" then
+		return rawHeight
+	end
+
+	local modelStats = UnitModelData.getModel(unitType)
+	if modelStats == nil or modelStats.Scale <= 0 then
+		return rawHeight
+	end
+
+	local authored = if model:GetAttribute("UsesUnitAsset") == true then modelStats.Scale else 1
+	return ElementStatusVisualData.gaugeBoundsHeight(rawHeight, readLiveModelScale(model), authored)
+end
+
+local function restoreDesignedBillboardSize(billboard: BillboardGui)
+	local width = billboard:GetAttribute(DESIGNED_WIDTH_ATTRIBUTE)
+	local height = billboard:GetAttribute(DESIGNED_HEIGHT_ATTRIBUTE)
+	local distance = billboard:GetAttribute(DESIGNED_DISTANCE_ATTRIBUTE)
+	if typeof(width) == "number" and typeof(height) == "number" and width > 0 and height > 0 then
+		local size = billboard.Size
+		if size.X.Scale ~= 0 or size.Y.Scale ~= 0 or math.abs(size.X.Offset - width) > 0.5 or math.abs(size.Y.Offset - height) > 0.5 then
+			billboard.Size = UDim2.fromOffset(width, height)
+		end
+	end
+	if typeof(distance) == "number" and distance > 0 and billboard.MaxDistance ~= distance then
+		billboard.MaxDistance = distance
+	end
+	if billboard.StudsOffset ~= Vector3.zero then
+		billboard.StudsOffset = Vector3.zero
+	end
+	if billboard.StudsOffsetWorldSpace ~= Vector3.zero then
+		billboard.StudsOffsetWorldSpace = Vector3.zero
+	end
+	local container = billboard:FindFirstChild("Container")
+	local uiScale = if container ~= nil then container:FindFirstChild("UnitGaugeScale") else nil
+	if uiScale ~= nil and uiScale:IsA("UIScale") then
+		local designed = uiScale:GetAttribute(DESIGNED_UI_SCALE_ATTRIBUTE)
+		if typeof(designed) == "number" and math.abs(uiScale.Scale - designed) > 0.001 then
+			uiScale.Scale = designed
+		end
+	end
+end
+
 local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidgets?
 	if model.Parent == nil then
 		return nil
@@ -320,7 +387,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	if boundsOk and typeof(boundsSize) == "Vector3" then
 		boundsHeight = boundsSize.Y
 	end
-	local towerProfile = ElementStatusVisualData.useTowerProfile(moveType, hasHead, boundsHeight)
+	local towerProfile = ElementStatusVisualData.useTowerProfile(moveType, hasHead, gaugeProfileHeight(model, boundsHeight))
 	local isBossUnit = model:GetAttribute("IsBoss") == true
 	local readableScale = readPresentationScale()
 	local readable = readableScale >= 1
@@ -363,7 +430,11 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	if typeof(moveTypeValue) == "string" then
 		billboard:SetAttribute("HealthBarMoveType", moveTypeValue)
 	end
-	billboard.Parent = model
+	billboard:SetAttribute(DESIGNED_WIDTH_ATTRIBUTE, layout.BillboardWidth)
+	billboard:SetAttribute(DESIGNED_HEIGHT_ATTRIBUTE, layout.BillboardHeight)
+	billboard:SetAttribute(DESIGNED_DISTANCE_ATTRIBUTE, billboard.MaxDistance)
+	-- 모델 아래에 두면 이후 ScaleTo 가 이 게이지의 Offset 크기를 함께 키웁니다.
+	billboard.Parent = getAnchorFolder()
 
 	local container = Instance.new("Frame")
 	container.Name = "Container"
@@ -377,6 +448,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 		gaugeScale.Name = "UnitGaugeScale"
 		local baseScale = if towerProfile then 1 else UNIT_HP_GAUGE_SCALE
 		gaugeScale.Scale = if isBossUnit then baseScale * BossRules.GaugeScale else baseScale
+		gaugeScale:SetAttribute(DESIGNED_UI_SCALE_ATTRIBUTE, gaugeScale.Scale)
 		gaugeScale.Parent = container
 	end
 
@@ -517,6 +589,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 		SettledCenter = nil,
 		HasHead = hasHead,
 		BoundsHeight = boundsHeight,
+		NamedAnchor = nil,
 		UseBoundsTop = towerProfile,
 		BoundsOffset = nil,
 		BoundsMeasuredAt = nil,
@@ -687,7 +760,7 @@ local function screenClearanceStuds(worldPosition: Vector3, halfPixels: number):
 	return math.clamp(lift, 0, MAX_SCREEN_CLEARANCE_STUDS)
 end
 
-local function getAnchorFolder(): Folder
+function getAnchorFolder(): Folder
 	local existing = Workspace:FindFirstChild(ANCHOR_FOLDER_NAME)
 	if existing ~= nil and existing:IsA("Folder") then
 		return existing
@@ -719,7 +792,7 @@ local function stepUprightAnchors()
 		local model = uprightModels[index]
 		local widgets = barWidgets[model]
 		local anchor = if widgets ~= nil then widgets.Anchor else nil
-		if widgets == nil or anchor == nil or not isInstanceAlive(anchor) then
+		if widgets == nil then
 			uprightListed[model] = nil
 			table.remove(uprightModels, index)
 			continue
@@ -727,6 +800,18 @@ local function stepUprightAnchors()
 
 		if model.Parent == nil or model:GetAttribute("UnitState") == Enums.UnitState.Dead or not isUnderUnits(model) then
 			table.insert(staleModels, model)
+			uprightListed[model] = nil
+			table.remove(uprightModels, index)
+			continue
+		end
+
+		if widgets.NamedAnchor == true then
+			if isInstanceAlive(widgets.Billboard) then
+				restoreDesignedBillboardSize(widgets.Billboard)
+			end
+			continue
+		end
+		if anchor == nil or not isInstanceAlive(anchor) then
 			uprightListed[model] = nil
 			table.remove(uprightModels, index)
 			continue
@@ -754,6 +839,7 @@ local function stepUprightAnchors()
 		end
 		local clearance = 0
 		if isInstanceAlive(widgets.Billboard) then
+			restoreDesignedBillboardSize(widgets.Billboard)
 			clearance = screenClearanceStuds(base, widgets.Billboard.Size.Y.Offset * 0.5)
 		end
 		anchor.CFrame = CFrame.new(base + Vector3.new(0, clearance, 0))
@@ -806,18 +892,28 @@ local function useUprightAnchor(model: Model, widgets: BarWidgets)
 			widgets.Anchor:Destroy()
 			widgets.Anchor = nil
 		end
-		removeUprightModel(model)
 		widgets.UseBoundsTop = false
+		widgets.NamedAnchor = true
 		widgets.Billboard.Adornee = named
-		widgets.Billboard.Parent = if named:IsA("Attachment") then named.Parent else named
-		widgets.Billboard.StudsOffset = Vector3.zero
-		widgets.Billboard.StudsOffsetWorldSpace = Vector3.zero
+		-- Adornee 만 모델 안을 가리킵니다. Parent 가 모델이면 ScaleTo 가 게이지를 키웁니다.
+		widgets.Billboard.Parent = getAnchorFolder()
+		restoreDesignedBillboardSize(widgets.Billboard)
+		if not uprightListed[model] then
+			uprightListed[model] = true
+			table.insert(uprightModels, model)
+			ensureUprightRender()
+		end
 		return
 	end
 
+	widgets.NamedAnchor = nil
 	local hasHead = if widgets.HasHead ~= nil then widgets.HasHead else model:FindFirstChild("Head", true) ~= nil
 	local boundsHeight = widgets.BoundsHeight or 0
-	widgets.UseBoundsTop = ElementStatusVisualData.useTowerProfile(resolveMoveType(model), hasHead == true, boundsHeight)
+	widgets.UseBoundsTop = ElementStatusVisualData.useTowerProfile(
+		resolveMoveType(model),
+		hasHead == true,
+		gaugeProfileHeight(model, boundsHeight)
+	)
 	if not isInstanceAlive(widgets.Anchor) then
 		local offsetY = measureUprightOffsetY(model)
 		local center = getCenterPosition(model)
@@ -906,10 +1002,14 @@ local function releaseWidgets(model: Model)
 
 	widgets.Releasing = true
 	removeUprightModel(model)
-	if isInstanceAlive(widgets.Anchor) then
-		widgets.Anchor:Destroy()
-	elseif isInstanceAlive(widgets.Billboard) then
-		widgets.Billboard:Destroy()
+	local anchor = widgets.Anchor
+	local billboard = widgets.Billboard
+	widgets.Anchor = nil
+	if isInstanceAlive(anchor) then
+		anchor:Destroy()
+	end
+	if isInstanceAlive(billboard) then
+		billboard:Destroy()
 	end
 	barWidgets[model] = nil
 end
@@ -919,6 +1019,7 @@ local function updateHealthBar(model: Model, widgets: BarWidgets)
 		return
 	end
 
+	restoreDesignedBillboardSize(widgets.Billboard)
 	useUprightAnchor(model, widgets)
 	ensureHeadAdornee(model, widgets)
 

@@ -135,17 +135,35 @@ end
 
 -- 끝난 기록은 바로 지우고, 기한이 지난 미수령 기록은 여유를 두고 지웁니다.
 -- 수락된 기록은 지급 저장이 끝날 때까지 남기되 보관 기간이 지나면 버립니다.
-function RaidSettlementRules.prune(records: { [string]: Record }, now: number)
+-- TTL 이 아니라 그 유저 키를 읽고 쓸 때만 도는 지연 정리입니다(DataStore 전체 스캔 없음).
+-- 반환: 지운 기록이 있는지.
+function RaidSettlementRules.prune(records: { [string]: Record }, now: number): boolean
 	local config = RaidSettlementRules.Config
+	local pruned = false
 	for matchId, record in records do
 		if record.State == State.Settled or record.State == State.Expired then
 			records[matchId] = nil
+			pruned = true
 		elseif record.State == State.Pending and now - RaidSettlementRules.deadline(record.VictoryUnix) > config.PendingGraceSeconds then
 			records[matchId] = nil
+			pruned = true
 		elseif record.State == State.Accepted and now - record.VictoryUnix > config.RecordKeepSeconds then
 			records[matchId] = nil
+			pruned = true
 		end
 	end
+	return pruned
+end
+
+-- UpdateAsync transform 에서 쓰는 순서입니다. 변경이나 정리 중 하나라도 있으면 저장합니다.
+function RaidSettlementRules.applyUpdate(
+	records: { [string]: Record },
+	now: number,
+	transform: ({ [string]: Record }) -> boolean
+): boolean
+	local changed = transform(records)
+	local pruned = RaidSettlementRules.prune(records, now)
+	return changed or pruned
 end
 
 function RaidSettlementRules.hasSettled(ledger: { LedgerEntry }, matchId: string): boolean

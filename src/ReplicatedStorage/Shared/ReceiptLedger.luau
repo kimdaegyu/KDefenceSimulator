@@ -34,4 +34,16 @@ function ReceiptLedger.process(data: PlayerData, purchaseId: string, grant: (Pla
 	return "Granted"
 end
 
+-- 진단용 항목 수입니다. 처리 장부는 영구 중복 방지 기록이므로 TTL·개수 제한으로 지우지 않습니다.
+function ReceiptLedger.count(data: PlayerData?): number
+	if data == nil then
+		return 0
+	end
+	local count = 0
+	for _ in data.Account.ProcessedReceipts do
+		count += 1
+	end
+	return count
+end
+
 return ReceiptLedger

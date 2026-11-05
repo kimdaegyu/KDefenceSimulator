@@ -169,14 +169,34 @@ function SettingsTest.run()
 	check(manual ~= nil and manual.patch.SFXVolume == 0.4, "manual retry sends the pending value")
 
 	local scaleA, scrollA = SettingsRules.computeScale(320, 320)
-	check(math.abs(scaleA - ((320 - 24) / 360)) < 1e-9 and scrollA == false, "320 safe area scale")
+	check(scaleA == SettingsRules.SCROLL_SCALE and scrollA == true, "320 square safe area scrolls")
 	local scaleB, scrollB = SettingsRules.computeScale(800, 340)
-	check(math.abs(scaleB - ((340 - 24) / 320)) < 1e-9 and scrollB == false, "800x340 safe area scale")
+	check(math.abs(scaleB - ((340 - 24) / SettingsRules.PANEL_HEIGHT)) < 1e-9 and scrollB == false, "800x340 safe area scale")
 	local scaleC, scrollC = SettingsRules.computeScale(4000, 3000)
 	check(scaleC == 1.6 and scrollC == false, "large safe area is capped")
 	local scaleD, scrollD = SettingsRules.computeScale(200, 200)
 	check(scaleD == 0.82 and scrollD == true, "tiny safe area scrolls at 0.82")
-	check(SettingsRules.PANEL_WIDTH / SettingsRules.PANEL_HEIGHT == 9 / 8, "panel aspect is 9:8")
+	check(SettingsRules.PANEL_WIDTH == 360 and SettingsRules.PANEL_HEIGHT == 376, "panel design size includes the daily reset card")
+	check(SettingsRules.TITLE_HEIGHT <= SettingsRules.DAILY_RESET_Y, "daily reset card sits under the title")
+	check(SettingsRules.DAILY_RESET_Y + SettingsRules.DAILY_RESET_HEIGHT <= SettingsRules.TAB_Y, "daily reset card ends before both tabs")
+	check(SettingsRules.TAB_Y + SettingsRules.TAB_HIT <= SettingsRules.PAGE_Y, "tabs end before the shared option pages")
+	check(SettingsRules.PAGE_Y + SettingsRules.PAGE_HEIGHT <= SettingsRules.FOOTER_Y, "option rows end before the footer")
+	check(
+		SettingsRules.FOOTER_Y + SettingsRules.FOOTER_HEIGHT + SettingsRules.PANEL_BOTTOM == SettingsRules.PANEL_HEIGHT,
+		"footer fits the panel"
+	)
+	local titleRight = SettingsRules.DAILY_RESET_TITLE_X + SettingsRules.DAILY_RESET_TITLE_WIDTH
+	local valueRight = SettingsRules.DAILY_RESET_VALUE_X + SettingsRules.DAILY_RESET_VALUE_WIDTH
+	check(titleRight <= SettingsRules.DAILY_RESET_VALUE_X - 8, "daily reset title stays left of the countdown")
+	check(valueRight <= SettingsRules.CONTENT_WIDTH - 8, "daily reset countdown stays inside the card")
+	check(
+		SettingsRules.DAILY_RESET_HINT_Y + SettingsRules.DAILY_RESET_HINT_HEIGHT <= SettingsRules.DAILY_RESET_COUNT_Y,
+		"daily reset hint does not overlap the countdown"
+	)
+	check(
+		SettingsRules.DAILY_RESET_COUNT_Y + SettingsRules.DAILY_RESET_COUNT_HEIGHT <= SettingsRules.DAILY_RESET_HEIGHT,
+		"countdown fits the daily reset card"
+	)
 	check(SettingsRules.BUTTON_SIZE == 52, "button is square")
 
 	local devices = {

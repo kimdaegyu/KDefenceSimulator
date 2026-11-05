@@ -18,6 +18,7 @@ local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local SettingsRules = require(Shared:WaitForChild("SettingsRules"))
+local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
 local SafeHudPlacement = require(Shared:WaitForChild("Util"):WaitForChild("SafeHudPlacement"))
 local SettingsController = require(Controllers:WaitForChild("SettingsController"))
 local SettingsUIBuilder = require(Controllers:WaitForChild("SettingsUIBuilder"))
@@ -59,6 +60,8 @@ local disconnectors: { () -> () } = {}
 local cameraConnection: RBXScriptConnection? = nil
 local statusToken = 0
 local renderedStatus = ""
+local dailyResetToken = 0
+local dailyResetThread: thread? = nil
 
 local function currentRefs(): SettingsUIBuilder.OptionsRefs?
 	return refs
@@ -84,12 +87,52 @@ local function setTextAsync(target: TextLabel | TextButton, key: string, token: 
 	end)
 end
 
+local function paintDailyReset()
+	local ui = currentRefs()
+	if ui == nil or ui.DailyResetCountdown.Parent == nil then
+		return
+	end
+	ui.DailyResetCountdown.Text = TimeUtil.formatDailyResetCountdown(TimeUtil.getCurrentUnixTime())
+end
+
+local function stopDailyResetClock()
+	dailyResetToken += 1
+	local thread = dailyResetThread
+	dailyResetThread = nil
+	if thread ~= nil then
+		pcall(task.cancel, thread)
+	end
+end
+
+-- 창이 열려 있는 동안만 한 줄로 갱신합니다. 다시 열면 이전 갱신을 끊고 바로 최신 값을 그립니다.
+local function startDailyResetClock()
+	stopDailyResetClock()
+	local token = dailyResetToken
+	paintDailyReset()
+	dailyResetThread = task.spawn(function()
+		while token == dailyResetToken do
+			local unix = TimeUtil.getCurrentUnixTime()
+			local delaySeconds = 0.2
+			if TimeUtil.isServerUnixReady(unix) then
+				delaySeconds = math.max(1 - (unix % 1), 0.03)
+			end
+			task.wait(delaySeconds)
+			if token ~= dailyResetToken then
+				return
+			end
+			paintDailyReset()
+		end
+	end)
+end
+
 local function refreshCopy()
 	local ui = currentRefs()
 	if ui == nil then
 		return
 	end
 	setTextAsync(ui.Title, OPTIONS.Title)
+	setTextAsync(ui.DailyResetTitle, OPTIONS.DailyReset)
+	setTextAsync(ui.DailyResetHint, OPTIONS.DailyResetIn)
 	ui.Close.Text = "X"
 	local soundCaption = ui.SoundTab:FindFirstChild("Pill")
 	local soundLabel = if soundCaption ~= nil then soundCaption:FindFirstChild("Caption") else nil
@@ -213,6 +256,7 @@ local function showTab(tab: string)
 		return
 	end
 	selectedTab = tab
+	-- 일일 초기화 카드는 두 페이지 밖에 있어 Sound / Display 모두에서 보입니다.
 	ui.SoundPage.Visible = tab == "sound"
 	ui.DisplayPage.Visible = tab == "display"
 	applyTab(ui.SoundTab, tab == "sound")
@@ -225,14 +269,15 @@ local function applyLeaveLayout()
 		return
 	end
 	ui.Leave.Visible = leaveEnabled
+	local footerY = SettingsRules.FOOTER_Y
 	if leaveEnabled then
-		ui.Leave.Position = UDim2.fromOffset(128, 272)
-		ui.Leave.Size = UDim2.fromOffset(96, 36)
-		ui.Status.Position = UDim2.fromOffset(232, 272)
-		ui.Status.Size = UDim2.fromOffset(112, 36)
+		ui.Leave.Position = UDim2.fromOffset(128, footerY)
+		ui.Leave.Size = UDim2.fromOffset(96, SettingsRules.FOOTER_HEIGHT)
+		ui.Status.Position = UDim2.fromOffset(232, footerY)
+		ui.Status.Size = UDim2.fromOffset(112, SettingsRules.FOOTER_HEIGHT)
 	else
-		ui.Status.Position = UDim2.fromOffset(128, 272)
-		ui.Status.Size = UDim2.fromOffset(216, 36)
+		ui.Status.Position = UDim2.fromOffset(128, footerY)
+		ui.Status.Size = UDim2.fromOffset(216, SettingsRules.FOOTER_HEIGHT)
 	end
 end
 
@@ -421,7 +466,9 @@ local function setOpen(open: boolean)
 		clearingSelection = true
 		GuiService.SelectedObject = nil
 		clearingSelection = false
+		startDailyResetClock()
 	else
+		stopDailyResetClock()
 		setConfirm(false)
 		unbindActions()
 		clearOptionsSelection()
@@ -491,6 +538,7 @@ function SettingsUIController.destroy()
 	end
 	initialized = false
 	starting = false
+	stopDailyResetClock()
 	endDrag(true)
 	unbindActions()
 	SettingsController.setModalOpen(false)
@@ -607,6 +655,10 @@ function SettingsUIController.init()
 		table.insert(connections, connection)
 	end
 
+	bind(player:GetPropertyChangedSignal("LocaleId"):Connect(function()
+		Localization.invalidate(player)
+		refreshCopy()
+	end))
 	bind(built.Gear.Activated:Connect(function()
 		if suspended then
 			return

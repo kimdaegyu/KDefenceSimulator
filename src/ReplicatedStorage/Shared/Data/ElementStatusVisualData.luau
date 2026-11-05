@@ -233,6 +233,17 @@ function ElementStatusVisualData.useTowerProfile(moveType: string?, hasHead: boo
 	return boundsHeight >= ElementStatusVisualData.TowerBoundsHeight
 end
 
+-- 풀에 남은 보스·돌진 스케일은 바운드만 키웁니다. 게이지 프로필은 제작 스케일 기준으로 고릅니다.
+function ElementStatusVisualData.gaugeBoundsHeight(rawHeight: number, liveScale: number, authoredScale: number): number
+	if rawHeight ~= rawHeight or liveScale ~= liveScale or authoredScale ~= authoredScale then
+		return 0
+	end
+	if rawHeight <= 0 or liveScale <= 0 or authoredScale <= 0 then
+		return math.max(rawHeight, 0)
+	end
+	return rawHeight * authoredScale / liveScale
+end
+
 export type WidgetLayout = {
 	BillboardWidth: number,
 	BillboardHeight: number,

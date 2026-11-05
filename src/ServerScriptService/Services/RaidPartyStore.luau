@@ -20,12 +20,14 @@
 local MemoryStoreService = game:GetService("MemoryStoreService")
 local MessagingService = game:GetService("MessagingService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local RaidPartyRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RaidPartyRules"))
 
 local VERSION = "v1"
 local TOPIC = `RaidParty_{VERSION}`
 
-local PARTY_TTL = 2 * 60 * 60
-local MEMBER_TTL = 2 * 60 * 60
+-- Parties·Members 물리 TTL 은 RaidPartyRules.storageTtl 과 Config 로 정합니다(대기 최대 수명 + 여유).
 local INDEX_TTL = 90
 local PRESENCE_TTL = 90
 local TICKET_TTL = 30 * 60
@@ -141,11 +143,23 @@ end
 
 -- mutate 는 기존 파티(없으면 nil)를 받아 새 파티를 돌려주거나, 쓰지 않으려면 nil 을 돌려줍니다.
 -- UpdateAsync 는 충돌 시 mutate 를 다시 부르므로 mutate 안에서 외부 상태를 바꾸지 않습니다.
-function RaidPartyStore.updateParty(partyId: string, mutate: (any) -> any): (boolean, any)
+-- ttl 은 호출 전에 정해야 하므로, 호출자는 고정값인 최대 수명 기준(RaidPartyRules.storageTtl)으로 넘깁니다.
+function RaidPartyStore.updateParty(partyId: string, ttl: number, mutate: (any) -> any): (boolean, any)
 	return call("Parties.Update", "high", function()
-		-- 출발 명단은 티켓 복귀 기간보다 오래 보존합니다. 공개 목록은 별도 TTL을 사용합니다.
-		return hashMap("Parties"):UpdateAsync(partyId, mutate, PARTY_TTL)
+		return hashMap("Parties"):UpdateAsync(partyId, mutate, math.max(1, math.ceil(ttl)))
 	end)
+end
+
+-- 같은 버전일 때만 같은 값을 다시 써서 물리 TTL 만 상태에 맞춥니다(해산 기록 단축·출발 보존).
+-- 그 사이 바뀌었으면 쓰지 않습니다. 실패해도 이전 TTL 이 유한하므로 키는 결국 사라집니다.
+function RaidPartyStore.retainParty(partyId: string, version: number, ttl: number): boolean
+	local ok = updateIn("Parties", partyId, ttl, function(old: any)
+		if typeof(old) == "table" and old.Version == version then
+			return old
+		end
+		return nil
+	end)
+	return ok
 end
 
 -- 멤버 점유
@@ -155,40 +169,37 @@ function RaidPartyStore.getMember(userId: number): (boolean, string?)
 	if not ok then
 		return false, nil
 	end
-	if typeof(value) == "table" and typeof(value.PartyId) == "string" and value.PartyId ~= "" then
-		return true, value.PartyId
-	end
-	return true, nil
+	return true, RaidPartyRules.memberHolder(value)
 end
 
 -- 비어 있거나 같은 파티이거나 allowReplace 가 그 파티 ID 를 허용할 때만 점유합니다.
+-- ttl 은 그 파티의 저장 수명과 같게 넘겨 Members 가 Parties 보다 먼저 사라지지 않게 합니다.
 -- 반환: 호출 성공, 점유 성공, 점유 중이던 다른 파티 ID.
-function RaidPartyStore.claimMember(userId: number, partyId: string, allowReplace: string?): (boolean, boolean, string?)
+function RaidPartyStore.claimMember(userId: number, partyId: string, allowReplace: string?, ttl: number): (boolean, boolean, string?)
 	local claimed = false
 	local holder: string? = nil
-	local ok = updateIn("Members", tostring(userId), MEMBER_TTL, function(old: any)
-		claimed = false
-		holder = nil
-		local current = if typeof(old) == "table" and typeof(old.PartyId) == "string" and old.PartyId ~= ""
-			then old.PartyId
-			else nil
-		if current == nil or current == partyId or (allowReplace ~= nil and current == allowReplace) then
-			claimed = true
-			return { PartyId = partyId }
-		end
-		holder = current
-		return nil
+	local ok = updateIn("Members", tostring(userId), math.max(1, math.ceil(ttl)), function(old: any)
+		local value, other = RaidPartyRules.memberClaim(old, partyId, allowReplace)
+		claimed = value ~= nil
+		holder = other
+		return value
 	end)
 	return ok, claimed, holder
 end
 
--- 지금 점유 중인 파티가 partyId 일 때만 지웁니다(다른 파티 점유를 지우지 않습니다).
+-- 지금 점유 중인 파티가 partyId 일 때만 비우고 짧게만 남깁니다(다른 파티 점유를 지우지 않습니다).
+-- RemoveAsync 는 조건부가 아니어서 쓰지 않습니다.
 function RaidPartyStore.releaseMember(userId: number, partyId: string): boolean
-	local ok = updateIn("Members", tostring(userId), MEMBER_TTL, function(old: any)
-		if typeof(old) == "table" and old.PartyId == partyId then
-			return { PartyId = "" }
-		end
-		return nil
+	local ok = updateIn("Members", tostring(userId), RaidPartyRules.Config.ReleasedMemberSeconds, function(old: any)
+		return RaidPartyRules.memberRelease(old, partyId)
+	end)
+	return ok
+end
+
+-- 지금 점유가 partyId 일 때만 보존 기간을 맞춥니다(출발 티켓 실패 시 복귀 경로 유지).
+function RaidPartyStore.retainMember(userId: number, partyId: string, ttl: number): boolean
+	local ok = updateIn("Members", tostring(userId), math.max(1, math.ceil(ttl)), function(old: any)
+		return RaidPartyRules.memberRetain(old, partyId)
 	end)
 	return ok
 end

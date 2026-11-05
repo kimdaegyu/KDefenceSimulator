@@ -4,6 +4,7 @@
 	역할: Workspace.Areas.Area1~Area12 의 AreaBase.Force 발판 표면을
 	      이 플레이어의 일반 지역 진행에 맞게 칠합니다.
 	      완료는 지역명 간판과 같은 판정입니다.
+	      Area10001 레이드 발판은 타워 티어 1~4 와 5 이상을 다른 색으로 칠합니다.
 	      색과 빛은 이 클라이언트에만 있고, 충돌·입장 트리거는 바꾸지 않습니다.
 ]]
 
@@ -19,6 +20,8 @@ local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaEntranceStyle = require(Shared:WaitForChild("AreaEntranceStyle"))
 local AreaLiberation = require(Shared:WaitForChild("AreaLiberation"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
+local Enums = require(Shared:WaitForChild("Enums"))
+local TowerTierUtil = require(Shared:WaitForChild("Util"):WaitForChild("TowerTierUtil"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local SettingsController = require(Controllers:WaitForChild("SettingsController"))
 
@@ -27,16 +30,24 @@ local BASE_NAMES = { "AreaBase", "Base" }
 local FORCE_NAME = "Force"
 local WAIT_SECONDS = 15
 local CURRENT_AREA_COLOR = Color3.fromRGB(98, 234, 212)
+local RAID_PAD_AREA_ID = 10001
+local RAID_PAD_OPEN_TIER = 5
+local RAID_PAD_LOW_COLOR = Color3.fromRGB(86, 80, 104)
+local RAID_PAD_HIGH_COLOR = Color3.fromRGB(180, 128, 255)
 
 local TRANSITION = TweenInfo.new(AreaEntranceStyle.TransitionSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 type EntranceState = AreaLiberation.EntranceState
 
+type PadMode = "Progress" | "RaidTier"
+
 type Runtime = {
 	areaId: number,
 	part: BasePart,
-	area: AreaData.AreaStats,
+	area: AreaData.AreaStats?,
+	mode: PadMode,
 	state: EntranceState?,
+	lastColor: Color3?,
 	colorTween: Tween?,
 	lightTween: Tween?,
 	light: PointLight?,
@@ -96,6 +107,15 @@ local function resolveSurface(force: Instance): BasePart?
 	end
 
 	return best
+end
+
+local function raidPadColor(): Color3
+	local data = PlayerDataController.get()
+	local tier = if data ~= nil then TowerTierUtil.getTowerTier(data) else 1
+	if tier >= RAID_PAD_OPEN_TIER then
+		return RAID_PAD_HIGH_COLOR
+	end
+	return RAID_PAD_LOW_COLOR
 end
 
 local function colorFor(area: AreaData.AreaStats, state: EntranceState, areaId: number): Color3
@@ -192,8 +212,29 @@ local function applyColor(runtime: Runtime, color: Color3, animate: boolean)
 	tween:Play()
 end
 
-local function syncRuntime(runtime: Runtime)
+local function syncRaidPad(runtime: Runtime)
 	if runtime.part.Parent == nil then
+		return
+	end
+
+	local color = raidPadColor()
+	if runtime.lastColor == color then
+		return
+	end
+
+	local first = runtime.lastColor == nil
+	runtime.lastColor = color
+	applyColor(runtime, color, not first)
+end
+
+local function syncRuntime(runtime: Runtime)
+	if runtime.mode == "RaidTier" then
+		syncRaidPad(runtime)
+		return
+	end
+
+	local area = runtime.area
+	if runtime.part.Parent == nil or area == nil then
 		return
 	end
 
@@ -203,7 +244,7 @@ local function syncRuntime(runtime: Runtime)
 		return
 	end
 
-	local color = colorFor(runtime.area, state, runtime.areaId)
+	local color = colorFor(area, state, runtime.areaId)
 	local first = runtime.state == nil
 	if runtime.state == state then
 		applyGlow(runtime, state, color, false)
@@ -249,7 +290,9 @@ local function bindSurface(areaId: number, surface: BasePart)
 		areaId = areaId,
 		part = surface,
 		area = area,
+		mode = "Progress",
 		state = nil,
+		lastColor = nil,
 		colorTween = nil,
 		lightTween = nil,
 		light = nil,
@@ -266,7 +309,64 @@ local function bindSurface(areaId: number, surface: BasePart)
 	syncRuntime(runtime)
 end
 
+local function bindRaidPad(folder: Instance)
+	local area = AreaData.getArea(RAID_PAD_AREA_ID)
+	if area ~= nil and area.AreaType ~= Enums.AreaType.Raid then
+		return
+	end
+
+	local base = findBase(folder)
+	if base == nil then
+		return
+	end
+
+	local force = base:FindFirstChild(FORCE_NAME)
+	if force == nil then
+		return
+	end
+
+	local surface = resolveSurface(force)
+	if surface == nil then
+		return
+	end
+
+	local existing = runtimes[RAID_PAD_AREA_ID]
+	if existing ~= nil and existing.part == surface and surface.Parent ~= nil then
+		syncRaidPad(existing)
+		return
+	end
+	if existing ~= nil then
+		unbind(RAID_PAD_AREA_ID, existing)
+	end
+
+	local runtime: Runtime = {
+		areaId = RAID_PAD_AREA_ID,
+		part = surface,
+		area = area,
+		mode = "RaidTier",
+		state = nil,
+		lastColor = nil,
+		colorTween = nil,
+		lightTween = nil,
+		light = nil,
+		connections = {},
+	}
+	table.insert(
+		runtime.connections,
+		surface.Destroying:Connect(function()
+			unbind(RAID_PAD_AREA_ID, runtime)
+		end)
+	)
+	runtimes[RAID_PAD_AREA_ID] = runtime
+	syncRaidPad(runtime)
+end
+
 local function bindFolder(folder: Instance)
+	if folder.Name == `Area{RAID_PAD_AREA_ID}` then
+		bindRaidPad(folder)
+		return
+	end
+
 	local areaId = areaIdFromFolderName(folder.Name)
 	if areaId == nil then
 		return

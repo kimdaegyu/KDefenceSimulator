@@ -102,6 +102,8 @@ export type TowerView = {
 	MaxHp: number,
 	X: number,
 	Z: number,
+	Radius: number?,
+	HitAt: number?,
 }
 
 export type Snapshot = {
@@ -156,6 +158,13 @@ export type Snapshot = {
 	EmergencyEnemies: number,
 	EmergencyEnemyHp: number,
 	EmergencyEnemyDps: number,
+	InterceptTowerId: number,
+	InterceptAttackerId: number,
+	InterceptFly: boolean,
+	InterceptDistance: number,
+	InterceptAttackerHp: number,
+	InterceptHold: number,
+	InterceptCovered: boolean,
 }
 
 export type PlanOrder = {
@@ -190,6 +199,7 @@ export type Plan = {
 	ClearHpRatio: number?,
 	ClearGround: number?,
 	ClearFly: number?,
+	InterceptAttackerId: number?,
 	SiegeBodies: number?,
 	RangedBodies: number?,
 	MeleeBodies: number?,
@@ -270,6 +280,7 @@ export type DecideInput = {
 	OpeningEnergyTarget: number?,
 	EmergencyClearActive: boolean?,
 	ElementalWindowOpen: boolean?,
+	InterceptCovered: boolean?,
 }
 
 export type Decision = {
@@ -469,24 +480,134 @@ function SmartSummonPolicy.towerRadiusThreat(tower: TowerView, units: { Battlefi
 	}
 end
 
-function SmartSummonPolicy.findEmergencyClear(towers: { TowerView }, units: { BattlefieldUnit }): EmergencyClearView?
+local function emergencyViews(towers: { TowerView }, units: { BattlefieldUnit }, watchId: number?): (EmergencyClearView?, EmergencyClearView?)
 	local best: EmergencyClearView? = nil
+	local watched: EmergencyClearView? = nil
 	for _, tower in towers do
 		if tower.MaxHp <= 0 or tower.Hp <= 0 then
 			continue
 		end
+		if tower.Id ~= watchId and tower.Hp / tower.MaxHp > SmartSummonConfig.EmergencyClearHpRatio then
+			continue
+		end
 		local view = SmartSummonPolicy.towerRadiusThreat(tower, units)
+		if tower.Id == watchId then watched = view end
 		if view.HpRatio <= 0 or view.HpRatio > SmartSummonConfig.EmergencyClearHpRatio then
 			continue
 		end
 		if view.Total < SmartSummonConfig.EmergencyClearEnemyCount then
 			continue
 		end
-		if best == nil or view.Hold < best.Hold or (view.Hold == best.Hold and view.Total > best.Total) then
+		if best == nil or view.Hold < best.Hold or (view.Hold == best.Hold and
+			(view.Total > best.Total or (view.Total == best.Total and view.TowerId < best.TowerId))) then
+			best = view
+		end
+	end
+	return best, watched
+end
+
+function SmartSummonPolicy.findEmergencyClear(towers: { TowerView }, units: { BattlefieldUnit }): EmergencyClearView?
+	local best = emergencyViews(towers, units, nil)
+	return best
+end
+
+export type InterceptView = {
+	TowerId: number,
+	AttackerId: number,
+	Fly: boolean,
+	X: number,
+	Z: number,
+	Distance: number,
+	AttackerHp: number,
+	Hold: number,
+}
+
+function SmartSummonPolicy.canIntercept(profile: UnitRoleProfile, fly: boolean): boolean
+	if SmartSummonConfig.isDefensiveElemental(profile.Id) or profile.AttackType == "Tower" or not profile.CanAttackUnits then
+		return false
+	end
+	return if fly then profile.CanAttackFly else profile.CanAttackGround
+end
+
+-- TargetId alone only means the unit is heading for the tower; it counts once it is inside its
+-- attack range from the tower surface, or when it is the only unit targeting a tower that was just hit.
+function SmartSummonPolicy.findTowerIntercept(
+	towers: { TowerView },
+	units: { BattlefieldUnit },
+	rolesById: { [number]: UnitRoleProfile },
+	now: number
+): InterceptView?
+	local best: InterceptView? = nil
+	for _, tower in towers do
+		if tower.MaxHp <= 0 or tower.Hp <= 0 then
+			continue
+		end
+		local radius = tower.Radius or 0
+		local hit = tower.HitAt ~= nil and now - tower.HitAt <= SmartSummonConfig.InterceptHitSeconds
+		local seen: { [number]: boolean } = {}
+		local targeting: { BattlefieldUnit } = {}
+		local active: { BattlefieldUnit } = {}
+		for _, unit in units do
+			if unit.IsTower or unit.Team ~= "Blue" or unit.Health <= 0 or unit.TargetId ~= tower.Id or seen[unit.Id] then
+				continue
+			end
+			seen[unit.Id] = true
+			table.insert(targeting, unit)
+			local role = rolesById[unit.UnitType]
+			if role ~= nil then
+				local dx = unit.X - tower.X
+				local dz = unit.Z - tower.Z
+				if math.sqrt(dx * dx + dz * dz) - radius <= role.Range then
+					table.insert(active, unit)
+				end
+			end
+		end
+		if #active == 0 and hit and #targeting == 1 then
+			active = targeting
+		end
+		if #active == 0 or #active > SmartSummonConfig.InterceptMaxAttackers then
+			continue
+		end
+		local attacker = active[1]
+		local dx = attacker.X - tower.X
+		local dz = attacker.Z - tower.Z
+		local dps = attacker.Damage / math.max(attacker.FireRate, 0.05)
+		local view: InterceptView = {
+			TowerId = tower.Id,
+			AttackerId = attacker.Id,
+			Fly = attacker.MoveType == "Fly",
+			X = attacker.X,
+			Z = attacker.Z,
+			Distance = math.sqrt(dx * dx + dz * dz),
+			AttackerHp = attacker.Health,
+			Hold = if dps > 0 then tower.Hp / dps else math.huge,
+		}
+		if best == nil or view.Hold < best.Hold then
 			best = view
 		end
 	end
 	return best
+end
+
+function SmartSummonPolicy.interceptCovered(view: InterceptView, units: { BattlefieldUnit }, rolesById: { [number]: UnitRoleProfile }): boolean
+	for _, unit in units do
+		if unit.IsTower or unit.Team ~= "Red" or unit.Health <= 0 then
+			continue
+		end
+		local role = rolesById[unit.UnitType]
+		if role == nil or not SmartSummonPolicy.canIntercept(role, view.Fly) then
+			continue
+		end
+		if unit.TargetId == view.AttackerId then
+			return true
+		end
+		local dx = unit.X - view.X
+		local dz = unit.Z - view.Z
+		if SmartSummonPolicy.travelTime(math.sqrt(dx * dx + dz * dz), role.Range, unit.MoveSpeed) <= SmartSummonConfig.InterceptJoinSeconds then
+			return true
+		end
+	end
+	return false
 end
 
 function SmartSummonPolicy.nextRandom(seed: number): (number, number)
@@ -845,7 +966,9 @@ function SmartSummonPolicy.buildSnapshot(
 	redTower: TowerView?,
 	blueTower: TowerView?,
 	rolesById: { [number]: UnitRoleProfile },
-	now: number
+	now: number,
+	redTowers: { TowerView }?,
+	previousClearTowerId: number?
 ): Snapshot
 	local zones = { Defense = emptyZone(), Mid = emptyZone(), Pressure = emptyZone() }
 	local snapshot: Snapshot = {
@@ -900,6 +1023,13 @@ function SmartSummonPolicy.buildSnapshot(
 		EmergencyEnemies = 0,
 		EmergencyEnemyHp = 0,
 		EmergencyEnemyDps = 0,
+		InterceptTowerId = 0,
+		InterceptAttackerId = 0,
+		InterceptFly = false,
+		InterceptDistance = 0,
+		InterceptAttackerHp = 0,
+		InterceptHold = math.huge,
+		InterceptCovered = false,
 	}
 
 	local redX, redZ = 0, 0
@@ -1088,8 +1218,12 @@ function SmartSummonPolicy.buildSnapshot(
 		end
 	end
 
-	if redTower ~= nil then
-		local threat = SmartSummonPolicy.towerRadiusThreat(redTower, units)
+	local interceptTowers = redTowers or (if redTower ~= nil then { redTower } else {})
+	local watchId = previousClearTowerId or (if redTower ~= nil then redTower.Id else nil)
+	local clear, watched = emergencyViews(interceptTowers, units, watchId)
+	local threat = clear or watched
+	snapshot.EmergencyClear = clear ~= nil
+	if threat ~= nil then
 		snapshot.EmergencyTowerId = threat.TowerId
 		snapshot.EmergencyHpRatio = threat.HpRatio
 		snapshot.EmergencyGround = threat.Ground
@@ -1097,8 +1231,16 @@ function SmartSummonPolicy.buildSnapshot(
 		snapshot.EmergencyEnemies = threat.Total
 		snapshot.EmergencyEnemyHp = threat.EnemyHp
 		snapshot.EmergencyEnemyDps = threat.EnemyDps
-		local clear = SmartSummonPolicy.findEmergencyClear({ redTower }, units)
-		snapshot.EmergencyClear = clear ~= nil
+	end
+	local intercept = SmartSummonPolicy.findTowerIntercept(interceptTowers, units, rolesById, now)
+	if intercept ~= nil then
+		snapshot.InterceptTowerId = intercept.TowerId
+		snapshot.InterceptAttackerId = intercept.AttackerId
+		snapshot.InterceptFly = intercept.Fly
+		snapshot.InterceptDistance = intercept.Distance
+		snapshot.InterceptAttackerHp = intercept.AttackerHp
+		snapshot.InterceptHold = intercept.Hold
+		snapshot.InterceptCovered = SmartSummonPolicy.interceptCovered(intercept, units, rolesById)
 	end
 
 	snapshot.RedFrontlineAlive = sawFront
@@ -1196,6 +1338,13 @@ function SmartSummonPolicy.cloneSnapshot(source: Snapshot): Snapshot
 		EmergencyEnemies = source.EmergencyEnemies,
 		EmergencyEnemyHp = source.EmergencyEnemyHp,
 		EmergencyEnemyDps = source.EmergencyEnemyDps,
+		InterceptTowerId = source.InterceptTowerId,
+		InterceptAttackerId = source.InterceptAttackerId,
+		InterceptFly = source.InterceptFly,
+		InterceptDistance = source.InterceptDistance,
+		InterceptAttackerHp = source.InterceptAttackerHp,
+		InterceptHold = source.InterceptHold,
+		InterceptCovered = source.InterceptCovered,
 		Zones = {
 			Defense = copyZone(source.Zones.Defense),
 			Mid = copyZone(source.Zones.Mid),
@@ -2075,6 +2224,7 @@ function SmartSummonPolicy.buildTacticalPlan(allowed: { UnitRoleProfile }, abili
 		if flyEnemies and groundEnemies then
 			return unit.CanAttackFly or unit.CanAttackGround
 		end
+		if groundEnemies then return unit.CanAttackGround end
 		return unit.CanAttackUnits
 	end
 	local function supportScore(unit: UnitRoleProfile): number
@@ -2201,11 +2351,15 @@ function SmartSummonPolicy.buildTacticalPlan(allowed: { UnitRoleProfile }, abili
 
 	local defendNow = request.Tactical == "Defend" or request.Lethal == true
 	if defendNow then
+		local urgent = request.Lethal == true or saveCap() < SmartSummonConfig.SaveDeadlineCap
 		local function canAnswer(unit: UnitRoleProfile): boolean
 			return SmartSummonPolicy.isDefenseCandidate(unit, request.FlyThreat == true, request.GroundThreat == true)
 		end
 		local answer: UnitRoleProfile? = nil
 		local function consider(unit: UnitRoleProfile?)
+			if urgent and unit ~= nil and (unit.ReqEnergy > request.Energy or maxCopies(unit) == 0) then
+				return
+			end
 			if unit ~= nil and canAnswer(unit) and (answer == nil or unit.DPSPerEnergy > answer.DPSPerEnergy or (unit.DPSPerEnergy == answer.DPSPerEnergy and unit.ReqEnergy < answer.ReqEnergy)) then
 				answer = unit
 			end
@@ -2216,13 +2370,9 @@ function SmartSummonPolicy.buildTacticalPlan(allowed: { UnitRoleProfile }, abili
 		for _, unit in elementals do
 			consider(unit)
 		end
-		if answer == nil and elementalOnly and #elementals > 0 and canAnswer(elementals[1]) then
-			answer = elementals[1]
-		end
 		if answer == nil then
 			return nil
 		end
-		local urgent = request.Lethal == true or saveCap() < SmartSummonConfig.SaveDeadlineCap
 		if not urgent then
 			local normalAnswer: UnitRoleProfile? = nil
 			local elementalAnswer: UnitRoleProfile? = nil
@@ -2859,6 +3009,18 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 	end
 
 	local observed = if input.HistoryReady and input.Observed ~= nil then input.Observed else nil
+	local current = input.Live
+	local interceptEnded = features.WaveBundle
+		and input.OpeningAttackDone ~= true
+		and observed ~= nil
+		and observed.InterceptTowerId ~= 0
+		and current.InterceptTowerId == 0
+		and current.RedTowerAttackers == 0
+		and current.BlueNearRed == 0
+		and current.DefenseEnemyCount == 0
+	if interceptEnded then
+		observed = current
+	end
 	local emergency = false
 	local generalDefense = false
 	if observed ~= nil then
@@ -2940,6 +3102,17 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 			end
 		end
 		local wavePlan = activePlan
+		-- A defense that was affordable in time when planned may now lose the tower.
+		if wavePlan ~= nil and wavePlan.Kind == "Save" and wavePlan.Tactical == "Defend" then
+			local attackerDps = snapshot.AttackerFlyDps + snapshot.AttackerGroundDps
+			local hold = if attackerDps > 0 then snapshot.RedTowerHp / attackerDps else math.huge
+			local waitSeconds = math.max(0, (wavePlan.TargetCost or 0) - input.Energy) * input.EnergyGetSec
+			if hold <= SmartSummonConfig.DefenseSafetyMargin + waitSeconds then
+				wavePlan = nil
+				activePlan = nil
+				cancelled = "tower-cannot-wait"
+			end
+		end
 		local held = wavePlan ~= nil
 			and wavePlan.Purpose == "wave"
 			and wavePlan.BodyCount ~= nil
@@ -3145,6 +3318,90 @@ function SmartSummonPolicy.decide(input: DecideInput): Decision
 		local decision = commitEmergencyClear(input.Live)
 		decision.PlanCancelled = cancelled
 		return decision
+	end
+
+	local function commitIntercept(snapshot: Snapshot): Decision?
+		local best: UnitRoleProfile? = nil
+		local bestScore = -math.huge
+		local sawAnswer = false
+		local blockedBySlots = false
+		for _, unit in input.Allowed do
+			if not SmartSummonPolicy.canIntercept(unit, snapshot.InterceptFly) then
+				continue
+			end
+			if input.FailedUntil[unit.Id] ~= nil and input.Now < input.FailedUntil[unit.Id] then
+				continue
+			end
+			sawAnswer = true
+			if unit.ReqEnergy > input.Energy then
+				continue
+			end
+			if input.AliveRedUnits + unit.SummonUnitCount > SmartSummonConfig.MaxRedAliveUnits then
+				blockedBySlots = true
+				continue
+			end
+			local cycle = math.max(unit.AttackSpeed, 0.05)
+			local first = SmartSummonPolicy.travelTime(snapshot.InterceptDistance, unit.Range, unit.Speed) + cycle
+			local hits = math.max(1, math.floor(3 / cycle))
+			local share = math.min(1, unit.Damage * unit.SummonUnitCount * hits / math.max(snapshot.InterceptAttackerHp, 1))
+			local score = share / first
+			local better = best == nil
+				or unit.ReqEnergy < best.ReqEnergy
+				or (unit.ReqEnergy == best.ReqEnergy and (score > bestScore or (score == bestScore and unit.Id < best.Id)))
+			if better then
+				best = unit
+				bestScore = score
+			end
+		end
+		if not sawAnswer then
+			return nil
+		end
+		local stateEntered = if input.State == "Intercept" then input.StateEnteredAt else input.Now
+		if best == nil then
+			local reason = if blockedBySlots then "intercept-slots" else "intercept-energy"
+			return makeDecision("Intercept", stateEntered, "Wait", nil, reason, nil, "intercept", false, seed, nil, input.LastDefendExitAt, input)
+		end
+		local plan: Plan = {
+			Kind = "Wave",
+			Orders = { { UnitId = best.Id, Category = budgetCategory(best.PrimaryRole), Delay = 0 } },
+			NextIndex = 1,
+			LeaderInstanceId = nil,
+			LeaderUnitId = best.Id,
+			Purpose = "wave",
+			TargetCost = best.ReqEnergy,
+			Deadline = nil,
+			Id = input.NextPlanId or (math.floor(input.Now * 10) + 1),
+			BodyCount = best.SummonUnitCount,
+			Launching = true,
+			LaunchReason = "intercept",
+			Exception = nil,
+			ReleaseTogether = false,
+			Tactical = "Intercept",
+			FollowUp = nil,
+			FollowUpAt = nil,
+			ReservedCost = nil,
+			PathStraight = true,
+			LaunchEnergy = best.ReqEnergy,
+			ClearTowerId = snapshot.InterceptTowerId,
+			InterceptAttackerId = snapshot.InterceptAttackerId,
+		}
+		return makeDecision("Intercept", stateEntered, "Summon", best.Id, "intercept", plan, "intercept", true, seed, nil, input.LastDefendExitAt, input)
+	end
+
+	if features.WaveBundle and input.OpeningAttackDone ~= true and input.Live.InterceptTowerId ~= 0 then
+		local live = input.Live
+		if live.InterceptCovered or input.InterceptCovered == true then
+			local _, lethal = SmartSummonPolicy.tacticalState(live, false)
+			if not lethal and math.max(live.BlueNearRed, live.DefenseEnemyCount) <= 1 then
+				local stateEntered = if input.State == "Intercept" then input.StateEnteredAt else input.Now
+				return makeDecision("Intercept", stateEntered, "Wait", nil, "intercept-covered", activePlan, cancelled, false, seed, nil, input.LastDefendExitAt, input)
+			end
+		else
+			local decision = commitIntercept(live)
+			if decision ~= nil then
+				return decision
+			end
+		end
 	end
 
 	if not input.HistoryReady then

@@ -28,6 +28,7 @@ local RaidPartyRules = require(Shared:WaitForChild("RaidPartyRules"))
 local RaidDeck = require(Shared:WaitForChild("RaidDeck"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
+local BoundedCache = require(Util:WaitForChild("BoundedCache"))
 local DeckRules = require(Util:WaitForChild("DeckRules"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
@@ -39,6 +40,8 @@ local RaidPartyStore = require(Services:WaitForChild("RaidPartyStore"))
 local RaidSettlementService = require(Services:WaitForChild("RaidSettlementService"))
 local AreaTeleportService = require(Services:WaitForChild("AreaTeleportService"))
 local DeckService = require(Services:WaitForChild("DeckService"))
+local DepartureLedger = require(Services:WaitForChild("DepartureLedger"))
+local RequestGate = require(Services:WaitForChild("RequestGate"))
 
 type Party = RaidPartyRules.Party
 type Summary = RaidPartyRules.Summary
@@ -48,19 +51,45 @@ local REMOTE_FOLDER_NAME = "RaidPartyRemotes"
 local LIST_CACHE_SECONDS = IngameConstants.RaidPartyList.CacheSeconds
 local PRESENCE_REFRESH_SECONDS = 30
 local MAX_INVITE_CANDIDATES = 24
-local ACTION_COOLDOWN: { [string]: number } = {
+-- 허용 액션과 쿨다운(초)입니다. 이 표에 없는 액션은 기록 없이 거절합니다.
+local ACTIONS: { [string]: number } = {
+	GetState = 0.3,
 	List = 1.5,
 	QuickPick = 1.5,
+	Create = 0.3,
+	Join = 0.3,
+	Leave = 0.3,
+	Ready = 0.3,
+	SetDestination = 0.3,
+	SetVisibility = 0.3,
+	Depart = 0.3,
 	InviteCandidates = 3,
 	Invite = 0.8,
-	ProfileInvite = 0.8,
 	ProfileInviteStatus = 0,
+	ProfileInvite = 0.8,
 	LaunchCode = 2,
+	InviteAnswer = 0.3,
+	RetryMatch = 0.3,
+	DismissTicket = 0.3,
 }
-local DEFAULT_COOLDOWN = 0.3
+-- 유저당 전체 요청 한도: 순간 20회, 이후 초당 4회(분당 240회). 목록 자동 갱신·초대·준비·출발·재접속 흐름은
+-- 분당 수십 회 이하라 막히지 않습니다.
+local REQUEST_BURST = 20
+local REQUEST_REFILL_PER_SECOND = 4
+local MAX_ACTION_LENGTH = 32
+-- 저장소 오류 때 화면 표시에만 쓰는 캐시 유효 시간과 조회 캐시 최대 개수입니다.
+local PARTY_FALLBACK_SECONDS = 30
+local PARTY_CACHE_MAX = 128
+local SWEEP_SECONDS = 30
+local DIAGNOSTIC_SECONDS = 60
+-- 목록 인덱스는 내용이 같으면 이 간격으로만 다시 씁니다(ListStaleSeconds 45초 안에 갱신).
+local INDEX_REFRESH_SECONDS = 24
+-- 물리 TTL 을 다시 맞출 차이(초)입니다.
+local TTL_SLACK_SECONDS = 30
 
 local Reason = RaidPartyRules.Reason
 local Config = RaidPartyRules.Config
+local CloseReason = RaidPartyRules.CloseReason
 
 local RaidPartyService = {}
 
@@ -69,15 +98,50 @@ local requestRemote: RemoteFunction? = nil
 local pushRemote: RemoteEvent? = nil
 -- 이 서버에 있는 유저 → 소속 파티 ID
 local localParty: { [number]: string } = {}
-local partyCache: { [string]: Party } = {}
 local pushedVersion: { [Player]: string } = {}
 local departingPlayers: { [Player]: { MatchId: string, Options: TeleportOptions } } = {}
-local lastActionAt: { [Player]: { [string]: number } } = {}
 local presenceAt: { [Player]: number } = {}
 local listCache: { At: number, Items: { Summary } } = { At = -math.huge, Items = {} }
 local candidateCache: { [Player]: { At: number, Result: { any } } } = {}
-local handledDepartures: { [string]: boolean } = {}
-local handleDepartureRef: (partyId: string, matchId: string) -> ()
+local indexState: { [string]: { At: number, Sig: string } } = {}
+local expiryCloses = 0
+local handleDepartureRef: (partyId: string, matchId: string) -> boolean
+
+local function hasLocalMember(partyId: string): boolean
+	for _, localId in localParty do
+		if localId == partyId then
+			return true
+		end
+	end
+	return false
+end
+
+local requestGate: RequestGate.RequestGate<Player> = RequestGate.new({
+	Actions = ACTIONS,
+	Capacity = REQUEST_BURST,
+	RefillPerSecond = REQUEST_REFILL_PER_SECOND,
+	MaxActionLength = MAX_ACTION_LENGTH,
+	Clock = os.clock,
+})
+
+-- 출발 처리: 진행 중 작업과 완료 기록을 나눕니다. 완료 기록은 티켓 복귀 기간 동안만 남깁니다.
+local departures = DepartureLedger.new({
+	Clock = os.clock,
+	DoneSeconds = Config.DepartedKeepSeconds,
+	JobTimeoutSeconds = 60,
+	MaxDone = 512,
+})
+
+-- 파티 조회 캐시입니다. 이 서버 멤버가 있거나 출발 처리 중인 파티는 개수 상한으로 내보내지 않습니다.
+-- 저장소 오류 때 화면 표시용 fallback 으로만 쓰고, 참가·출발·보상 권한 판단에는 쓰지 않습니다.
+local partyCache: BoundedCache.BoundedCache<string, Party> = BoundedCache.new({
+	Ttl = PARTY_FALLBACK_SECONDS,
+	MaxEntries = PARTY_CACHE_MAX,
+	Clock = os.clock,
+	IsPinned = function(partyId: string): boolean
+		return hasLocalMember(partyId) or departures:inProgress(partyId)
+	end,
+})
 
 local function now(): number
 	return TimeUtil.getCurrentUnixTime()
@@ -162,6 +226,8 @@ local function partyView(party: Party?): any
 	table.sort(members, function(a, b)
 		return a.JoinSeq < b.JoinSeq
 	end)
+	-- 만료 안내는 서버가 정한 시각만 보냅니다. 클라이언트는 표시만 하고 시각을 보내지 않습니다.
+	local expiresAt, expireReason = RaidPartyRules.expiryOf(party)
 	return {
 		Id = party.Id,
 		Version = party.Version,
@@ -173,6 +239,9 @@ local function partyView(party: Party?): any
 		Members = members,
 		Occupied = #party.Members,
 		MaxMembers = Config.MaxMembers,
+		ExpiresAt = if party.State == RaidPartyRules.State.Waiting then expiresAt else nil,
+		ExpireReason = expireReason,
+		WarnSeconds = Config.ExpiryWarningSeconds,
 	}
 end
 
@@ -192,12 +261,28 @@ local function pushParty(player: Player, party: Party?)
 	push(player, { K = "State", Party = partyView(party) })
 end
 
+-- 같은 파티·매치 출발은 진행 중이거나 끝났으면 다시 시작하지 않습니다.
+local function startDeparture(partyId: string, matchId: string)
+	local token = departures:begin(partyId, matchId)
+	if token == nil then
+		return
+	end
+	task.spawn(function()
+		local ok, success = pcall(handleDepartureRef, partyId, matchId)
+		if not ok then
+			warn(`[RaidPartyService] 출발 {matchId} 처리 오류: {success}`)
+		end
+		departures:finish(partyId, matchId, token, ok and success == true)
+	end)
+end
+
 -- 이 서버에 있는 파티 멤버에게 최신 상태를 보냅니다. 파티에서 빠진 유저는 소속을 지웁니다.
 local function applyPartyLocally(partyId: string, party: Party?)
-	if party ~= nil then
-		partyCache[partyId] = party
+	if party ~= nil and party.State ~= RaidPartyRules.State.Closed then
+		partyCache:set(partyId, party)
 	else
-		partyCache[partyId] = nil
+		partyCache:remove(partyId)
+		indexState[partyId] = nil
 	end
 	for userId, localId in localParty do
 		if localId ~= partyId then
@@ -214,16 +299,16 @@ local function applyPartyLocally(partyId: string, party: Party?)
 			pushParty(player, party)
 		elseif party ~= nil and party.State == RaidPartyRules.State.Departed then
 			-- 출발 알림이 유실돼도 공유 상태만으로 출발을 처리합니다(같은 출발은 한 번만).
-			if party.MatchId ~= "" and handledDepartures[partyId] ~= true then
-				handledDepartures[partyId] = true
-				task.spawn(handleDepartureRef, partyId, party.MatchId)
+			if party.MatchId ~= "" then
+				startDeparture(partyId, party.MatchId)
 			end
 			continue
 		else
 			localParty[userId] = nil
 			pushParty(player, nil)
-			if party ~= nil and party.State == RaidPartyRules.State.Closed and party.CloseReason == "Disbanded" then
-				push(player, { K = "Notice", Code = "Disbanded" })
+			local closeReason = if party ~= nil and party.State == RaidPartyRules.State.Closed then party.CloseReason else ""
+			if closeReason == CloseReason.Disbanded or closeReason == CloseReason.IdleExpired or closeReason == CloseReason.MaxAgeExpired then
+				push(player, { K = "Notice", Code = closeReason })
 			elseif party ~= nil and party.State == RaidPartyRules.State.Waiting then
 				push(player, { K = "Notice", Code = "Removed" })
 			end
@@ -231,10 +316,20 @@ local function applyPartyLocally(partyId: string, party: Party?)
 	end
 end
 
+-- 목록 인덱스는 내용이 바뀌었거나 INDEX_REFRESH_SECONDS 가 지났을 때만 씁니다.
 local function syncIndex(party: Party)
 	if party.State == RaidPartyRules.State.Waiting and party.Visibility == RaidPartyRules.Visibility.Public then
-		RaidPartyStore.indexPut(RaidPartyRules.summary(party))
+		local summary = RaidPartyRules.summary(party)
+		local sig = `{summary.AreaId}:{summary.Stage}:{summary.Occupied}:{summary.ReadyCount}:{summary.LeaderUserId}:{summary.ExpiresAt}`
+		local last = indexState[party.Id]
+		if last ~= nil and last.Sig == sig and os.clock() - last.At < INDEX_REFRESH_SECONDS then
+			return
+		end
+		if RaidPartyStore.indexPut(summary) then
+			indexState[party.Id] = { At = os.clock(), Sig = sig }
+		end
 	else
+		indexState[party.Id] = nil
 		RaidPartyStore.indexRemove(party.Id)
 	end
 end
@@ -243,57 +338,137 @@ local function notifyChanged(party: Party)
 	RaidPartyStore.publish({ K = "P", Id = party.Id })
 end
 
--- 파티를 원자적으로 바꿉니다. mutate 는 (party, now) 를 받아 성공 여부와 사유를 돌려줍니다.
--- 실패하면 쓰지 않습니다. 성공하면 버전을 올리고 캐시·인덱스·알림·로컬 푸시까지 처리합니다.
-local function mutateParty(partyId: string, mutate: (Party, number) -> (boolean, string?)): (boolean, string?, Party?)
-	local okResult = false
-	local reasonResult: string? = nil
-	local expired: { number } = {}
-	local called, stored = RaidPartyStore.updateParty(partyId, function(old: any)
-		okResult = false
-		reasonResult = nil
+-- 이번 쓰기에 넘길 물리 TTL 입니다. 대기 파티의 최대 수명 시각은 생성 때 고정되므로 오래된 캐시로 계산해도
+-- 유효한 파티를 먼저 지우지 않습니다. 모르면 최대 수명 + 여유를 씁니다.
+local function partyTtlHint(partyId: string): number
+	local cached = partyCache:peek(partyId)
+	if cached ~= nil and cached.State == RaidPartyRules.State.Waiting then
+		return RaidPartyRules.storageTtl(cached, now())
+	end
+	return Config.WaitingMaxAgeSeconds + Config.StoreGraceSeconds
+end
+
+-- 저장이 성공한 뒤에만 실행합니다. transform 안에서는 외부 작업을 하지 않습니다.
+local function afterWrite(partyId: string, party: Party, usedTtl: number, removed: { number }, versionChanged: boolean)
+	local needed = RaidPartyRules.storageTtl(party, now())
+	if math.abs(usedTtl - needed) > TTL_SLACK_SECONDS then
+		task.spawn(RaidPartyStore.retainParty, partyId, party.Version, needed)
+	end
+	local released: { number } = table.clone(removed)
+	if party.State == RaidPartyRules.State.Closed and party.ClosedMembers ~= nil then
+		for _, userId in party.ClosedMembers do
+			if not table.find(released, userId) then
+				table.insert(released, userId)
+			end
+		end
+	end
+	if #released > 0 then
+		task.spawn(function()
+			for _, userId in released do
+				RaidPartyStore.releaseMember(userId, partyId)
+			end
+		end)
+	end
+	syncIndex(party)
+	if versionChanged then
+		notifyChanged(party)
+	end
+	applyPartyLocally(partyId, party)
+end
+
+--[[
+	파티를 원자적으로 바꿉니다. mutate 는 (party, now) 를 받아 성공 여부·사유·종류("Activity"|"Quiet"|nil)를 돌려줍니다.
+	transform 안에서 만료를 가장 먼저 확정하고(RaidPartyRules.transact), 요청이 거절돼도 만료·시간 경과는 저장합니다.
+	저장 뒤 캐시·인덱스·알림·로컬 푸시·Members 정리를 합니다.
+	반환: 요청 성공, 사유, 저장소 최신 파티(쓰지 않은 경우 읽은 값).
+]]
+local function mutateParty(
+	partyId: string,
+	mutate: (Party, number) -> (boolean, string?, ...string?),
+	ttlHint: number?
+): (boolean, string?, Party?)
+	local outcome: RaidPartyRules.Outcome? = nil
+	local observed: Party? = nil
+	local beforeVersion = 0
+	local ttl = ttlHint or partyTtlHint(partyId)
+	local called, stored = RaidPartyStore.updateParty(partyId, ttl, function(old: any)
+		outcome = nil
 		local party = readParty(old)
+		observed = party
 		if party == nil then
-			reasonResult = Reason.NotFound
 			return nil
 		end
+		beforeVersion = party.Version
 		local stamp = now()
-		local _, removed = RaidPartyRules.normalize(party, stamp)
-		expired = removed
-		local ok, reason = mutate(party, stamp)
-		okResult = ok
-		reasonResult = reason
-		if not ok then
-			return nil
-		end
-		RaidPartyRules.touch(party, stamp)
-		return party
+		local result = RaidPartyRules.transact(party, stamp, function(current: Party)
+			return mutate(current, stamp)
+		end)
+		outcome = result
+		return if result.Write then party else nil
 	end)
 	if not called then
 		return false, "Store", nil
 	end
-	local party = readParty(stored)
-	if okResult and party ~= nil then
-		for _, userId in expired do
-			RaidPartyStore.releaseMember(userId, partyId)
-		end
-		syncIndex(party)
-		notifyChanged(party)
-		applyPartyLocally(partyId, party)
+	local result = outcome
+	if result == nil then
+		partyCache:remove(partyId)
+		return false, Reason.NotFound, nil
 	end
-	return okResult, reasonResult, party
+	local written = readParty(stored)
+	if result.Write and written ~= nil then
+		if result.Expired then
+			expiryCloses += 1
+		end
+		afterWrite(partyId, written, ttl, result.Removed, written.Version ~= beforeVersion)
+		return result.Ok, result.Reason, written
+	end
+	return result.Ok, result.Reason, observed
 end
 
-local function fetchParty(partyId: string): Party?
+-- 저장소 기준 조회입니다. 실패(false)와 없음(true, nil)을 구분하고, 없으면 캐시도 바로 지웁니다.
+-- 참가·출발·초대 권한 판단은 이 결과로만 합니다.
+local function readStoredParty(partyId: string): (boolean, Party?)
 	local ok, value = RaidPartyStore.getParty(partyId)
 	if not ok then
-		return partyCache[partyId]
+		return false, nil
 	end
 	local party = readParty(value)
-	if party ~= nil then
-		partyCache[partyId] = party
+	partyCache:observe(partyId, true, if party ~= nil and party.State ~= RaidPartyRules.State.Closed then party else nil, 0)
+	return true, party
+end
+
+-- 화면 표시용 조회입니다. 저장소 오류면 PARTY_FALLBACK_SECONDS 안에 읽은 캐시만 돌려줍니다.
+local function displayParty(partyId: string): Party?
+	local ok, party = readStoredParty(partyId)
+	if ok then
+		return party
 	end
-	return party
+	return partyCache:observe(partyId, false, nil, PARTY_FALLBACK_SECONDS)
+end
+
+-- 지금 시각 기준으로 본 사본입니다(시간 경과·만료 반영, 저장하지 않음). 캐시 원본을 바꾸지 않습니다.
+local function evaluated(party: Party): Party
+	local copy = table.clone(party)
+	local members = {}
+	for _, member in party.Members do
+		table.insert(members, table.clone(member))
+	end
+	copy.Members = members
+	local stamp = now()
+	RaidPartyRules.ensureExpiry(copy)
+	if not RaidPartyRules.expireIfDue(copy, stamp) then
+		RaidPartyRules.normalize(copy, stamp)
+	end
+	return copy
+end
+
+-- 권한 판단용: 저장소에서 읽고 지금 시각으로 평가한 사본입니다. 실패는 "Store", 없음은 nil 파티입니다.
+local function freshParty(partyId: string): (boolean, Party?)
+	local ok, party = readStoredParty(partyId)
+	if not ok then
+		return false, nil
+	end
+	return true, if party ~= nil then evaluated(party) else nil
 end
 
 -- 유저가 이미 다른 파티를 점유하고 있으면 그 파티가 실제로 유효한지 확인합니다.
@@ -306,9 +481,9 @@ local function resolveExistingMembership(userId: number): (boolean, string?, str
 	if current == nil then
 		return true, nil, nil
 	end
-	local party = fetchParty(current)
-	if party ~= nil then
-		RaidPartyRules.normalize(party, now())
+	local readOk, party = freshParty(current)
+	if not readOk then
+		return false, nil, nil
 	end
 	if party ~= nil and party.State == RaidPartyRules.State.Waiting and RaidPartyRules.findMember(party, userId) ~= nil then
 		return false, nil, current
@@ -316,7 +491,7 @@ local function resolveExistingMembership(userId: number): (boolean, string?, str
 	return true, current, nil
 end
 
-local function claimFor(userId: number, partyId: string): (boolean, string?)
+local function claimFor(userId: number, partyId: string, ttl: number): (boolean, string?)
 	local canClaim, replaceable, holder = resolveExistingMembership(userId)
 	if holder ~= nil then
 		return false, holder
@@ -324,7 +499,7 @@ local function claimFor(userId: number, partyId: string): (boolean, string?)
 	if not canClaim then
 		return false, nil
 	end
-	local called, claimed, otherHolder = RaidPartyStore.claimMember(userId, partyId, replaceable)
+	local called, claimed, otherHolder = RaidPartyStore.claimMember(userId, partyId, replaceable, ttl)
 	if not called then
 		return false, nil
 	end
@@ -408,13 +583,15 @@ local function teleportToMatch(player: Player, match: any, slot: number)
 	end)
 end
 
-local function handleDeparture(partyId: string, matchId: string)
+-- 반환: 처리 완료 여부. false 면 진행 기록만 지워 다음 하트비트가 같은 매치를 다시 읽습니다.
+local function handleDeparture(partyId: string, matchId: string): boolean
 	local ok, match = RaidPartyStore.getMatch(matchId)
 	if not ok or typeof(match) ~= "table" or typeof(match.Roster) ~= "table" then
-		handledDepartures[partyId] = nil -- 다음 하트비트가 같은 매치를 다시 읽습니다.
 		warn(`[RaidPartyService] 출발 매치 {matchId} 기록을 읽지 못했습니다.`)
-		return
+		return false
 	end
+	-- 이미 끝난 매치로는 보내지 않습니다(완료 기록이 정리된 뒤 늦게 도착한 경우).
+	local ended = match.State == "Ended"
 	local rosterSlot: { [number]: number } = {}
 	for _, entry in match.Roster do
 		if typeof(entry) == "table" and typeof(entry.UserId) == "number" then
@@ -432,13 +609,17 @@ local function handleDeparture(partyId: string, matchId: string)
 		end
 		pushParty(player, nil)
 		local slot = rosterSlot[userId]
-		if slot ~= nil then
+		local moving = departingPlayers[player]
+		if ended or (moving ~= nil and moving.MatchId == matchId) then
+			continue
+		elseif slot ~= nil then
 			teleportToMatch(player, match, slot)
 		else
 			-- 준비하지 않았거나 끊겨 있던 멤버는 명단에서 빠지고 대기실 예약도 끝납니다.
 			push(player, { K = "Notice", Code = "LeftBehind" })
 		end
 	end
+	return true
 end
 
 handleDepartureRef = handleDeparture
@@ -494,11 +675,17 @@ local function depart(player: Player): Result
 	if partyId == nil then
 		return fail(Reason.NotMember)
 	end
-	local party = fetchParty(partyId)
+	local readOk, party = freshParty(partyId)
+	if not readOk then
+		return fail("Store")
+	end
 	if party == nil then
 		return fail(Reason.NotFound)
 	end
-	RaidPartyRules.normalize(party, now())
+	if party.State == RaidPartyRules.State.Closed
+		and (party.CloseReason == CloseReason.IdleExpired or party.CloseReason == CloseReason.MaxAgeExpired) then
+		return fail(Reason.Expired)
+	end
 	local reqTier = stageTier(party.AreaId, party.Stage)
 	if reqTier == nil then
 		return fail(Reason.BadValue)
@@ -544,7 +731,7 @@ local function depart(player: Player): Result
 		end
 		RaidPartyRules.markDeparted(current, matchId, finalRoster, stamp)
 		return true, nil
-	end)
+	end, Config.DepartedKeepSeconds)
 	if not ok or stored == nil then
 		return fail(reason or "Store")
 	end
@@ -552,13 +739,17 @@ local function depart(player: Player): Result
 		local entry = RaidPartyRules.rosterHas(stored.Roster, member.UserId)
 		if entry == nil or RaidPartyStore.setTicket(member.UserId, rosterTicket(stored, entry)) then
 			RaidPartyStore.releaseMember(member.UserId, partyId)
+		else
+			-- 티켓을 못 쓰면 Members -> Departed 파티가 복귀 경로이므로 출발 보존 기간에 맞춥니다.
+			RaidPartyStore.retainMember(member.UserId, partyId, Config.DepartedKeepSeconds)
 		end
 	end
 	RaidPartyStore.indexRemove(partyId)
 	RaidPartyStore.publish({ K = "D", Id = partyId, M = matchId })
-	if handledDepartures[partyId] ~= true then
-		handledDepartures[partyId] = true
-		handleDeparture(partyId, matchId)
+	local token = departures:begin(partyId, matchId)
+	if token ~= nil then
+		local done = handleDeparture(partyId, matchId)
+		departures:finish(partyId, matchId, token, done)
 	end
 	return { Ok = true, MatchId = matchId, Count = #roster }
 end
@@ -637,11 +828,10 @@ local function deliverInvite(player: Player, inviteId: string)
 	if invite == nil then
 		return
 	end
-	local party = fetchParty(invite.PartyId)
+	local _, party = freshParty(invite.PartyId)
 	if party == nil then
 		return
 	end
-	RaidPartyRules.normalize(party, now())
 	local reqTier = stageTier(party.AreaId, party.Stage) or math.huge
 	local friendKnown: boolean? = nil
 	local isFriendNow = false
@@ -690,7 +880,10 @@ local function inviteTargetStatus(userId: number): string
 		return "Unknown"
 	end
 	if partyId ~= nil then
-		local party = fetchParty(partyId)
+		local partyOk, party = freshParty(partyId)
+		if not partyOk then
+			return "Unknown"
+		end
 		if party ~= nil and party.State == RaidPartyRules.State.Waiting and RaidPartyRules.findMember(party, userId) ~= nil then
 			return "InParty"
 		end
@@ -706,7 +899,10 @@ local function sendInvite(player: Player, targetUserId: number): Result
 	if targetUserId == player.UserId then
 		return fail(Reason.BadValue)
 	end
-	local party = fetchParty(partyId)
+	local partyOk, party = freshParty(partyId)
+	if not partyOk then
+		return fail("Store")
+	end
 	if party == nil then
 		return fail(Reason.NotFound)
 	end
@@ -812,8 +1008,8 @@ local function profileFacts(player: Player, targetUserId: number): (RaidPartyRul
 	local visibility: string? = nil
 	local pending = false
 	if partyId ~= nil then
-		local party = fetchParty(partyId)
-		if party == nil then
+		local partyOk, party = freshParty(partyId)
+		if not partyOk or party == nil then
 			return nil, "Store"
 		end
 		visibility = party.Visibility
@@ -855,8 +1051,7 @@ local function sendProfileInvite(player: Player, targetUserId: number): Result
 		return fail(reason or Reason.BadValue)
 	end
 	local partyId = localParty[player.UserId]
-	local party = if partyId ~= nil then fetchParty(partyId) else nil
-	if partyId == nil or party == nil then
+	if partyId == nil then
 		return fail("Store")
 	end
 	local claimed, claimReason = RaidPartyStore.claimInviteSlot(partyId, targetUserId, Config.InviteSeconds)
@@ -872,7 +1067,7 @@ local function sendProfileInvite(player: Player, targetUserId: number): Result
 		RaidPartyStore.releaseInviteSlot(partyId, targetUserId)
 		return fail("Departing")
 	end
-	local fresh = fetchParty(partyId)
+	local _, fresh = freshParty(partyId)
 	if fresh == nil then
 		RaidPartyStore.releaseInviteSlot(partyId, targetUserId)
 		return fail("Store")
@@ -947,7 +1142,10 @@ local function createLaunchCode(player: Player): Result
 	if partyId == nil then
 		return fail(Reason.NotMember)
 	end
-	local party = fetchParty(partyId)
+	local partyOk, party = freshParty(partyId)
+	if not partyOk then
+		return fail("Store")
+	end
 	if party == nil then
 		return fail(Reason.NotFound)
 	end
@@ -993,7 +1191,7 @@ end
 
 local function joinParty(player: Player, partyId: string, inviteId: string?, expectedArea: number?, expectedStage: number?): Result
 	if localParty[player.UserId] == partyId then
-		return { Ok = true, Party = partyView(partyCache[partyId]) }
+		return { Ok = true, Party = partyView((partyCache:peek(partyId))) }
 	end
 	local input = memberInput(player)
 	if input == nil then
@@ -1011,11 +1209,17 @@ local function joinParty(player: Player, partyId: string, inviteId: string?, exp
 		end
 	end
 	-- 참가 직전 상태로 미리 확인합니다(목적지가 바뀌었으면 새 조건을 다시 확인받습니다).
-	local preview = fetchParty(partyId)
+	local previewOk, preview = freshParty(partyId)
+	if not previewOk then
+		return fail("Store")
+	end
 	if preview == nil then
 		return fail(Reason.NotFound)
 	end
-	RaidPartyRules.normalize(preview, now())
+	if preview.State == RaidPartyRules.State.Closed
+		and (preview.CloseReason == CloseReason.IdleExpired or preview.CloseReason == CloseReason.MaxAgeExpired) then
+		return fail(Reason.Expired)
+	end
 	local previewTier = stageTier(preview.AreaId, preview.Stage)
 	if previewTier == nil then
 		return fail(Reason.BadValue)
@@ -1029,7 +1233,8 @@ local function joinParty(player: Player, partyId: string, inviteId: string?, exp
 	if invite ~= nil and invite.NonFriend == true then
 		friendKnown, isFriendNow = friendship(player, invite.FromUserId)
 	end
-	local claimed, holder = claimFor(player.UserId, partyId)
+	-- Members 점유는 그 파티의 저장 수명(고정된 최대 수명 + 여유)과 같게 둡니다.
+	local claimed, holder = claimFor(player.UserId, partyId, RaidPartyRules.storageTtl(preview, now()))
 	if not claimed then
 		if holder ~= nil then
 			-- 그 사이 다른 파티에 들어갔으면 그 파티를 유지합니다.
@@ -1062,7 +1267,8 @@ local function joinParty(player: Player, partyId: string, inviteId: string?, exp
 				return false, why
 			end
 		end
-		return RaidPartyRules.addMember(party, input, reqTier, stamp)
+		local added, why = RaidPartyRules.addMember(party, input, reqTier, stamp)
+		return added, why, "Activity"
 	end)
 	if not ok or stored == nil then
 		RaidPartyStore.releaseMember(player.UserId, partyId)
@@ -1086,11 +1292,12 @@ local function createParty(player: Player, areaId: number, stage: number, visibi
 		return fail(Reason.Tier)
 	end
 	local partyId = HttpService:GenerateGUID(false)
-	local claimed, holder = claimFor(player.UserId, partyId)
+	local lifeTtl = Config.WaitingMaxAgeSeconds + Config.StoreGraceSeconds
+	local claimed, holder = claimFor(player.UserId, partyId, lifeTtl)
 	if not claimed then
 		return fail(if holder ~= nil then Reason.AlreadyMember else "Store", { PartyId = holder })
 	end
-	local called, stored = RaidPartyStore.updateParty(partyId, function(old: any)
+	local called, stored = RaidPartyStore.updateParty(partyId, lifeTtl, function(old: any)
 		if old ~= nil then
 			return nil
 		end
@@ -1112,14 +1319,12 @@ local function leaveParty(player: Player, mode: string?): Result
 	if partyId == nil then
 		return { Ok = true }
 	end
-	local removed: { number } = {}
-	local ok, reason, stored = mutateParty(partyId, function(party, _stamp)
-		local done, why, out = RaidPartyRules.leave(party, player.UserId, mode)
-		removed = out
-		return done, why
+	local ok, reason = mutateParty(partyId, function(party, _stamp)
+		local done, why = RaidPartyRules.leave(party, player.UserId, mode)
+		return done, why, "Activity"
 	end)
 	if not ok then
-		if reason == Reason.NotMember or reason == Reason.NotFound or reason == Reason.Closed then
+		if reason == Reason.NotMember or reason == Reason.NotFound or reason == Reason.Closed or reason == Reason.Expired then
 			localParty[player.UserId] = nil
 			pushParty(player, nil)
 			RaidPartyStore.releaseMember(player.UserId, partyId)
@@ -1127,14 +1332,10 @@ local function leaveParty(player: Player, mode: string?): Result
 		end
 		return fail(reason or "Store")
 	end
-	for _, userId in removed do
-		RaidPartyStore.releaseMember(userId, partyId)
-	end
+	-- 해산이면 나머지 멤버 점유는 저장 뒤 처리(afterWrite)가 조건부로 비웁니다.
+	RaidPartyStore.releaseMember(player.UserId, partyId)
 	localParty[player.UserId] = nil
 	pushParty(player, nil)
-	if stored ~= nil and stored.State == RaidPartyRules.State.Closed then
-		RaidPartyStore.indexRemove(partyId)
-	end
 	return { Ok = true }
 end
 
@@ -1152,29 +1353,13 @@ end
 
 -- 요청 처리
 
-local function allowAction(player: Player, action: string): boolean
-	local bucket = lastActionAt[player]
-	if bucket == nil then
-		bucket = {}
-		lastActionAt[player] = bucket
+local function handleRequest(player: Player, rawAction: unknown, payload: unknown): Result
+	-- 형식·길이·허용 목록·전체 한도·쿨다운을 먼저 봅니다. 지원하지 않는 이름은 기록하지 않습니다.
+	local allowed, gateReason = requestGate:check(player, rawAction)
+	if not allowed then
+		return fail(gateReason or Reason.BadValue)
 	end
-	local cooldown = ACTION_COOLDOWN[action] or DEFAULT_COOLDOWN
-	local stamp = os.clock()
-	local last = bucket[action]
-	if last ~= nil and stamp - last < cooldown then
-		return false
-	end
-	bucket[action] = stamp
-	return true
-end
-
-local function handleRequest(player: Player, action: unknown, payload: unknown): Result
-	if typeof(action) ~= "string" then
-		return fail(Reason.BadValue)
-	end
-	if not allowAction(player, action) then
-		return fail("Cooldown")
-	end
+	local action = rawAction :: string
 	if departingPlayers[player] ~= nil and action ~= "GetState" then
 		return fail("Departing")
 	end
@@ -1182,7 +1367,7 @@ local function handleRequest(player: Player, action: unknown, payload: unknown):
 
 	if action == "GetState" then
 		local partyId = localParty[player.UserId]
-		local party = if partyId ~= nil then fetchParty(partyId) else nil
+		local party = if partyId ~= nil then displayParty(partyId) else nil
 		local ticketOk, ticket = getReconnectTicket(player.UserId)
 		return {
 			Ok = true,
@@ -1238,7 +1423,11 @@ local function handleRequest(player: Player, action: unknown, payload: unknown):
 		local ready = body.Ready == true
 		local ok, reason = mutateParty(partyId, function(party, _stamp)
 			RaidPartyRules.updateMemberProfile(party, player.UserId, input.TowerTier, input.DeckReady, false)
-			return RaidPartyRules.setReady(party, player.UserId, ready)
+			local member = RaidPartyRules.findMember(party, player.UserId)
+			local was = member ~= nil and member.Ready
+			local done, why = RaidPartyRules.setReady(party, player.UserId, ready)
+			-- 같은 값 재설정은 유효 활동이 아닙니다.
+			return done, why, if done and was ~= ready then "Activity" else nil
 		end)
 		return if ok then { Ok = true } else fail(reason or "Store")
 	elseif action == "SetDestination" then
@@ -1254,6 +1443,7 @@ local function handleRequest(player: Player, action: unknown, payload: unknown):
 		end
 		local blockerNames: { string } = {}
 		local ok, reason = mutateParty(partyId, function(party, _stamp)
+			local same = party.AreaId == areaId and party.Stage == stage
 			local done, why, blockers = RaidPartyRules.setDestination(party, player.UserId, areaId, stage, reqTier)
 			table.clear(blockerNames)
 			for _, userId in blockers do
@@ -1262,7 +1452,7 @@ local function handleRequest(player: Player, action: unknown, payload: unknown):
 					table.insert(blockerNames, member.DisplayName)
 				end
 			end
-			return done, why
+			return done, why, if done and not same then "Activity" else nil
 		end)
 		return if ok then { Ok = true } else fail(reason or "Store", { Blockers = blockerNames, RequiredTier = reqTier })
 	elseif action == "SetVisibility" then
@@ -1271,7 +1461,9 @@ local function handleRequest(player: Player, action: unknown, payload: unknown):
 			return fail(Reason.BadValue)
 		end
 		local ok, reason = mutateParty(partyId, function(party, _stamp)
-			return RaidPartyRules.setVisibility(party, player.UserId, body.Visibility)
+			local same = party.Visibility == body.Visibility
+			local done, why = RaidPartyRules.setVisibility(party, player.UserId, body.Visibility)
+			return done, why, if done and not same then "Activity" else nil
 		end)
 		return if ok then { Ok = true } else fail(reason or "Store")
 	elseif action == "Depart" then
@@ -1361,7 +1553,9 @@ local function entryGuard(player: Player, areaId: number): string?
 	end
 	local ok, partyId = RaidPartyStore.getMember(player.UserId)
 	if ok and partyId ~= nil then
-		local party = fetchParty(partyId)
+		-- 입장을 막는 쪽의 판단이므로 저장소 오류 때 짧은 표시용 캐시도 씁니다.
+		local shown = displayParty(partyId)
+		local party = if shown ~= nil then evaluated(shown) else nil
 		if party ~= nil and party.State == RaidPartyRules.State.Waiting and RaidPartyRules.findMember(party, player.UserId) ~= nil then
 			localParty[player.UserId] = partyId
 			return LoadingPolicy.formatError("LD-PARTY", "파티에 참가한 상태에서는 다른 콘텐츠에 입장할 수 없습니다.")
@@ -1440,7 +1634,7 @@ local function onPlayerRemoving(player: Player)
 	local departing = departingPlayers[player]
 	departingPlayers[player] = nil
 	pushedVersion[player] = nil
-	lastActionAt[player] = nil
+	requestGate:forget(player)
 	presenceAt[player] = nil
 	candidateCache[player] = nil
 	local partyId = localParty[player.UserId]
@@ -1458,9 +1652,9 @@ local function onPlayerRemoving(player: Player)
 end
 
 -- 하트비트: 이 서버의 멤버가 아직 접속 중임을 기록하고, 시간 경과(보류 만료·방장 위임·빈 방 정리)를 반영합니다.
+-- 만료 확인이 먼저라 하트비트가 만료된 파티를 되살리거나 만료 시각을 늘리지 않습니다.
+-- 물리 TTL 은 고정된 최대 수명 기준이라 하트비트로 저장소 수명도 늘어나지 않습니다.
 local function heartbeatParty(partyId: string, userIds: { number })
-	local removed: { number } = {}
-	local changed = false
 	local profiles: { [number]: RaidPartyRules.MemberInput } = {}
 	for _, userId in userIds do
 		local player = Players:GetPlayerByUserId(userId)
@@ -1469,46 +1663,90 @@ local function heartbeatParty(partyId: string, userIds: { number })
 			profiles[userId] = input
 		end
 	end
-	local called, stored = RaidPartyStore.updateParty(partyId, function(old: any)
-		local party = readParty(old)
-		if party == nil then
-			return nil
+	local ok, reason, party = mutateParty(partyId, function(current, stamp)
+		if current.State ~= RaidPartyRules.State.Waiting then
+			return false, nil
 		end
-		local stamp = now()
-		RaidPartyRules.heartbeat(party, userIds, stamp)
-		local normalized, out = RaidPartyRules.normalize(party, stamp)
-		removed = out
-		changed = normalized
+		RaidPartyRules.heartbeat(current, userIds, stamp)
+		local changed = false
 		for userId, input in profiles do
-			if RaidPartyRules.updateMemberProfile(party, userId, input.TowerTier, input.DeckReady, false) then
+			if RaidPartyRules.updateMemberProfile(current, userId, input.TowerTier, input.DeckReady, false) then
 				changed = true
 			end
 		end
-		if changed then
-			RaidPartyRules.touch(party, stamp)
-		end
-		return party
+		return true, nil, if changed then nil else "Quiet"
 	end)
-	if not called then
+	if reason == "Store" then
 		return
 	end
-	local party = readParty(stored)
 	if party == nil then
 		applyPartyLocally(partyId, nil)
 		for _, userId in userIds do
-			localParty[userId] = nil
 			RaidPartyStore.releaseMember(userId, partyId)
 		end
 		return
 	end
-	for _, userId in removed do
-		RaidPartyStore.releaseMember(userId, partyId)
+	if not ok then
+		-- 쓰지 않은 Departed·Closed 상태도 로컬에 반영합니다(출발 처리·정리).
+		applyPartyLocally(partyId, party)
 	end
-	syncIndex(party)
-	if changed then
-		notifyChanged(party)
+end
+
+-- 캐시·출발 기록을 정리하고, 진단 값을 제한된 주기로 갱신합니다(서버 전용 속성, 로그 누적 없음).
+local function getDiagnostics(): { [string]: number }
+	local activeParties: { [string]: boolean } = {}
+	local activeCount = 0
+	for _, partyId in localParty do
+		if not activeParties[partyId] then
+			activeParties[partyId] = true
+			activeCount += 1
+		end
 	end
-	applyPartyLocally(partyId, party)
+	local cacheStats = partyCache:stats()
+	local jobs, done = departures:counts()
+	local indexCount = 0
+	for _ in indexState do
+		indexCount += 1
+	end
+	return {
+		ActiveParties = activeCount,
+		PartyCache = cacheStats.Count,
+		PartyCacheEvicted = cacheStats.Evicted,
+		PartyCacheExpired = cacheStats.Expired,
+		DepartureJobs = jobs,
+		DepartureDone = done,
+		IndexState = indexCount,
+		ExpiryCloses = expiryCloses,
+		GateUsers = requestGate:userCount(),
+		GateRejected = requestGate:rejected(),
+	}
+end
+
+local function sweepLoop()
+	local lastDiagnostic = -math.huge
+	while true do
+		task.wait(SWEEP_SECONDS)
+		partyCache:sweep()
+		departures:sweep()
+		for partyId in table.clone(indexState) do
+			if not hasLocalMember(partyId) then
+				indexState[partyId] = nil
+			end
+		end
+		if os.clock() - lastDiagnostic >= DIAGNOSTIC_SECONDS then
+			lastDiagnostic = os.clock()
+			local diagnostics = getDiagnostics()
+			local openDiagnostics = PlayerDataService.getDiagnostics()
+			diagnostics.OpenRecords = openDiagnostics.OpenRecords
+			for key, value in diagnostics do
+				script:SetAttribute(`Diag_{key}`, value)
+			end
+		end
+	end
+end
+
+function RaidPartyService.getDiagnostics(): { [string]: number }
+	return getDiagnostics()
 end
 
 local function heartbeatLoop()
@@ -1542,13 +1780,13 @@ local function onMessage(message: { [string]: any })
 	local kind = message.K
 	if kind == "P" and typeof(message.Id) == "string" then
 		local partyId = message.Id
-		for _, localId in localParty do
-			if localId == partyId then
-				task.spawn(function()
-					applyPartyLocally(partyId, fetchParty(partyId))
-				end)
-				return
-			end
+		if hasLocalMember(partyId) then
+			task.spawn(function()
+				local ok, party = readStoredParty(partyId)
+				if ok then
+					applyPartyLocally(partyId, party)
+				end
+			end)
 		end
 	elseif kind == "I" and typeof(message.To) == "number" and typeof(message.Id) == "string" then
 		local player = Players:GetPlayerByUserId(message.To)
@@ -1556,16 +1794,8 @@ local function onMessage(message: { [string]: any })
 			task.spawn(deliverInvite, player, message.Id)
 		end
 	elseif kind == "D" and typeof(message.Id) == "string" and typeof(message.M) == "string" then
-		local partyId = message.Id
-		if handledDepartures[partyId] == true then
-			return
-		end
-		for _, localId in localParty do
-			if localId == partyId then
-				handledDepartures[partyId] = true
-				task.spawn(handleDeparture, partyId, message.M)
-				return
-			end
+		if hasLocalMember(message.Id) then
+			startDeparture(message.Id, message.M)
 		end
 	elseif kind == "S" and typeof(message.U) == "number" then
 		RaidSettlementService.requestClaim(message.U)
@@ -1645,6 +1875,7 @@ function RaidPartyService.init()
 		RaidPartyStore.subscribe(onMessage)
 	end)
 	task.spawn(heartbeatLoop)
+	task.spawn(sweepLoop)
 
 	game:BindToClose(function()
 		-- 서버 종료는 정상 나가기가 아닙니다. 끊김으로 기록해 좌석 보류·방장 위임이 바로 시작되게 합니다.

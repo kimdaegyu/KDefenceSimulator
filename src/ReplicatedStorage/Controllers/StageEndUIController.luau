@@ -26,6 +26,7 @@ local AchievementData = require(Data:WaitForChild("AchievementData"))
 local AreaDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("AreaDisplayTextUtil"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local TitleRules = require(Shared:WaitForChild("TitleRules"))
+local ResultRewardCells = require(Controllers:WaitForChild("ResultRewardCells"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
 local UnitIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitIconUtil"))
@@ -45,7 +46,7 @@ local STAGE_CLEAR_GOLD_ATTRIBUTE = "StageClearRewardGold"
 local STAGE_CLEAR_PASS_XP_ATTRIBUTE = "StageClearPassXP"
 local STAGE_CLEAR_ORB_GAIN_ATTRIBUTE = "StageClearRewardOrb"
 local STAGE_CLEAR_ORB_SHORTAGE_ATTRIBUTE = "StageClearOrbShortage"
-local ITEM_ID_PASS_XP = 10069
+local ITEM_ID_PASS_XP = ResultRewardCells.PassXpItemId
 local MATCH_EARNED_STARS_ATTRIBUTE = "MatchEarnedStars"
 local STAR_COUNT = AreaStageStars.StarCount
 local ITEM_ID_STAR_EARNED = 10011
@@ -885,53 +886,11 @@ local function mountRewardCell(
 		return
 	end
 
-	local cell = Instance.new("Frame")
-	cell.Name = name
-	cell.BackgroundColor3 = COLOR_INK
-	cell.BackgroundTransparency = 0.1
-	cell.BorderSizePixel = 0
-	cell.LayoutOrder = layoutOrder
-	cell.Parent = parent or refs.RewardFrame
-	applyCorner(cell, 12)
-
-	local captionLabel = TextLabelUtil.create()
-	captionLabel.Name = "Caption"
-	captionLabel.BackgroundTransparency = 1
-	captionLabel.AnchorPoint = Vector2.new(0.5, 0)
-	captionLabel.Position = UDim2.new(0.5, 0, 0, 6)
-	captionLabel.Size = UDim2.new(1, -8, 0, 22)
-	captionLabel.Font = Enum.Font.GothamBold
-	captionLabel.Text = caption
-	captionLabel.TextColor3 = COLOR_TEXT
-	captionLabel.TextScaled = true
-	captionLabel.TextSize = 13
-	captionLabel.TextWrapped = true
-	local captionSize = Instance.new("UITextSizeConstraint")
-	captionSize.MaxTextSize = 13
-	captionSize.MinTextSize = 9
-	captionSize.Parent = captionLabel
-	captionLabel.TextXAlignment = Enum.TextXAlignment.Center
-	captionLabel.AutoLocalize = false
-	captionLabel.ZIndex = 2
-	captionLabel.Parent = cell
-
-	local slot = template:Clone()
-	slot.Name = "Slot"
-	slot.Visible = true
-	slot.AnchorPoint = Vector2.new(0.5, 1)
-	slot.Position = UDim2.new(0.5, 0, 1, -8)
-	slot.Size = UDim2.new(1, -16, 1, -36)
-	slot.Parent = cell
-
-	local count = slot:FindFirstChild("Count")
-	local icon = slot:FindFirstChild("Icon")
-	if count == nil or not count:IsA("TextLabel") or icon == nil or not icon:IsA("ImageLabel") then
-		cell:Destroy()
+	-- 로비 소탕 결과도 ResultRewardCells 를 씁니다. 여기의 확인 버튼만 로비로 이동합니다.
+	local cell = ResultRewardCells.mount(parent or refs.RewardFrame, template, name, layoutOrder, caption, fill)
+	if cell == nil then
 		return
 	end
-
-	local stroke = slot:FindFirstChildOfClass("UIStroke")
-	fill(icon, count, stroke)
 	table.insert(bucket or rewardCells, cell)
 end
 
@@ -1386,6 +1345,7 @@ local function populateButtons(isVictory: boolean, player: Player)
 		return
 	end
 
+	-- 인게임 확인은 로비로 이동시킵니다. 소탕 결과의 확인은 SweepUIController 가 진입창만 다시 엽니다.
 	local playAgainText = Localization.getTextAsync(LocalizationKeys.UI.Result.PlayAgain, player)
 	local confirmText = Localization.getTextAsync(LocalizationKeys.UI.Result.Confirm, player)
 	local resultArea = AreaData.getArea(areaId)

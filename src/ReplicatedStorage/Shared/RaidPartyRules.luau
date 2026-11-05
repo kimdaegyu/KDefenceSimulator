@@ -49,6 +49,17 @@ export type Party = {
 	Roster: { RosterEntry },
 	DepartedAt: number,
 	CloseReason: string,
+	-- 아래는 만료 정책 필드입니다. 이전 버전 서버가 만든 파티에는 없을 수 있어 선택값입니다.
+	-- 유저 활동 시각. SeenAt(연결 생존)·AliveAt(목록 생존)·UpdatedAt(변경 버전)과 섞지 않습니다.
+	LastActivityAt: number?,
+	-- 생성 시 고정되는 대기 최대 수명. 활동으로 늘어나지 않습니다.
+	MaxWaitingExpiresAt: number?,
+	-- 공개 목록 생존 시각. 하트비트가 갱신하지만 만료 시각에는 영향을 주지 않습니다.
+	AliveAt: number?,
+	ClosedAt: number?,
+	-- 해산 시점의 멤버. 다른 서버가 Members 점유를 조건부로 정리할 때 씁니다.
+	ClosedMembers: { number }?,
+	ExpiryVersion: number?,
 }
 
 export type MemberInput = {
@@ -71,6 +82,17 @@ export type Summary = {
 	State: string,
 	CreatedAt: number,
 	UpdatedAt: number,
+	AliveAt: number?,
+	ExpiresAt: number?,
+}
+
+-- transact 결과입니다. Write 가 true 면 거절된 요청이어도 만료·시간 경과 결과를 저장합니다.
+export type Outcome = {
+	Ok: boolean,
+	Reason: string?,
+	Write: boolean,
+	Expired: boolean,
+	Removed: { number },
 }
 
 export type ListFilter = {
@@ -127,6 +149,29 @@ RaidPartyRules.Config = {
 	InviteSeconds = 120,
 	LaunchInviteSeconds = 600,
 	InviteResendSeconds = 15,
+	-- 대기 파티 수명입니다. 기존에 확정된 값이 아닌 제안 기본값이며 이 표에서만 바꿉니다.
+	-- 유효 활동(참가·명시적 나가기·준비 변경·목적지/공개 변경)만 유휴 만료를 늦춥니다.
+	WaitingIdleSeconds = 15 * 60,
+	-- 생성 시각 기준 상한입니다. 어떤 활동으로도 늘어나지 않습니다.
+	WaitingMaxAgeSeconds = 60 * 60,
+	ExpiryWarningSeconds = 60,
+	-- 논리 만료 뒤 물리 키가 남는 여유입니다. Parties 와 Members 가 같은 값을 씁니다.
+	StoreGraceSeconds = 60,
+	-- 해산 기록(tombstone)은 ClosedAt 기준으로 고정 보존합니다. 반복 요청으로 늘어나지 않습니다.
+	ClosedKeepSeconds = 120,
+	-- 출발 파티는 티켓 복귀 기간(30분)에 여유를 더해 보존합니다.
+	DepartedKeepSeconds = 35 * 60,
+	-- 정리된 Members 키({PartyId=""})의 잔여 보존입니다.
+	ReleasedMemberSeconds = 60,
+}
+
+RaidPartyRules.EXPIRY_VERSION = 1
+
+RaidPartyRules.CloseReason = {
+	Empty = "Empty",
+	Disbanded = "Disbanded",
+	IdleExpired = "IdleExpired",
+	MaxAgeExpired = "MaxAgeExpired",
 }
 
 RaidPartyRules.State = {
@@ -160,6 +205,7 @@ RaidPartyRules.Reason = {
 	Deck = "Deck",
 	Disconnected = "Disconnected",
 	BadValue = "BadValue",
+	Expired = "Expired",
 }
 
 local Reason = RaidPartyRules.Reason
@@ -233,6 +279,11 @@ function RaidPartyRules.newParty(
 		Roster = {},
 		DepartedAt = 0,
 		CloseReason = "",
+		LastActivityAt = now,
+		MaxWaitingExpiresAt = now + RaidPartyRules.Config.WaitingMaxAgeSeconds,
+		AliveAt = now,
+		ClosedAt = 0,
+		ExpiryVersion = RaidPartyRules.EXPIRY_VERSION,
 	}
 end
 
@@ -326,6 +377,7 @@ function RaidPartyRules.leave(party: Party, userId: number, mode: string?): (boo
 		table.clear(party.Members)
 		party.State = State.Closed
 		party.CloseReason = "Disbanded"
+		party.ClosedMembers = removed
 		return true, nil, removed
 	end
 	if userId == party.LeaderUserId and #party.Members > 1 and mode ~= RaidPartyRules.LeaveMode.Delegate then
@@ -449,7 +501,11 @@ function RaidPartyRules.markConnected(party: Party, userId: number, now: number)
 	return changed
 end
 
+-- 연결 생존과 목록 생존만 기록합니다. 유저 활동이 아니므로 만료 시각은 바꾸지 않습니다.
 function RaidPartyRules.heartbeat(party: Party, userIds: { number }, now: number)
+	if party.State == State.Waiting then
+		party.AliveAt = now
+	end
 	for _, userId in userIds do
 		local member = RaidPartyRules.findMember(party, userId)
 		if member ~= nil and member.Connected then
@@ -500,6 +556,155 @@ function RaidPartyRules.normalize(party: Party, now: number): (boolean, { number
 		end
 	end
 	return changed, removed
+end
+
+-- 대기 파티 만료 ------------------------------------------------------------
+
+-- 만료 필드가 없는 이전 파티를 한 번만 보정합니다. 이미 보정된 파티는 다시 초기화하지 않습니다.
+-- 활동 시각이 없으면 마지막 변경 시각(UpdatedAt)을, 최대 수명은 생성 시각을 기준으로 삼습니다.
+-- Departed·Closed 파티와 티켓·매치·정산 기록은 건드리지 않습니다.
+function RaidPartyRules.ensureExpiry(party: Party): boolean
+	if party.State ~= State.Waiting or party.ExpiryVersion == RaidPartyRules.EXPIRY_VERSION then
+		return false
+	end
+	local created = party.CreatedAt
+	if party.LastActivityAt == nil then
+		party.LastActivityAt = math.max(created, party.UpdatedAt)
+	end
+	if party.MaxWaitingExpiresAt == nil then
+		party.MaxWaitingExpiresAt = created + RaidPartyRules.Config.WaitingMaxAgeSeconds
+	end
+	if party.AliveAt == nil then
+		party.AliveAt = party.UpdatedAt
+	end
+	party.ExpiryVersion = RaidPartyRules.EXPIRY_VERSION
+	return true
+end
+
+-- 실제 만료 시각과 사유입니다. 두 시각이 같으면 최대 수명 만료를 우선합니다.
+function RaidPartyRules.expiryOf(party: Party): (number, string)
+	local config = RaidPartyRules.Config
+	local idleAt = (party.LastActivityAt or math.max(party.CreatedAt, party.UpdatedAt)) + config.WaitingIdleSeconds
+	local maxAt = party.MaxWaitingExpiresAt or (party.CreatedAt + config.WaitingMaxAgeSeconds)
+	if maxAt <= idleAt then
+		return maxAt, RaidPartyRules.CloseReason.MaxAgeExpired
+	end
+	return idleAt, RaidPartyRules.CloseReason.IdleExpired
+end
+
+function RaidPartyRules.isExpired(party: Party, now: number): boolean
+	if party.State ~= State.Waiting then
+		return false
+	end
+	local expiresAt = RaidPartyRules.expiryOf(party)
+	return now >= expiresAt
+end
+
+local function closeParty(party: Party, reason: string, now: number): { number }
+	local removed: { number } = {}
+	for _, member in party.Members do
+		table.insert(removed, member.UserId)
+	end
+	table.clear(party.Members)
+	party.State = State.Closed
+	party.CloseReason = reason
+	party.ClosedAt = now
+	party.ClosedMembers = removed
+	return removed
+end
+
+-- 만료됐으면 해산하고 빠진 UserId 목록을 돌려줍니다.
+function RaidPartyRules.expireIfDue(party: Party, now: number): (boolean, { number })
+	if not RaidPartyRules.isExpired(party, now) then
+		return false, {}
+	end
+	local _, reason = RaidPartyRules.expiryOf(party)
+	return true, closeParty(party, reason, now)
+end
+
+-- 서버가 승인해 실제 상태가 바뀐 유저 요청에서만 부릅니다. 최대 수명은 바꾸지 않습니다.
+function RaidPartyRules.markActivity(party: Party, now: number)
+	if party.State == State.Waiting then
+		party.LastActivityAt = now
+	end
+end
+
+--[[
+	UpdateAsync transform 안에서 쓰는 공통 순서입니다. 외부 상태를 바꾸지 않으므로 재시도돼도 안전합니다.
+	1) 이전 파티 보정  2) 만료 확정(만료면 요청을 실행하지 않음)  3) 시간 경과 반영  4) 요청 실행
+	mutate 세 번째 반환값: "Activity" 는 유효 활동, "Quiet" 는 버전을 올리지 않는 기록(하트비트)입니다.
+	요청이 거절돼도 보정·만료·시간 경과가 있었으면 Write 로 저장을 요구합니다.
+]]
+function RaidPartyRules.transact(party: Party, now: number, mutate: (Party) -> (boolean, string?, ...string?)): Outcome
+	local migrated = RaidPartyRules.ensureExpiry(party)
+	local expired, expiredIds = RaidPartyRules.expireIfDue(party, now)
+	if expired then
+		RaidPartyRules.touch(party, now)
+		return { Ok = false, Reason = Reason.Expired, Write = true, Expired = true, Removed = expiredIds }
+	end
+	local normalized, removed = RaidPartyRules.normalize(party, now)
+	local ok, reason, kind = mutate(party)
+	if ok and kind == "Activity" then
+		RaidPartyRules.markActivity(party, now)
+	end
+	if party.State == State.Closed and (party.ClosedAt or 0) == 0 then
+		party.ClosedAt = now
+	end
+	local write = ok or normalized or migrated
+	if write and not (ok and kind == "Quiet" and not normalized and not migrated) then
+		RaidPartyRules.touch(party, now)
+	end
+	return { Ok = ok, Reason = reason, Write = write, Expired = false, Removed = removed }
+end
+
+-- 저장 직후 상태에 맞는 물리 TTL(초)입니다. 대기 파티는 고정된 최대 수명 + 여유까지만 남기므로
+-- 하트비트나 활동으로 저장소 수명이 늘어나지 않습니다. 해산 기록은 ClosedAt 기준 고정입니다.
+function RaidPartyRules.storageTtl(party: Party, now: number): number
+	local config = RaidPartyRules.Config
+	local untilAt: number
+	if party.State == State.Waiting then
+		untilAt = (party.MaxWaitingExpiresAt or (party.CreatedAt + config.WaitingMaxAgeSeconds)) + config.StoreGraceSeconds
+	elseif party.State == State.Departed then
+		untilAt = party.DepartedAt + config.DepartedKeepSeconds
+	else
+		local closedAt = party.ClosedAt or 0
+		untilAt = (if closedAt > 0 then closedAt else now) + config.ClosedKeepSeconds
+	end
+	return math.max(1, math.ceil(untilAt - now))
+end
+
+-- Members 키 transform ------------------------------------------------------
+
+function RaidPartyRules.memberHolder(old: any): string?
+	if typeof(old) == "table" and typeof(old.PartyId) == "string" and old.PartyId ~= "" then
+		return old.PartyId
+	end
+	return nil
+end
+
+-- 비어 있거나 같은 파티이거나 allowReplace 와 같을 때만 점유합니다. 반환: 새 값(nil 이면 쓰지 않음), 점유한 파티.
+function RaidPartyRules.memberClaim(old: any, partyId: string, allowReplace: string?): (any, string?)
+	local current = RaidPartyRules.memberHolder(old)
+	if current == nil or current == partyId or (allowReplace ~= nil and current == allowReplace) then
+		return { PartyId = partyId }, nil
+	end
+	return nil, current
+end
+
+-- 지금 점유가 partyId 일 때만 비웁니다. 다른 파티의 새 점유는 지우지 않습니다.
+function RaidPartyRules.memberRelease(old: any, partyId: string): any
+	if RaidPartyRules.memberHolder(old) == partyId then
+		return { PartyId = "" }
+	end
+	return nil
+end
+
+-- 지금 점유가 partyId 일 때만 같은 값을 다시 써서 보존 기간만 맞춥니다.
+function RaidPartyRules.memberRetain(old: any, partyId: string): any
+	if RaidPartyRules.memberHolder(old) == partyId then
+		return { PartyId = partyId }
+	end
+	return nil
 end
 
 -- 출발 가능 여부와 출발 명단입니다. 방장이 1번 슬롯, 이후 들어온 순서대로 슬롯을 붙입니다.
@@ -567,15 +772,20 @@ function RaidPartyRules.summary(party: Party): Summary
 		State = party.State,
 		CreatedAt = party.CreatedAt,
 		UpdatedAt = party.UpdatedAt,
+		AliveAt = party.AliveAt or party.UpdatedAt,
+		ExpiresAt = if party.State == State.Waiting then (RaidPartyRules.expiryOf(party)) else nil,
 	}
 end
 
+-- 목록 생존은 하트비트 시각(AliveAt)으로 보고, 논리 만료가 지난 방은 하트비트가 있어도 숨깁니다.
 function RaidPartyRules.isListable(summary: Summary, now: number): boolean
+	local aliveAt = summary.AliveAt or summary.UpdatedAt
 	return summary.State == State.Waiting
 		and summary.Visibility == Visibility.Public
 		and summary.Occupied >= 1
 		and summary.Occupied < RaidPartyRules.Config.MaxMembers
-		and now - summary.UpdatedAt <= RaidPartyRules.Config.ListStaleSeconds
+		and now - aliveAt <= RaidPartyRules.Config.ListStaleSeconds
+		and (summary.ExpiresAt == nil or now < summary.ExpiresAt)
 end
 
 -- 공개 목록과 빠른 참가가 같이 쓰는 필터입니다. 기본은 내 타워 단계로 입장 가능한 방만 남깁니다.
@@ -723,6 +933,9 @@ function RaidPartyRules.validateInvite(
 	end
 	if party.Id ~= invite.PartyId then
 		return false, Reason.NotFound, false
+	end
+	if RaidPartyRules.isExpired(party, now) then
+		return false, Reason.Expired, false
 	end
 	local canSend, sendReason = RaidPartyRules.canInvite(party, invite.FromUserId)
 	if not canSend then

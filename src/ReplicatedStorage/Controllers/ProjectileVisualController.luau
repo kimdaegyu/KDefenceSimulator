@@ -34,6 +34,7 @@ type ActiveVisual = {
 	RotationMode: ProjectileEnums.ProjectileRotationMode,
 	ArcHeight: number,
 	TargetNetId: number?,
+	AttackerNetId: number?,
 	AttackerUnitType: number,
 	InitialLook: CFrame,
 	SpinRadians: number,
@@ -310,7 +311,10 @@ local function playProjectileImpact(visual: ActiveVisual)
 			position = target.PrimaryPart.Position
 		end
 	end
-	SoundManager.playPredictedHit(visual.AttackerUnitType, position, targetIsTower)
+	SoundManager.playPredictedHit(visual.AttackerUnitType, position, targetIsTower, {
+		AttackId = visual.InstanceId,
+		AttackerInstanceId = visual.AttackerNetId,
+	})
 end
 
 local function retireVisual(index: number)
@@ -332,7 +336,9 @@ local function playImpactAfterFlight(
 	attackerUnitType: number,
 	targetNetId: number?,
 	goal: Vector3,
-	remaining: number
+	remaining: number,
+	attackId: string?,
+	attackerNetId: number?
 )
 	task.delay(math.max(0, remaining), function()
 		local target = findUnitModel(targetNetId)
@@ -348,7 +354,10 @@ local function playImpactAfterFlight(
 				position = target.PrimaryPart.Position
 			end
 		end
-		SoundManager.playPredictedHit(attackerUnitType, position, targetIsTower)
+		SoundManager.playPredictedHit(attackerUnitType, position, targetIsTower, {
+			AttackId = attackId,
+			AttackerInstanceId = attackerNetId,
+		})
 	end)
 end
 
@@ -369,8 +378,8 @@ local function spawnVisual(payload: { [string]: any })
 		return
 	end
 
-	local attackerNetId = payload.AttackerNetId
-	if typeof(attackerNetId) == "number" then
+	local attackerNetId = if typeof(payload.AttackerNetId) == "number" then payload.AttackerNetId else nil
+	if attackerNetId ~= nil then
 		local attackerModel = findUnitModel(attackerNetId)
 		if attackerModel ~= nil then
 			local preferredSpawn = attackerModel:GetAttribute("ProjectileSpawnAttachment")
@@ -397,7 +406,7 @@ local function spawnVisual(payload: { [string]: any })
 	if stats == nil or stats.ShapeType == ProjectileEnums.ShapeType.None then
 		local remaining = launchServerTime + math.max(flightTime, IngameConstants.Projectile.MinFlightTime) - Workspace:GetServerTimeNow()
 		local targetNetId = if typeof(payload.TargetNetId) == "number" then payload.TargetNetId else nil
-		playImpactAfterFlight(attackerUnitType, targetNetId, fallbackGoal, remaining)
+		playImpactAfterFlight(attackerUnitType, targetNetId, fallbackGoal, remaining, instanceId, attackerNetId)
 		return
 	end
 
@@ -405,7 +414,7 @@ local function spawnVisual(payload: { [string]: any })
 	if part == nil then
 		local remaining = launchServerTime + math.max(flightTime, IngameConstants.Projectile.MinFlightTime) - Workspace:GetServerTimeNow()
 		local targetNetId = if typeof(payload.TargetNetId) == "number" then payload.TargetNetId else nil
-		playImpactAfterFlight(attackerUnitType, targetNetId, fallbackGoal, remaining)
+		playImpactAfterFlight(attackerUnitType, targetNetId, fallbackGoal, remaining, instanceId, attackerNetId)
 		return
 	end
 
@@ -442,6 +451,7 @@ local function spawnVisual(payload: { [string]: any })
 		RotationMode = stats.RotationMode,
 		ArcHeight = stats.ArcHeight,
 		TargetNetId = targetNetId,
+		AttackerNetId = attackerNetId,
 		AttackerUnitType = attackerUnitType,
 		InitialLook = lookAtOrIdentity(startPosition, fallbackGoal),
 		SpinRadians = 0,

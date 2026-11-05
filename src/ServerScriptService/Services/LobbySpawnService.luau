@@ -5,6 +5,7 @@
 
 	규칙:
 	  - 속성 던전에서 돌아온 직후: Workspace.Areas.AreaN.SpawnLocation
+	  - 레이드에서 돌아온 직후: Workspace.Areas.AreaN.SpawnLocation
 	  - EnteredArea1Stage1 이 없으면 최초 진입: Workspace.SpawnLocation
 	  - 1지역 1스테이지에 들어간 기록이 있으면 12지역 10스테이지 클리어 전: Workspace.Areas.AreaN.SpawnLocation
 	    스테이지를 깨지 않았어도 다시 로비에 오면 진행 지역 스폰을 켭니다.
@@ -32,6 +33,7 @@ local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local AREAS_FOLDER_NAME = "Areas"
 local SPAWN_NAME = "SpawnLocation"
 local ELEMENT_SPAWN_FIELD = "ElementSpawnAreaId"
+local RAID_SPAWN_FIELD = "RaidSpawnAreaId"
 local SPAWN_WAIT_SECONDS = 15
 
 local LobbySpawnService = {}
@@ -117,6 +119,26 @@ local function readElementReturnAreaId(player: Player): number?
 	return value
 end
 
+local function readRaidReturnAreaId(player: Player): number?
+	local joinData = player:GetJoinData()
+	local teleportData = joinData.TeleportData
+	if typeof(teleportData) ~= "table" then
+		return nil
+	end
+
+	local value = (teleportData :: { [string]: unknown })[RAID_SPAWN_FIELD]
+	if typeof(value) ~= "number" or value ~= math.floor(value) or value <= 0 then
+		return nil
+	end
+
+	local area = AreaData.getArea(value)
+	if area == nil or area.AreaType ~= Enums.AreaType.Raid then
+		return nil
+	end
+
+	return value
+end
+
 local function chooseSpawn(player: Player): SpawnLocation?
 	local elementAreaId = readElementReturnAreaId(player)
 	if elementAreaId ~= nil then
@@ -126,6 +148,16 @@ local function chooseSpawn(player: Player): SpawnLocation?
 		end
 
 		warn(`[LobbySpawn] Area{elementAreaId}.SpawnLocation 이 없어 Workspace.SpawnLocation 을 사용합니다.`)
+	end
+
+	local raidAreaId = readRaidReturnAreaId(player)
+	if raidAreaId ~= nil then
+		local raidSpawn = waitForAreaSpawn(raidAreaId)
+		if raidSpawn ~= nil then
+			return raidSpawn
+		end
+
+		warn(`[LobbySpawn] Area{raidAreaId}.SpawnLocation 이 없어 Workspace.SpawnLocation 을 사용합니다.`)
 	end
 
 	local areaId = AreaProgress.getLobbySpawnAreaId(PlayerDataService.get(player))

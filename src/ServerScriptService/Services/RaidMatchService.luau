@@ -95,7 +95,12 @@ end
 local function sendToLobby(player: Player, reason: string)
 	task.spawn(function()
 		local options = Instance.new("TeleportOptions")
-		options:SetTeleportData({ RaidNotice = reason })
+		local payload: { [string]: any } = { RaidNotice = reason }
+		local match = currentMatch
+		if match ~= nil and match.AreaId > 0 then
+			payload.RaidSpawnAreaId = match.AreaId
+		end
+		options:SetTeleportData(payload)
 		local ok, err = PlaceTeleportUtil.teleportAsync(Constants.PlaceId.Lobby, { player }, options)
 		if not ok and player.Parent ~= nil then
 			player:Kick("레이드 매치에 들어갈 수 없습니다. 로비로 다시 접속해 주세요.")

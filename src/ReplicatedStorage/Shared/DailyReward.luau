@@ -110,6 +110,33 @@ function DailyReward.markClaimed(playerData: PlayerData, rewardId: number)
 	playerData.Account.DailyClaimedRewards[rewardKey(rewardId)] = 1
 end
 
+-- dateStamp 기준으로 아직 받지 않은 일일 보상. 날짜가 다르면 전부 남은 것으로 보고, 데이터는 바꾸지 않습니다.
+function DailyReward.unclaimedIds(playerData: PlayerData?, dateStamp: number): { number }
+	local claimed: { [string]: number } = {}
+	if playerData ~= nil and playerData.Account.LastDailyReset == dateStamp then
+		claimed = playerData.Account.DailyClaimedRewards
+	end
+
+	local left: { number } = {}
+	for _, rewardId in DAILY_REWARD_IDS do
+		local count = claimed[rewardKey(rewardId)]
+		if typeof(count) ~= "number" or count <= 0 then
+			table.insert(left, rewardId)
+		end
+	end
+	return left
+end
+
+-- 소탕처럼 시각을 고정할 때 UTC 날짜를 맞춥니다. 같은 날짜면 수령 기록을 유지합니다.
+function DailyReward.prepareDate(playerData: PlayerData, dateStamp: number)
+	if playerData.Account.LastDailyReset == dateStamp then
+		return
+	end
+
+	playerData.Account.LastDailyReset = dateStamp
+	playerData.Account.DailyClaimedRewards = {}
+end
+
 local function getUnitGradeColor(unitId: number): Color3?
 	local unitStats = UnitData.getUnit(unitId)
 	if unitStats == nil then

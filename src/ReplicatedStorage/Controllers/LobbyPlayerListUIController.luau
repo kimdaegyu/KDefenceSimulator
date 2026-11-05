@@ -38,6 +38,7 @@ local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local SafeHudPlacement = require(Util:WaitForChild("SafeHudPlacement"))
+local ThumbnailCache = require(Util:WaitForChild("ThumbnailCache"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
 local UnitTemplateUtil = require(Util:WaitForChild("UnitTemplateUtil"))
@@ -62,6 +63,7 @@ local SCREEN_WAIT_SECONDS = 30
 local SETUP_ATTEMPTS = 3
 local CORE_GUI_ATTEMPTS = 6
 local FACE_ATTEMPTS = 2
+local FACE_SWEEP_SECONDS = 60
 local MODAL_POLL_SECONDS = 0.2
 local DRAG_THRESHOLD = 6
 local DASH = "—"
@@ -231,9 +233,29 @@ type InviteRow = {
 local inviteView: InviteRow? = nil
 local closeBound = false
 local corePlayerListPrevious: boolean? = nil
-local faceCache: { [number]: string } = {}
-local faceFailed: { [number]: boolean } = {}
-local faceLoading: { [number]: boolean } = {}
+-- 성공 10분·최대 128개, 실패는 30초 뒤 다시 시도합니다. 같은 유저 조회는 합치고 동시 조회는 4개까지입니다.
+local faceCache = ThumbnailCache.new({
+	Fetch = function(userId: number): string?
+		local result: string? = nil
+		for attempt = 1, FACE_ATTEMPTS do
+			local ok, content, ready = pcall(function()
+				return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+			end)
+			if ok and typeof(content) == "string" and content ~= "" then
+				result = content
+				if ready then
+					break
+				end
+			end
+			if attempt < FACE_ATTEMPTS then
+				task.wait(attempt)
+			end
+		end
+		return result
+	end,
+	Clock = os.clock,
+})
+local faceSweepToken = 0
 local connections: { RBXScriptConnection } = {}
 local uiConnections: { RBXScriptConnection } = {}
 local cleanups: { () -> () } = {}
@@ -760,7 +782,7 @@ local function applyFace(userId: number)
 	if current == nil then
 		return
 	end
-	local url = faceCache[userId]
+	local url = faceCache:get(userId)
 	if url ~= nil then
 		current.FaceImage.Image = url
 		current.FaceImage.Visible = true
@@ -770,37 +792,17 @@ local function applyFace(userId: number)
 	current.FaceImage.Image = ""
 	current.FaceImage.Visible = false
 	current.FaceFallback.Visible = true
-	if faceFailed[userId] or faceLoading[userId] then
-		return
-	end
 
-	faceLoading[userId] = true
 	local generation = uiGeneration
-	task.spawn(function()
-		local result: string? = nil
-		for attempt = 1, FACE_ATTEMPTS do
-			local ok, content, ready = pcall(function()
-				return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
-			end)
-			if ok and typeof(content) == "string" and content ~= "" then
-				result = content
-				if ready then
-					break
-				end
-			end
-			if attempt < FACE_ATTEMPTS then
-				task.wait(attempt)
-			end
-		end
-		faceLoading[userId] = nil
-		if result ~= nil then
-			faceCache[userId] = result
-		else
-			faceFailed[userId] = true
-		end
+	faceCache:request(userId, function(content: string?)
 		-- 느린 이전 대상 응답이 현재 프로필 얼굴을 덮지 않게 대상과 UI 세대를 함께 확인합니다.
-		if alive and generation == uiGeneration and chrome.Expanded and profileUserId == userId then
-			applyFace(userId)
+		if content ~= nil and alive and generation == uiGeneration and chrome.Expanded and profileUserId == userId then
+			local latest = ui
+			if latest ~= nil then
+				latest.FaceImage.Image = content
+				latest.FaceImage.Visible = true
+				latest.FaceFallback.Visible = false
+			end
 		end
 	end)
 end
@@ -2196,6 +2198,8 @@ function LobbyPlayerListUIController.destroy()
 	end
 	isInitialized = false
 	alive = false
+	faceSweepToken += 1
+	faceCache:destroy()
 	chrome = LobbyPlayerListChrome.create()
 	savedAnchorUserId = nil
 	savedAnchorOffset = 0
@@ -2217,6 +2221,16 @@ function LobbyPlayerListUIController.init()
 	chrome = LobbyPlayerListChrome.create()
 	savedAnchorUserId = nil
 	savedAnchorOffset = 0
+	faceSweepToken += 1
+	local sweepToken = faceSweepToken
+	task.spawn(function()
+		while faceSweepToken == sweepToken do
+			task.wait(FACE_SWEEP_SECONDS)
+			if faceSweepToken == sweepToken then
+				faceCache:sweep()
+			end
+		end
+	end)
 
 	LobbyPlayerDirectoryController.init()
 	currentView = LobbyPlayerDirectoryController.getView()

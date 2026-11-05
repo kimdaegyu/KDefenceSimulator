@@ -18,6 +18,7 @@ export type Battlefield = {
 	RedTower: TowerView?,
 	BlueTower: TowerView?,
 	Remaining: number,
+	RedTowers: { TowerView }?,
 }
 
 export type SpawnOrderResult = {
@@ -100,6 +101,10 @@ export type DebugState = {
 	ElementalWindowCount: number,
 	NextElementalAt: number,
 	ElementalLimitReason: string?,
+	OpeningAttackDone: boolean,
+	InterceptAttackerId: number?,
+	InterceptOrders: number,
+	InterceptReason: string?,
 }
 
 local SmartSummonService = {}
@@ -168,6 +173,18 @@ type PendingOrder = {
 local orderQueue: { PendingOrder } = {}
 local deferredElementals: { PendingOrder } = {}
 local revealConnection: any = nil
+
+type InterceptLink = {
+	Order: PendingOrder,
+	SpawnedIds: { number },
+	RevealedAt: number?,
+}
+
+local interceptLinks: { [number]: InterceptLink } = {}
+local interceptOrders = 0
+local interceptAttackerId: number? = nil
+local interceptReason: string? = nil
+local towerHits: { [number]: { Hp: number, HitAt: number? } } = {}
 
 local function finishWave(status: string, reason: string)
 	local wave = activeWave
@@ -305,6 +322,11 @@ local function resetMatch(current: SmartSummonContext, now: number)
 	pendingLeader = nil
 	reservedBodies = 0
 	table.clear(orderQueue)
+	table.clear(interceptLinks)
+	interceptOrders = 0
+	interceptAttackerId = nil
+	interceptReason = nil
+	table.clear(towerHits)
 	rolesById = SmartSummonPolicy.classifyUnits(current.Units)
 	table.clear(allowed)
 	local seen: { [number]: boolean } = {}
@@ -395,7 +417,7 @@ local function executeSummon(unitId: number, decision: SmartSummonPolicy.Decisio
 	if decision.Plan ~= nil and decision.Plan.Orders[decision.Plan.NextIndex] ~= nil then
 		delay = decision.Plan.Orders[decision.Plan.NextIndex].Delay
 	end
-	table.insert(orderQueue, {
+	local queued: PendingOrder = {
 		UnitId = unitId,
 		Left = role.SummonUnitCount,
 		Revealed = 0,
@@ -404,7 +426,13 @@ local function executeSummon(unitId: number, decision: SmartSummonPolicy.Decisio
 		Focus = focus == true,
 		Delay = delay,
 		Decision = decision,
-	})
+	}
+	table.insert(orderQueue, queued)
+	local attackerId = if decision.Plan ~= nil and decision.Plan.Tactical == "Intercept" then decision.Plan.InterceptAttackerId else nil
+	if attackerId ~= nil then
+		interceptLinks[attackerId] = { Order = queued, SpawnedIds = {} }
+		interceptOrders += 1
+	end
 	reservedBodies += role.SummonUnitCount
 	if activeWave ~= nil and decision.Plan ~= nil and activeWave.Id == decision.Plan.Id then
 		activeWave.EnergySpent += role.ReqEnergy
@@ -708,7 +736,9 @@ local function revealDue(now: number): boolean
 		end
 		failedUntil[pending.UnitId] = now + SmartSummonConfig.FailedCandidateRetrySeconds
 		lastFailure = if callOk and result ~= nil then (result :: any).Failure or "spawn-failed" else "exception"
-		lastReason = if pending.Decision.Reason == "emergency-clear" then "emergency-clear-prepare" else (lastFailure or "spawn-failed")
+		lastReason = if pending.Decision.Reason == "emergency-clear" then "emergency-clear-prepare"
+			elseif pending.Decision.Reason == "intercept" then "intercept-prepare"
+			else (lastFailure or "spawn-failed")
 		reservedBodies = math.max(0, reservedBodies - pending.Left)
 		table.remove(orderQueue, 1)
 		while #deferredElementals > 0 do
@@ -748,6 +778,14 @@ local function revealDue(now: number): boolean
 	if plan ~= nil and plan.LeaderUnitId == pending.UnitId and plan.LeaderInstanceId == nil and spawnedIds ~= nil and spawnedIds[1] ~= nil then
 		plan.LeaderInstanceId = spawnedIds[1]
 	end
+	local linkedAttacker = if decision.Plan ~= nil then decision.Plan.InterceptAttackerId else nil
+	local link = if linkedAttacker ~= nil then interceptLinks[linkedAttacker] else nil
+	if link ~= nil and link.Order == pending and spawnedIds ~= nil then
+		link.RevealedAt = now
+		for _, id in spawnedIds do
+			table.insert(link.SpawnedIds, id)
+		end
+	end
 	if activeWave ~= nil and decision.Plan ~= nil and activeWave.Id == decision.Plan.Id then
 		activeWave.BodiesDone += 1
 		if pending.Left == 0 then
@@ -758,7 +796,8 @@ local function revealDue(now: number): boolean
 		end
 		activeWave.LastReveal = now
 	end
-	if decision.Plan ~= nil and decision.Plan.Tactical ~= "Defend" and decision.Plan.Tactical ~= "EmergencyClear" and decision.Plan.Purpose == "wave" then
+	local tactical = if decision.Plan ~= nil then decision.Plan.Tactical else nil
+	if decision.Plan ~= nil and tactical ~= "Defend" and tactical ~= "EmergencyClear" and tactical ~= "Intercept" and decision.Plan.Purpose == "wave" then
 		openingAttackDone = true
 	end
 	local defending = decision.Reason == "defend" or decision.Reason == "defense-urgent" or (decision.Plan ~= nil and decision.Plan.Tactical == "Defend")
@@ -825,6 +864,89 @@ local function bundleReady(now: number, snapshot: SmartSummonPolicy.Snapshot): (
 	return true, nil
 end
 
+local function trackTowerHits(towers: { TowerView }, now: number): { TowerView }
+	local views: { TowerView } = {}
+	for _, tower in towers do
+		local record = towerHits[tower.Id]
+		local hitAt = if record ~= nil then record.HitAt else nil
+		if record ~= nil and tower.Hp < record.Hp then
+			hitAt = now
+		end
+		towerHits[tower.Id] = { Hp = tower.Hp, HitAt = hitAt }
+		local view = table.clone(tower)
+		view.HitAt = tower.HitAt or hitAt
+		table.insert(views, view)
+	end
+	return views
+end
+
+-- A body revealed after the snapshot was taken is not in RedInstanceIds yet.
+local function linkHolds(link: InterceptLink, snapshot: SmartSummonPolicy.Snapshot): boolean
+	if table.find(orderQueue, link.Order) ~= nil or table.find(deferredElementals, link.Order) ~= nil then
+		return true
+	end
+	if link.RevealedAt ~= nil and link.RevealedAt >= snapshot.Time then
+		return true
+	end
+	for _, id in link.SpawnedIds do
+		if snapshot.RedInstanceIds[id] == true then
+			return true
+		end
+	end
+	return false
+end
+
+local function pruneInterceptLinks(units: { BattlefieldUnit }, snapshot: SmartSummonPolicy.Snapshot)
+	local blueAlive: { [number]: boolean } = {}
+	for _, unit in units do
+		if unit.Team == "Blue" and unit.Health > 0 then
+			blueAlive[unit.Id] = true
+		end
+	end
+	for attackerId, link in interceptLinks do
+		if blueAlive[attackerId] ~= true or not linkHolds(link, snapshot) then
+			interceptLinks[attackerId] = nil
+		end
+	end
+end
+
+local function interceptCovered(snapshot: SmartSummonPolicy.Snapshot): boolean
+	local attackerId = snapshot.InterceptAttackerId
+	if attackerId == 0 then
+		return false
+	end
+	local link = interceptLinks[attackerId]
+	if link ~= nil and linkHolds(link, snapshot) then
+		return true
+	end
+	local function answers(unitId: number): boolean
+		local role = rolesById[unitId]
+		return role ~= nil and SmartSummonPolicy.canIntercept(role, snapshot.InterceptFly)
+	end
+	for _, pending in orderQueue do
+		if pending.Left > 0 and answers(pending.UnitId) then
+			return true
+		end
+	end
+	if plan ~= nil and plan.Purpose == "wave" and plan.Kind ~= "Save" then
+		for index = plan.NextIndex, #plan.Orders do
+			if answers(plan.Orders[index].UnitId) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function interceptAnswerExists(fly: boolean): boolean
+	for _, role in allowed do
+		if SmartSummonPolicy.canIntercept(role, fly) then
+			return true
+		end
+	end
+	return false
+end
+
 local function lethalThreat(snapshot: SmartSummonPolicy.Snapshot): boolean
 	if snapshot.RedTowerAttackers > 0 then
 		return true
@@ -857,9 +979,13 @@ function SmartSummonService.step(now: number)
 
 	local battlefield = current.getBattlefield()
 	local snapshotStarted = os.clock()
-	local snapshot = SmartSummonPolicy.buildSnapshot(battlefield.Units, battlefield.RedTower, battlefield.BlueTower, rolesById, now)
+	local redTowers = trackTowerHits(battlefield.RedTowers or (if battlefield.RedTower ~= nil then { battlefield.RedTower } else {}), now)
+	-- Keep the release grace period tied to the tower that triggered it.
+	local watchedId = if clearEnteredAt ~= nil and latestSnapshot ~= nil then latestSnapshot.EmergencyTowerId else nil
+	local snapshot = SmartSummonPolicy.buildSnapshot(battlefield.Units, battlefield.RedTower, battlefield.BlueTower, rolesById, now, redTowers, watchedId)
 	local snapshotMs = math.max(0, (os.clock() - snapshotStarted) * 1000)
 	latestSnapshot = snapshot
+	pruneInterceptLinks(battlefield.Units, snapshot)
 	local keptReservations: { SmartSummonPolicy.ElementalReservation } = {}
 	local aliveTypes: { [number]: boolean } = {}
 	for _, unit in battlefield.Units do
@@ -912,7 +1038,13 @@ function SmartSummonService.step(now: number)
 			end
 		end
 	end
-	local emergencyNow = clearActive or snapshot.RedTowerAttackers > previousAttackers or lethalThreat(snapshot)
+	local interceptOpen = current.Ability >= SmartSummonConfig.WaveBundleMinAbility and not openingAttackDone and snapshot.InterceptTowerId ~= 0
+	interceptAttackerId = if interceptOpen then snapshot.InterceptAttackerId else nil
+	if interceptOpen and not interceptAnswerExists(snapshot.InterceptFly) then
+		interceptReason = "intercept-no-answer"
+	end
+	local interceptNow = interceptOpen and not snapshot.InterceptCovered and not interceptCovered(snapshot)
+	local emergencyNow = clearActive or interceptNow or snapshot.RedTowerAttackers > previousAttackers or lethalThreat(snapshot)
 	if emergencyNow then
 		dirty = true
 	end
@@ -1013,6 +1145,7 @@ function SmartSummonService.step(now: number)
 		InboundRanged = inboundSupport(),
 		OpeningEnergyTarget = if current.Ability >= SmartSummonConfig.WaveBundleMinAbility then openingEnergyTarget else nil,
 		EmergencyClearActive = clearActive,
+		InterceptCovered = interceptOpen and interceptCovered(snapshot),
 	})
 	lastDecisionMs = snapshotMs + math.max(0, (os.clock() - started) * 1000)
 	decisionCount += 1
@@ -1026,14 +1159,17 @@ function SmartSummonService.step(now: number)
 	stateEnteredAt = decision.StateEnteredAt
 	threatClearSince = decision.ThreatClearSince
 	lastDefendExitAt = decision.LastDefendExitAt
-	if decision.Plan ~= nil and decision.Plan.Tactical ~= nil and decision.Plan.Tactical ~= tacticalState then
+	if decision.State == "Intercept" then
+		interceptReason = decision.Reason
+	end
+	if decision.Plan ~= nil and decision.Plan.Tactical ~= nil and decision.Plan.Tactical ~= "Intercept" and decision.Plan.Tactical ~= tacticalState then
 		tacticalState = decision.Plan.Tactical
 		tacticalStateEntered = now
 	end
 	if decision.PlanCancelled ~= nil then
 		lastCancel = decision.PlanCancelled
 		trace(`cancel {decision.PlanCancelled}`)
-		if decision.PlanCancelled == "emergency" or decision.PlanCancelled == "threat-cleared" then
+		if decision.PlanCancelled == "emergency" or decision.PlanCancelled == "threat-cleared" or decision.PlanCancelled == "intercept" then
 			abortQueue(decision.PlanCancelled)
 			finishWave("interrupted", decision.PlanCancelled)
 			pendingFollow = nil
@@ -1193,6 +1329,10 @@ function SmartSummonService.getDebugState(): DebugState
 		ElementalWindowCount = #syncElementalWindow(lastStepAt),
 		NextElementalAt = nextElementalLegalAt(lastStepAt),
 		ElementalLimitReason = elementalLimitReason,
+		OpeningAttackDone = openingAttackDone,
+		InterceptAttackerId = interceptAttackerId,
+		InterceptOrders = interceptOrders,
+		InterceptReason = interceptReason,
 	}
 end
 

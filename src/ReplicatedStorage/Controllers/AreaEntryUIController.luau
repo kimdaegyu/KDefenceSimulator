@@ -47,6 +47,7 @@ local DeckRules = require(Util:WaitForChild("DeckRules"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local StageEnemyPreview = require(Util:WaitForChild("StageEnemyPreview"))
+local SweepUIController = require(Controllers:WaitForChild("SweepUIController"))
 local StageEnemySlot = require(Controllers:WaitForChild("StageEnemySlot"))
 local StageEnemyPanel = require(Controllers:WaitForChild("StageEnemyPanel"))
 local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
@@ -2013,6 +2014,7 @@ local function applyPlayButtonState(refs: AreaEntryUIRefs, areaId: number, playe
 	MintTextStyle.apply(refs.PlayButton)
 	refs.PlayButton.TextTransparency = if canPlay then 0 else 0.45
 	refs.PlayButton.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.Enter, player)
+	SweepUIController.sync(areaId, selectedStage, isNormalLayout(areaId))
 end
 
 local function measureEntryWidth(text: string, textSize: number): number
@@ -2532,6 +2534,7 @@ function AreaEntryUIController.close()
 	if isTeleporting then
 		return
 	end
+	SweepUIController.dismiss()
 	if GuiController.getCurrent() == "AreaEntry" then
 		GuiController.showMainDeck()
 	end
@@ -3139,11 +3142,13 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 	refs.PlayButton.TextSize = if compact then 18 else 22
 	refs.PlayButton.TextXAlignment = Enum.TextXAlignment.Center
 	refs.PlayButton.TextYAlignment = Enum.TextYAlignment.Center
+	SweepUIController.layout(enterHeight)
+	local sweepHeight = if normalLayout then enterHeight + gap else 0
 
 	local gutter = UnitDeckGuiLayout.SAFE_GUTTER
 	local usableWidth = math.max(1, safeSize.X - gutter)
 	local usableHeight = math.max(1, safeSize.Y - gutter)
-	local estimatedHeight = headerHeight + modeHeight + middleHeight + 230 + (pad * 2) + (gap * 4)
+	local estimatedHeight = headerHeight + modeHeight + middleHeight + 230 + sweepHeight + (pad * 2) + (gap * 4)
 	local function fitScaleFor(unscaledWidth: number, unscaledHeight: number): number
 		return math.min(
 			UnitDeckGuiLayout.MAX_SCALE,
@@ -3279,6 +3284,7 @@ function AreaEntryUIController.init()
 			AreaEntryUIController.close()
 		end)
 		refs.PlayButton.Activated:Connect(teleportToGame)
+		SweepUIController.attach(refs.PlayButton)
 		if not modeBound then
 			modeBound = true
 			if refs.NormalTab ~= nil then

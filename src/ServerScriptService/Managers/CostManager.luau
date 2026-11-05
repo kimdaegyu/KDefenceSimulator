@@ -3,6 +3,7 @@
 	CostManager
 	역할: 유저별 CurrentEnergy 관리. 시작 에너지 설정, Phase 중 재생, 유닛 소환 비용 차감.
 	      전투 중 최대 에너지 증가도 같은 에너지 상태에서 처리합니다.
+	      레이드는 유닛 소환으로 에너지를 한 번 쓰기 전에는 강화를 막습니다.
 	      자동 충전은 Phase 시작 시 켜지고, 해당 Phase Red MainTower 파괴 시 일시 중지됩니다.
 ]]
 
@@ -30,6 +31,9 @@ local summonBlocked: { [Player]: boolean } = {}
 local playerMaxEnergy: { [Player]: number } = {}
 local playerUpgradeLevel: { [Player]: number } = {}
 local upgradeBusy: { [Player]: boolean } = {}
+-- 레이드에서 이번 매치에 소환으로 에너지를 쓴 유저. 쓰기 전에는 강화를 거절합니다.
+local spentOnSummon: { [Player]: boolean } = {}
+local upgradeRequiresPriorSummon = false
 local regenThread: thread? = nil
 local simulationPauseBegan: number? = nil
 local isRunning = false
@@ -45,6 +49,7 @@ type RetainedEnergy = {
 	MaxEnergy: number,
 	UpgradeLevel: number,
 	Blocked: boolean,
+	SpentOnSummon: boolean,
 }
 local retainAcrossRejoin = false
 local lateStartingEnergy: number? = nil
@@ -80,6 +85,7 @@ end
 local function publishUpgradeState(player: Player)
 	player:SetAttribute("MaxEnergy", getPlayerMaxEnergy(player))
 	player:SetAttribute("EnergyUpgradeLevel", playerUpgradeLevel[player] or 0)
+	player:SetAttribute("EnergyUpgradeLocked", upgradeRequiresPriorSummon and spentOnSummon[player] ~= true)
 end
 
 local function resetUpgradeState(player: Player)
@@ -111,6 +117,15 @@ function CostManager.isSummonBlocked(player: Player): boolean
 	return summonBlocked[player] == true
 end
 
+function CostManager.noteSummonEnergySpent(player: Player)
+	if spentOnSummon[player] == true then
+		return
+	end
+
+	spentOnSummon[player] = true
+	publishUpgradeState(player)
+end
+
 function CostManager.trySpend(player: Player, cost: number): boolean
 	if CostManager.isSummonBlocked(player) or not CostManager.canAfford(player, cost) then
 		return false
@@ -129,7 +144,7 @@ function CostManager.tryUpgradeMaxEnergy(player: Player): boolean
 		return false
 	end
 
-	if upgradeBusy[player] == true then
+	if upgradeBusy[player] == true or (upgradeRequiresPriorSummon and spentOnSummon[player] ~= true) then
 		return false
 	end
 
@@ -163,6 +178,9 @@ function CostManager.canUpgradeMaxEnergy(player: Player): boolean
 	if not isMatchActive or player.Parent == nil or upgradeBusy[player] == true then
 		return false
 	end
+	if upgradeRequiresPriorSummon and spentOnSummon[player] ~= true then
+		return false
+	end
 
 	local level = playerUpgradeLevel[player]
 	if level == nil then
@@ -183,6 +201,7 @@ function CostManager.initPlayer(player: Player)
 		retainedByUserId[player.UserId] = nil
 		playerUpgradeLevel[player] = retained.UpgradeLevel
 		playerMaxEnergy[player] = retained.MaxEnergy
+		spentOnSummon[player] = if retained.SpentOnSummon then true else nil
 		upgradeBusy[player] = false
 		publishUpgradeState(player)
 		setPlayerEnergy(player, retained.Energy)
@@ -207,6 +226,7 @@ function CostManager.cleanupPlayer(player: Player)
 			MaxEnergy = getPlayerMaxEnergy(player),
 			UpgradeLevel = playerUpgradeLevel[player] or 0,
 			Blocked = summonBlocked[player] == true,
+			SpentOnSummon = spentOnSummon[player] == true,
 		}
 	end
 	playerEnergy[player] = nil
@@ -214,6 +234,7 @@ function CostManager.cleanupPlayer(player: Player)
 	playerUpgradeLevel[player] = nil
 	upgradeBusy[player] = nil
 	summonBlocked[player] = nil
+	spentOnSummon[player] = nil
 end
 
 -- 레이드 파티 매치에서만 켭니다. lateEnergy 는 전투 중 처음 도착한 유저의 시작 에너지입니다.
@@ -251,11 +272,13 @@ function CostManager.setRegen(active: boolean, intervalSeconds: number?)
 	publishRegenState()
 end
 
-function CostManager.startMatch(startingEnergy: number?)
+function CostManager.startMatch(startingEnergy: number?, lockUpgradeUntilSummon: boolean?)
 	isMatchActive = true
+	upgradeRequiresPriorSummon = lockUpgradeUntilSummon == true
 	matchStartClock = os.clock()
 	table.clear(retainedByUserId)
 	table.clear(initializedUserIds)
+	table.clear(spentOnSummon)
 
 	for player in playerEnergy do
 		resetUpgradeState(player)
@@ -267,9 +290,11 @@ end
 
 function CostManager.stopMatch()
 	isMatchActive = false
+	upgradeRequiresPriorSummon = false
 	isRegenActive = false
 	matchStartClock = 0
 	table.clear(summonBlocked)
+	table.clear(spentOnSummon)
 	table.clear(retainedByUserId)
 	table.clear(initializedUserIds)
 	extraRegen = nil
@@ -364,6 +389,8 @@ function CostManager.init()
 	table.clear(playerMaxEnergy)
 	table.clear(playerUpgradeLevel)
 	table.clear(upgradeBusy)
+	table.clear(spentOnSummon)
+	upgradeRequiresPriorSummon = false
 	isMatchActive = false
 	isRegenActive = false
 	energyGetSec = 1

@@ -1,5 +1,5 @@
 Key,Source,Context,Example,ko-kr
-Achievement.Title1,The First Step,Title awarded for first clearing stage 103 - beginning the journey,,첫걸음을 내디딘 자
+Achievement.Title1,The First Step,Title awarded for first clearing stage 103 - beginning the journey,,첫걸음을 내딘 자
 Achievement.Title2,Beyond Pride,Title awarded for first clearing Area 8 Mausoleum of Pride,,오만을 넘어선 자
 Achievement.Title3,Embracer of the World,Title awarded for first clearing Area 12 Sanctuary of Acceptance,,세상을 품은 자
 Achievement.Title4,Beyond the Veil,Title awarded for first clearing stage 1000101 - visiting the underworld,,저승의 문턱을 넘은 자
@@ -229,7 +229,9 @@ UI.Deck.Remove,Remove,Deck etc button remove label,,제거
 UI.Deck.Second,sec,Time unit seconds,,초
 UI.Deck.SelectDeck,Select Deck,Button that opens the unit deck picker,,덱 선택
 UI.Deck.Skill,Skill,Deck info skill unit type,,기술
+UI.Deck.SortDps,DPS,Unit deck sort option. Higher damage per second first. Ties fall back to unit id,,DPS
 UI.Deck.SortGrade,Grade,Unit deck sort option. Ties fall back to unit id,,등급
+UI.Deck.SortHp,HP,Unit deck sort option. Higher HP first. Ties fall back to unit id,,HP
 UI.Deck.SortId,Unit order,Deck list sort. Existing order is unit id,,번호순
 UI.Deck.SortLabel,Sort: {sort},Unit deck sort button. sort is the current option name,,정렬: {sort}
 UI.Deck.SortLevel,Level,Unit deck sort option. Ties fall back to unit id,,레벨
@@ -443,6 +445,8 @@ UI.Options.Cancel,Cancel,Options reset confirmation cancel,,취소
 UI.Options.Close,Close,Options close button,,닫기
 UI.Options.CombatHint,Applies in battle,Options hint for combat-only display settings,,전투에 적용
 UI.Options.ConfirmReset,Reset,Options reset confirmation accept,,되돌리기
+UI.Options.DailyReset,Daily Reset,Options daily reset title,,일일 초기화
+UI.Options.DailyResetIn,Resets in,Options time remaining until the next daily reset,,초기화까지
 UI.Options.DamageText,Show damage,Options floating damage numbers,,피해량 표시
 UI.Options.HealthNumbers,Show health numbers,Options health bar numbers,,체력 숫자 표시
 UI.Options.Leave,Leave,Leave the match and return to the lobby,,나가기
@@ -523,6 +527,7 @@ UI.RaidParty.ClearCostLine,{orb} Orbs spent on clear,Raid clear cost line. orb i
 UI.RaidParty.ClearCostNote,Orbs are spent on clear: {orb} per person,Raid party room footer note,,클리어 시 1인당 구슬 {orb} 소모
 UI.RaidParty.CondCost,Clear Cost,Raid party room condition label,,클리어 비용
 UI.RaidParty.CondCostValue,{orb} Orbs / person,Raid party room clear cost value,,구슬 {orb} / 1인
+UI.RaidParty.CondPassValue,Pass XP {xp},Raid clear pass XP granted after the orb cost. xp is RAID_CLEAR_PASS_XP,,패스 경험치 {xp}
 UI.RaidParty.CondReward,Clear Reward,Raid party room condition label,,클리어 보상
 UI.RaidParty.CondRewardValue,Gold {gold},Raid party clear reward value,,골드 {gold}
 UI.RaidParty.CondTier,Requirement,Raid party room condition label,,입장 조건
@@ -541,6 +546,8 @@ UI.RaidParty.EditDeck,Edit Deck,Raid party room deck edit button,,덱 편집
 UI.RaidParty.EligibleOnly,Enterable only,Raid recruit filter toggle,,입장 가능한 방만
 UI.RaidParty.EmptyList,No open parties match these conditions.,Raid recruit empty list,,조건에 맞는 공개 파티가 없습니다.
 UI.RaidParty.EmptySeat,Empty Seat,Raid party room empty seat,,빈 자리
+UI.RaidParty.ExpiryWarnIdle,No activity. The party will disband shortly.,Raid party warning 1 minute before idle expiry,,활동이 없어 잠시 후 파티가 해산됩니다.
+UI.RaidParty.ExpiryWarnMaxAge,The party has waited too long and will disband shortly.,Raid party warning 1 minute before max waiting time,,대기 시간이 길어 잠시 후 파티가 해산됩니다.
 UI.RaidParty.FilterAll,All,Raid recruit filter chip,,전체
 UI.RaidParty.HudMyParty,My Party {count}/{max},Left menu party button while in a party. count is occupied seats,,내 파티 {count}/{max}
 UI.RaidParty.InviteFriend,Invite Friend,Raid party room empty seat invite button,,친구 초대
@@ -572,9 +579,11 @@ UI.RaidParty.MeTag,Me,Raid party own row tag,,나
 UI.RaidParty.MyRaidDeck,My Raid Deck,Raid party room deck title,,내 레이드 덱
 UI.RaidParty.MyTier,My Tower Tier {tier},Raid party own tower tier,,내 타워 티어 {tier}
 UI.RaidParty.Notice.Disbanded,The party was disbanded.,Raid party notice,,파티가 해산되었습니다.
+UI.RaidParty.Notice.IdleExpired,The party disbanded due to inactivity.,Raid party closed by idle expiry,,활동이 없어 파티가 해산되었습니다.
 UI.RaidParty.Notice.LeftBehind,The party departed without you.,Raid party notice: not on the departure roster,,파티가 먼저 출발했습니다.
 UI.RaidParty.Notice.MatchMatchEnded,That raid has already ended. Rewards are settled in the lobby.,Returned to lobby because the raid ended,,이미 끝난 레이드입니다. 보상은 로비에서 정산됩니다.
 UI.RaidParty.Notice.MatchNotRoster,You weren't on that raid's roster.,Returned to lobby because not on the roster,,출발 명단에 없어 로비로 돌아왔습니다.
+UI.RaidParty.Notice.MaxAgeExpired,The party disbanded after waiting too long.,Raid party closed by max waiting time,,대기 시간이 길어 파티가 해산되었습니다.
 UI.RaidParty.Notice.Reconnected,You rejoined your party.,Raid party reconnect notice,,파티에 다시 연결되었습니다.
 UI.RaidParty.Notice.Removed,You left the party after being disconnected.,Raid party seat released after disconnect,,연결이 끊겨 파티에서 빠졌습니다.
 UI.RaidParty.OpenRobloxInvite,Open Roblox Friends List,Raid invite: open Roblox invite prompt,,Roblox 친구 목록 열기
@@ -595,6 +604,7 @@ UI.RaidParty.Reason.Departing,Moving to the raid.,Raid party error,,레이드로
 UI.RaidParty.Reason.Disconnected,You need to be connected to do that.,Raid party error,,연결된 상태에서만 할 수 있습니다.
 UI.RaidParty.Reason.Empty,No room to recommend right now.,Raid party error,,지금 추천할 방이 없습니다.
 UI.RaidParty.Reason.Error,Couldn't complete the request. Try again.,Raid party error,,요청을 처리하지 못했습니다. 다시 시도해 주세요.
+UI.RaidParty.Reason.Expired,The party disbanded due to inactivity.,Raid party error: the party expired,,활동이 없어 해산된 파티입니다.
 UI.RaidParty.Reason.FriendCheck,Couldn't check the friend list. Try again.,Raid party error when the friend lookup fails,,친구 여부를 확인하지 못했습니다. 다시 시도해 주세요.
 UI.RaidParty.Reason.Full,The party is full.,Raid party error,,파티가 가득 찼습니다.
 UI.RaidParty.Reason.InParty,That friend is already in a party.,Raid party error,,친구가 이미 파티에 참가 중입니다.
@@ -609,6 +619,7 @@ UI.RaidParty.Reason.NotLeader,Only the leader can do that.,Raid party error,,파
 UI.RaidParty.Reason.NotMember,You're not in that party.,Raid party error,,파티에 참가하고 있지 않습니다.
 UI.RaidParty.Reason.Offline,That friend isn't in the lobby.,Raid party error,,친구가 로비에 없습니다.
 UI.RaidParty.Reason.OtherLobby,That player is not in this lobby.,Raid party error when a profile invite target is on another server,,이 로비에 없는 플레이어입니다.
+UI.RaidParty.Reason.RateLimited,Too many requests. Please wait a moment.,Raid party error: per-user request limit,,요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.
 UI.RaidParty.Reason.Reserve,Couldn't prepare the raid server. Try again.,Raid party error,,레이드 서버를 준비하지 못했습니다. 다시 시도해 주세요.
 UI.RaidParty.Reason.Store,The server is busy. Try again.,Raid party error,,서버가 혼잡합니다. 다시 시도해 주세요.
 UI.RaidParty.Reason.Tier,Your Tower Tier is too low.,Raid party error,,타워 티어가 부족합니다.
@@ -689,6 +700,26 @@ UI.Shop.Product.OrbTreasureBox,Orb Treasure Box,Shop product name,,구슬 보물
 UI.Shop.Purchasing,Purchasing,Purchase prompt is open,,구매 진행 중
 UI.Shop.ReasonPurchase,Shop Purchase,Reward popup subtitle for shop purchases,,상점 구매
 UI.Shop.Title,Shop,Unified currency shop title,,상점
+UI.Sweep.Busy,Sweeping…,Sweep request is in progress,,소탕 중…
+UI.Sweep.Button,Sweep · {remaining}/{limit},Sweep entry button with remaining daily attempts,,소탕 · {remaining}/{limit}
+UI.Sweep.Cancel,Cancel,Close the sweep quantity picker,,취소
+UI.Sweep.Confirm,Sweep {count},Run the selected number of sweeps,,{count}회 소탕
+UI.Sweep.Cost,Uses {count} orbs,Total orb cost for the selected sweep count,,구슬 {count}개 소모
+UI.Sweep.DailyDone,Daily rewards claimed,No daily reward steps remain today,,일일 보상 수령 완료
+UI.Sweep.Expected,Expected rewards,Preview of gold pass XP and daily rewards,,예상 보상
+UI.Sweep.Locked,Stage locked,Sweep is unavailable because the stage cannot be entered,,입장 불가
+UI.Sweep.Max,Max {count},Set the sweep count to the current maximum,,최대 {count}회
+UI.Sweep.NeedOrbs,Not enough orbs,Sweep is unavailable because the orb cost cannot be paid,,구슬 부족
+UI.Sweep.NeedStars,Need 5 stars,Sweep is unavailable until the stage has five saved stars,,별 5개 필요
+UI.Sweep.NoAttempts,No sweeps left,The shared daily sweep limit is used up,,오늘 횟수 소진
+UI.Sweep.OrbSpent,Used {count} orbs,Orbs spent by the completed sweep,,구슬 {count}개 사용
+UI.Sweep.OwnedOrbs,Orbs {count},Orbs available for the next sweep,,보유 구슬 {count}
+UI.Sweep.Remaining,Sweeps left {remaining}/{limit},Daily sweeps remaining while choosing a count,,오늘 남은 횟수 {remaining}/{limit}
+UI.Sweep.RemainingAfter,Sweeps left today {remaining}/{limit},Daily sweeps remaining after a completed sweep,,오늘 남은 소탕 {remaining}/{limit}
+UI.Sweep.ResultTitle,Swept {count} times,Aggregated sweep result title,,{count}회 소탕 완료
+UI.Sweep.Times,{count},Selected sweep count,,{count}회
+UI.Sweep.Title,Sweep,Sweep quantity picker title,,소탕
+UI.Sweep.Unavailable,Can't sweep,Sweep is unavailable for this stage,,소탕 불가
 UI.Title.Achieved,Achieved,Title condition met,,달성
 UI.Title.Busy,Working,Title equip or acknowledge request in progress,,처리 중
 UI.Title.Close,Close,Title popup close button,,닫기

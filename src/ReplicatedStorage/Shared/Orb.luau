@@ -125,6 +125,21 @@ function Orb.getAvailable(playerData: PlayerData?, nowUnix: number?): number
 	return Orb.getStoredTotal(playerData) + Orb.getPendingAmount(playerData, nowUnix)
 end
 
+-- trySpend 가 대기 충전을 반영한 뒤 실제로 쓸 수 있는 무료·보유 구슬. 데이터를 바꾸지 않습니다.
+function Orb.peekSpendable(playerData: PlayerData?, nowUnix: number?): (number, number)
+	if playerData == nil then
+		return 0, 0
+	end
+
+	local now = nowUnix or Orb.getNowUnix()
+	local grant, _, atCap = computePendingGrant(playerData, now)
+	local free = Orb.getFree(playerData) + grant
+	if atCap then
+		free = math.min(free, Orb.getCap())
+	end
+	return free, Orb.getPaid(playerData)
+end
+
 function Orb.canAfford(playerData: PlayerData?, amount: number, nowUnix: number?): boolean
 	return Orb.getAvailable(playerData, nowUnix) >= toNonNegativeInt(amount)
 end

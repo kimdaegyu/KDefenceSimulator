@@ -136,6 +136,7 @@ local function decide(partial: { [string]: any }): SmartSummonPolicy.Decision
 		OpeningEnergyTarget = partial.OpeningEnergyTarget,
 		EmergencyClearActive = partial.EmergencyClearActive,
 		ElementalWindowOpen = partial.ElementalWindowOpen,
+		InterceptCovered = partial.InterceptCovered,
 	}
 	return SmartSummonPolicy.decide(input)
 end
@@ -523,6 +524,22 @@ local elementalDefense = decide({
 check(elementalDefense.Action == "Wait" and elementalDefense.Reason == "save" and elementalDefense.Plan ~= nil and elementalDefense.Plan.Tactical == "Defend" and elementalDefense.Plan.Orders[1].UnitId == 1001 and elementalDefense.Plan.TargetCost >= 20 and elementalDefense.PlanCancelled == "emergency", "a tower that can hold saves one 20-energy elemental answer instead of the attack plan")
 local weakRed = { Id = 50, Hp = 30, MaxHp = 1000, X = 0, Z = 0 }
 local urgentFly = SmartSummonPolicy.buildSnapshot({ air }, weakRed, blueTower, mixedRoles, 10)
+do
+	local premium = table.clone(role(107))
+	premium.ReqEnergy = 12
+	premium.DPSPerEnergy = 999
+	local budgetDefense = { premium, role(102) }
+	local function respond(snapshot, held)
+		return decide({ Ability = 10, Allowed = budgetDefense, Energy = 5, Live = snapshot, Observed = snapshot,
+			OpeningAttackDone = true, Plan = held, Now = 10 })
+	end
+	local holding = respond(mixedFly, nil)
+	check(holding.Plan ~= nil and holding.Plan.Kind == "Save", "safe tower still saves for a focused defense")
+	local immediate = respond(urgentFly, nil)
+	check(immediate.UnitId == 102 and immediate.Action == "Summon", "lethal single attacker cannot bait waiting for an unaffordable preferred defender")
+	local interrupted = respond(urgentFly, holding.Plan)
+	check(interrupted.UnitId == 102 and interrupted.Action == "Summon", "lethal tower pressure interrupts a previously safe defense saving plan")
+end
 local urgentDefense = decide({
 	Ability = 10,
 	Energy = 10,
@@ -1000,6 +1017,7 @@ local defendFirst = decide({
 	Ability = 10,
 	Energy = 30,
 	Allowed = allowedOf(106, 101),
+	OpeningAttackDone = true,
 	Live = mixedPressure,
 	Observed = mixedPressure,
 	Now = 10,
@@ -1009,6 +1027,7 @@ local defendMix = decide({
 	Ability = 10,
 	Energy = 30,
 	Allowed = allowedOf(106, 105, 101),
+	OpeningAttackDone = true,
 	Live = mixedPressure,
 	Observed = mixedPressure,
 	Now = 10,
@@ -1136,6 +1155,27 @@ check(flying ~= nil and flying.Fly == 3 and flying.Ground == 0, "flying enemies 
 check(deadIgnored == nil and duplicateIgnored == nil and destroyed == nil, "dead units, duplicate ids, and a destroyed tower do not enter emergency clear")
 check(independent ~= nil and independent.TowerId == 60, "each tower is judged with its own nearby enemies")
 
+do
+	local secondary = SmartSummonPolicy.buildSnapshot(mixedTowers, redTower, blueTower, roles, 10, { redTower, otherTower })
+	local response = decide({ Ability = 10, Energy = 3, OpeningEnergyTarget = 27, Allowed = allowedOf(101, 106), Live = secondary, Observed = secondary, Now = 10 })
+	check(secondary.EmergencyClear and secondary.EmergencyTowerId == 60 and secondary.EmergencyGround == 3 and response.Reason == "emergency-clear" and response.UnitId == 101, "attacking the secondary tower bypasses opening savings and selects a ground defender")
+	local remaining = SmartSummonPolicy.buildSnapshot({mixedTowers[1], mixedTowers[2]}, redTower, blueTower, roles, 11, {redTower, otherTower}, 60)
+	check(not remaining.EmergencyClear and remaining.EmergencyTowerId == 60 and remaining.EmergencyEnemies == 1, "release grace tracks remaining enemies at the same secondary tower")
+	local gone = SmartSummonPolicy.buildSnapshot({mixedTowers[1]}, redTower, blueTower, roles, 12, {redTower, otherTower}, 60)
+	check(not gone.EmergencyClear and gone.EmergencyEnemies == 0, "an enemy at a different tower cannot prolong emergency summons")
+	local lower = decide({ Ability = 9, Energy = 3, Allowed = allowedOf(101, 106), Live = secondary, Observed = secondary, Now = 10 })
+	check(lower.Reason ~= "emergency-clear", "secondary tower emergency policy remains gated to level ten")
+end
+
+do
+	local antiAirOnly = table.clone(role(102))
+	antiAirOnly.CanAttackGround = false
+	antiAirOnly.AttackType = "Fly"
+	local groundPush = SmartSummonPolicy.buildSnapshot({ battlefieldUnit(25, 106, "Red", "Walk", 90, 51), battlefieldUnit(26, 101, "Blue", "Walk", 80, nil) }, redTower, blueTower, roles, 10)
+	local response = decide({ Ability = 10, Energy = 30, Allowed = { role(106), antiAirOnly }, Live = groundPush, Observed = groundPush, OpeningAttackDone = true, Now = 10 })
+	check(response.UnitId == 106 and response.Plan ~= nil and response.Plan.MixReason == "no-ranged-answer", "a ground-only push does not buy an air-only escort")
+end
+
 local clearSnap = SmartSummonPolicy.buildSnapshot(clearUnits(3, 4, "Walk"), clearTower(500), blueTower, roles, 10)
 local immediate = decide({
 	Ability = 10,
@@ -1224,6 +1264,107 @@ local afterClear = decide({
 	Now = 12,
 })
 check(afterClear.Action == "Wait" and afterClear.Plan ~= nil and afterClear.Plan.OpeningEnergyTarget == 27, "the same opening target remains after the emergency")
+
+-- 4-2 lone tower attacker intercept during the opening save
+local function loneSnap(units: { SmartSummonPolicy.BattlefieldUnit }, tower: SmartSummonPolicy.TowerView?, towers: { SmartSummonPolicy.TowerView }?): SmartSummonPolicy.Snapshot
+	return SmartSummonPolicy.buildSnapshot(units, tower or redTower, blueTower, roles, 10, towers)
+end
+local loneAttacker = battlefieldUnit(70, 101, "Blue", "Walk", 4, 50)
+local loneView = loneSnap({ loneAttacker })
+check(loneView.InterceptTowerId == 50 and loneView.InterceptAttackerId == 70 and not loneView.InterceptFly and not loneView.InterceptCovered, "a lone blue unit targeting the red tower inside its range is an intercept target")
+local approachView = loneSnap({ battlefieldUnit(71, 101, "Blue", "Walk", 20, 50) })
+local untargetedView = loneSnap({ battlefieldUnit(72, 101, "Blue", "Walk", 4, nil) })
+check(approachView.InterceptTowerId == 0 and untargetedView.InterceptTowerId == 0, "approaching the tower or standing near it without targeting it is not an intercept target")
+local radiusTower = { Id = 50, Hp = 1000, MaxHp = 1000, X = 0, Z = 0, Radius = 3 }
+local surfaceView = loneSnap({ battlefieldUnit(73, 101, "Blue", "Walk", 7.5, 50) }, radiusTower)
+local centerView = loneSnap({ battlefieldUnit(73, 101, "Blue", "Walk", 7.5, 50) })
+check(surfaceView.InterceptTowerId == 50 and centerView.InterceptTowerId == 0, "attack range is measured from the tower surface like combat")
+local hitTower = { Id = 50, Hp = 990, MaxHp = 1000, X = 0, Z = 0, HitAt = 9.5 }
+local staleHitTower = { Id = 50, Hp = 990, MaxHp = 1000, X = 0, Z = 0, HitAt = 8 }
+local hitView = loneSnap({ battlefieldUnit(74, 101, "Blue", "Walk", 8, 50) }, hitTower)
+local staleHitView = loneSnap({ battlefieldUnit(74, 101, "Blue", "Walk", 8, 50) }, staleHitTower)
+check(hitView.InterceptTowerId == 50 and staleHitView.InterceptTowerId == 0, "a fresh tower hit confirms the only unit targeting it")
+local flyView = loneSnap({ battlefieldUnit(75, 107, "Blue", "Fly", 10, 50) })
+check(flyView.InterceptTowerId == 50 and flyView.InterceptFly, "a flying lone attacker is detected with its flying move type")
+local pairView = loneSnap({ battlefieldUnit(76, 101, "Blue", "Walk", 4, 50), battlefieldUnit(77, 101, "Blue", "Walk", 3, 50) })
+check(pairView.InterceptTowerId == 0, "two units attacking the same tower are not a lone attacker")
+local deadAttacker = battlefieldUnit(78, 101, "Blue", "Walk", 4, 50)
+deadAttacker.Health = 0
+check(loneSnap({ deadAttacker }).InterceptTowerId == 0, "a dead attacker is not an intercept target")
+local subTower = { Id = 60, Hp = 1000, MaxHp = 1000, X = 30, Z = 0 }
+local subAttacker = battlefieldUnit(79, 101, "Blue", "Walk", 27, 60)
+local subView = loneSnap({ subAttacker }, redTower, { redTower, subTower })
+local firstTowerOnly = loneSnap({ subAttacker })
+check(subView.InterceptTowerId == 60 and firstTowerOnly.InterceptTowerId == 0, "every red tower is checked, not only the first tower view")
+local coveredView = loneSnap({ loneAttacker, battlefieldUnit(80, 101, "Red", "Walk", 6, 70) })
+local farAlly = battlefieldUnit(81, 101, "Red", "Walk", 60, nil)
+local farView = loneSnap({ loneAttacker, farAlly })
+local siegeAlly = loneSnap({ loneAttacker, battlefieldUnit(82, 106, "Red", "Walk", 5, nil) })
+check(coveredView.InterceptCovered and not farView.InterceptCovered and not siegeAlly.InterceptCovered, "only a nearby normal unit that can hit the attacker covers the intercept")
+
+local function interceptDecide(partial: { [string]: any }): SmartSummonPolicy.Decision
+	local snap = partial.Snap or loneView
+	return decide({
+		Ability = partial.Ability or 10,
+		Energy = if partial.Energy ~= nil then partial.Energy else 6,
+		OpeningEnergyTarget = 27,
+		OpeningAttackDone = partial.OpeningAttackDone,
+		Allowed = partial.Allowed or allowedOf(101, 106),
+		Live = snap,
+		Observed = snap,
+		InterceptCovered = partial.InterceptCovered,
+		Now = 10,
+	})
+end
+local intercept = interceptDecide({})
+check(intercept.Action == "Summon" and intercept.UnitId == 101 and intercept.Reason == "intercept" and intercept.State == "Intercept", "target 27 with 6 energy summons the cost-3 answer against a lone tower attacker")
+check(intercept.Plan ~= nil and #intercept.Plan.Orders == 1 and intercept.Plan.TargetCost == 3 and intercept.Plan.Tactical == "Intercept" and intercept.Plan.InterceptAttackerId == 70 and intercept.PlanCancelled == "intercept", "the intercept is one order linked to the attacker and cancels the attack save")
+local cheapFirst = interceptDecide({ Allowed = allowedOf(102, 101) })
+check(cheapFirst.UnitId == 101 and cheapFirst.Plan ~= nil and cheapFirst.Plan.TargetCost == 3, "the intercept spends the cheapest answer and keeps the rest for the opening")
+local flyIntercept = interceptDecide({ Snap = flyView, Energy = 10, Allowed = allowedOf(101, 102) })
+check(flyIntercept.UnitId == 102 and flyIntercept.Reason == "intercept", "a flying attacker gets an anti-air normal unit")
+local flyNoAnswer = interceptDecide({ Snap = flyView, Energy = 10, Allowed = allowedOf(101, 105) })
+check(flyNoAnswer.State ~= "Intercept" and flyNoAnswer.Reason ~= "intercept", "without an anti-air normal unit the intercept falls back to normal tactics")
+local elementalOnlyAnswer = decide({
+	Ability = 10,
+	Energy = 6,
+	OpeningEnergyTarget = 27,
+	Allowed = { mixedRoles[1001] },
+	RolesById = mixedRoles,
+	Live = loneView,
+	Observed = loneView,
+	Now = 10,
+})
+check(elementalOnlyAnswer.Reason ~= "intercept" and elementalOnlyAnswer.State ~= "Intercept", "an elemental is never the intercept answer")
+local poorIntercept = interceptDecide({ Energy = 2 })
+check(poorIntercept.Action == "Wait" and poorIntercept.Reason == "intercept-energy" and poorIntercept.Plan == nil, "the intercept waits only for the first answer cost")
+local approachDecision = interceptDecide({ Snap = approachView })
+check(approachDecision.Action == "Wait" and approachDecision.State ~= "Intercept", "an approaching unit does not break the opening save")
+local coveredDecision = interceptDecide({ Snap = coveredView })
+local pendingCovered = interceptDecide({ InterceptCovered = true })
+check(coveredDecision.Action == "Wait" and coveredDecision.Reason == "intercept-covered" and pendingCovered.Action == "Wait" and pendingCovered.Reason == "intercept-covered", "an ally already engaging or a pending intercept order prevents another order")
+local afterOpening = interceptDecide({ OpeningAttackDone = true })
+local lowerAbility = interceptDecide({ Ability = 9 })
+check(afterOpening.Reason ~= "intercept" and lowerAbility.Reason ~= "intercept", "the intercept only runs at ability 10 before the opening attack")
+local promoteSnap = SmartSummonPolicy.buildSnapshot({
+	battlefieldUnit(83, 101, "Blue", "Walk", 4, 50),
+	battlefieldUnit(84, 101, "Blue", "Walk", 6, nil),
+	battlefieldUnit(85, 101, "Blue", "Walk", 7, nil),
+}, clearTower(500), blueTower, roles, 10)
+local promoted = interceptDecide({ Snap = promoteSnap })
+check(promoteSnap.InterceptTowerId == 50 and promoted.Reason == "emergency-clear", "the 4-1 emergency clear outranks the intercept")
+local afterIntercept = interceptDecide({ Snap = emptySnapshot(10), Energy = 3, Allowed = allowedOf(101) })
+check(afterIntercept.Action == "Wait" and afterIntercept.Plan ~= nil and afterIntercept.Plan.OpeningEnergyTarget == 27 and afterIntercept.Plan.LaunchEnergy == 27, "once the attacker is gone the opening save returns to the same target 27")
+local staleView = decide({
+	Ability = 10,
+	Energy = 12,
+	OpeningEnergyTarget = 27,
+	Allowed = allowedOf(101),
+	Live = emptySnapshot(10),
+	Observed = coveredView,
+	Now = 10,
+})
+check(staleView.Action == "Wait" and staleView.Plan ~= nil and staleView.Plan.OpeningEnergyTarget == 27 and staleView.Plan.Tactical ~= "Defend", "a delayed view of the dead attacker does not buy a defense bundle")
 
 -- Spawn rollback
 local function bundle(failAt: number?, tokenFlip: boolean?): (StageUnitSpawnService.SpawnResult, { [number]: number })
@@ -1468,7 +1609,7 @@ SmartSummonService.step(0.25)
 rushClock.Now = 0.5
 SmartSummonService.step(0.5)
 local interrupted = SmartSummonService.getDebugState()
-check(#interrupted.WaveLog >= 1 and interrupted.WaveLog[1].Status == "interrupted" and interrupted.WaveLog[1].BodiesDone == 0 and interrupted.SummonCount >= 1 and interrupted.Reason == "defense-urgent", "a tower that cannot hold cancels the attack save and launches defense")
+check(#interrupted.WaveLog >= 1 and interrupted.WaveLog[1].Status == "interrupted" and interrupted.WaveLog[1].BodiesDone == 0 and interrupted.SummonCount >= 1 and interrupted.Reason == "intercept", "a lone tower attacker during the opening save cancels the save and is intercepted")
 SmartSummonService.stop(12)
 
 local followField = {}
@@ -1751,6 +1892,143 @@ SmartSummonService.step(0)
 local prepareClearState = SmartSummonService.getDebugState()
 check(prepareClearState.SummonCount == 0 and prepareClearState.RefundCount == 1 and prepareClearState.Energy == 6 and prepareClearState.Reason == "emergency-clear-prepare", "a failed emergency order is refunded once and records a prepare wait")
 SmartSummonService.stop(34)
+
+type InterceptField = {
+	Units: { SmartSummonPolicy.BattlefieldUnit },
+	Summoned: { number },
+	Clock: { Playing: boolean, Token: number, Now: number },
+	RedTowers: { SmartSummonPolicy.TowerView }?,
+	Tower: SmartSummonPolicy.TowerView,
+	Fail: boolean,
+}
+local function interceptField(token: number, energy: number, energyGetSec: number, attacker: SmartSummonPolicy.BattlefieldUnit?): (InterceptField, any)
+	local field: InterceptField = {
+		Units = if attacker ~= nil then { attacker } else {},
+		Summoned = {},
+		Clock = { Playing = true, Token = token, Now = 0 },
+		RedTowers = nil,
+		Tower = { Id = 50, Hp = 1000, MaxHp = 1000, X = 0, Z = 0 },
+		Fail = false,
+	}
+	local context = serviceContext(token, field.Clock, function(unitId: number)
+		if field.Fail then
+			return { Ok = false, SpawnedIds = {}, Failure = "spawn-failed" }
+		end
+		table.insert(field.Summoned, unitId)
+		local id = 900 + #field.Summoned
+		local target = if attacker ~= nil then attacker.Id else nil
+		table.insert(field.Units, battlefieldUnit(id, unitId, "Red", "Walk", 2, target))
+		return { Ok = true, SpawnedIds = { id }, Failure = nil }
+	end)
+	context.Ability = 10
+	context.RedStartEnergy = energy
+	context.EnergyGetSec = energyGetSec
+	context.OpeningEnergyTarget = 27
+	context.AllowedIds = { 101, 106 }
+	context.Units = catalog
+	context.getBattlefield = function()
+		return { Units = field.Units, RedTower = field.Tower, BlueTower = blueTower, Remaining = 400, RedTowers = field.RedTowers }
+	end
+	return field, context
+end
+local function stepField(field: InterceptField, at: number)
+	field.Clock.Now = at
+	SmartSummonService.step(at)
+end
+local function removeUnit(field: InterceptField, id: number)
+	for index, body in field.Units do
+		if body.Id == id then
+			table.remove(field.Units, index)
+			return
+		end
+	end
+end
+
+local acceptAttacker = battlefieldUnit(70, 101, "Blue", "Walk", 4, 50)
+local accept, acceptContext = interceptField(40, 6, 1.5, acceptAttacker)
+SmartSummonService.start(acceptContext)
+stepField(accept, 0)
+local acceptFirst = SmartSummonService.getDebugState()
+check(#accept.Summoned == 1 and accept.Summoned[1] == 101 and acceptFirst.Energy == 3 and acceptFirst.Reason == "intercept" and acceptFirst.InterceptOrders == 1 and acceptFirst.InterceptAttackerId == 70, "acceptance: target 27, energy 6 and a cost-3 answer summon exactly one order against the lone attacker")
+check(not acceptFirst.OpeningAttackDone and acceptFirst.OpeningEnergyTarget == 27, "the intercept is not counted as the opening attack")
+local acceptInterval = IngameConstants.Summon.MinSpawnIntervalSeconds
+for _, at in { acceptInterval, 0.25, 0.5, 0.75, 1, 1.5 } do
+	stepField(accept, at)
+end
+local acceptHeld = SmartSummonService.getDebugState()
+check(#accept.Summoned == 1 and acceptHeld.InterceptOrders == 1 and acceptHeld.Energy == 4 and acceptHeld.InterceptReason == "intercept-covered", "the same attacker gets no duplicate order while the interceptor is alive")
+removeUnit(accept, 70)
+stepField(accept, 2)
+stepField(accept, 2.5)
+local acceptBack = SmartSummonService.getDebugState()
+check(#accept.Summoned == 1 and acceptBack.State == "Save" and acceptBack.ActiveWave ~= nil and acceptBack.ActiveWave.OpeningEnergyTarget == 27 and acceptBack.ActiveWave.LaunchEnergy == 27, "after the attacker is gone the opening save returns to the original target 27")
+check(not acceptBack.OpeningAttackDone and acceptBack.OpeningEnergyTarget == 27 and acceptBack.InterceptAttackerId == nil, "the opening target is not redrawn and the opening attack is still pending")
+SmartSummonService.stop(40)
+
+local approach, approachContext = interceptField(41, 6, 1.5, battlefieldUnit(71, 101, "Blue", "Walk", 20, 50))
+SmartSummonService.start(approachContext)
+stepField(approach, 0)
+stepField(approach, 0.5)
+stepField(approach, 1)
+check(#approach.Summoned == 0 and SmartSummonService.getDebugState().InterceptOrders == 0, "an attacker that is only approaching does not stop the save")
+SmartSummonService.stop(41)
+
+local lost, lostContext = interceptField(42, 6, 100, battlefieldUnit(72, 101, "Blue", "Walk", 4, 50))
+SmartSummonService.start(lostContext)
+stepField(lost, 0)
+check(#lost.Summoned == 1, "the first intercept is summoned")
+removeUnit(lost, 901)
+stepField(lost, 0.5)
+check(#lost.Summoned == 2 and SmartSummonService.getDebugState().InterceptOrders == 2 and SmartSummonService.getDebugState().Energy == 0, "a dead interceptor lets the same attacker be re-evaluated once")
+SmartSummonService.stop(42)
+
+local income, incomeInterceptContext = interceptField(43, 2, 1, battlefieldUnit(73, 101, "Blue", "Walk", 4, 50))
+SmartSummonService.start(incomeInterceptContext)
+stepField(income, 0)
+check(#income.Summoned == 0 and SmartSummonService.getDebugState().Reason == "intercept-energy", "the intercept waits for the first answer cost")
+stepField(income, 1)
+check(#income.Summoned == 1 and SmartSummonService.getDebugState().Reason == "intercept" and SmartSummonService.getDebugState().Energy == 0, "the intercept fires on the step the answer becomes affordable")
+SmartSummonService.stop(43)
+
+local failed, failedContext = interceptField(44, 6, 100, battlefieldUnit(74, 101, "Blue", "Walk", 4, 50))
+failed.Fail = true
+SmartSummonService.start(failedContext)
+stepField(failed, 0)
+local failedState = SmartSummonService.getDebugState()
+check(failedState.SummonCount == 0 and failedState.RefundCount == 1 and failedState.Energy == 6 and failedState.Reason == "intercept-prepare", "a failed intercept order is refunded once")
+SmartSummonService.stop(44)
+
+local sub, subContext = interceptField(45, 6, 100, battlefieldUnit(75, 101, "Blue", "Walk", 27, 60))
+sub.RedTowers = { sub.Tower, { Id = 60, Hp = 1000, MaxHp = 1000, X = 30, Z = 0 } }
+SmartSummonService.start(subContext)
+stepField(sub, 0)
+check(#sub.Summoned == 1 and SmartSummonService.getDebugState().InterceptAttackerId == 75, "an attacker on a second red tower is intercepted")
+SmartSummonService.stop(45)
+
+local hit, hitContext = interceptField(46, 6, 1.5, battlefieldUnit(76, 101, "Blue", "Walk", 8, 50))
+SmartSummonService.start(hitContext)
+stepField(hit, 0)
+check(#hit.Summoned == 0, "a unit targeting the tower from outside its range waits")
+hit.Tower.Hp = 990
+stepField(hit, 0.25)
+check(#hit.Summoned == 1 and SmartSummonService.getDebugState().Reason == "intercept", "a tower hit confirms the lone attacker")
+SmartSummonService.stop(46)
+
+local flyField, flyContext = interceptField(47, 10, 100, battlefieldUnit(77, 107, "Blue", "Fly", 10, 50))
+flyContext.AllowedIds = { 101, 102 }
+SmartSummonService.start(flyContext)
+stepField(flyField, 0)
+check(#flyField.Summoned == 1 and flyField.Summoned[1] == 102, "a flying lone attacker is intercepted by an anti-air normal unit")
+SmartSummonService.stop(47)
+
+local promote, promoteContext = interceptField(48, 6, 100, battlefieldUnit(78, 101, "Blue", "Walk", 4, 50))
+promote.Tower.Hp = 500
+table.insert(promote.Units, battlefieldUnit(79, 101, "Blue", "Walk", 6, nil))
+table.insert(promote.Units, battlefieldUnit(80, 101, "Blue", "Walk", 7, nil))
+SmartSummonService.start(promoteContext)
+stepField(promote, 0)
+check(#promote.Summoned == 1 and SmartSummonService.getDebugState().Reason == "emergency-clear" and SmartSummonService.getDebugState().InterceptOrders == 0, "the 4-1 emergency clear takes over when its condition holds")
+SmartSummonService.stop(48)
 
 local savedClock = { Playing = true, Token = 21, Now = 0 }
 local savedSummons = 0

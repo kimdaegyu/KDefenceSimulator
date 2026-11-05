@@ -189,6 +189,10 @@ local function readUpgradeLevel(player: Player): number
 	return math.clamp(math.floor(level), 0, EnergyUpgradeData.MaxLevel)
 end
 
+local function isEnergyUpgradeLocked(player: Player): boolean
+	return player:GetAttribute("EnergyUpgradeLocked") == true
+end
+
 local function refreshEnergyUpgrade(player: Player)
 	local currentHud = hud
 	if currentHud == nil then
@@ -206,7 +210,9 @@ local function refreshEnergyUpgrade(player: Player)
 		return
 	end
 
-	local affordable = getCurrentEnergy(player) >= offer.Cost and upgradeRequestLevel == nil
+	local affordable = not isEnergyUpgradeLocked(player)
+		and getCurrentEnergy(player) >= offer.Cost
+		and upgradeRequestLevel == nil
 	upgradeDismissed = false
 	currentHud.setEnergyUpgrade(offer.Cost, affordable)
 	local wasAvailable = upgradeWasAvailable
@@ -217,7 +223,7 @@ local function refreshEnergyUpgrade(player: Player)
 end
 
 function UIController.requestEnergyMaxUpgrade()
-	if upgradeDismissed or upgradeRequestLevel ~= nil then
+	if upgradeDismissed or upgradeRequestLevel ~= nil or isEnergyUpgradeLocked(Players.LocalPlayer) then
 		return
 	end
 
@@ -1144,6 +1150,10 @@ function UIController.init()
 
 	player:GetAttributeChangedSignal("EnergyUpgradeLevel"):Connect(function()
 		upgradeRequestLevel = nil
+		refreshCards(player)
+	end)
+
+	player:GetAttributeChangedSignal("EnergyUpgradeLocked"):Connect(function()
 		refreshCards(player)
 	end)
 

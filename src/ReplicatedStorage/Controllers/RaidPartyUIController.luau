@@ -10,6 +10,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SocialService = game:GetService("SocialService")
+local TextService = game:GetService("TextService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
@@ -21,6 +22,7 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local Orb = require(Shared:WaitForChild("Orb"))
+local PassProgress = require(Shared:WaitForChild("PassProgress"))
 local RaidDeck = require(Shared:WaitForChild("RaidDeck"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
@@ -29,6 +31,8 @@ local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local DeckRules = require(Util:WaitForChild("DeckRules"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
+local ThumbnailCache = require(Util:WaitForChild("ThumbnailCache"))
+local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
@@ -129,6 +133,7 @@ type Refs = {
 	CondTier: TextLabel,
 	CondCost: TextLabel,
 	CondReward: TextLabel,
+	CondPass: TextLabel,
 	MembersTitle: TextLabel,
 	MemberRows: { MemberRow },
 	DeckIcons: { ImageLabel },
@@ -177,8 +182,20 @@ local busy: { [string]: boolean } = {}
 local inviteQueue: { any } = {}
 local showingInvite: any = nil
 local inviteSentAt: { [number]: number } = {}
-local thumbnailCache: { [number]: string } = {}
+-- 성공 10분·최대 128개, 실패는 30초 뒤 재시도. 같은 유저 조회는 합치고 동시 조회는 4개까지입니다.
+local thumbnailCache = ThumbnailCache.new({
+	Fetch = function(userId: number): string?
+		local ok, content = pcall(function()
+			return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+		end)
+		return if ok and typeof(content) == "string" then content else nil
+	end,
+	Clock = os.clock,
+})
 local toastToken = 0
+-- 만료 안내는 파티·만료 시각 기준으로 한 번만 띄웁니다. 활동으로 시각이 바뀌면 떠 있던 안내를 닫습니다.
+local expiryWarnedKey: string? = nil
+local expiryToastToken: number? = nil
 local stateListeners: { (any) -> () } = {}
 
 -- 공용
@@ -205,6 +222,22 @@ local function reasonText(reason: unknown): string
 		end
 	end
 	return t(Keys.Reason.Error)
+end
+
+local function textWidth(source: string, textSize: number): number
+	return TextService:GetTextSize(source, textSize, Enum.Font.GothamBold, Vector2.new(2000, 40)).X
+end
+
+-- 말줄임 없이 한 줄에 들어가도록 글자 크기만 줄입니다.
+local function fitOneLine(label: TextLabel, source: string, maxWidth: number, maxSize: number)
+	label.Text = source
+	label.TextWrapped = false
+	label.TextTruncate = Enum.TextTruncate.None
+	local size = maxSize
+	while size > 10 and textWidth(source, size) > maxWidth do
+		size -= 1
+	end
+	label.TextSize = size
 end
 
 local function stageName(areaId: number, stage: number): string
@@ -289,21 +322,16 @@ local function guarded(name: string, fn: () -> ())
 end
 
 local function fetchThumbnail(userId: number, image: ImageLabel)
-	local cached = thumbnailCache[userId]
+	local cached = thumbnailCache:get(userId)
 	if cached ~= nil then
 		image.Image = cached
 		return
 	end
 	image.Image = ""
-	task.spawn(function()
-		local ok, content = pcall(function()
-			return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
-		end)
-		if ok and typeof(content) == "string" then
-			thumbnailCache[userId] = content
-			if image.Parent ~= nil and image:GetAttribute("UserId") == userId then
-				image.Image = content
-			end
+	thumbnailCache:request(userId, function(content: string?)
+		-- 행이 다른 유저로 재사용됐거나 사라졌으면 덮지 않습니다.
+		if content ~= nil and image.Parent ~= nil and image:GetAttribute("UserId") == userId then
+			image.Image = content
 		end
 	end)
 end
@@ -460,6 +488,41 @@ local function showToast(title: string, body: string?, color: Color3?)
 			refs.Toast.Visible = false
 		end
 	end)
+end
+
+local function dismissExpiryToast()
+	if expiryToastToken ~= nil and expiryToastToken == toastToken and refs ~= nil then
+		refs.Toast.Visible = false
+	end
+	expiryToastToken = nil
+end
+
+-- 서버가 보낸 만료 시각만 씁니다. 1초마다 불려도 같은 파티·만료 시각에는 한 번만 안내합니다.
+local function checkExpiryWarning()
+	local current = party
+	local expiresAt = if current ~= nil then current.ExpiresAt else nil
+	if typeof(expiresAt) ~= "number" then
+		dismissExpiryToast()
+		return
+	end
+	local serverNow = TimeUtil.getCurrentUnixTime()
+	if not TimeUtil.isServerUnixReady(serverNow) then
+		return
+	end
+	local warnSeconds = if typeof(current.WarnSeconds) == "number" then current.WarnSeconds else 60
+	local remaining = expiresAt - serverNow
+	if remaining > warnSeconds then
+		dismissExpiryToast()
+		return
+	end
+	local key = `{current.Id}:{expiresAt}`
+	if remaining <= 0 or expiryWarnedKey == key then
+		return
+	end
+	expiryWarnedKey = key
+	local text = if current.ExpireReason == "MaxAgeExpired" then t(Keys.ExpiryWarnMaxAge) else t(Keys.ExpiryWarnIdle)
+	showToast(text, nil, COLOR_GOLD)
+	expiryToastToken = toastToken
 end
 
 local function closeDialog()
@@ -846,6 +909,7 @@ local function renderCreate(ui: Refs)
 			{ t(Keys.CondTierValue, { tier = entry.TowerTier }), if myTier >= entry.TowerTier then COLOR_MINT else COLOR_CORAL },
 			{ t(Keys.ClearCostLine, { orb = entry.ReqOrb }), COLOR_MUTED },
 			{ t(Keys.CondRewardValue, { gold = CurrencyUtil.format(entry.RewardGold) }), COLOR_GOLD },
+			{ t(Keys.CondPassValue, { xp = PassProgress.getRaidClearXp() }), COLOR_TEXT },
 		}
 		for index, line in lines do
 			local label = text(stack, `Line{index}`, 15, line[2], Enum.TextXAlignment.Left)
@@ -998,9 +1062,16 @@ local function renderRoom(ui: Refs)
 		return
 	end
 	local entry = stageEntry(party.AreaId, party.Stage)
-	ui.StageTitle.Text = stageName(party.AreaId, party.Stage)
 	ui.ChangeButton.Visible = isLeader()
 	ui.ChangeButton.Text = t(Keys.Change)
+	ui.BossLabel.Size = UDim2.new(1, if ui.ChangeButton.Visible then -96 else -24, 0, 18)
+	local titleHost = ui.StageTitle.Parent
+	local titleColumn = if titleHost ~= nil then titleHost.Parent else nil
+	local columnWidth = if titleColumn ~= nil and titleColumn:IsA("GuiObject") and titleColumn.Size.X.Offset > 0
+		then titleColumn.Size.X.Offset
+		else 290
+	ui.StageTitle.Size = UDim2.new(1, -24, 0, 26)
+	fitOneLine(ui.StageTitle, stageName(party.AreaId, party.Stage), math.max(40, columnWidth - 24), 18)
 	if entry ~= nil then
 		local bossId = tonumber(entry.BossId) or 0
 		UnitPortraitUtil.clear(ui.BossImage)
@@ -1010,7 +1081,18 @@ local function renderRoom(ui: Refs)
 		ui.BossLabel.Text = if bossName ~= nil then t(Keys.Boss, { name = bossName }) else ""
 		ui.CondTier.Text = `{t(Keys.CondTier)}   {t(Keys.CondTierValue, { tier = entry.TowerTier })}`
 		ui.CondCost.Text = `{t(Keys.CondCost)}   {t(Keys.CondCostValue, { orb = entry.ReqOrb })}`
+		ui.CondReward.TextSize = 14
+		ui.CondReward.TextTruncate = Enum.TextTruncate.AtEnd
 		ui.CondReward.Text = `{t(Keys.CondReward)}   {t(Keys.CondRewardValue, { gold = CurrencyUtil.format(entry.RewardGold) })}`
+		local rewardPad = ui.CondReward:FindFirstChildOfClass("UIPadding")
+		if rewardPad ~= nil then
+			rewardPad.PaddingLeft = UDim.new(0, 10)
+			rewardPad.PaddingRight = UDim.new(0, 10)
+		end
+		ui.CondPass.TextSize = 14
+		ui.CondPass.TextTruncate = Enum.TextTruncate.None
+		ui.CondPass.TextWrapped = false
+		ui.CondPass.Text = t(Keys.CondPassValue, { xp = PassProgress.getRaidClearXp() })
 		ui.CostNote.Text = t(Keys.ClearCostNote, { orb = entry.ReqOrb })
 		local data = PlayerDataController.get()
 		local have = if data ~= nil then Orb.getAvailable(data) else 0
@@ -1766,7 +1848,7 @@ local function build(playerGui: PlayerGui): Refs
 	-- 대기실
 	local room = frame(panel, "Room", bodyPosition, bodySize)
 	local ROOM_LEFT_WIDTH = 290
-	local ROOM_INFO_HEIGHT = 142
+	local ROOM_INFO_HEIGHT = 172
 	local ROOM_INFO_BOTTOM = 8
 	local roomLeftHeight = DESIGN_HEIGHT - HEADER_HEIGHT - FOOTER_HEIGHT - 6
 	-- 정보 묶음을 아래에 붙인 뒤, 남는 높이만큼 초상화를 키웁니다. 가로는 290이라 높이가 290이면 1:1 입니다.
@@ -1786,18 +1868,20 @@ local function build(playerGui: PlayerGui): Refs
 	local stageTitle = text(info, "Stage", 18, COLOR_TEXT, Enum.TextXAlignment.Left)
 	stageTitle.FontFace = FONT_BLACK
 	stageTitle.Position = UDim2.fromOffset(12, 0)
-	stageTitle.Size = UDim2.new(1, -96, 0, 26)
+	stageTitle.Size = UDim2.new(1, -24, 0, 26)
+	stageTitle.TextTruncate = Enum.TextTruncate.None
+	stageTitle.TextWrapped = false
 	local change = button(info, "Change", UDim2.fromOffset(72, 26), "Purple", 14)
 	change.AnchorPoint = Vector2.new(1, 0)
-	change.Position = UDim2.new(1, -10, 0, 0)
+	change.Position = UDim2.new(1, -10, 0, 28)
 	stroke(change, COLOR_MINT, 1)
 	local bossLabel = text(info, "BossName", 14, COLOR_GOLD, Enum.TextXAlignment.Left)
 	bossLabel.Position = UDim2.fromOffset(12, 28)
-	bossLabel.Size = UDim2.new(1, -24, 0, 18)
+	bossLabel.Size = UDim2.new(1, -96, 0, 18)
 	local conditions: { TextLabel } = {}
 	for index = 1, 3 do
 		local line = text(info, `Cond{index}`, 14, if index == 3 then COLOR_GOLD else COLOR_TEXT, Enum.TextXAlignment.Left)
-		line.Position = UDim2.fromOffset(10, 50 + (index - 1) * 30)
+		line.Position = UDim2.fromOffset(10, 56 + (index - 1) * 30)
 		line.Size = UDim2.new(1, -20, 0, 26)
 		line.BackgroundColor3 = COLOR_CARD
 		line.BackgroundTransparency = 0
@@ -1805,6 +1889,15 @@ local function build(playerGui: PlayerGui): Refs
 		padding(line, 10, 0)
 		table.insert(conditions, line)
 	end
+	local passReward = text(info, "CondPass", 14, COLOR_TEXT, Enum.TextXAlignment.Left)
+	passReward.Position = UDim2.fromOffset(10, 56 + 3 * 30)
+	passReward.Size = UDim2.new(1, -20, 0, 26)
+	passReward.BackgroundColor3 = COLOR_CARD
+	passReward.BackgroundTransparency = 0
+	passReward.TextTruncate = Enum.TextTruncate.None
+	passReward.TextWrapped = false
+	corner(passReward, 8)
+	padding(passReward, 10, 0)
 
 	local right = frame(room, "Right", UDim2.fromOffset(306, 0), UDim2.new(1, -306, 1, -6))
 	local membersTitle = text(right, "MembersTitle", 18, COLOR_TEXT, Enum.TextXAlignment.Left)
@@ -1962,6 +2055,7 @@ local function build(playerGui: PlayerGui): Refs
 		CondTier = conditions[1],
 		CondCost = conditions[2],
 		CondReward = conditions[3],
+		CondPass = passReward,
 		MembersTitle = membersTitle,
 		MemberRows = memberRows,
 		DeckIcons = deckIcons,
@@ -2330,6 +2424,18 @@ function RaidPartyUIController.init()
 		end
 		requestRemote = requestInstance
 		pushInstance.OnClientEvent:Connect(onPush)
+
+		task.spawn(function()
+			local sweptAt = os.clock()
+			while true do
+				task.wait(1)
+				checkExpiryWarning()
+				if os.clock() - sweptAt >= 60 then
+					sweptAt = os.clock()
+					thumbnailCache:sweep()
+				end
+			end
+		end)
 
 		task.spawn(function()
 			local settlementFolder = ReplicatedStorage:WaitForChild(SETTLEMENT_REMOTE_FOLDER_NAME, 60)

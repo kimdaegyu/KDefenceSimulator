@@ -60,7 +60,7 @@ function RaidLayoutTest.run()
 			check(near(tower.X, math.sin(theta) * 50) and near(tower.Z, -math.cos(theta) * 50), `slot {slot} tower xz`)
 			check(tower.Y == 1.5, `slot {slot} tower y`)
 			check(near(summon.X, math.sin(theta) * 42) and near(summon.Z, -math.cos(theta) * 42), `slot {slot} summon xz`)
-			check(summon.Y == 0, `slot {slot} summon y`)
+			check(summon.Y == 0.5, `slot {slot} summon y`)
 			local towerFrame = RaidLayout.towerCFrame(tower)
 			local look = towerFrame.LookVector
 			local toOrigin = Vector3.new(-tower.X, 0, -tower.Z).Unit

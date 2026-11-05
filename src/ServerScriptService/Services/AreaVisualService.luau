@@ -451,9 +451,13 @@ local function setGroundSizeX(gameplayCore: Instance)
 		return
 	end
 	local size = ground.Size
-	if size.X ~= ELEMENT_GROUND_SIZE_X then
-		ground.Size = Vector3.new(ELEMENT_GROUND_SIZE_X, size.Y, size.Z)
+	if size.X == ELEMENT_GROUND_SIZE_X then
+		return
 	end
+	-- Size 는 피벗 기준으로 커지면서 중심 Position.Y 를 옮깁니다. 가로만 바꾸고 좌표는 유지합니다.
+	local position = ground.Position
+	ground.Size = Vector3.new(ELEMENT_GROUND_SIZE_X, size.Y, size.Z)
+	ground.Position = position
 end
 
 local function factionMainTower(gameplayCore: Instance, factionName: string): BasePart?
