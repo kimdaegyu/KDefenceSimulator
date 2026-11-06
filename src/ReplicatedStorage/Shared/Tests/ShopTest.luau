@@ -11,6 +11,8 @@ local ShopPurchase = require(Shared:WaitForChild("ShopPurchase"))
 local ItemData = require(Data:WaitForChild("ItemData"))
 local RewardData = require(Data:WaitForChild("RewardData"))
 local ShopData = require(Data:WaitForChild("ShopData"))
+local DeckDataUtil = require(Shared:WaitForChild("Util"):WaitForChild("DeckDataUtil"))
+local RewardGrantUtil = require(Shared:WaitForChild("Util"):WaitForChild("RewardGrantUtil"))
 
 type PlayerData = PlayerDataSchema.PlayerData
 
@@ -104,6 +106,52 @@ function ShopTest.run()
 			return (ShopPurchase.apply(target, goldProduct, "test-gold-1"))
 		end)
 		check(outcome == "Granted" and data.Items.Gold == 50 + goldGrant.Amount, "골드 지급량 = 보상 행")
+	end
+
+	-- 유닛 구매: 처음은 유닛, 같은 유닛을 다시 사면 조각
+	do
+		local unitProducts = ShopData.getByCategory("Unit")
+		check(#unitProducts >= 1, "유닛 구매 상품이 1개 이상")
+		local unitProduct = unitProducts[1]
+		local unitId = if unitProduct ~= nil then ShopData.getUnitId(unitProduct) else nil
+		check(unitId ~= nil, "유닛 구매 상품의 지급 유닛")
+		if unitProduct ~= nil and unitId ~= nil then
+			check(ShopData.getGrant(unitProduct) == nil, "유닛 구매는 재화 지급이 아님")
+			check(ShopData.getUnitProduct(unitId) == unitProduct, "지급 유닛으로 상품을 찾음")
+			local reward = RewardData.getReward(unitProduct.RewardId)
+			check(reward ~= nil and reward.RewardType == "Unit" and reward.RewardValue == unitId, "지급 대상은 보상 행")
+			check(
+				ShopData.isPurchasable(unitProduct) == (unitProduct.DeveloperProductId > 0),
+				"유닛 구매 가능 여부는 상품 ID"
+			)
+			local data = PlayerDataSchema.createDefault()
+			data.Items.Gold = 0
+			local key = PlayerDataSchema.unitKey(unitId)
+			check(data.Units[key] == nil, "테스트 시작 시 대상 유닛 미보유")
+			local outcome = ReceiptLedger.process(data, "test-unit-1", function(target: PlayerData)
+				return (ShopPurchase.apply(target, unitProduct, "test-unit-1"))
+			end)
+			check(outcome == "Granted", "유닛 영수증 지급")
+			check(data.Units[key] ~= nil, "유닛 보유")
+			check(data.Items.Gold == 0, "로벅스 유닛 구매는 골드를 쓰지 않음")
+			check(not DeckDataUtil.isUnitInDeck(data.Deck, unitId), "유닛 구매는 자동 장착하지 않음")
+			local entry = data.Shop.Notices[1] and data.Shop.Notices[1].Entries[1]
+			check(
+				entry ~= nil and entry.Kind == "Unit" and entry.Id == unitId and entry.IsNew,
+				"획득 창 내용 = 신규 유닛"
+			)
+			local duplicate = ReceiptLedger.process(data, "test-unit-2", function(target: PlayerData)
+				return (ShopPurchase.apply(target, unitProduct, "test-unit-2"))
+			end)
+			local record = data.Units[key]
+			check(duplicate == "Granted" and record ~= nil, "중복 유닛 영수증 지급")
+			if record ~= nil then
+				local fragments = RewardGrantUtil.duplicateUnitFragmentAmount()
+				check(record.RemainingFragments == fragments and record.TotalFragments == fragments, "중복 유닛은 조각")
+			end
+			local fragmentEntry = data.Shop.Notices[2] and data.Shop.Notices[2].Entries[1]
+			check(fragmentEntry ~= nil and fragmentEntry.Kind == "Fragment" and fragmentEntry.Id == unitId, "획득 창 내용 = 조각")
+		end
 	end
 
 	-- 지급할 수 없는 상품·처리기 실패는 아무것도 바꾸지 않고 처리 표시도 남기지 않음

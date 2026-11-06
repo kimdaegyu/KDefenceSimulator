@@ -23,6 +23,7 @@ local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
 local EnergyUpgradeData = require(Data:WaitForChild("EnergyUpgradeData"))
 local IngameDeckUtil = require(Util:WaitForChild("IngameDeckUtil"))
 local DeckRules = require(Util:WaitForChild("DeckRules"))
+local RaidDeck = require(Shared:WaitForChild("RaidDeck"))
 local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
 local RaidLayout = require(Util:WaitForChild("RaidLayout"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
@@ -59,6 +60,10 @@ local summonThread: thread? = nil
 
 local function placementManager()
 	return require(Managers:WaitForChild("PlacementManager"))
+end
+
+local function deckManager()
+	return require(Managers:WaitForChild("DeckManager"))
 end
 
 local function costManager()
@@ -186,7 +191,11 @@ local function tryRandomSummon(bot: Bot)
 			continue
 		end
 		local stats = UnitData.getUnit(unitId)
-		if stats ~= nil and stats.ReqEnergy > 0 and bot.Energy >= stats.ReqEnergy then
+		if
+			stats ~= nil
+			and stats.ReqEnergy > 0
+			and bot.Energy >= stats.ReqEnergy
+		then
 			table.insert(affordable, slotIndex)
 		end
 	end
@@ -305,6 +314,23 @@ function RaidBotService.spawn(owner: Player, areaId: number)
 	local count = botCount()
 	local occupied = occupiedSlots()
 	local maxEnergy = EnergyUpgradeData.getMaxEnergy(0)
+	local deck = deckManager().cloneMatchDeck(owner)
+	if deck == nil then
+		deck = IngameDeckUtil.createMatchState(data, areaId)
+		if RaidDeck.isRaidArea(areaId) and RaidDeck.isEmpty(data.RaidDeck) then
+			deck = IngameDeckUtil.createMatchStateFromUnits(DeckRules.collectStudioRaidFallbackUnits(data))
+		end
+	end
+	local hasUnit = false
+	for _, unitId in deck.Hand do
+		if unitId > 0 then
+			hasUnit = true
+			break
+		end
+	end
+	if not hasUnit then
+		warn("[RaidBotService] 소환할 유닛이 없어 레이드 봇이 소환하지 않습니다.")
+	end
 	local placed = 0
 	for slot = 1, IngameConstants.Raid.SlotCount do
 		if placed >= count or occupied[slot] == true then
@@ -322,7 +348,12 @@ function RaidBotService.spawn(owner: Player, areaId: number)
 			Energy = 0,
 			MaxEnergy = maxEnergy,
 			SummonBlocked = false,
-			Deck = IngameDeckUtil.createMatchState(data, areaId),
+			Deck = {
+				Hand = table.clone(deck.Hand),
+				Queue = table.clone(deck.Queue),
+				NextUnitId = deck.NextUnitId,
+				Rotates = deck.Rotates,
+			},
 			SourceData = data,
 			AuraType = data.Account.AuraType,
 			AuraPower = data.Account.AuraPower,

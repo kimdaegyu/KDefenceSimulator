@@ -29,7 +29,6 @@ local GuiController = require(Controllers:WaitForChild("GuiController"))
 local UnitDeckGuiLayout = require(Controllers:WaitForChild("UnitDeckGuiLayout"))
 local AuraUIUtil = require(Util:WaitForChild("AuraUIUtil"))
 local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
-local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
@@ -56,7 +55,6 @@ local FONT_SCALED_ATTRIBUTE = "AuraFontScaled"
 local MINT = Color3.fromRGB(98, 234, 212)
 local MINT_HEX = "62EAD4"
 
-local ITEM_ID_GOLD = 1
 local ITEM_ID_AURA_SHARD = 16
 
 local DISABLED_BUTTON_COLOR = ColorConstants.Hud.CostLocked
@@ -93,8 +91,6 @@ type PowerUpButtonVisualRefs = {
 	DefaultBackgroundColor: Color3,
 	DefaultBackgroundTransparency: number,
 	DefaultLabelColor: Color3,
-	DefaultPriceColor: Color3,
-	DefaultGoldIconColor: Color3,
 	DefaultStrokeColor: Color3?,
 }
 
@@ -365,6 +361,10 @@ local function resolvePowerUpSection(mainPanel: Frame): (PowerUpShardVisualRefs?
 		DefaultIconColor = shardIcon.ImageColor3,
 	}
 
+	priceLabel.Visible = false
+	goldIcon.Visible = false
+	priceLabel.Text = ""
+
 	local buttonVisual: PowerUpButtonVisualRefs = {
 		Button = powerUpButton,
 		Label = label,
@@ -374,8 +374,6 @@ local function resolvePowerUpSection(mainPanel: Frame): (PowerUpShardVisualRefs?
 		DefaultBackgroundColor = powerUpButton.BackgroundColor3,
 		DefaultBackgroundTransparency = powerUpButton.BackgroundTransparency,
 		DefaultLabelColor = if label ~= nil then label.TextColor3 else ColorConstants.Common.White,
-		DefaultPriceColor = priceLabel.TextColor3,
-		DefaultGoldIconColor = goldIcon.ImageColor3,
 		DefaultStrokeColor = if stroke ~= nil then stroke.Color else nil,
 	}
 
@@ -868,24 +866,23 @@ local function requestPowerUpAura()
 end
 
 local function isPowerUpButtonEnabled(data: PlayerData): boolean
-	return AuraPowerUtil.canPowerUp(data.Account.AuraPower, data.Items.AuraShard, data.Items.Gold)
+	return AuraPowerUtil.canPowerUp(data.Account.AuraPower, data.Items.AuraShard)
 end
 
 local function canPowerUp(data: PlayerData): boolean
 	return isPowerUpButtonEnabled(data)
 end
 
-local function applyPowerUpButtonVisual(
-	buttonRefs: PowerUpButtonVisualRefs,
-	enabled: boolean,
-	hasInsufficientGold: boolean
-)
+local function applyPowerUpButtonVisual(buttonRefs: PowerUpButtonVisualRefs, enabled: boolean)
 	local button = buttonRefs.Button
 	local defaults = buttonRefs
 
 	button.Active = enabled
 	button.AutoButtonColor = false
 	button.Selectable = enabled
+	defaults.PriceLabel.Visible = false
+	defaults.GoldIcon.Visible = false
+	defaults.PriceLabel.Text = ""
 
 	if enabled then
 		button.BackgroundColor3 = defaults.DefaultBackgroundColor
@@ -896,11 +893,6 @@ local function applyPowerUpButtonVisual(
 			label.TextColor3 = defaults.DefaultLabelColor
 			label.TextTransparency = 0
 		end
-
-		defaults.PriceLabel.TextColor3 = defaults.DefaultPriceColor
-		defaults.PriceLabel.TextTransparency = 0
-		defaults.GoldIcon.ImageColor3 = defaults.DefaultGoldIconColor
-		defaults.GoldIcon.ImageTransparency = 0
 
 		local stroke = defaults.Stroke
 		if stroke ~= nil and defaults.DefaultStrokeColor ~= nil then
@@ -920,11 +912,6 @@ local function applyPowerUpButtonVisual(
 		label.TextColor3 = DISABLED_TEXT_COLOR
 		label.TextTransparency = 0.15
 	end
-
-	defaults.PriceLabel.TextColor3 = if hasInsufficientGold then INSUFFICIENT_TEXT_COLOR else defaults.DefaultPriceColor
-	defaults.PriceLabel.TextTransparency = 0
-	defaults.GoldIcon.ImageColor3 = defaults.DefaultGoldIconColor
-	defaults.GoldIcon.ImageTransparency = 0
 
 	local stroke = defaults.Stroke
 	if stroke ~= nil then
@@ -1096,7 +1083,7 @@ local function applyPowerUpSection(refs: AuraGuiUIRefs, data: PlayerData, player
 		shardRefs.Text.Text = ""
 		buttonRefs.PriceLabel.Text = ""
 		applyPowerUpShardVisual(shardRefs, false, false)
-		applyPowerUpButtonVisual(buttonRefs, false, false)
+		applyPowerUpButtonVisual(buttonRefs, false)
 		if refs.Hint ~= nil then
 			refs.Hint.Text = ""
 		end
@@ -1104,24 +1091,16 @@ local function applyPowerUpSection(refs: AuraGuiUIRefs, data: PlayerData, player
 	end
 
 	local hasInsufficientShard = data.Items.AuraShard < powerStats.ReqShard
-	local hasInsufficientGold = data.Items.Gold < powerStats.PowerUpGold
 
 	shardRefs.Text.Text = `{data.Items.AuraShard}/{powerStats.ReqShard}`
-	buttonRefs.PriceLabel.Text = `{CurrencyUtil.format(data.Items.Gold)}/{CurrencyUtil.format(powerStats.PowerUpGold)}`
 
 	applyPowerUpShardVisual(shardRefs, hasInsufficientShard, enabled)
-	applyPowerUpButtonVisual(buttonRefs, enabled, hasInsufficientGold)
+	applyPowerUpButtonVisual(buttonRefs, enabled)
 
 	if refs.Hint ~= nil then
-		local hintKey: string? = nil
-		if hasInsufficientShard and hasInsufficientGold then
-			hintKey = LocalizationKeys.UI.Aura.NeedShardGold
-		elseif hasInsufficientShard then
-			hintKey = LocalizationKeys.UI.Aura.NeedShard
-		elseif hasInsufficientGold then
-			hintKey = LocalizationKeys.UI.Aura.NeedGold
-		end
-		refs.Hint.Text = if hintKey ~= nil then Localization.getTextAsync(hintKey, player) else ""
+		refs.Hint.Text = if hasInsufficientShard
+			then Localization.getTextAsync(LocalizationKeys.UI.Aura.NeedShard, player)
+			else ""
 	end
 end
 
@@ -1234,7 +1213,6 @@ local function applyStaticSection(refs: AuraGuiUIRefs, player: Player)
 	end
 
 	applyItemIcon(refs.PowerUpShard.Icon, ITEM_ID_AURA_SHARD, "PowerUP.Frame.ImageLabel")
-	applyItemIcon(refs.PowerUpButton.GoldIcon, ITEM_ID_GOLD, "PowerUP.GoldIcon")
 
 	if refs.CloseButton ~= nil then
 		local closeIcon = refs.CloseButton:FindFirstChild("Icon")
@@ -1258,7 +1236,6 @@ local function applyStaticSection(refs: AuraGuiUIRefs, player: Player)
 	end
 
 	refs.PowerUpShard.DefaultIconColor = refs.PowerUpShard.Icon.ImageColor3
-	refs.PowerUpButton.DefaultGoldIconColor = refs.PowerUpButton.GoldIcon.ImageColor3
 end
 
 function applyPlayerData(data: PlayerData)

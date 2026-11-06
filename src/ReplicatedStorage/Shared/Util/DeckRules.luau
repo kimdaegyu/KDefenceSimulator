@@ -109,7 +109,7 @@ function DeckRules.canEnterElement(data: PlayerData, areaId: number): boolean
 	return DeckRules.elementValidCount(data, areaId) >= DeckRules.MAX_EQUIPPED
 end
 
--- 레이드에 편성할 수 있는 유닛: 장착 가능하고 AttackType.Tower 가 아닌 유닛입니다.
+-- 레이드에 편성할 수 있는 유닛입니다. AttackType.Tower 도 포함합니다.
 function DeckRules.isRaidEquippable(unitId: number): boolean
 	return DeckRules.isEquippable(unitId) and not RaidDeck.isBannedUnit(unitId)
 end
@@ -122,6 +122,18 @@ function DeckRules.collectRaidUnits(data: PlayerData): { number }
 		end
 	end
 	return kept
+end
+
+-- Studio 직접 실행은 대기실을 거치지 않습니다. 레이드 덱이 비어 있으면 일반 덱에서 레이드 가능 유닛만 씁니다.
+function DeckRules.collectStudioRaidFallbackUnits(data: PlayerData): { number }
+	local fallback: { number } = {}
+	for slotIndex = 1, DeckRules.MAX_EQUIPPED do
+		local unitId = DeckDataUtil.getSlotUnitId(data.Deck, slotIndex)
+		if unitId > 0 and DeckRules.isRaidEquippable(unitId) and DeckRules.ownsUnit(data, unitId) then
+			table.insert(fallback, unitId)
+		end
+	end
+	return fallback
 end
 
 -- 레이드 덱에서 '덱 수정 필요'로 보여 줄 칸 번호입니다. 막힌 유닛·미보유·중복 칸이 해당합니다.

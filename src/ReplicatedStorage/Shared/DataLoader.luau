@@ -1391,7 +1391,8 @@ function DataLoader.loadPassMainRows(): { [number]: PassSchedule }
 	return schedules
 end
 
-export type ShopCategory = "Gold" | "Orb"
+-- Gold/Orb 는 재화 상점, Unit 은 유닛 구매입니다.
+export type ShopCategory = "Gold" | "Orb" | "Unit"
 
 export type ShopProductRow = {
 	Id: number,
@@ -1399,11 +1400,13 @@ export type ShopProductRow = {
 	-- 같은 Category 행 안에서 왼쪽부터의 순서
 	SortOrder: number,
 	-- RewardDataSheet.Id. Developer Product ID 가 아닙니다.
+	-- Unit 이면 RewardType 이 Unit 이고 RewardValue 가 UnitDataSheet.Id 입니다.
 	RewardId: number,
 	-- Roblox Developer Product ID. 0 이면 아직 연결되지 않은 상품입니다.
 	DeveloperProductId: number,
+	-- Unit 상품은 비어 있을 수 있습니다. 표시 이름은 유닛 NameKey 를 씁니다.
 	NameKey: string,
-	-- UIImageAtlasData 키(상품 일러스트)
+	-- UIImageAtlasData 키(상품 일러스트). Unit 상품은 0 일 수 있습니다.
 	ImageId: number,
 }
 
@@ -1424,8 +1427,8 @@ function DataLoader.loadShopRows(): { ShopProductRow }
 		seenIds[id] = true
 
 		local category = requireField(row, "Category", rowId)
-		if category ~= "Gold" and category ~= "Orb" then
-			error(`[DataLoader] Invalid Category in ShopDataSheet row '{rowId}': {category} (expected Gold | Orb)`)
+		if category ~= "Gold" and category ~= "Orb" and category ~= "Unit" then
+			error(`[DataLoader] Invalid Category in ShopDataSheet row '{rowId}': {category} (expected Gold | Orb | Unit)`)
 		end
 		local sortOrder = parseId(requireField(row, "SortOrder", rowId), "SortOrder", rowId)
 		local slotKey = `{category}:{sortOrder}`
@@ -1443,20 +1446,37 @@ function DataLoader.loadShopRows(): { ShopProductRow }
 			seenProductIds[developerProductId] = id
 		end
 
+		local nameKey = row.NameKey or ""
+		local imageText = row.ImageId or ""
+		local imageId = 0
+		if category == "Unit" then
+			if imageText ~= "" then
+				imageId = parseId(imageText, "ImageId", rowId)
+			end
+		else
+			nameKey = requireField(row, "NameKey", rowId)
+			imageId = parseId(requireField(row, "ImageId", rowId), "ImageId", rowId)
+		end
+
 		table.insert(products, {
 			Id = id,
 			Category = category :: ShopCategory,
 			SortOrder = sortOrder,
 			RewardId = parseId(requireField(row, "RewardId", rowId), "RewardId", rowId),
 			DeveloperProductId = developerProductId,
-			NameKey = requireField(row, "NameKey", rowId),
-			ImageId = parseId(requireField(row, "ImageId", rowId), "ImageId", rowId),
+			NameKey = nameKey,
+			ImageId = imageId,
 		})
 	end
 
+	local categoryOrder: { [string]: number } = {
+		Gold = 1,
+		Orb = 2,
+		Unit = 3,
+	}
 	table.sort(products, function(left, right)
 		if left.Category ~= right.Category then
-			return left.Category == "Gold"
+			return (categoryOrder[left.Category] or 9) < (categoryOrder[right.Category] or 9)
 		end
 		return left.SortOrder < right.SortOrder
 	end)
@@ -1527,7 +1547,6 @@ end
 
 function DataLoader.loadAuraPowerRows(): { [number]: {
 	ReqShard: number,
-	PowerUpGold: number,
 	Radius: number,
 	AttackBonus: number,
 	AttackSpeedBonus: number,
@@ -1544,7 +1563,6 @@ function DataLoader.loadAuraPowerRows(): { [number]: {
 
 		auraPowers[id] = {
 			ReqShard = parseNonNegative(requireField(row, "ReqShard", rowId), "ReqShard", rowId),
-			PowerUpGold = parseNonNegative(requireField(row, "PowerUpGold", rowId), "PowerUpGold", rowId),
 			Radius = parseNonNegative(requireField(row, "Radius", rowId), "Radius", rowId),
 			AttackBonus = parseNonNegative(requireField(row, "AttackBonus", rowId), "AttackBonus", rowId),
 			AttackSpeedBonus = parseNonNegative(

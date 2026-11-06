@@ -14,7 +14,7 @@
 	AttackType:
 	  - All: 모두 가능
 	  - Ground: Fly / IsAirborne 제외
-	  - Tower: Base, Fix 만 가능
+	  - Tower: Base, Fix. 적 타워가 없으면 보스
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -39,6 +39,7 @@ export type TargetCandidate = {
 	MoveType: Enums.MoveType,
 	TeamType: Enums.TeamType,
 	IsAirborne: boolean?,
+	IsBoss: boolean?,
 }
 
 -- 타겟팅 틱에 필요한 최소 유닛 스냅샷 (UnitManager 순환 참조 방지)
@@ -93,13 +94,41 @@ function TargetingService.isHostile(attackerTeamType: Enums.TeamType, targetTeam
 	return attackerTeamType ~= targetTeamType
 end
 
-function TargetingService.canTarget(attackType: Enums.AttackType, candidate: TargetCandidate): boolean
+local function isStructure(moveType: Enums.MoveType): boolean
+	return moveType == Enums.MoveType.Base or moveType == Enums.MoveType.Fix
+end
+
+-- 적 Base/Fix 가 살아 있으면 타워 공격 유닛은 보스 대신 그 구조물을 봅니다.
+function TargetingService.towerMayTargetBoss(attackerTeam: Enums.TeamType): boolean
+	local sawUnit = false
+	for _, candidate in unitIndex do
+		if candidate.Health <= 0 or candidate.State == Enums.UnitState.Dead or candidate.TeamType == nil then
+			continue
+		end
+		sawUnit = true
+		if candidate.TeamType ~= attackerTeam and isStructure(candidate.MoveType or Enums.MoveType.Walk) then
+			return false
+		end
+	end
+	return sawUnit
+end
+
+function TargetingService.canTarget(
+	attackType: Enums.AttackType,
+	candidate: TargetCandidate,
+	attackerTeam: Enums.TeamType?
+): boolean
 	if attackType == Enums.AttackType.All then
 		return true
 	end
 
 	if attackType == Enums.AttackType.Tower then
-		return candidate.MoveType == Enums.MoveType.Base or candidate.MoveType == Enums.MoveType.Fix
+		if isStructure(candidate.MoveType) then
+			return true
+		end
+		return candidate.IsBoss == true
+			and attackerTeam ~= nil
+			and TargetingService.towerMayTargetBoss(attackerTeam)
 	end
 
 	if CombatBalance.isAirUnit(candidate.MoveType, candidate.IsAirborne == true) then
@@ -210,6 +239,7 @@ function TargetingService.tryAcquireTarget(unit: TargetingUnit, targetId: number
 end
 
 -- 레인 마지막 Node에서 더 이동할 Node가 없을 때 가장 가까운 적 타워를 목표로 지정합니다.
+-- 타워 공격 유닛은 적 타워가 없으면 가장 가까운 보스를 목표로 합니다.
 -- 일반 이동 중에는 AggroRadius 규칙을 유지하고, 경로 끝에서만 목표물 탐색 범위를 제한하지 않습니다.
 function TargetingService.acquireNearestObjectiveNow(unit: TargetingUnit): number?
 	local stats = UnitData.getUnit(unit.UnitType)
@@ -219,14 +249,20 @@ function TargetingService.acquireNearestObjectiveNow(unit: TargetingUnit): numbe
 
 	local nearestId: number? = nil
 	local nearestSurfaceDistance = math.huge
+	local attackType = attackTypeFor(unit, stats.AttackType)
+	local bossFallback = attackType == Enums.AttackType.Tower
+		and unit.TeamType ~= nil
+		and TargetingService.towerMayTargetBoss(unit.TeamType)
 
 	for candidateId, candidate in unitIndex do
 		local moveType = candidate.MoveType or Enums.MoveType.Walk
-		if moveType ~= Enums.MoveType.Base and moveType ~= Enums.MoveType.Fix then
+		local structure = isStructure(moveType)
+		local boss = candidate.BossGradeId ~= nil and candidate.BossGradeId > 0
+		if not structure and not (bossFallback and boss) then
 			continue
 		end
 
-		if not isAliveEnemy(unit, candidate, attackTypeFor(unit, stats.AttackType)) then
+		if not isAliveEnemy(unit, candidate, attackType) then
 			continue
 		end
 
@@ -309,9 +345,10 @@ isAliveEnemy = function(
 		MoveType = moveType,
 		TeamType = candidateTeam,
 		IsAirborne = candidate.IsAirborne,
+		IsBoss = candidate.BossGradeId ~= nil and candidate.BossGradeId > 0,
 	}
 
-	return TargetingService.canTarget(attackType, probe)
+	return TargetingService.canTarget(attackType, probe, attackerTeam)
 end
 
 -- 시야(AggroRadius) 내 가장 가까운 적 Id. 없으면 nil.
@@ -558,7 +595,7 @@ function TargetingService.findTargetsInRange(
 			continue
 		end
 
-		if not TargetingService.canTarget(unitStats.AttackType, candidate) then
+		if not TargetingService.canTarget(unitStats.AttackType, candidate, attackerTeamType) then
 			continue
 		end
 

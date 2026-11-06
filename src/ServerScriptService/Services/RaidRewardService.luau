@@ -1,7 +1,8 @@
 --!strict
 --[[
 	RaidRewardService (Server)
-	역할: 레이드 승리 보상 계산입니다. 일반·나이트의 시간·타워 별과 일일 보상은 지급하지 않습니다.
+	역할: 레이드 승리 보상 계산입니다. 일반·나이트의 시간·타워 별과 일반 일일 보상은 지급하지 않습니다.
+	      구슬 정산 성공 시 UTC 정산일 기준 레이드 일일 보상을 최대 3회 지급합니다.
 	      AreaStageDataSheet.ReqOrb 를 모두 차감한 뒤에만 RewardGold 와 Const.RAID_CLEAR_PASS_XP 를 지급합니다.
 	      구슬이 부족하면 일부도 차감하지 않고, 골드와 패스 경험치도 지급하지 않습니다.
 	      AreaStageDataSheet.FirstClearReward 는 구슬과 관계없이 그 스테이지를 처음 클리어할 때 한 번만 지급합니다.
@@ -23,6 +24,8 @@ local PassProgress = require(Shared:WaitForChild("PassProgress"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local RaidSettlementRules = require(Shared:WaitForChild("RaidSettlementRules"))
 local RewardFlyLedger = require(Shared:WaitForChild("RewardFlyLedger"))
+local RaidDailyReward = require(Shared:WaitForChild("RaidDailyReward"))
+local RewardRevealLedger = require(Shared:WaitForChild("RewardRevealLedger"))
 local StageFirstClearReward = require(Shared:WaitForChild("StageFirstClearReward"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
@@ -47,6 +50,7 @@ export type GrantResult = {
 	Gold: number,
 	PassXp: number,
 	FirstRewardIds: string,
+	DailyRewardId: number,
 }
 
 local RaidRewardService = {}
@@ -66,6 +70,7 @@ function RaidRewardService.emptyResult(): GrantResult
 		Gold = 0,
 		PassXp = 0,
 		FirstRewardIds = "",
+		DailyRewardId = 0,
 	}
 end
 
@@ -87,6 +92,8 @@ function RaidRewardService.applyGrant(data: PlayerDataSchema.PlayerData, areaId:
 	local reqOrb = Orb.getReqOrb(areaId, stage)
 	result.ReqOrb = reqOrb
 
+	-- 설정 검증은 정산 장부를 변경하기 전에 끝냅니다.
+	local dailyRewardId, dailyStep = RaidDailyReward.getNextReward(data, now)
 	RaidSettlementRules.addSettled(data.RaidSettled, matchId, now)
 	data.Account.LastStageClearMatchId = matchId
 	local grantedIds = StageFirstClearReward.grant(data, areaId, stage)
@@ -106,10 +113,18 @@ function RaidRewardService.applyGrant(data: PlayerDataSchema.PlayerData, areaId:
 		RewardGrantUtil.AddItem(data, Constants.ItemId.Gold, rewardGold)
 	end
 	local _, grantedXp = PassProgress.addRaidClearXp(data, now)
-	local goldAfter, _orbAfter = RewardFlyLedger.capture(data)
-	result.Gold = math.max(0, goldAfter - goldBefore)
+	local goldAfterBase, _orbAfterSpend = RewardFlyLedger.capture(data)
+	result.Gold = math.max(0, goldAfterBase - goldBefore)
 	result.PassXp = grantedXp
+	-- 기본 클리어 골드만 연출합니다. 일일 추가 골드는 결과 칸과 정산 안내에서만 보여 줍니다.
 	RewardFlyLedger.commit(data, `raid:{matchId}`, result.PassXp, goldBefore, orbBefore)
+	-- 일반 일일 보상과 독립적이며, 재접속 정산도 동일한 matchId 장부로 보호됩니다.
+	if dailyRewardId ~= nil then
+		-- 지급 실패는 update의 사본 전체를 폐기하여 재정산할 수 있게 합니다.
+		assert(RewardRevealLedger.grantReward(data, dailyRewardId, "RaidDaily"), "Raid daily reward grant failed")
+		RaidDailyReward.markClaimed(data, dailyStep, now)
+		result.DailyRewardId = dailyRewardId
+	end
 	return result
 end
 
@@ -119,7 +134,7 @@ function RaidRewardService.publishResult(player: Player, result: GrantResult, in
 	player:SetAttribute(STAGE_CLEAR_PASS_XP_ATTRIBUTE, result.PassXp)
 	player:SetAttribute(STAGE_CLEAR_ORB_GAIN_ATTRIBUTE, 0)
 	player:SetAttribute(STAGE_CLEAR_ORB_SHORTAGE_ATTRIBUTE, result.OrbShortage)
-	player:SetAttribute(STAGE_CLEAR_DAILY_ATTRIBUTE, 0)
+	player:SetAttribute(STAGE_CLEAR_DAILY_ATTRIBUTE, result.DailyRewardId)
 	player:SetAttribute(STAGE_CLEAR_FIRST_ATTRIBUTE, result.FirstRewardIds)
 	player:SetAttribute(STAGE_CLEAR_AREA_ATTRIBUTE, "")
 	player:SetAttribute(STAGE_CLEAR_LOBBY_ONLY_ATTRIBUTE, false)

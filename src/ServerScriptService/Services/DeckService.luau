@@ -270,7 +270,7 @@ local function previewDeck(data: PlayerData, areaId: number?): PlayerDataSchema.
 	return ElementDungeonDecks.get(data, areaId)
 end
 
--- 레이드 덱에는 AttackType.Tower 유닛을 넣을 수 없습니다.
+-- 레이드 덱은 장착 가능한 유닛을 받습니다. AttackType.Tower 도 포함합니다.
 local function canEquipInto(unitId: number, areaId: number?): boolean
 	if areaId ~= nil and RaidDeck.isRaidArea(areaId) then
 		return DeckRules.isRaidEquippable(unitId)

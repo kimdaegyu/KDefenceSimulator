@@ -179,11 +179,13 @@ UI.Deck.AttackStyle,Attack Style,Deck info how damage is applied,,공격 방식
 UI.Deck.AttackTarget,Attack Target,Deck info attack target stat,,공격 대상
 UI.Deck.AutoEquipped,{name} was added to your deck.,Shown once when a newly acquired unit fills an empty deck slot,,{name} 유닛을 덱에 장착했습니다.
 UI.Deck.Building,Building,Deck info building unit type,,건물
-UI.Deck.Buy,Buy,Deck level up button buy label,,Buy
+UI.Deck.Buy,Buy,Deck buy button for gold and Robux unit purchase,,구매
 UI.Deck.CollisionDamage,Collision,Deck damage application collision,,충돌
 UI.Deck.CollisionDamageHelp,Collision: Charges once and damages enemies around the target.,Deck collision damage help,,충돌 피해: 대상에게 돌진해 한 번 충돌하고 주변 적에게도 같은 피해를 줍니다.
 UI.Deck.CombatTraitAirDetail,Deals extra damage to air units. Prefers ranged enemies other than fixed structures such as towers and switches to one that enters detection range while moving.,Detail for Collision air damage and ranged priority,,공중 대상에게 추가 피해를 줍니다. 타워 등 고정형 유닛을 제외한 원거리 적을 우선 추적하고 이동 중 근접 대상을 보고 있어도 탐지 범위에 그 적이 들어오면 타겟을 바꿉니다.
 UI.Deck.CombatTraitAirShort,Air damage +{percent}% · Ranged priority,Short combat trait for Collision units. percent comes from the shared balance constant,,대공 피해 +{percent}% · 원거리 우선
+UI.Deck.CombatTraitTowerBossDealt,Deals {percent}% damage to bosses,AttackType Tower damage dealt to boss units. percent comes from the shared balance constant,,보스에게 주는 피해 {percent}%
+UI.Deck.CombatTraitTowerBossTaken,Takes {percent}% damage from bosses,AttackType Tower damage taken from boss units. percent comes from the shared balance constant,,보스에게 받는 피해 {percent}%
 UI.Deck.CombatTraitTowerDetail,Takes less damage from ranged units other than fixed structures such as towers.,Detail for the Tower attack-type damage reduction,,타워 등 고정형 유닛을 제외한 원거리 유닛에게 받는 피해가 줄어듭니다.
 UI.Deck.CombatTraitTowerShort,Mobile ranged damage −{percent}%,Short combat trait for AttackType Tower units. percent comes from the shared balance constant,,이동형 원거리 피해 −{percent}%
 UI.Deck.CycleConfirm,OK,Confirms the first card-cycle guide,,확인
@@ -536,6 +538,11 @@ UI.RaidParty.Confirm,OK,Raid party dialog confirm,,확인
 UI.RaidParty.Create,Create,Raid party create confirm button,,만들기
 UI.RaidParty.CreateParty,Create Party,Raid recruit view create button,,파티 만들기
 UI.RaidParty.CreateWithFilter,Create a party with these conditions,Raid recruit empty list button,,이 조건으로 파티 만들기
+UI.RaidParty.DailyDone,Clear {step} · Received ✓,Raid daily reward step that was already granted,,{step}회 · 지급 완료 ✓
+UI.RaidParty.DailyLater,Clear {step} · Incomplete,Raid daily reward step that is not next,,{step}회 · 미완료
+UI.RaidParty.DailyNext,Clear {step} · Next reward,Raid daily reward step that will be granted next,,{step}회 · 다음 보상
+UI.RaidParty.DailyNote,All raids combined / Automatic / Resets 00:00 UTC,Raid daily rewards and guide,,모든 레이드 합산 · 자동 지급 · 매일 09:00 초기화(KST)
+UI.RaidParty.DailyTitle,Daily Raid Rewards  {count}/3,Raid daily rewards and guide,,오늘의 레이드 보상  {count}/3
 UI.RaidParty.DeckNeedsFix,Deck needs fixing,Raid deck has units that can't be used in raids,,덱 수정 필요
 UI.RaidParty.DeckRule,Tower-only attack units can't be used,Raid deck rule note,,타워 전용 공격 유닛 사용 불가
 UI.RaidParty.Decline,Decline,Raid invite decline button,,거절
@@ -550,6 +557,17 @@ UI.RaidParty.ExpiryWarnIdle,No activity. The party will disband shortly.,Raid pa
 UI.RaidParty.ExpiryWarnMaxAge,The party has waited too long and will disband shortly.,Raid party warning 1 minute before max waiting time,,대기 시간이 길어 잠시 후 파티가 해산됩니다.
 UI.RaidParty.FilterAll,All,Raid recruit filter chip,,전체
 UI.RaidParty.HudMyParty,My Party {count}/{max},Left menu party button while in a party. count is occupied seats,,내 파티 {count}/{max}
+UI.RaidParty.InfoCoop,"Defeat the boss with 1-4 players. The boss focuses players in the order they first deal damage. That order repeats, and a player whose tower is destroyed is skipped. Use your aura and units for the focused target.",Raid guide section,,"1~4인으로 보스를 처치하세요. 보스에게 처음 피해를 가한 순서대로 주시 대상이 됩니다. 이 순서가 반복되며, 타워가 파괴된 유저는 제외됩니다. 주시 대상에 맞춰 오오라와 유닛을 활용하세요."
+UI.RaidParty.InfoCoopTitle,Clear Together,Raid guide section title,,함께 공략
+UI.RaidParty.InfoDaily,"Orbs are spent when the clear is settled, not when you enter. Without enough orbs, gold, pass XP, and the daily reward are not granted. Across all raids, up to 3 extra daily rewards are granted automatically each settlement day.",Raid guide section,,구슬은 입장이 아닌 클리어 정산 시 소모됩니다. 구슬이 부족하면 골드·패스 경험치·일일 보상은 지급되지 않습니다. 모든 레이드를 합산하여 정산일 기준 하루 3회까지 일일 추가 보상을 자동 지급합니다.
+UI.RaidParty.InfoDailyTitle,Orbs and Daily Rewards,Raid guide section title,,구슬과 일일 보상
+UI.RaidParty.InfoEntry,Meet the stage's Tower Tier requirement. Tower-only attack units cannot be used.,Raid guide section,,스테이지별 타워 티어 조건을 충족해야 합니다. 타워 전용 공격 유닛은 사용할 수 없습니다.
+UI.RaidParty.InfoEntryTitle,Before You Enter,Raid guide section title,,입장 준비
+UI.RaidParty.InfoReconnect,Return to the lobby within 10 minutes of the team victory and eligible unsettled rewards are granted automatically.,Raid guide section,,팀 승리 후 10분 이내 로비에 돌아오면 보상 대상자의 미정산 보상이 자동 지급됩니다.
+UI.RaidParty.InfoReconnectTitle,If You Disconnect,Raid guide section title,,연결이 끊겼다면
+UI.RaidParty.InfoReward,Deal at least 1 total damage to the boss to qualify. A destroyed tower does not remove that qualification.,Raid guide section,,보스에게 누적 피해 1 이상을 가하면 보상 대상이 됩니다. 타워가 파괴되어도 보상 자격은 유지됩니다.
+UI.RaidParty.InfoRewardTitle,Reward Conditions,Raid guide section title,,보상 조건
+UI.RaidParty.InfoTitle,Raid Guide,Raid daily rewards and guide,,레이드 안내
 UI.RaidParty.InviteFriend,Invite Friend,Raid party room empty seat invite button,,친구 초대
 UI.RaidParty.InviteFrom,Invite from {name},Raid invite card sender,,{name}님의 초대
 UI.RaidParty.InviteInfo,Members {count}/{max} · Tower Tier {tier}+,Raid invite card summary,,파티원 {count}/{max}명 · 타워 티어 {tier} 이상
@@ -627,6 +645,7 @@ UI.RaidParty.Reason.Unknown,Couldn't check that friend right now.,Raid party err
 UI.RaidParty.Refresh,Refresh,Raid recruit refresh button,,새로고침
 UI.RaidParty.RetrySame,Retry Same Raid,Raid retry banner button,,같은 레이드로 재시도
 UI.RaidParty.RobloxInviteUnavailable,Roblox invites can't be sent right now.,Roblox invite unavailable,,지금은 Roblox 초대를 보낼 수 없습니다.
+UI.RaidParty.SettleDaily,Daily bonus x{amount},Raid settlement daily bonus. amount comes from RewardDataSheet,,일일 추가 보상 x{amount}
 UI.RaidParty.SettleFirst,First-clear reward received,Raid settlement first clear,,최초 클리어 보상 획득
 UI.RaidParty.SettleGold,Gold +{amount},Raid settlement gold,,골드 +{amount}
 UI.RaidParty.SettleGranted,{area} clear reward granted,Raid settlement success. area is the raid area name,,{area} 클리어 보상이 지급되었습니다

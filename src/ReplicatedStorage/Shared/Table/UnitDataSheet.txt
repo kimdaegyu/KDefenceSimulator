@@ -39,7 +39,7 @@ Id,NameKey,Concept,UnitAsset,Grade,ElementType,ReqEnergy,SummonUnitCount,Range,A
 136,Unit136.Name,Poltergeist  Polt,Poltergeist,Common,None,4,1,11,15,495,4896,1,0,All,Fly,3,Ranged,1136,0,Single,Gacha,0,0.9,Always
 137,Unit137.Name,SnowGirl   Yuki,SnowGirl,Epic,Water,4,1,10,15,845,6336,2,1,All,Walk,3,Ranged,1137,4,Multi,Gacha,0,0.9,Always
 138,Unit138.Name,Onryo   Urami,Onryo,Common,None,2,1,3,10,471,8500,2,0,Tower,Walk,3,Melee,,0,Single,Gacha,0,1.7,Always
-139,Unit139.Name,Saja   Dan,Saja,Epic,Dark,10,1,7,10,3065,13200,1,0,All,Walk,7,Melee,,0,Single,RobuxPurchase,1899,0.6,OwnedOnly
+139,Unit139.Name,Saja   Dan,Saja,Epic,Dark,10,1,7,10,3065,13200,1,0,All,Walk,7,Melee,,0,Single,RobuxPurchase,499,0.6,OwnedOnly
 140,Unit140.Name,Horse   Ma,Horse,Common,Earth,5,1,6,10,882,11000,1,0,Ground,Walk,4,Melee,,0,Single,Gacha,0,1.1,Always
 1001,Unit1001.Name,Fire Elemental,User,Common,Fire,2,1,5,10,1235,600,1,0,All,Collision,20,Melee,,7,TargetMulti,Gacha,0,0.15,Always
 1002,Unit1002.Name,Water Elemental,User,Common,Water,2,1,5,10,926,800,1,0,All,Collision,20,Melee,,7,TargetMulti,Gacha,0,0.2,Always

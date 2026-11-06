@@ -9,7 +9,6 @@ local DataLoader = require(Shared:WaitForChild("DataLoader"))
 
 export type AuraPowerStats = {
 	ReqShard: number,
-	PowerUpGold: number,
 	Radius: number,
 	AttackBonus: number,
 	AttackSpeedBonus: number,

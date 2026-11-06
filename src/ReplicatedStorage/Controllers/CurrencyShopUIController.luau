@@ -3,7 +3,7 @@
 	CurrencyShopUIController (Client)
 	역할: StarterGui CurrencyShopGui(통합 재화 상점)를 ShopDataSheet·RewardDataSheet·Developer Product 정보로 채웁니다.
 	      위 행은 골드 상품, 아래 행은 구슬 상품이며 각 행은 SortOrder 순으로 왼쪽부터 놓입니다.
-	      지급 수량은 상품의 RewardDataSheet 행(ShopData.getGrant)에서만 읽고, 가격은 Roblox 에서 조회한 값만 씁니다.
+	      지급 수량은 상품의 RewardDataSheet 행(ShopData.getGrant)에서만 읽고, 가격은 DeveloperProductPrice 로 조회한 값만 씁니다.
 	      상품 ID 가 없거나, 보상 행이 지급할 수 없거나, 보유량 + 지급량이 상한을 넘거나,
 	      가격 조회 전·실패 상태면 구매 버튼을 막습니다.
 	      구매창 종료(PromptProductPurchaseFinished)는 버튼 상태만 되돌리며 성공 표시나 지급을 하지 않습니다.
@@ -33,6 +33,7 @@ local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
 local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local UIImageUtil = require(Util:WaitForChild("UIImageUtil"))
+local DeveloperProductPrice = require(Controllers:WaitForChild("DeveloperProductPrice"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
@@ -57,11 +58,6 @@ type CardRefs = {
 	PriceLabel: TextLabel,
 	StatusLabel: TextLabel,
 	StatusStroke: UIStroke,
-}
-
-type PriceState = {
-	Status: "Loading" | "Ready" | "Failed",
-	Price: number?,
 }
 
 type ScreenRefs = {
@@ -115,7 +111,6 @@ local CurrencyShopUIController = {}
 local isInitialized = false
 local refs: ScreenRefs? = nil
 local cards: { CardRefs } = {}
-local priceStates: { [number]: PriceState } = {}
 local pendingProductId: number? = nil
 local highlightTweens: { Tween } = {}
 local renderQueued = false
@@ -220,38 +215,12 @@ end
 
 -- ------------------------------------------------------------------ price
 
-local function fetchPrice(developerProductId: number)
-	local existing = priceStates[developerProductId]
-	if existing ~= nil and existing.Status ~= "Failed" then
-		return
-	end
-	priceStates[developerProductId] = { Status = "Loading" }
-	task.spawn(function()
-		local ok, info = pcall(function()
-			return MarketplaceService:GetProductInfo(developerProductId, Enum.InfoType.Product)
-		end)
-		local price = if ok and typeof(info) == "table" then info.PriceInRobux else nil
-		local forSale = not (ok and typeof(info) == "table" and info.IsForSale == false)
-		if typeof(price) == "number" and price > 0 and forSale then
-			priceStates[developerProductId] = { Status = "Ready", Price = math.floor(price) }
-		else
-			if not ok then
-				warn(`[CurrencyShopUIController] Developer Product {developerProductId} 가격 조회 실패: {info}`)
-			else
-				warn(`[CurrencyShopUIController] Developer Product {developerProductId} 가격 정보가 없거나 판매 중이 아닙니다.`)
-			end
-			priceStates[developerProductId] = { Status = "Failed" }
-		end
-		scheduleRender()
-	end)
-end
-
--- 실패한 조회는 상점을 다시 열 때 한 번 더 시도합니다.
+-- 실패한 조회는 상점을 다시 열 때 한 번 더 시도하고, 있는 가격은 유지한 채 갱신합니다.
 local function requestPrices()
 	for _, card in cards do
 		local productId = card.Product.DeveloperProductId
 		if productId > 0 and ShopData.getGrant(card.Product) ~= nil then
-			fetchPrice(productId)
+			DeveloperProductPrice.refresh(productId)
 		end
 	end
 end
@@ -265,7 +234,7 @@ local function getCardState(card: CardRefs): (CardState, number?)
 	if data ~= nil and not ShopPurchase.fitsCap(data, product) then
 		return "CapReached", nil
 	end
-	local priceState = priceStates[product.DeveloperProductId]
+	local priceState = DeveloperProductPrice.get(product.DeveloperProductId)
 	if priceState == nil or priceState.Status == "Loading" then
 		return "Loading", nil
 	end
@@ -557,6 +526,11 @@ local function bind(ui: ScreenRefs)
 	end)
 	ui.Gui:GetAttributeChangedSignal(FOCUS_ATTRIBUTE):Connect(function()
 		consumeFocus(ui)
+	end)
+	DeveloperProductPrice.onChanged(function()
+		if ui.Gui.Enabled then
+			scheduleRender()
+		end
 	end)
 
 	-- 결제 결과는 서버 영수증 처리로만 반영됩니다. 여기서는 버튼 대기 상태만 풉니다.

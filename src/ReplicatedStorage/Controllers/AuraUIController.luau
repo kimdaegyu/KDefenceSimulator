@@ -62,9 +62,9 @@ local lobbyBindStarted = false
 local disconnectChanged: (() -> ())? = nil
 
 -- 오오라 파워는 종류와 상관없이 Account.AuraPower 하나입니다.
--- 팝업에서 미리 고른 종류는 보지 않고, 서버가 확정한 파워·조각·골드만 봅니다.
+-- 팝업에서 미리 고른 종류는 보지 않고, 서버가 확정한 파워와 조각만 봅니다.
 local function auraNoticeCount(data: PlayerData): number
-	if AuraPowerUtil.canPowerUp(data.Account.AuraPower, data.Items.AuraShard, data.Items.Gold) then
+	if AuraPowerUtil.canPowerUp(data.Account.AuraPower, data.Items.AuraShard) then
 		return 1
 	end
 	return 0

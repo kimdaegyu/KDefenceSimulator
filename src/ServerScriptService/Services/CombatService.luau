@@ -464,22 +464,25 @@ dealDamageToUnit = function(request: DamageRequest)
 		directDamage *= ElementService.GetElementDamageMultiplier(attackerElement, target.ElementType)
 		local attackerMove = if attacker ~= nil then attacker.MoveType else request.AttackerMoveType
 		local attackerRange = request.AttackerRangeType
-		if attacker ~= nil then
-			local attackerStats = UnitData.getUnit(attacker.UnitType)
-			if attackerStats ~= nil then
-				attackerRange = attackerStats.RangeType
-				if attackerMove == nil then
-					attackerMove = attackerStats.MoveType
-				end
+		local attackerStats = if attacker ~= nil then UnitData.getUnit(attacker.UnitType) else nil
+		if attackerStats ~= nil then
+			attackerRange = attackerStats.RangeType
+			if attackerMove == nil then
+				attackerMove = attackerStats.MoveType
 			end
 		end
 		local targetStats = UnitData.getUnit(target.UnitType)
+		local attackerIsBoss = attacker ~= nil and attacker.BossGradeId ~= nil and attacker.BossGradeId > 0
+		local targetIsBoss = target.BossGradeId ~= nil and target.BossGradeId > 0
 		directDamage = CombatBalance.applyDirectDamage(directDamage, {
 			AttackerMoveType = attackerMove,
 			AttackerRangeType = attackerRange,
 			TargetMoveType = target.MoveType,
 			TargetIsAirborne = target.IsAirborne == true,
 			TargetAttackType = if targetStats ~= nil then targetStats.AttackType else nil,
+			AttackerAttackType = if attackerStats ~= nil then attackerStats.AttackType else nil,
+			AttackerIsBoss = attackerIsBoss,
+			TargetIsBoss = targetIsBoss,
 		})
 	end
 
@@ -599,7 +602,8 @@ local function collectHostileInRadius(
 			MoveType = moveType,
 			TeamType = unit.TeamType,
 			IsAirborne = unit.IsAirborne,
-		})
+			IsBoss = unit.BossGradeId ~= nil and unit.BossGradeId > 0,
+		}, attackerTeam)
 	then
 			continue
 		end
@@ -631,7 +635,8 @@ local function acceptsDirectHit(
 		MoveType = moveType,
 		TeamType = unit.TeamType,
 		IsAirborne = unit.IsAirborne,
-	})
+		IsBoss = unit.BossGradeId ~= nil and unit.BossGradeId > 0,
+	}, attackerTeam)
 end
 
 local splashBuffer: { UnitManager.SpawnedUnit } = {}

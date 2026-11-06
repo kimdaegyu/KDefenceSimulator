@@ -24,8 +24,11 @@ local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local Orb = require(Shared:WaitForChild("Orb"))
 local PassProgress = require(Shared:WaitForChild("PassProgress"))
 local RaidDeck = require(Shared:WaitForChild("RaidDeck"))
+local RaidDailyReward = require(Shared:WaitForChild("RaidDailyReward"))
+local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
+local RewardData = require(Data:WaitForChild("RewardData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local DeckRules = require(Util:WaitForChild("DeckRules"))
@@ -48,7 +51,7 @@ local OVERLAY_GUI_NAME = "RaidPartyOverlayGui"
 local REMOTE_FOLDER_NAME = "RaidPartyRemotes"
 local SETTLEMENT_REMOTE_FOLDER_NAME = "RaidSettlementRemotes"
 local DESIGN_WIDTH = 900
-local DESIGN_HEIGHT = 568
+local DESIGN_HEIGHT = 660
 -- 만들기 화면 슬롯. 기존 240×168 에서 가로의 150% 인 정사각형입니다.
 local CREATE_SLOT_SIZE = 360
 local CREATE_SLOT_PAD = 8
@@ -139,6 +142,8 @@ type Refs = {
 	DeckIcons: { ImageLabel },
 	DeckWarning: TextLabel,
 	EditDeckButton: TextButton,
+	DailyTitle: TextLabel,
+	DailySlots: { { Icon: ImageLabel, Count: TextLabel, Status: TextLabel, Edge: UIStroke } },
 	RoomFooter: Frame,
 	LeaveButton: TextButton,
 	CostNote: TextLabel,
@@ -612,6 +617,54 @@ local function showDialog(title: string, lines: { string }, buttons: { DialogBut
 end
 
 -- 상태 반영
+
+local function showRaidInfo()
+	if refs == nil then return end
+	local card, stack = dialogCard(560)
+	card.AutomaticSize = Enum.AutomaticSize.None
+	card.Size = UDim2.fromOffset(560, 520)
+	local scale = card:FindFirstChildOfClass("UIScale")
+	if scale ~= nil then
+		local viewport = refs.Overlay.AbsoluteSize
+		if viewport.X > 0 and viewport.Y > 0 then
+			scale.Scale = math.clamp(math.min(viewport.X / 600, viewport.Y / 560), 0.55, 1.2)
+		end
+	end
+	stack.AutomaticSize = Enum.AutomaticSize.None
+	stack.Size = UDim2.fromScale(1, 1)
+	dialogText(stack, t("UI.RaidParty.InfoTitle"), 20, COLOR_TEXT, 1)
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "Guide"
+	scroll.LayoutOrder = 2
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.Size = UDim2.new(1, 0, 0, 384)
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll.CanvasSize = UDim2.fromOffset(0, 0)
+	scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+	scroll.ScrollBarThickness = 4
+	scroll.Parent = stack
+	local content = frame(scroll, "Content", UDim2.fromOffset(0, 0), UDim2.new(1, -12, 0, 0))
+	content.AutomaticSize = Enum.AutomaticSize.Y
+	list(content, Enum.FillDirection.Vertical, 8)
+	local sections = {
+		{ "InfoCoopTitle", "InfoCoop" },
+		{ "InfoRewardTitle", "InfoReward" },
+		{ "InfoDailyTitle", "InfoDaily" },
+		{ "InfoReconnectTitle", "InfoReconnect" },
+	}
+	for index, pair in sections do
+		local heading = dialogText(content, t(`UI.RaidParty.{pair[1]}`), 16, COLOR_MINT, index * 2 - 1)
+		heading.FontFace = FONT_BLACK
+		heading.TextXAlignment = Enum.TextXAlignment.Left
+		local body = dialogText(content, t(`UI.RaidParty.{pair[2]}`), 15, COLOR_TEXT, index * 2)
+		body.TextXAlignment = Enum.TextXAlignment.Left
+	end
+	dialogButtons(stack, {
+		{ Text = t(Keys.Dismiss), Style = "Dark" },
+		{ Text = t(Keys.Confirm), Style = "Mint" },
+	}, 3)
+end
 
 local renderAll: () -> ()
 local loadList: (force: boolean) -> ()
@@ -1159,9 +1212,19 @@ local function renderRoom(ui: Refs)
 		end
 	end
 	local deckOk = data ~= nil and DeckRules.canEnterRaid(data)
-	ui.DeckWarning.Text = if deckOk then t(Keys.DeckRule) else t(Keys.DeckNeedsFix)
+	ui.DeckWarning.Text = if deckOk then "" else t(Keys.DeckNeedsFix)
 	ui.DeckWarning.TextColor3 = if deckOk then COLOR_MUTED else COLOR_CORAL
 	ui.EditDeckButton.Text = t(Keys.EditDeck)
+	local claimed = RaidDailyReward.getClaimedCount(data, TimeUtil.getCurrentUnixTime())
+	ui.DailyTitle.Text = t("UI.RaidParty.DailyTitle", { count = claimed })
+	for index, slot in ui.DailySlots do
+		local done = index <= claimed
+		-- 수령 단계는 체크 문구로 구분하고, 아이콘과 수량은 RewardData 그대로 유지합니다.
+		DailyReward.applySlot(slot.Icon, slot.Count, RaidDailyReward.getRewardId(index), false)
+		slot.Status.Text = t(if done then "UI.RaidParty.DailyDone" elseif index == claimed + 1 then "UI.RaidParty.DailyNext" else "UI.RaidParty.DailyLater", { step = index })
+		slot.Status.TextColor3 = if done or index == claimed + 1 then COLOR_MINT else COLOR_MUTED
+		slot.Edge.Color = if index == claimed + 1 then COLOR_MINT else COLOR_PANEL_EDGE
+	end
 	ui.LeaveButton.Text = t(Keys.Leave)
 
 	local member = myMember()
@@ -1725,7 +1788,16 @@ local function build(playerGui: PlayerGui): Refs
 	padding(header, 20, 8)
 	local title = text(header, "Title", 24, COLOR_TEXT, Enum.TextXAlignment.Left)
 	title.FontFace = FONT_BLACK
-	title.Size = UDim2.new(0, 300, 1, 0)
+	title.Size = UDim2.new(0, 260, 1, 0)
+	local infoButton = button(header, "RaidInfo", UDim2.fromOffset(30, 30), "Dark", 20)
+	infoButton.Position = UDim2.new(0, 263, 0.5, -15)
+	infoButton.Text = "i"
+	infoButton.TextColor3 = COLOR_MINT
+	corner(infoButton, 15)
+	stroke(infoButton, COLOR_MINT, 1)
+	bind(infoButton, function()
+		showRaidInfo()
+	end)
 	local visibility = button(header, "Visibility", UDim2.fromOffset(170, 34), "Purple", 15)
 	visibility.Position = UDim2.new(0, 300, 0.5, -17)
 	corner(visibility, 17)
@@ -1910,7 +1982,7 @@ local function build(playerGui: PlayerGui): Refs
 		table.insert(memberRows, buildMemberRow(memberList, index))
 	end
 	local deckTop = 30 + MAX_MEMBERS * (MEMBER_ROW_HEIGHT + 6) + 4
-	local deckBlock = frame(right, "Deck", UDim2.fromOffset(0, deckTop), UDim2.new(1, 0, 1, -deckTop), COLOR_CARD_DARK)
+	local deckBlock = frame(right, "Deck", UDim2.fromOffset(0, deckTop), UDim2.new(1, 0, 0, 86), COLOR_CARD_DARK)
 	corner(deckBlock, 12)
 	stroke(deckBlock, COLOR_PANEL_EDGE, 1)
 	padding(deckBlock, 12, 6)
@@ -1941,6 +2013,43 @@ local function build(playerGui: PlayerGui): Refs
 	local editDeck = button(deckBlock, "EditDeck", UDim2.fromOffset(104, 36), "Purple", 14)
 	editDeck.AnchorPoint = Vector2.new(1, 0.5)
 	editDeck.Position = UDim2.new(1, 0, 0.5, 10)
+
+	local daily = frame(right, "DailyRewards", UDim2.fromOffset(0, deckTop + 94), UDim2.new(1, 0, 1, -deckTop - 94), COLOR_CARD_DARK)
+	daily.ClipsDescendants = true
+	corner(daily, 12)
+	stroke(daily, COLOR_PANEL_EDGE, 1)
+	padding(daily, 10, 6)
+	local dailyTitle = text(daily, "Title", 15, COLOR_TEXT, Enum.TextXAlignment.Left)
+	dailyTitle.Size = UDim2.new(1, 0, 0, 22)
+	local dailySlots = {}
+	for index = 1, RaidDailyReward.STEPS do
+		local card = frame(daily, `Step{index}`, UDim2.new((index - 1) / 3, 2, 0, 28), UDim2.new(1 / 3, -6, 0, 70), COLOR_CARD)
+		corner(card, 8)
+		local edge = stroke(card, COLOR_PANEL_EDGE, 1)
+		local iconHost = frame(card, "IconHost", UDim2.fromOffset(6, 6), UDim2.fromOffset(34, 34))
+		iconHost.BackgroundTransparency = 1
+		local icon = Instance.new("ImageLabel")
+		icon.Name = "Icon"
+		icon.BackgroundTransparency = 1
+		icon.Size = UDim2.fromScale(1, 1)
+		icon.Parent = iconHost
+		local count = text(card, "Count", 14, COLOR_GOLD, Enum.TextXAlignment.Left)
+		count.Position = UDim2.fromOffset(44, 6)
+		count.Size = UDim2.new(1, -48, 0, 32)
+		count.TextTruncate = Enum.TextTruncate.None
+		local status = text(card, "Status", 12, COLOR_MUTED, Enum.TextXAlignment.Center)
+		status.Position = UDim2.fromOffset(2, 44)
+		status.Size = UDim2.new(1, -4, 0, 22)
+		status.TextTruncate = Enum.TextTruncate.None
+		status.TextWrapped = true
+		table.insert(dailySlots, { Icon = icon, Count = count, Status = status, Edge = edge })
+	end
+	local dailyNote = text(daily, "Note", 11, COLOR_MUTED, Enum.TextXAlignment.Center)
+	dailyNote.Position = UDim2.fromOffset(0, 102)
+	dailyNote.Size = UDim2.new(1, 0, 0, 32)
+	dailyNote.TextTruncate = Enum.TextTruncate.None
+	dailyNote.TextWrapped = true
+	dailyNote.Text = t("UI.RaidParty.DailyNote")
 
 	local roomFooter = frame(panel, "RoomFooter", footerPosition, footerSize)
 	local leave = button(roomFooter, "Leave", UDim2.new(0, 150, 1, 0), "Dark", 15)
@@ -2061,6 +2170,8 @@ local function build(playerGui: PlayerGui): Refs
 		DeckIcons = deckIcons,
 		DeckWarning = deckWarning,
 		EditDeckButton = editDeck,
+		DailyTitle = dailyTitle,
+		DailySlots = dailySlots,
 		RoomFooter = roomFooter,
 		LeaveButton = leave,
 		CostNote = costNote,
@@ -2230,6 +2341,13 @@ local function onSettlement(payload: any)
 		end
 		if #firstIds > 0 then
 			table.insert(lines, t(Keys.SettleFirst))
+		end
+		local dailyId = payload.DailyRewardId
+		if typeof(dailyId) == "number" and dailyId > 0 then
+			local reward = RewardData.getReward(math.floor(dailyId))
+			if reward ~= nil and reward.RewardType == Enums.RewardType.Item then
+				table.insert(lines, t(Keys.SettleDaily, { amount = CurrencyUtil.format(reward.RewardValue) }))
+			end
 		end
 		SoundManager.playSfx("UIConfirm")
 		showToast(t(Keys.SettleGranted, { area = areaName }), table.concat(lines, "  ·  "), COLOR_MINT)
@@ -2427,9 +2545,17 @@ function RaidPartyUIController.init()
 
 		task.spawn(function()
 			local sweptAt = os.clock()
+			local shownDailyStamp = TimeUtil.dateStampFromUnix(TimeUtil.getCurrentUnixTime())
 			while true do
 				task.wait(1)
 				checkExpiryWarning()
+				local stamp = TimeUtil.dateStampFromUnix(TimeUtil.getCurrentUnixTime())
+				if stamp ~= shownDailyStamp then
+					shownDailyStamp = stamp
+					if refs ~= nil and refs.Gui.Enabled then
+						renderAll()
+					end
+				end
 				if os.clock() - sweptAt >= 60 then
 					sweptAt = os.clock()
 					thumbnailCache:sweep()
@@ -2475,6 +2601,9 @@ function RaidPartyUIController.init()
 			task.wait(LIST_REFRESH_SECONDS)
 			if refs ~= nil and refs.Gui.Enabled and currentView == "Recruit" and party == nil then
 				loadList(false)
+			end
+			if refs ~= nil and refs.Gui.Enabled and currentView == "Room" then
+				renderRoom(refs)
 			end
 		end
 	end)

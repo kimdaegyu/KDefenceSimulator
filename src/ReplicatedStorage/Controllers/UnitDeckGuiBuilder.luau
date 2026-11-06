@@ -89,6 +89,9 @@ export type UnitDeckGuiRefs = {
 	LevelUpButton: TextButton,
 	LevelUpLabel: TextLabel,
 	LevelUpPrice: TextLabel,
+	LevelUpRobuxRow: Frame,
+	LevelUpRobuxIcon: ImageLabel,
+	LevelUpRobuxPrice: TextLabel,
 	EquipButton: TextButton,
 }
 
@@ -934,7 +937,7 @@ local function buildDamageHelp(screenGui: ScreenGui): (TextButton, Frame, TextLa
 	return catcher, bubble, helpLabel
 end
 
-local function buildButtons(right: Frame): (TextButton, TextLabel, TextLabel, TextButton)
+local function buildButtons(right: Frame): (TextButton, TextLabel, TextLabel, Frame, ImageLabel, TextLabel, TextButton)
 	local row = frame(
 		right,
 		"Buttons",
@@ -961,11 +964,41 @@ local function buildButtons(right: Frame): (TextButton, TextLabel, TextLabel, Te
 	local levelUpPrice = label(
 		levelUp,
 		"Price",
-		UDim2.fromOffset(4, 18),
-		UDim2.fromOffset(levelUpWidth - 8, 16),
+		UDim2.fromOffset(2, 18),
+		UDim2.fromOffset(levelUpWidth - 4, 16),
 		Layout.TEXT_SMALL,
 		Enum.TextXAlignment.Center
 	)
+	levelUpPrice.TextTruncate = Enum.TextTruncate.None
+	local robuxRow = frame(
+		levelUp,
+		"RobuxPrice",
+		UDim2.fromOffset(2, 18),
+		UDim2.fromOffset(levelUpWidth - 4, 16)
+	)
+	robuxRow.Visible = false
+	robuxRow.Active = false
+	robuxRow.ZIndex = 2
+	local robuxLayout = listLayout(robuxRow, Enum.FillDirection.Horizontal, 3)
+	robuxLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	robuxLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	local robuxIcon = icon(robuxRow, "Icon", UDim2.fromOffset(0, 1), 14, nil)
+	robuxIcon.LayoutOrder = 1
+	robuxIcon.Active = false
+	robuxIcon.ZIndex = 2
+	local robuxPrice = label(
+		robuxRow,
+		"Amount",
+		UDim2.fromOffset(0, 0),
+		UDim2.fromOffset(0, 16),
+		Layout.TEXT_SMALL,
+		Enum.TextXAlignment.Left
+	)
+	robuxPrice.AutomaticSize = Enum.AutomaticSize.X
+	robuxPrice.TextTruncate = Enum.TextTruncate.None
+	robuxPrice.LayoutOrder = 2
+	robuxPrice.Active = false
+	robuxPrice.ZIndex = 2
 	local equip = button(
 		row,
 		"EquipButton",
@@ -974,7 +1007,7 @@ local function buildButtons(right: Frame): (TextButton, TextLabel, TextLabel, Te
 		COLOR.TrayStroke
 	)
 	equip.TextSize = Layout.TEXT_BODY
-	return levelUp, levelUpLabel, levelUpPrice, equip
+	return levelUp, levelUpLabel, levelUpPrice, robuxRow, robuxIcon, robuxPrice, equip
 end
 
 function UnitDeckGuiBuilder.applyTextStroke(target: TextLabel)
@@ -1107,7 +1140,7 @@ function UnitDeckGuiBuilder.build(playerGui: PlayerGui): UnitDeckGuiRefs
 		buildDetailMetaRow(right)
 	local statCells, moveSpeedIcon, moveSpeedLabel, summonCell, summonLabel, damageTypeButton, damageTypeLabel, attackTypeButton =
 		buildStats(right)
-	local levelUp, levelUpLabel, levelUpPrice, equip = buildButtons(right)
+	local levelUp, levelUpLabel, levelUpPrice, robuxRow, robuxIcon, robuxPrice, equip = buildButtons(right)
 	local damageHelpCatcher, damageHelp, damageHelpLabel = buildDamageHelp(gui)
 
 	dimGui.Parent = playerGui
@@ -1166,6 +1199,9 @@ function UnitDeckGuiBuilder.build(playerGui: PlayerGui): UnitDeckGuiRefs
 		LevelUpButton = levelUp,
 		LevelUpLabel = levelUpLabel,
 		LevelUpPrice = levelUpPrice,
+		LevelUpRobuxRow = robuxRow,
+		LevelUpRobuxIcon = robuxIcon,
+		LevelUpRobuxPrice = robuxPrice,
 		EquipButton = equip,
 	}
 end

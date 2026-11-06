@@ -166,6 +166,10 @@ export type CombatBalanceConstants = {
 	CollisionVsAirDamageBonusPercent: number,
 	-- AttackType.Tower 가 비Base 원거리 공격에게 받는 피해 감소. 위 보너스와 따로 조정합니다.
 	TowerAttackerVsMobileRangedDamageReductionPercent: number,
+	-- AttackType.Tower 가 보스에게 받는 피해. 150 은 150% 입니다.
+	BossVsTowerAttackerDamagePercent: number,
+	-- AttackType.Tower 가 보스에게 주는 피해. 50 은 50% 입니다.
+	TowerAttackerVsBossDamagePercent: number,
 }
 
 local IngameConstants = {}
@@ -197,7 +201,7 @@ IngameConstants.Energy = {
 } :: EnergyConstants
 
 IngameConstants.Sweep = {
-	DailyLimit = 10,
+	DailyLimit = 20,
 } :: SweepConstants
 
 IngameConstants.AreaEntryPad = {
@@ -359,7 +363,7 @@ IngameConstants.StudioTest = {
 	AreaId = 10001,
 	Stage = 1,
 	RaidMember = true,
-	RaidBotCount = 2,
+	RaidBotCount = 3,
 } :: StudioTestConstants
 
 IngameConstants.PlayerCharacter = {
@@ -374,6 +378,8 @@ IngameConstants.Summon = {
 IngameConstants.Combat = {
 	CollisionVsAirDamageBonusPercent = 30,
 	TowerAttackerVsMobileRangedDamageReductionPercent = 30,
+	BossVsTowerAttackerDamagePercent = 150,
+	TowerAttackerVsBossDamagePercent = 50,
 } :: CombatBalanceConstants
 
 IngameConstants.Projectile = {

@@ -43,6 +43,7 @@ local GuiController = require(Controllers:WaitForChild("GuiController"))
 local UnitDeckGuiLayout = require(Controllers:WaitForChild("UnitDeckGuiLayout"))
 local BossRules = require(Util:WaitForChild("BossRules"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
+local DesignViewport = require(Util:WaitForChild("DesignViewport"))
 local DeckRules = require(Util:WaitForChild("DeckRules"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
@@ -3045,8 +3046,23 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 	if refs.AutoGrant ~= nil then
 		refs.AutoGrant.TextScaled = false
 		refs.AutoGrant.TextWrapped = true
-		refs.AutoGrant.TextSize = if normalLayout then (if compact then 12 else 14) else (if compact then 11 else 12)
-		refs.AutoGrant.Size = UDim2.new(1, 0, 0, if normalLayout then (if compact then 32 else 36) else (if compact then 28 else 32))
+		local designSize = if normalLayout then (if compact then 12 else 14) else (if compact then 11 else 12)
+		local designHeight = if normalLayout then (if compact then 32 else 36) else (if compact then 28 else 32)
+		-- 1920×1080 은 기준 크기입니다. 그 위 해상도는 화면 비율만큼 글자가 커집니다.
+		local resolutionScale = DesignViewport.getScale(viewport)
+		local textSize = if DesignViewport.isReferenceScale(resolutionScale)
+			then designSize
+			else math.max(1, math.floor(designSize * resolutionScale + 0.5))
+		local height = if DesignViewport.isReferenceScale(resolutionScale)
+			then designHeight
+			else math.max(designHeight, math.floor(designHeight * resolutionScale + 0.5))
+		refs.AutoGrant.TextSize = textSize
+		refs.AutoGrant.Size = UDim2.new(1, 0, 0, height)
+		local constraint = refs.AutoGrant:FindFirstChildOfClass("UITextSizeConstraint")
+		if constraint ~= nil then
+			constraint.MaxTextSize = textSize
+			constraint.MinTextSize = math.min(constraint.MinTextSize, textSize)
+		end
 	end
 
 	local function setColumn(frame: GuiObject?, width: number)

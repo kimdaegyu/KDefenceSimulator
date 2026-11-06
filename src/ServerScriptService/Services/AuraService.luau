@@ -495,27 +495,15 @@ local function tryPowerUpAura(player: Player): boolean
 		return false
 	end
 
-	if not AuraPowerUtil.canPowerUp(auraPower, data.Items.AuraShard, data.Items.Gold) then
+	if not AuraPowerUtil.canPowerUp(auraPower, data.Items.AuraShard) then
 		return false
 	end
 
 	local reqShard = powerStats.ReqShard
-	local powerUpGold = powerStats.PowerUpGold
 
 	local poweredUp = false
 	local updated = PlayerDataService.update(player, function(draft)
-		local spentShard = false
-		if reqShard > 0 then
-			if not RewardGrantUtil.MinusItem(draft, Constants.ItemId.AuraShard, reqShard) then
-				return
-			end
-			spentShard = true
-		end
-
-		if powerUpGold > 0 and not RewardGrantUtil.MinusItem(draft, Constants.ItemId.Gold, powerUpGold) then
-			if spentShard then
-				RewardGrantUtil.AddItem(draft, Constants.ItemId.AuraShard, reqShard)
-			end
+		if reqShard > 0 and not RewardGrantUtil.MinusItem(draft, Constants.ItemId.AuraShard, reqShard) then
 			return
 		end
 

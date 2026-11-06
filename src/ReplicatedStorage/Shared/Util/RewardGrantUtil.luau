@@ -254,13 +254,15 @@ end
 	RewardDataSheet 보상을 times 회 지급하고 실제 반영량을 out 에 모읍니다.
 	이미 보유한 유닛(같은 묶음에서 먼저 지급된 유닛 포함)은 duplicateUnitFragmentAmount 만큼의 조각으로 바꿉니다.
 	canGrant 로 먼저 확인한 보상만 넘기세요.
+	autoEquipNewUnit 이 false 이면 새 유닛을 덱에 넣지 않습니다. 생략하면 넣습니다.
 ]]
 function RewardGrantUtil.grantWithResult(
 	playerData: PlayerData,
 	rewardId: number,
 	times: number,
 	source: string,
-	out: { GrantEntry }
+	out: { GrantEntry },
+	autoEquipNewUnit: boolean?
 )
 	local reward = RewardData.getReward(rewardId)
 	local count = math.max(0, math.floor(times))
@@ -284,7 +286,9 @@ function RewardGrantUtil.grantWithResult(
 		for _ = 1, count do
 			if playerData.Units[PlayerDataSchema.unitKey(unitId)] == nil then
 				grantUnit(playerData, unitId)
-				equipGrantedUnit(playerData, unitId)
+				if autoEquipNewUnit ~= false then
+					equipGrantedUnit(playerData, unitId)
+				end
 				pushEntry(out, source, "Unit", unitId, unitAmount, true)
 			else
 				addUnitFragments(playerData, unitId, fragmentAmount)

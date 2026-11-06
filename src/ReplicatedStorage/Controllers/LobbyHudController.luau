@@ -604,23 +604,6 @@ local function applyLayout(screen: ScreenGui)
 	if centerX + half > rightLimit then
 		centerX = rightLimit - half
 	end
-	local function placeCaption(frame: Frame)
-		local button = frame:FindFirstChildWhichIsA("GuiButton")
-		local caption = frame:FindFirstChild("Caption")
-		if button == nil or caption == nil or not caption:IsA("TextLabel") then
-			return
-		end
-		local top = frame.Size.Y.Offset * button.Position.Y.Scale + button.Position.Y.Offset + button.Size.Y.Offset + 2
-		caption.AnchorPoint = Vector2.zero
-		caption.Position = UDim2.fromOffset(0, top)
-		local remain = frame.Size.Y.Offset - top
-		if remain > 8 then
-			caption.Size = UDim2.fromOffset(frame.Size.X.Offset, remain)
-		end
-	end
-	placeCaption(shift)
-	placeCaption(aura)
-
 	local deckVisualW = deckW * bottomScale
 	local gap = BOTTOM_GAP * bottomScale
 	local deckBottom = height - clearance
@@ -791,14 +774,6 @@ local function bindHud(screen: ScreenGui)
 	rememberStatic(detail, "ChargeLabel", ORB_DETAIL.ChargeLabel)
 	rememberStatic(detail, "UsageTitle", ORB_DETAIL.UsageTitle)
 	rememberStatic(detail, "Footer", ORB_DETAIL.Footer)
-	local shift = screen:FindFirstChild("Shift")
-	local auraFrame = screen:FindFirstChild("Aura")
-	if shift ~= nil then
-		rememberStatic(shift, "Caption", LocalizationKeys.UI.HUD.FastWalk)
-	end
-	if auraFrame ~= nil then
-		rememberStatic(auraFrame, "Caption", LocalizationKeys.UI.Aura.Title)
-	end
 	local arrowImage = toggle:FindFirstChild("Arrow")
 	arrow = if arrowImage ~= nil and arrowImage:IsA("ImageLabel") then arrowImage else nil
 	local amount = toggle:FindFirstChild("AmountLabel")

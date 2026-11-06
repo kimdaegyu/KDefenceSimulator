@@ -1,9 +1,10 @@
 Id,Category,SortOrder,RewardId,DeveloperProductID,NameKey,ImageId,desc
-1,Gold,1,"100101","",UI.Shop.Product.GoldPouch,"10042",골드 상품1
-2,Gold,2,"100102","",UI.Shop.Product.GoldChest,"10043",골드 상품2
-3,Gold,3,"100103","",UI.Shop.Product.GoldVault,"10044",골드 상품3
-4,Gold,4,"100104","",UI.Shop.Product.GoldTreasury,"10045",골드 상품4
-5,Orb,1,"101701","",UI.Shop.Product.OrbSmallPack,"10046",구슬 상품1
-6,Orb,2,"101702","",UI.Shop.Product.OrbBundle,"10047",구슬 상품2
-7,Orb,3,"101703","",UI.Shop.Product.OrbChest,"10048",구슬 상품3
-8,Orb,4,"101704","",UI.Shop.Product.OrbTreasureBox,"10049",구슬 상품4
+1,Gold,1,"100101","3728472180",UI.Shop.Product.GoldPouch,"10042",골드 상품1
+2,Gold,2,"100102","3728472514",UI.Shop.Product.GoldChest,"10043",골드 상품2
+3,Gold,3,"100103","3728472655",UI.Shop.Product.GoldVault,"10044",골드 상품3
+4,Gold,4,"100104","3728472783",UI.Shop.Product.GoldTreasury,"10045",골드 상품4
+5,Orb,1,"101701","3728473052",UI.Shop.Product.OrbSmallPack,"10046",구슬 상품1
+6,Orb,2,"101702","3728473134",UI.Shop.Product.OrbBundle,"10047",구슬 상품2
+7,Orb,3,"101703","3728473272",UI.Shop.Product.OrbChest,"10048",구슬 상품3
+8,Orb,4,"101704","3728473388",UI.Shop.Product.OrbTreasureBox,"10049",구슬 상품4
+139,Unit,1,"10139","3728473603",,"",Unit139

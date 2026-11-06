@@ -2,7 +2,7 @@
 --[[
 	CombatBalance
 	역할: Collision 의 공중 추가 피해, AttackType.Tower 의 이동형 원거리 피해 감소,
-	      Collision 의 원거리 우선 타겟을 한곳에서 계산합니다.
+	      AttackType.Tower 와 보스 사이의 피해 배율, Collision 의 원거리 우선 타겟을 한곳에서 계산합니다.
 	      직접 공격에만 적용하고 Fire 지연 피해 같은 별도 피해에는 적용하지 않습니다.
 ]]
 
@@ -18,6 +18,9 @@ export type DirectHit = {
 	TargetMoveType: Enums.MoveType?,
 	TargetIsAirborne: boolean,
 	TargetAttackType: Enums.AttackType?,
+	AttackerAttackType: Enums.AttackType?,
+	AttackerIsBoss: boolean?,
+	TargetIsBoss: boolean?,
 }
 
 local CombatBalance = {}
@@ -57,6 +60,14 @@ function CombatBalance.towerReductionMultiplier(): number
 	return 1 - IngameConstants.Combat.TowerAttackerVsMobileRangedDamageReductionPercent / 100
 end
 
+function CombatBalance.bossVsTowerMultiplier(): number
+	return IngameConstants.Combat.BossVsTowerAttackerDamagePercent / 100
+end
+
+function CombatBalance.towerVsBossMultiplier(): number
+	return IngameConstants.Combat.TowerAttackerVsBossDamagePercent / 100
+end
+
 -- 직접 피해에 두 보정을 각각 한 번씩 곱합니다. 광역이면 호출자가 대상마다 넘깁니다.
 function CombatBalance.applyDirectDamage(amount: number, hit: DirectHit): number
 	local scaled = amount
@@ -65,6 +76,12 @@ function CombatBalance.applyDirectDamage(amount: number, hit: DirectHit): number
 	end
 	if hit.TargetAttackType == Enums.AttackType.Tower and CombatBalance.isMobileRanged(hit.AttackerMoveType, hit.AttackerRangeType) then
 		scaled *= CombatBalance.towerReductionMultiplier()
+	end
+	if hit.TargetAttackType == Enums.AttackType.Tower and hit.AttackerIsBoss == true then
+		scaled *= CombatBalance.bossVsTowerMultiplier()
+	end
+	if hit.AttackerAttackType == Enums.AttackType.Tower and hit.TargetIsBoss == true then
+		scaled *= CombatBalance.towerVsBossMultiplier()
 	end
 	return scaled
 end

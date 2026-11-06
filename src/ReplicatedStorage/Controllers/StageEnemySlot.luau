@@ -623,9 +623,12 @@ local function ensureStatPopup(screen: ScreenGui): Frame
 	return popup
 end
 
--- 보스 전투 수치는 레벨 보정치가 아니라 UnitData 기본값에 BossGradeDataSheet 배율을 곱한 값입니다.
+-- 보스 HP·피해는 그 레벨의 성장값을 구한 뒤 BossGradeDataSheet 배율을 곱합니다.
+-- 이동·공격 주기는 시트 기본값에 같은 등급 배율을 곱합니다.
 local function bossCombat(
 	stats: UnitData.UnitStats,
+	unitId: number,
+	level: number,
 	bossGrade: number
 ): { Hp: number, Damage: number, Speed: number, AttackSpeed: number }?
 	if bossGrade < 1 then
@@ -639,9 +642,10 @@ local function bossCombat(
 		)
 		return nil
 	end
+	local grown = StatUtil.resolveCombatStats(unitId, math.max(level, 1))
 	local hp, damage, speed, attackSpeed = BossRules.applyRates(
-		stats.Hp,
-		stats.Damage,
+		if grown ~= nil then grown.Hp else stats.Hp,
+		if grown ~= nil then grown.Damage else stats.Damage,
 		stats.Speed,
 		stats.AttackSpeed,
 		1,
@@ -667,7 +671,7 @@ local function showStatPopup(anchor: GuiObject, unitId: number, level: number, b
 		return
 	end
 	local popup = ensureStatPopup(screen)
-	local graded = bossCombat(stats, bossGrade)
+	local graded = bossCombat(stats, unitId, level, bossGrade)
 	local damage = stats.Damage
 	local hp = stats.Hp
 	local fireRate = stats.AttackSpeed

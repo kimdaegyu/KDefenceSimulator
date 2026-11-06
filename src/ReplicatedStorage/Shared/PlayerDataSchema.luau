@@ -50,6 +50,8 @@ export type AccountData = {
 	DailyClaimedRewards: CountMap,
 	-- 마지막 일일 초기화 날짜(UTC)를 YYYYMMDD 정수로 저장. 예) 20260823
 	LastDailyReset: number,
+	LastRaidDailyReset: number,
+	RaidDailyClaimedCount: number,
 	-- 처리 완료된 영수증. ProcessedReceipts[receiptId] = true
 	ProcessedReceipts: FlagMap,
 	FirstJoinDate: number,
@@ -302,7 +304,7 @@ export type PlayerData = {
 	ElementDungeons: ElementDungeonsData,
 	-- 속성 던전별 8칸 덱. 키는 areaKey. 주간 초기화와 일반 덱과 분리합니다.
 	ElementDungeonDecks: { [string]: DeckData },
-	-- 레이드 파티 전용 8칸 덱. 일반 덱과 분리하며 AttackType.Tower 유닛은 편성할 수 없습니다.
+	-- 레이드 파티 전용 8칸 덱. 일반 덱과 분리합니다. AttackType.Tower 유닛도 편성할 수 있습니다.
 	RaidDeck: DeckData,
 	-- 정산을 끝낸 레이드 매치 ID 목록(최근 순, 개수 제한). matchId + userId 기준 1회 지급에 씁니다.
 	RaidSettled: { RaidSettledEntry },
@@ -668,6 +670,8 @@ function PlayerDataSchema.createDefault(): PlayerData
 			RewardIds = {},
 			DailyClaimedRewards = {},
 			LastDailyReset = 0,
+			LastRaidDailyReset = 0,
+			RaidDailyClaimedCount = 0,
 			ProcessedReceipts = {},
 			FirstJoinDate = 0,
 			LastLoginDate = 0,
@@ -1475,6 +1479,8 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 			RewardIds = toCountMap(account.RewardIds),
 			DailyClaimedRewards = toCountMap(account.DailyClaimedRewards),
 			LastDailyReset = math.max(toInteger(account.LastDailyReset, defaults.Account.LastDailyReset), 0),
+			LastRaidDailyReset = math.max(toInteger(account.LastRaidDailyReset, 0), 0),
+			RaidDailyClaimedCount = math.clamp(toInteger(account.RaidDailyClaimedCount, 0), 0, 3),
 			ProcessedReceipts = toFlagMap(account.ProcessedReceipts),
 			FirstJoinDate = math.max(toInteger(account.FirstJoinDate, defaults.Account.FirstJoinDate), 0),
 			LastLoginDate = math.max(toInteger(account.LastLoginDate, defaults.Account.LastLoginDate), 0),

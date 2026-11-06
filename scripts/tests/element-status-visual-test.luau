@@ -73,6 +73,10 @@ check(not ElementStatusVisualData.useTowerProfile("Walk", true, 20), "headed wal
 check(not ElementStatusVisualData.useTowerProfile("Fly", true, 6), "flyer keeps the unit anchor")
 check(ElementStatusVisualData.useTowerProfile("Fix", false, 9), "large headless model uses the tower anchor")
 check(not ElementStatusVisualData.useTowerProfile("Fix", false, 3), "small headless model keeps the unit anchor")
+check(ElementStatusVisualData.useLargeGauge("Base", false), "base keeps the large gauge")
+check(ElementStatusVisualData.useLargeGauge("Walk", true), "boss keeps the large gauge")
+check(not ElementStatusVisualData.useLargeGauge("Walk", false), "tall walker keeps the unit gauge")
+check(not ElementStatusVisualData.useLargeGauge("Fix", false), "headless summon keeps the unit gauge")
 check(ElementStatusVisualData.gaugeBoundsHeight(16, 4, 1) == 4, "stale pool scale does not inflate the gauge profile")
 check(
 	not ElementStatusVisualData.useTowerProfile("Walk", false, ElementStatusVisualData.gaugeBoundsHeight(16, 4, 1)),

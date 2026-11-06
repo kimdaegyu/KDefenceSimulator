@@ -18,7 +18,6 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local IngameDeckUtil = require(Util:WaitForChild("IngameDeckUtil"))
 local DeckRules = require(Util:WaitForChild("DeckRules"))
 local RaidDeck = require(Shared:WaitForChild("RaidDeck"))
-local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -97,15 +96,7 @@ function DeckManager.initMatchForPlayer(player: Player, areaId: number?)
 		and RaidDeck.isRaidArea(resolvedAreaId)
 		and RaidDeck.isEmpty(playerData.RaidDeck)
 	then
-		-- Studio 직접 실행은 대기실을 거치지 않습니다. 레이드 덱이 비어 있으면 일반 덱에서 레이드 불가 유닛만 뺍니다.
-		local fallback: { number } = {}
-		for slotIndex = 1, DeckRules.MAX_EQUIPPED do
-			local unitId = DeckDataUtil.getSlotUnitId(playerData.Deck, slotIndex)
-			if unitId > 0 and DeckRules.isRaidEquippable(unitId) and DeckRules.ownsUnit(playerData, unitId) then
-				table.insert(fallback, unitId)
-			end
-		end
-		state = IngameDeckUtil.createMatchStateFromUnits(fallback)
+		state = IngameDeckUtil.createMatchStateFromUnits(DeckRules.collectStudioRaidFallbackUnits(playerData))
 	end
 	playerStates[player] = {
 		Deck = state,
@@ -143,6 +134,20 @@ function DeckManager.cleanupPlayer(player: Player)
 	end
 	playerStates[player] = nil
 	clearPublishedState(player)
+end
+
+function DeckManager.cloneMatchDeck(player: Player): DeckRules.MatchDeck?
+	local runtime = playerStates[player]
+	if runtime == nil then
+		return nil
+	end
+	local deck = runtime.Deck
+	return {
+		Hand = table.clone(deck.Hand),
+		Queue = table.clone(deck.Queue),
+		NextUnitId = deck.NextUnitId,
+		Rotates = deck.Rotates,
+	}
 end
 
 function DeckManager.getHandUnitId(player: Player, slotIndex: number): number?

@@ -166,8 +166,10 @@ local function grantAndSave(
 	onApplied: ((RaidRewardService.GrantResult) -> ())?
 ): (RaidRewardService.GrantResult, boolean)
 	local result = RaidRewardService.emptyResult()
+	-- 일일 횟수는 재접속 시각이 아니라 승리 정산일의 UTC 날짜로 셉니다.
+	local settledAt = if record.VictoryUnix > 0 then record.VictoryUnix else now()
 	local updated = PlayerDataService.update(player, function(draft)
-		result = RaidRewardService.applyGrant(draft, record.AreaId, record.Stage, record.MatchId, now())
+		result = RaidRewardService.applyGrant(draft, record.AreaId, record.Stage, record.MatchId, settledAt)
 	end)
 	if updated == nil or not result.Valid then
 		return result, false
@@ -218,6 +220,7 @@ local function settleRecord(
 		OrbSpent = if result.OrbSpent then result.ReqOrb else 0,
 		ReqOrb = result.ReqOrb,
 		FirstRewardIds = result.FirstRewardIds,
+		DailyRewardId = result.DailyRewardId,
 	})
 	return result
 end

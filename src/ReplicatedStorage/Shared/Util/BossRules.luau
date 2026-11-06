@@ -2,7 +2,8 @@
 --[[
 	BossRules
 	역할: 일반·나이트·속성·레이드 던전 보스 소환 조건, 스탯 배수, 소환 위치, 스테이지 클리어 판정.
-	      HP·피해·이동·공격 주기는 UnitDataSheet 기본값에 등급 배율을 곱합니다.
+	      HP·피해는 그 레벨의 성장값을 구한 뒤 등급 배율을 곱합니다.
+	      이동·공격 주기는 UnitDataSheet 기본값에 등급 배율을 곱합니다.
 	      공격 사거리·광역 반경·시야는 그 보스의 BossGradeDataSheet 값을 씁니다.
 	      모델 크기는 UnitModelDataSheet.Scale 에 등급 Scale 을 곱합니다.
 ]]

@@ -25,6 +25,7 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local AreaDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("AreaDisplayTextUtil"))
 local ItemIconUtil = require(Shared:WaitForChild("Util"):WaitForChild("ItemIconUtil"))
 local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
+local DesignViewport = require(Shared:WaitForChild("Util"):WaitForChild("DesignViewport"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local ResultRewardCells = require(Controllers:WaitForChild("ResultRewardCells"))
@@ -36,6 +37,19 @@ local COLOR_TEXT = Color3.fromRGB(245, 247, 251)
 local COLOR_MUTED = Color3.fromRGB(186, 176, 204)
 local STAR_EARNED = 10011
 local STAR_UNEARNED = 10012
+local SWEEP_TEXT_SIZE = 18
+
+local function resolutionTextSize(designSize: number): number
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera ~= nil and camera.ViewportSize.X > 0 and camera.ViewportSize.Y > 0
+		then camera.ViewportSize
+		else DesignViewport.Size
+	local scale = DesignViewport.getScale(viewport)
+	if DesignViewport.isReferenceScale(scale) then
+		return designSize
+	end
+	return math.max(1, math.floor(designSize * scale + 0.5))
+end
 
 local SweepUIController = {}
 
@@ -950,7 +964,8 @@ function SweepUIController.attach(playButton: TextButton)
 	created.AutoButtonColor = false
 	created.AutoLocalize = false
 	created.Font = Enum.Font.GothamBold
-	created.TextSize = 18
+	created.TextScaled = false
+	created.TextSize = resolutionTextSize(SWEEP_TEXT_SIZE)
 	created.TextWrapped = true
 	created.TextColor3 = COLOR_MINT
 	created.BackgroundColor3 = Color3.fromRGB(28, 24, 48)
@@ -979,12 +994,14 @@ function SweepUIController.attach(playButton: TextButton)
 	textStroke.Thickness = 1.25
 	textStroke.Transparency = 0
 	textStroke.LineJoinMode = Enum.LineJoinMode.Round
-	if created:FindFirstChildOfClass("UITextSizeConstraint") == nil then
-		local limit = Instance.new("UITextSizeConstraint")
-		limit.MaxTextSize = 18
-		limit.MinTextSize = 11
+	local limit = created:FindFirstChildOfClass("UITextSizeConstraint")
+	if limit == nil then
+		limit = Instance.new("UITextSizeConstraint")
 		limit.Parent = created
 	end
+	local sweepTextSize = resolutionTextSize(SWEEP_TEXT_SIZE)
+	limit.MaxTextSize = sweepTextSize
+	limit.MinTextSize = math.min(11, sweepTextSize)
 	sweepButton = created
 	buildOverlay()
 	created.Activated:Connect(openPicker)
@@ -1000,6 +1017,14 @@ function SweepUIController.layout(height: number)
 	local target = sweepButton
 	if target == nil then
 		return
+	end
+	target.TextScaled = false
+	local sweepTextSize = resolutionTextSize(SWEEP_TEXT_SIZE)
+	target.TextSize = sweepTextSize
+	local limit = target:FindFirstChildOfClass("UITextSizeConstraint")
+	if limit ~= nil then
+		limit.MaxTextSize = sweepTextSize
+		limit.MinTextSize = math.min(11, sweepTextSize)
 	end
 	target.Size = UDim2.new(1, 0, 0, height)
 	if picker ~= nil and pickerOpen then

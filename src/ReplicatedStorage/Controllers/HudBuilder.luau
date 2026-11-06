@@ -740,18 +740,6 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		})
 		else nil
 
-	local upgradeCaption = createShadowText("UpgradeCaption", upgradeColumn)
-	upgradeCaption.AnchorPoint = Vector2.new(0.5, 1)
-	upgradeCaption.Position = UDim2.new(0.5, 0, 1, 0)
-	upgradeCaption.BackgroundTransparency = 1
-	upgradeCaption.Text = "Upgrade"
-	upgradeCaption.TextColor3 = COLOR.Text
-	upgradeCaption.TextScaled = false
-	upgradeCaption.TextTruncate = Enum.TextTruncate.None
-	upgradeCaption.TextWrapped = false
-	upgradeCaption.TextXAlignment = Enum.TextXAlignment.Center
-	upgradeCaption.ZIndex = 6
-
 	local centerColumn = Instance.new("Frame")
 	centerColumn.Name = "CenterColumn"
 	centerColumn.BackgroundColor3 = COLOR.Tray
@@ -1529,15 +1517,19 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		upgradeColumn.Size = UDim2.fromOffset(upgradeSize, panelHeight)
 		upgradeButton.Size = UDim2.fromOffset(upgradeSize, upgradeSize)
 		upgradeButton.Position = UDim2.new(0.5, 0, 1, -sideDrop)
-		upgradeCaption.Size = UDim2.fromOffset(upgradeSize, energyHeight)
-		upgradeCaption.Position = UDim2.new(0.5, 0, 1, -pad)
-		upgradeCaption.TextSize = textSize
-		upgradeCaption.Visible = showUpgrade
 
 		nextCard.Button.Visible = deckCardsVisible
 		nextCaption.Visible = deckCardsVisible
-		nextCaption.Size = UDim2.fromOffset(nextSize + 8, math.max(14, cardSize - nextSize))
-		nextCaption.Position = UDim2.new(0.5, 0, 0, math.max(14, cardSize - nextSize))
+		-- 1920×1080 은 기준 크기입니다. 그 위 해상도는 화면 비율만큼 글자가 커집니다.
+		local resolutionScale = DesignViewport.getScale(viewport)
+		local designCaptionSize = NEXT_CAPTION_TEXT_MAX * NEXT_CAPTION_TEXT_SCALE
+		local nextCaptionSize = if DesignViewport.isReferenceScale(resolutionScale)
+			then designCaptionSize
+			else math.max(1, math.floor(designCaptionSize * resolutionScale + 0.5))
+		nextCaption.TextSize = nextCaptionSize
+		local captionGap = math.max(14, cardSize - nextSize)
+		nextCaption.Size = UDim2.fromOffset(nextSize + 8, math.max(captionGap, math.ceil(nextCaptionSize)))
+		nextCaption.Position = UDim2.new(0.5, 0, 0, captionGap)
 		nextSpacer.Visible = deckCardsVisible
 		nextSpacer.Size = UDim2.fromOffset(nextSize, cardSize)
 
@@ -1897,10 +1889,9 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 	local hud: BattleHud = {
 		ScreenGui = screenGui,
-		setCaptions = function(nextCaptionText: string, energyLabelText: string, upgradeCaptionText: string)
+		setCaptions = function(nextCaptionText: string, energyLabelText: string, _upgradeCaptionText: string)
 			nextCaption.Text = nextCaptionText
 			energyCaptionLabel.Text = energyLabelText
-			upgradeCaption.Text = upgradeCaptionText
 		end,
 		setTimerVisible = function(isVisible: boolean)
 			timerVisibleByMatch = isVisible
@@ -2024,7 +2015,6 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 				UnitTemplateUtil.setChargeSuppressed(upgradeCard, charge == false)
 				UnitTemplateUtil.applyAffordable(upgradeCard, affordable)
 			end
-			upgradeCaption.TextTransparency = if affordable then 0 else 0.35
 			refreshInputEnabled()
 			layoutTray()
 		end,
@@ -2037,7 +2027,6 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			upgradeAffordable = false
 			upgradeButton.Active = false
 			upgradeButton.Visible = false
-			upgradeCaption.Visible = false
 			layoutTray()
 		end,
 		dismissEnergyUpgrade = function()
@@ -2060,7 +2049,6 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 				end
 
 				upgradeButton.Visible = false
-				upgradeCaption.Visible = false
 				upgradeScale.Scale = 1
 				layoutTray()
 			end)

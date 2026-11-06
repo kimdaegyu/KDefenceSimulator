@@ -63,16 +63,16 @@ function AuraPowerUtil.getMinAuraPowerForType(auraType: AuraType): number?
 	return nil
 end
 
-function AuraPowerUtil.hasInsufficientPowerUpResources(auraPower: number, auraShard: number, gold: number): boolean
+function AuraPowerUtil.hasInsufficientPowerUpResources(auraPower: number, auraShard: number): boolean
 	local powerStats = AuraPowerData.getAuraPower(auraPower)
 	if powerStats == nil then
 		return true
 	end
 
-	return auraShard < powerStats.ReqShard or gold < powerStats.PowerUpGold
+	return auraShard < powerStats.ReqShard
 end
 
-function AuraPowerUtil.canPowerUp(auraPower: number, auraShard: number, gold: number): boolean
+function AuraPowerUtil.canPowerUp(auraPower: number, auraShard: number): boolean
 	local powerStats = AuraPowerData.getAuraPower(auraPower)
 	if powerStats == nil then
 		return false
@@ -82,7 +82,7 @@ function AuraPowerUtil.canPowerUp(auraPower: number, auraShard: number, gold: nu
 		return false
 	end
 
-	if AuraPowerUtil.hasInsufficientPowerUpResources(auraPower, auraShard, gold) then
+	if AuraPowerUtil.hasInsufficientPowerUpResources(auraPower, auraShard) then
 		return false
 	end
 

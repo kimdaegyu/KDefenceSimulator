@@ -101,6 +101,42 @@ function CombatBalanceTest.run()
 		math.abs(removedAttacker - 100 * towerScale) < 1e-9,
 		"saved attacker move and range still apply after the attacker is gone"
 	)
+	local bossHitsTower = CombatBalance.applyDirectDamage(100, {
+		AttackerMoveType = Enums.MoveType.Walk,
+		AttackerRangeType = Enums.RangeType.Melee,
+		TargetMoveType = Enums.MoveType.Walk,
+		TargetIsAirborne = false,
+		TargetAttackType = Enums.AttackType.Tower,
+		AttackerIsBoss = true,
+	})
+	check(
+		math.abs(bossHitsTower - 100 * CombatBalance.bossVsTowerMultiplier()) < 1e-9,
+		"boss units deal 150% damage to Tower attack units"
+	)
+	local towerHitsBoss = CombatBalance.applyDirectDamage(100, {
+		AttackerMoveType = Enums.MoveType.Walk,
+		AttackerRangeType = Enums.RangeType.Melee,
+		AttackerAttackType = Enums.AttackType.Tower,
+		TargetMoveType = Enums.MoveType.Walk,
+		TargetIsAirborne = false,
+		TargetAttackType = Enums.AttackType.All,
+		TargetIsBoss = true,
+	})
+	check(
+		math.abs(towerHitsBoss - 100 * CombatBalance.towerVsBossMultiplier()) < 1e-9,
+		"Tower attack units deal 50% damage to bosses"
+	)
+	local plainBoss = CombatBalance.applyDirectDamage(100, {
+		AttackerMoveType = Enums.MoveType.Walk,
+		AttackerRangeType = Enums.RangeType.Melee,
+		TargetMoveType = Enums.MoveType.Walk,
+		TargetIsAirborne = false,
+		TargetAttackType = Enums.AttackType.Ground,
+		AttackerIsBoss = true,
+		TargetIsBoss = true,
+	})
+	check(plainBoss == 100, "boss damage rates apply only to AttackType Tower")
+
 	check(not CombatBalance.appliesToDamageKind("FireBonus"), "separate effect damage is not included")
 	check(CombatBalance.appliesToDamageKind("Direct"), "direct hits use the modifiers")
 

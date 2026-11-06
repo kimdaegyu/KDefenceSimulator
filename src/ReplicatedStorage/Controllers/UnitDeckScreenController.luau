@@ -3,12 +3,15 @@
 	UnitDeckScreenController (Client)
 	역할: 유닛·덱 화면(UnitDeckGui)을 만들고 안전 영역 크기에 맞춰 배율을 적용합니다.
 	      컬렉션 카드와 장착 슬롯에는 공용 UnitTemplate 을 복제해 넣고, PlayerData 로 표시를 갱신합니다.
-	      필터·정렬·구매·레벨업·장착 요청은 DeckRemotes 와 DeckService 검증 규칙을 그대로 사용합니다.
+	      필터·정렬·골드 구매·레벨업·장착 요청은 DeckRemotes 와 DeckService 검증 규칙을 그대로 사용합니다.
+	      미보유 RobuxPurchase 유닛의 왼쪽 버튼은 ShopData 의 유닛 상품으로 Roblox 구매창을 엽니다.
+	      가격은 DeveloperProductPrice 에서만 읽고, 지급은 구매창 완료가 아니라 서버 영수증이 반영합니다.
 	      화면 안에서 일반·나이트, 레이드, 속성 던전 덱을 바꿀 수 있습니다. 닫으면 연 곳으로 돌아갑니다.
 	      속성 던전 편집 중 Sort:None 이면 그 던전에 상성 우위인 속성 유닛을 앞에 둡니다.
 	      GuiController.showDeck() 이 이 화면을 엽니다.
 ]]
 
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -27,12 +30,14 @@ local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local GradeData = require(Data:WaitForChild("GradeData"))
+local ShopData = require(Data:WaitForChild("ShopData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local ElementDungeonDecks = require(Shared:WaitForChild("ElementDungeonDecks"))
 local RaidDeck = require(Shared:WaitForChild("RaidDeck"))
 local ElementRules = require(Util:WaitForChild("ElementRules"))
 local ElementInfoBridge = require(Controllers:WaitForChild("ElementInfoBridge"))
+local DeveloperProductPrice = require(Controllers:WaitForChild("DeveloperProductPrice"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local SettingsController = require(Controllers:WaitForChild("SettingsController"))
@@ -119,7 +124,7 @@ local deckMenu: ScrollingFrame? = nil
 local deckMenuCatcher: TextButton? = nil
 local openDeckMenu: (UnitDeckGuiRefs, Player) -> ()
 local closeDeckMenu: () -> ()
--- 레이드 덱에서 AttackType.Tower 처럼 넣을 수 없는 유닛이 남아 있는 칸 수입니다.
+-- 레이드 덱에서 시트에 없거나 보유하지 않은 유닛이 남은 칸 수입니다.
 local raidInvalidCount = 0
 local saveListeners: { () -> () } = {}
 local isInitialized = false
@@ -129,6 +134,16 @@ local helpKind: "Damage" | "Attack"? = nil
 local helpAnchor: GuiObject? = nil
 local placeDamageHelp: (UnitDeckGuiRefs, number?) -> ()
 local syncAttackTypeButton: (UnitDeckGuiRefs) -> ()
+type RobuxPrompt = {
+	UnitId: number,
+	ProductId: number,
+}
+
+-- 열려 있는 Roblox 구매창. 닫히기 전에는 다시 열지 않습니다.
+local robuxPrompt: RobuxPrompt? = nil
+-- 결제가 끝난 뒤 서버 보유 데이터가 오기 전까지 같은 유닛의 재구매를 막습니다.
+local robuxAwaiting: { [number]: boolean } = {}
+
 local portraitExpanded = false
 local portraitTween: Tween? = nil
 local portraitIconTween: Tween? = nil
@@ -1100,14 +1115,30 @@ end
 
 local function towerTraitText(player: Player): string
 	local keys = LocalizationKeys.UI.Deck
-	local args = { percent = percentText(IngameConstants.Combat.TowerAttackerVsMobileRangedDamageReductionPercent) }
+	local args = {
+		percent = percentText(IngameConstants.Combat.TowerAttackerVsMobileRangedDamageReductionPercent),
+		taken = percentText(IngameConstants.Combat.BossVsTowerAttackerDamagePercent),
+		dealt = percentText(IngameConstants.Combat.TowerAttackerVsBossDamagePercent),
+	}
 	local short = deckText(keys.CombatTraitTowerShort, player, `Mobile ranged damage -{args.percent}%`, args)
 	local detail = deckText(
 		keys.CombatTraitTowerDetail,
 		player,
 		"Takes less damage from ranged units other than fixed structures such as towers."
 	)
-	return `{short}\n{detail}`
+	local bossTaken = deckText(
+		keys.CombatTraitTowerBossTaken,
+		player,
+		`Takes {args.taken}% damage from bosses`,
+		{ percent = args.taken }
+	)
+	local bossDealt = deckText(
+		keys.CombatTraitTowerBossDealt,
+		player,
+		`Deals {args.dealt}% damage to bosses`,
+		{ percent = args.dealt }
+	)
+	return `{short}\n{detail}\n{bossTaken}\n{bossDealt}`
 end
 
 local function openDamageHelp(ui: UnitDeckGuiRefs, player: Player, stats: UnitData.UnitStats)
@@ -1344,16 +1375,97 @@ end
 
 local function setButtonState(button: TextButton, enabled: boolean, color: Color3, textColor: Color3)
 	button.Active = enabled
+	button.AutoButtonColor = false
+	button.BackgroundTransparency = 0
 	button.BackgroundColor3 = if enabled then color else DISABLED_BUTTON_COLOR
 	button.TextColor3 = if enabled then textColor else DISABLED_TEXT_COLOR
+end
+
+local function hideRobuxPrice(ui: UnitDeckGuiRefs)
+	ui.LevelUpRobuxRow.Visible = false
+end
+
+local function fitLine(label: TextLabel, value: string, width: number)
+	label.TextTruncate = Enum.TextTruncate.None
+	label.TextWrapped = false
+	label.Text = value
+	local maxSize = UnitDeckGuiLayout.TEXT_SMALL
+	local size = maxSize
+	if value ~= "" and width > 0 then
+		for candidate = maxSize, 8, -1 do
+			local ok, measured = pcall(TextService.GetTextSize, TextService, value, candidate, label.Font, Vector2.new(1000, 40))
+			size = candidate
+			if ok and measured.X <= width + 0.5 then
+				break
+			end
+		end
+	end
+	label.TextSize = size
+end
+
+local function robuxProductId(unitId: number): number
+	local product = ShopData.getUnitProduct(unitId)
+	if product == nil then
+		return 0
+	end
+	return product.DeveloperProductId
+end
+
+local function refreshRobuxPrice(unitId: number?)
+	if unitId == nil then
+		return
+	end
+	local stats = UnitData.getUnit(unitId)
+	if stats == nil or stats.UnitAcquisitionType ~= Enums.UnitAcquisitionType.RobuxPurchase then
+		return
+	end
+	local productId = robuxProductId(unitId)
+	if productId > 0 then
+		DeveloperProductPrice.refresh(productId)
+	end
+end
+
+-- 미보유 로벅스 유닛이면 왼쪽 버튼을 구매 상태로 그립니다. 처리했으면 true.
+local function applyRobuxOffer(ui: UnitDeckGuiRefs, unitId: number, player: Player): boolean
+	local productId = robuxProductId(unitId)
+	if productId > 0 then
+		DeveloperProductPrice.request(productId)
+	end
+	local state = if productId > 0 then DeveloperProductPrice.get(productId) else nil
+	local ready = state ~= nil and state.Status == "Ready" and state.Price ~= nil
+	local awaiting = robuxAwaiting[unitId] == true
+	local prompting = robuxPrompt ~= nil and robuxPrompt.UnitId == unitId
+	local shopKeys = LocalizationKeys.UI.Shop
+	ui.LevelUpLabel.Text = textOrEmpty(LocalizationKeys.UI.Deck.Buy, player)
+	ui.LevelUpRobuxRow.Visible = false
+	ui.LevelUpPrice.Visible = true
+	if prompting or awaiting then
+		fitLine(ui.LevelUpPrice, textOrEmpty(shopKeys.Purchasing, player), ui.LevelUpPrice.Size.X.Offset)
+		return false
+	end
+	if ready and state ~= nil and state.Price ~= nil then
+		ui.LevelUpPrice.Visible = false
+		ui.LevelUpPrice.Text = ""
+		ui.LevelUpRobuxRow.Visible = true
+		fitLine(ui.LevelUpRobuxPrice, CurrencyUtil.format(state.Price), ui.LevelUpRobuxRow.Size.X.Offset - 18)
+		return robuxPrompt == nil
+	end
+	local priceStatus = if state ~= nil then state.Status else nil
+	local statusKey = if productId > 0 and (priceStatus == nil or priceStatus == "Loading")
+		then shopKeys.PriceLoading
+		else shopKeys.PriceUnavailable
+	fitLine(ui.LevelUpPrice, textOrEmpty(statusKey, player), ui.LevelUpPrice.Size.X.Offset)
+	return false
 end
 
 local function renderButtons(ui: UnitDeckGuiRefs, data: PlayerData, unitId: number?, player: Player)
 	local keys = LocalizationKeys.UI.Deck
 	local stats = if unitId ~= nil then UnitData.getUnit(unitId) else nil
 	if unitId == nil or stats == nil then
+		hideRobuxPrice(ui)
+		ui.LevelUpPrice.Visible = true
 		ui.LevelUpLabel.Text = ""
-		ui.LevelUpPrice.Text = ""
+		fitLine(ui.LevelUpPrice, "", ui.LevelUpPrice.Size.X.Offset)
 		setButtonState(ui.LevelUpButton, false, MINT_COLOR, INK_COLOR)
 		ui.LevelUpLabel.TextColor3 = DISABLED_TEXT_COLOR
 		ui.LevelUpPrice.TextColor3 = DISABLED_TEXT_COLOR
@@ -1369,17 +1481,29 @@ local function renderButtons(ui: UnitDeckGuiRefs, data: PlayerData, unitId: numb
 	local insufficient = view.GoldCost ~= nil and data.Items.Gold < view.GoldCost
 	local owned = view.Status ~= "Unowned"
 	local levelEnabled = false
-	if not owned then
+	hideRobuxPrice(ui)
+	ui.LevelUpPrice.Visible = true
+	if not owned and stats.UnitAcquisitionType == Enums.UnitAcquisitionType.RobuxPurchase then
+		levelEnabled = applyRobuxOffer(ui, unitId, player)
+	elseif not owned then
 		local purchasable = stats.UnitAcquisitionType == Enums.UnitAcquisitionType.GoldPurchase and view.GoldCost ~= nil
 		ui.LevelUpLabel.Text = if purchasable then textOrEmpty(keys.Buy, player) else textOrEmpty(keys.Unowned, player)
-		ui.LevelUpPrice.Text = if purchasable and view.GoldCost ~= nil then CurrencyUtil.format(view.GoldCost) else ""
+		fitLine(
+			ui.LevelUpPrice,
+			if purchasable and view.GoldCost ~= nil then CurrencyUtil.format(view.GoldCost) else "",
+			ui.LevelUpPrice.Size.X.Offset
+		)
 		levelEnabled = purchasable and view.CanSpendGold
 	elseif view.Status == "MaxLevel" then
 		ui.LevelUpLabel.Text = textOrEmpty(keys.MaxReached, player)
-		ui.LevelUpPrice.Text = ""
+		fitLine(ui.LevelUpPrice, "", ui.LevelUpPrice.Size.X.Offset)
 	else
 		ui.LevelUpLabel.Text = textOrEmpty(keys.LevelUp, player)
-		ui.LevelUpPrice.Text = if view.GoldCost ~= nil then CurrencyUtil.format(view.GoldCost) else ""
+		fitLine(
+			ui.LevelUpPrice,
+			if view.GoldCost ~= nil then CurrencyUtil.format(view.GoldCost) else "",
+			ui.LevelUpPrice.Size.X.Offset
+		)
 		levelEnabled = view.CanSpendGold
 	end
 	levelEnabled = levelEnabled and not actionPending
@@ -1388,11 +1512,16 @@ local function renderButtons(ui: UnitDeckGuiRefs, data: PlayerData, unitId: numb
 	if levelEnabled then
 		MintTextStyle.apply(ui.LevelUpLabel)
 		MintTextStyle.apply(ui.LevelUpPrice)
+		MintTextStyle.apply(ui.LevelUpRobuxPrice)
+		ui.LevelUpRobuxIcon.ImageColor3 = MintTextStyle.Ink
 	else
 		ui.LevelUpLabel.TextColor3 = DISABLED_TEXT_COLOR
 		ui.LevelUpPrice.TextColor3 = if insufficient then INSUFFICIENT_TEXT_COLOR else DISABLED_TEXT_COLOR
+		ui.LevelUpRobuxPrice.TextColor3 = DISABLED_TEXT_COLOR
+		ui.LevelUpRobuxIcon.ImageColor3 = DISABLED_TEXT_COLOR
 		MintTextStyle.showOnDark(ui.LevelUpLabel)
 		MintTextStyle.showOnDark(ui.LevelUpPrice)
+		MintTextStyle.showOnDark(ui.LevelUpRobuxPrice)
 	end
 
 	if pickUnitId ~= nil then
@@ -1743,13 +1872,51 @@ local function selectUnit(unitId: number)
 	end
 	selectedUnitId = unitId
 	exitPick()
+	refreshRobuxPrice(unitId)
 	renderLatest()
+end
+
+-- 미보유 RobuxPurchase 만 처리합니다. 골드 구매·레벨업은 false 를 돌려 기존 분기로 넘깁니다.
+local function beginRobuxPurchase(unitId: number, data: PlayerData): boolean
+	local stats = UnitData.getUnit(unitId)
+	if stats == nil or stats.UnitAcquisitionType ~= Enums.UnitAcquisitionType.RobuxPurchase then
+		return false
+	end
+	if data.Units[PlayerDataSchema.unitKey(unitId)] ~= nil then
+		return false
+	end
+	local productId = robuxProductId(unitId)
+	local state = if productId > 0 then DeveloperProductPrice.get(productId) else nil
+	local ready = state ~= nil and state.Status == "Ready" and state.Price ~= nil
+	if not ready or robuxPrompt ~= nil or robuxAwaiting[unitId] == true then
+		if not ready and robuxPrompt == nil and robuxAwaiting[unitId] ~= true then
+			SoundManager.playSfx("UIError")
+		end
+		return true
+	end
+	robuxPrompt = { UnitId = unitId, ProductId = productId }
+	SoundManager.playSfx("UIClick")
+	renderLatest()
+	local ok, err = pcall(function()
+		MarketplaceService:PromptProductPurchase(Players.LocalPlayer, productId)
+	end)
+	if not ok then
+		warn(`[UnitDeckScreenController] Developer Product {productId} 구매창을 열지 못했습니다: {err}`)
+		if robuxPrompt ~= nil and robuxPrompt.ProductId == productId then
+			robuxPrompt = nil
+		end
+		renderLatest()
+	end
+	return true
 end
 
 local function onLevelUp()
 	local unitId = selectedUnitId
 	local data = PlayerDataController.get()
 	if unitId == nil or data == nil or actionPending then
+		return
+	end
+	if beginRobuxPurchase(unitId, data) then
 		return
 	end
 	local view = DeckScreenState.getUpgradeView(data, unitId)
@@ -1884,6 +2051,15 @@ local function buildCollection(ui: UnitDeckGuiRefs, template: Frame)
 end
 
 local function onPlayerData(data: PlayerData)
+	local granted: { number } = {}
+	for unitId in robuxAwaiting do
+		if data.Units[PlayerDataSchema.unitKey(unitId)] ~= nil then
+			table.insert(granted, unitId)
+		end
+	end
+	for _, unitId in granted do
+		robuxAwaiting[unitId] = nil
+	end
 	local deck = activeDeck(data)
 	if actionPending and DeckScreenState.captureSnapshot(data, selectedUnitId, deck) ~= actionSnapshot then
 		saveFailed = false
@@ -2014,12 +2190,34 @@ function UnitDeckScreenController.init()
 		local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
 		local ui = UnitDeckGuiBuilder.build(playerGui)
 		refs = ui
+		ItemIconUtil.apply(ui.LevelUpRobuxIcon, UIIconIds.Robux)
+		ui.LevelUpRobuxIcon.ImageColor3 = MintTextStyle.Ink
+
+		DeveloperProductPrice.onChanged(function()
+			if ui.ScreenGui.Enabled then
+				renderLatest()
+			end
+		end)
+		-- 구매창이 닫혀도 유닛을 주지 않습니다. 성공이면 서버 보유 데이터가 올 때까지 재구매만 막습니다.
+		MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId: number, productId: number, isPurchased: boolean)
+			local player = Players.LocalPlayer
+			local prompt = robuxPrompt
+			if player == nil or userId ~= player.UserId or prompt == nil or prompt.ProductId ~= productId then
+				return
+			end
+			robuxPrompt = nil
+			if isPurchased then
+				robuxAwaiting[prompt.UnitId] = true
+			end
+			renderLatest()
+		end)
 
 		ui.ScreenGui:GetPropertyChangedSignal("Enabled"):Connect(function()
 			ui.DimGui.Enabled = ui.ScreenGui.Enabled
 			if ui.ScreenGui.Enabled then
 				task.defer(function()
 					applyLayout()
+					refreshRobuxPrice(selectedUnitId)
 					renderLatest()
 				end)
 				return
