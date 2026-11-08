@@ -17,7 +17,7 @@ export type AuraStats = {
 	Color: Color3,
 	OpenPower: number,
 	DescKey: string,
-	-- AuraDataSheet.RaidBonus. 레이드 던전에서 쓰는 오오라 보너스입니다.
+	-- 시트에 남은 값입니다. 전투와 인게임 HUD 는 IngameConstants.Raid.RaidBonus 를 씁니다.
 	RaidBonus: number,
 }
 

@@ -13,8 +13,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local ShopData = require(Shared:WaitForChild("Data"):WaitForChild("ShopData"))
 local ShopPurchase = require(Shared:WaitForChild("ShopPurchase"))
+local RewardGrantUtil = require(Shared:WaitForChild("Util"):WaitForChild("RewardGrantUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -82,10 +84,46 @@ local function registerProducts(): number
 		ReceiptService.registerProduct(product.DeveloperProductId, `Shop {product.Id}`, function(player, draft, receiptInfo)
 			if not ShopPurchase.fitsCap(draft, product) then
 				warn(`[ShopService] {player.Name} 보유 상한을 넘어 Shop {product.Id} 지급을 보류합니다. 다음 Lobby 접속 때 다시 처리합니다.`)
-				return false
+				return false, "InventoryCap"
 			end
-			local applied = ShopPurchase.apply(draft, product, tostring(receiptInfo.PurchaseId))
-			return applied
+			local applied, entries = ShopPurchase.apply(draft, product, tostring(receiptInfo.PurchaseId))
+			if applied ~= true then
+				return false, "GrantRejected"
+			end
+			local lines = {}
+			for _, entry in entries do
+				local kind = if entry.Kind == "Fragment" then "UnitShard" else entry.Kind
+				local line = {
+					Kind = kind,
+					DataId = entry.Id,
+					NameSnapshot = product.NameKey,
+					Amount = entry.Amount,
+				}
+				if entry.Kind == "Item" then
+					local after = RewardGrantUtil.getItemCount(draft, entry.Id)
+					line.After = after
+					line.Before = if typeof(after) == "number" then after - entry.Amount else nil
+				elseif entry.Kind == "UnitShard" or entry.Kind == "Fragment" then
+					local record = draft.Units[PlayerDataSchema.unitKey(entry.Id)]
+					local after = if record ~= nil then record.RemainingFragments else nil
+					line.After = after
+					line.Before = if typeof(after) == "number" then after - entry.Amount else nil
+					line.Conversion = "DuplicateUnit"
+				else
+					line.Before = 0
+					line.After = 1
+				end
+				table.insert(lines, line)
+			end
+			return true, {
+				Grants = lines,
+				Product = {
+					Kind = "Shop",
+					ShopId = product.Id,
+					Name = product.NameKey,
+					MappingVersion = "reward:" .. tostring(product.RewardId),
+				},
+			}
 		end)
 		registered += 1
 	end

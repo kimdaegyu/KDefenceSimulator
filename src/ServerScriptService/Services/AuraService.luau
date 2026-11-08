@@ -16,7 +16,6 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
-local AuraData = require(Data:WaitForChild("AuraData"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
@@ -24,6 +23,7 @@ local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 local Services = ServerScriptService:WaitForChild("Services")
 local AuraAttributeService = require(Services:WaitForChild("AuraAttributeService"))
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+local OperationConfigService = require(Services:WaitForChild("OperationConfigService"))
 
 type AuraBuffUnit = {
 	Id: number,
@@ -286,16 +286,9 @@ local function applyBestAuras(
 	local damageReduction = 0
 
 	if bestPowers ~= nil then
-		local raidBonus = isRaidMatch()
+		local inRaid = isRaidMatch()
 		local function effectValue(auraPower: number, auraType: Enums.AuraType): number
-			local value = AuraPowerUtil.getAuraTypeValue(auraPower, auraType)
-			if raidBonus then
-				local aura = AuraData.getAura(auraType)
-				if aura ~= nil then
-					value += aura.RaidBonus
-				end
-			end
-			return value
+			return AuraPowerUtil.getAppliedValue(auraPower, auraType, inRaid)
 		end
 
 		local attackPower = bestPowers[Enums.AuraType.AttackBonus]
@@ -484,6 +477,13 @@ local function trySetAuraType(player: Player, auraTypeValue: unknown): boolean
 end
 
 local function tryPowerUpAura(player: Player): boolean
+	OperationConfigService.awaitSettled()
+	local blocked = OperationConfigService.spendBlock(player, "Aura")
+	if blocked ~= nil then
+		OperationConfigService.notify(player, blocked)
+		return false
+	end
+
 	local data = PlayerDataService.get(player)
 	if data == nil then
 		return false
@@ -503,6 +503,9 @@ local function tryPowerUpAura(player: Player): boolean
 
 	local poweredUp = false
 	local updated = PlayerDataService.update(player, function(draft)
+		if OperationConfigService.spendBlock(player, "Aura") ~= nil then
+			return
+		end
 		if reqShard > 0 and not RewardGrantUtil.MinusItem(draft, Constants.ItemId.AuraShard, reqShard) then
 			return
 		end
@@ -516,6 +519,12 @@ local function tryPowerUpAura(player: Player): boolean
 	end
 
 	AuraAttributeService.sync(player, updated)
+	local recorded, recordError = pcall(function()
+		require(Services:WaitForChild("AnalyticsEventService")).noteAuraPowerUp(player, updated)
+	end)
+	if not recorded then
+		warn(`[Analytics] AuraPowerUpData 기록을 건너뜁니다: {recordError}`)
+	end
 	return true
 end
 

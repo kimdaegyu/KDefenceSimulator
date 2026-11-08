@@ -18,6 +18,7 @@ local Util = Shared:WaitForChild("Util")
 local Controllers = script.Parent
 
 local Constants = require(Shared:WaitForChild("Constants"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
@@ -37,6 +38,7 @@ local MintTextStyle = require(Util:WaitForChild("MintTextStyle"))
 local ThumbnailCache = require(Util:WaitForChild("ThumbnailCache"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
+local OperationConfigController = require(Controllers:WaitForChild("OperationConfigController"))
 local UIIconIds = require(Util:WaitForChild("UIIconIds"))
 local UnitIconUtil = require(Util:WaitForChild("UnitIconUtil"))
 local UnitPortraitUtil = require(Util:WaitForChild("UnitPortraitUtil"))
@@ -649,6 +651,7 @@ local function showRaidInfo()
 	list(content, Enum.FillDirection.Vertical, 8)
 	local sections = {
 		{ "InfoCoopTitle", "InfoCoop" },
+		{ "InfoAuraTitle", "InfoAura" },
 		{ "InfoRewardTitle", "InfoReward" },
 		{ "InfoDailyTitle", "InfoDaily" },
 		{ "InfoReconnectTitle", "InfoReconnect" },
@@ -657,7 +660,17 @@ local function showRaidInfo()
 		local heading = dialogText(content, t(`UI.RaidParty.{pair[1]}`), 16, COLOR_MINT, index * 2 - 1)
 		heading.FontFace = FONT_BLACK
 		heading.TextXAlignment = Enum.TextXAlignment.Left
-		local body = dialogText(content, t(`UI.RaidParty.{pair[2]}`), 15, COLOR_TEXT, index * 2)
+		local args = nil
+		if pair[2] == "InfoAura" then
+			local bonus = IngameConstants.Raid.RaidBonus
+			args = {
+				attack = bonus.AttackBonus,
+				speed = bonus.AttackSpeedBonus,
+				reduction = bonus.DamageReduction,
+				heal = bonus.HealthRegen,
+			}
+		end
+		local body = dialogText(content, t(`UI.RaidParty.{pair[2]}`, args), 15, COLOR_TEXT, index * 2)
 		body.TextXAlignment = Enum.TextXAlignment.Left
 	end
 	dialogButtons(stack, {
@@ -1291,8 +1304,16 @@ local function onAction()
 		return
 	end
 	if isLeader() then
+		local areaId = party.AreaId
+		local stage = party.Stage
 		guarded("Depart", function()
 			renderAll()
+			local blocked = OperationConfigController.combatBlock(areaId, stage)
+			if blocked ~= nil then
+				SoundManager.playSfx("UIError")
+				OperationConfigController.show(blocked)
+				return
+			end
 			local result = request("Depart")
 			if not result.Ok then
 				SoundManager.playSfx("UIError")
@@ -2306,18 +2327,16 @@ local function onPush(payload: any)
 			showToast(reasonText(string.sub(code, 7)), nil, COLOR_CORAL)
 		end
 	elseif kind == "Depart" then
-		ticket = { MatchId = payload.MatchId, AreaId = payload.AreaId, Stage = payload.Stage, State = "Departing" }
+		ticket = nil
 		beginTravel()
 	elseif kind == "DepartFailed" then
 		local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
 		local message = if typeof(payload.Message) == "string" then payload.Message else "LD-TELEPORT|"
 		LoadingSessionController.failTravel(message)
-		if ticket ~= nil then
-			ticket.State = "Failed"
-		end
+		ticket = nil
 		renderAll()
 	elseif kind == "Ticket" and typeof(payload.Ticket) == "table" then
-		ticket = payload.Ticket
+		ticket = nil
 		renderAll()
 	end
 end

@@ -35,10 +35,16 @@ local CATEGORY_ITEM_ID: { [string]: number } = {
 }
 
 local productsByDeveloperProductId: { [number]: ShopProduct } = {}
+local productsById: { [number]: ShopProduct } = {}
 for _, product in ShopData.Products do
+	productsById[product.Id] = product
 	if product.DeveloperProductId > 0 then
 		productsByDeveloperProductId[product.DeveloperProductId] = product
 	end
+end
+
+function ShopData.getById(id: number): ShopProduct?
+	return productsById[id]
 end
 
 function ShopData.getByCategory(category: ShopCategory): { ShopProduct }

@@ -13,6 +13,12 @@ local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 require(Controllers:WaitForChild("VersionLabelController")).init()
 require(Controllers:WaitForChild("GuiController")).init()
+require(Controllers:WaitForChild("OperationConfigController")).init({
+	Place = "Lobby",
+})
+require(Controllers:WaitForChild("AdminUIController")).init({
+	Place = "Lobby",
+})
 require(Controllers:WaitForChild("PlayerDataController")).init()
 require(Controllers:WaitForChild("LobbyArrivalController")).init()
 require(Controllers:WaitForChild("SettingsController")).init()

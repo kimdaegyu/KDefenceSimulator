@@ -112,6 +112,8 @@ Item.SpecialSummonTicket.Name,Special Summon Ticket,Item display name,,특수 �
 Tower.Basic.Name,Basic Tower,Tower display name,,기본 타워
 Tutorial.DeployUnit.PointerKeyboardHint,PC: {key},First summon pointer keyboard hint,,PC: {key}
 Tutorial.DeployUnit.PointerText,Select this unit!,First summon pointer,,이 유닛을 눌러봐!
+UI.Admin.GrantNotice,You received an operation grant.,,,운영 지급이 반영되었습니다.
+UI.Admin.RevokeNotice,An operation item was removed.,,,운영 회수가 반영되었습니다.
 UI.AreaEntry.AreaBoss,Area Boss,Area entry boss reward panel title. Separate from Area Clear Reward so other screens keep that phrase,,지역 보스
 UI.AreaEntry.AreaBossGrantClaimed,First-clear reward claimed.,Area boss panel after this area and mode first-clear reward is claimed,,최초 클리어 보상 획득 완료
 UI.AreaEntry.AreaBossGrantFragment,Obtain {count} fragments of this unit on your first clear of the area's final stage.,Area boss fragment preview when the unit is already owned and count is not 1,,지역 마지막 스테이지 최초 클리어 시 이 유닛의 조각 {count}개를 획득합니다.
@@ -440,6 +442,18 @@ UI.LobbyPlayers.Toggle,Players {count}/{capacity},Collapsed lobby player list bu
 UI.LobbyPlayers.TowerTier,TowerTier,Lobby player list column and profile stat,,TowerTier
 UI.LobbyPlayers.UserId,User ID,Caption under the username in the lobby player profile,,유저ID
 UI.LobbyPlayers.You,You,Shown beside the local player's name in their own lobby profile,,나
+UI.Operation.AdminTitle,Operation status,,,운영 상태
+UI.Operation.AuraOff,Aura power-up is unavailable right now.,,,지금은 오오라를 강화할 수 없습니다.
+UI.Operation.ConfigPending,Operation settings are still loading. Try again shortly.,,,운영 설정을 확인하는 중이라 잠시 후 다시 시도해 주세요.
+UI.Operation.GachaOff,Summoning is unavailable right now.,,,지금은 소환할 수 없습니다.
+UI.Operation.LevelUpOff,Unit level-up is unavailable right now.,,,지금은 유닛을 레벨업할 수 없습니다.
+UI.Operation.MaintenanceBody,The experience is under maintenance.,,,점검 중입니다. 확인을 누르면 현재 경험 접속이 종료됩니다.
+UI.Operation.MaintenanceConfirm,OK,,,확인
+UI.Operation.MaintenanceTitle,Maintenance,,,점검 중
+UI.Operation.Pending,Checking operation settings.,,,운영 설정을 확인하는 중입니다.
+UI.Operation.Rejected,The request could not be completed.,,,요청을 처리하지 못했습니다.
+UI.Operation.ShopClosed,This product cannot be purchased right now.,,,지금은 구매할 수 없는 상품입니다.
+UI.Operation.StageClosed,This stage cannot be entered right now.,,,지금은 입장할 수 없는 스테이지입니다.
 UI.Options.Applied,Applied,Options status after the server session accepts the change,,적용됨
 UI.Options.Applying,Applying,Options status while a change is in flight,,적용 중
 UI.Options.Bgm,Music,Options background music label,,배경 음악
@@ -557,6 +571,8 @@ UI.RaidParty.ExpiryWarnIdle,No activity. The party will disband shortly.,Raid pa
 UI.RaidParty.ExpiryWarnMaxAge,The party has waited too long and will disband shortly.,Raid party warning 1 minute before max waiting time,,대기 시간이 길어 잠시 후 파티가 해산됩니다.
 UI.RaidParty.FilterAll,All,Raid recruit filter chip,,전체
 UI.RaidParty.HudMyParty,My Party {count}/{max},Left menu party button while in a party. count is occupied seats,,내 파티 {count}/{max}
+UI.RaidParty.InfoAura,"In raids, the selected aura gains an extra bonus on top of its normal effect: attack +{attack} percentage points, attack speed +{speed} percentage points, damage reduction +{reduction} percentage points, or HP regeneration +{heal} per second. The bonus applies to the aura you are using.",Raid aura bonuses from IngameConstants.Raid.RaidBonus,,"레이드에서는 사용 중인 오오라의 기본 효과에 추가 보너스가 적용됩니다. 공격력 증가 +{attack}%p, 공격속도 증가 +{speed}%p, 피해 감소 +{reduction}%p, 초당 체력 회복 +{heal}입니다. 선택한 오오라에 해당하는 효과가 강화됩니다."
+UI.RaidParty.InfoAuraTitle,Stronger Auras in Raids,Raid guide section title,,레이드 오오라 강화
 UI.RaidParty.InfoCoop,"Defeat the boss with 1-4 players. The boss focuses players in the order they first deal damage. That order repeats, and a player whose tower is destroyed is skipped. Use your aura and units for the focused target.",Raid guide section,,"1~4인으로 보스를 처치하세요. 보스에게 처음 피해를 가한 순서대로 주시 대상이 됩니다. 이 순서가 반복되며, 타워가 파괴된 유저는 제외됩니다. 주시 대상에 맞춰 오오라와 유닛을 활용하세요."
 UI.RaidParty.InfoCoopTitle,Clear Together,Raid guide section title,,함께 공략
 UI.RaidParty.InfoDaily,"Orbs are spent when the clear is settled, not when you enter. Without enough orbs, gold, pass XP, and the daily reward are not granted. Across all raids, up to 3 extra daily rewards are granted automatically each settlement day.",Raid guide section,,구슬은 입장이 아닌 클리어 정산 시 소모됩니다. 구슬이 부족하면 골드·패스 경험치·일일 보상은 지급되지 않습니다. 모든 레이드를 합산하여 정산일 기준 하루 3회까지 일일 추가 보상을 자동 지급합니다.

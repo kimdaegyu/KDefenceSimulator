@@ -71,6 +71,10 @@ local ENERGY_UPGRADE_SIZE_SCALE = 0.8
 local BOTTOM_GROUP_SCALE = 0.75
 local NEXT_CAPTION_TEXT_MAX = 14
 local NEXT_CAPTION_TEXT_SCALE = 2.7
+-- 1920×1080 에서 다음 글자 크기. 그보다 큰 화면은 이 값에 해상도 비율을 곱합니다.
+local NEXT_CAPTION_REFERENCE_SIZE = 22
+-- 1920×1080 이상에서 커지던 Next 글자를 그 크기의 70%로 둡니다.
+local NEXT_CAPTION_LARGE_SCALE = 0.7
 local ENERGY_CURRENT_TEXT_SIZE = 48
 local ENERGY_CURRENT_TEXT_SCALE = 1.44
 local ENERGY_MAX_TEXT_MIN = 10
@@ -1520,12 +1524,15 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 		nextCard.Button.Visible = deckCardsVisible
 		nextCaption.Visible = deckCardsVisible
-		-- 1920×1080 은 기준 크기입니다. 그 위 해상도는 화면 비율만큼 글자가 커집니다.
+		-- 가로·세로 중 하나라도 1920×1080 이상이면 확대된 Next 의 70%입니다.
+		-- 높이만 상단바로 조금 줄어도 작은 화면 공식을 쓰지 않습니다.
 		local resolutionScale = DesignViewport.getScale(viewport)
 		local designCaptionSize = NEXT_CAPTION_TEXT_MAX * NEXT_CAPTION_TEXT_SCALE
-		local nextCaptionSize = if DesignViewport.isReferenceScale(resolutionScale)
-			then designCaptionSize
+		local highResolution = viewport.X >= DesignViewport.Size.X or viewport.Y >= DesignViewport.Size.Y
+		local nextCaptionSize = if highResolution
+			then math.max(1, math.floor(NEXT_CAPTION_REFERENCE_SIZE * math.max(resolutionScale, 1) * NEXT_CAPTION_LARGE_SCALE + 0.5))
 			else math.max(1, math.floor(designCaptionSize * resolutionScale + 0.5))
+		nextCaption.TextScaled = false
 		nextCaption.TextSize = nextCaptionSize
 		local captionGap = math.max(14, cardSize - nextSize)
 		nextCaption.Size = UDim2.fromOffset(nextSize + 8, math.max(captionGap, math.ceil(nextCaptionSize)))

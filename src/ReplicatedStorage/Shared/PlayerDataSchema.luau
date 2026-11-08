@@ -10,6 +10,8 @@
 local Enums = require(script.Parent.Enums)
 local Constants = require(script.Parent.Constants)
 local UnitData = require(script.Parent.Data.UnitData)
+local AdminOperationRules = require(script.Parent.AdminOperationRules)
+local ReceiptAuditRules = require(script.Parent.ReceiptAuditRules)
 
 export type AuraType = Enums.AuraType
 
@@ -81,6 +83,10 @@ export type AccountData = {
 	SweepDate: number,
 	-- 처리가 끝난 소탕 요청. 응답을 못 받은 재전송은 같은 RequestId 의 결과를 다시 돌려줍니다.
 	SweepReceipts: { SweepReceipt },
+	-- 조회 이력으로 아직 보내지 않은 결제 지급 상세. ProcessedReceipts 와 별개이며 원장을 지우지 않습니다.
+	ReceiptOutbox: { any },
+	-- TotalData 를 보낸 UTC 날짜(YYYYMMDD). 0 이면 아직 보내지 않았습니다. 성장 수치를 바꾸지 않습니다.
+	AnalyticsTotalDate: number,
 }
 
 export type ItemsData = {
@@ -285,6 +291,8 @@ export type ElementDungeonsData = {
 	LastSettlement: ElementDungeonSettlement,
 }
 
+export type AdminOpsData = AdminOperationRules.AdminOps
+
 export type PlayerData = {
 	Version: number,
 	Account: AccountData,
@@ -308,6 +316,8 @@ export type PlayerData = {
 	RaidDeck: DeckData,
 	-- 정산을 끝낸 레이드 매치 ID 목록(최근 순, 개수 제한). matchId + userId 기준 1회 지급에 씁니다.
 	RaidSettled: { RaidSettledEntry },
+	-- 운영 지급의 적용 ID 와 아직 확인하지 않은 알림. 영수증 원장과 분리합니다.
+	AdminOps: AdminOpsData,
 }
 
 local UNIT_KEY_PREFIX = "Unit_"
@@ -687,6 +697,8 @@ function PlayerDataSchema.createDefault(): PlayerData
 			SweepCount = 0,
 			SweepDate = 0,
 			SweepReceipts = {},
+			ReceiptOutbox = {},
+			AnalyticsTotalDate = 0,
 		},
 		Items = {
 			Gold = 0,
@@ -766,6 +778,7 @@ function PlayerDataSchema.createDefault(): PlayerData
 			UnitSlot7 = 0,
 			UnitSlot8 = 0,
 		},
+		AdminOps = AdminOperationRules.emptyOps(),
 	}
 end
 
@@ -1504,6 +1517,8 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 			SweepCount = math.max(toInteger(account.SweepCount, defaults.Account.SweepCount), 0),
 			SweepDate = math.max(toInteger(account.SweepDate, defaults.Account.SweepDate), 0),
 			SweepReceipts = toSweepReceipts(account.SweepReceipts),
+			ReceiptOutbox = ReceiptAuditRules.reconcileOutbox(account.ReceiptOutbox),
+			AnalyticsTotalDate = math.max(toInteger(account.AnalyticsTotalDate, defaults.Account.AnalyticsTotalDate), 0),
 		},
 		Items = {
 			Gold = math.max(toInteger(items.Gold, defaults.Items.Gold), 0),
@@ -1556,6 +1571,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 		Deck = toDeckData(source.Deck, defaults.Deck),
 		RaidDeck = toDeckData(source.RaidDeck, EMPTY_DECK),
 		RaidSettled = toRaidSettled(source.RaidSettled),
+		AdminOps = AdminOperationRules.reconcileOps(source.AdminOps),
 	}
 end
 

@@ -25,6 +25,7 @@ local RaidDeck = require(Shared:WaitForChild("RaidDeck"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+local OperationConfigService = require(Services:WaitForChild("OperationConfigService"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -146,6 +147,13 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 			return false
 		end
 
+		OperationConfigService.awaitSettled()
+		local purchaseBlocked = OperationConfigService.spendBlock(player, "GoldPurchase")
+		if purchaseBlocked ~= nil then
+			OperationConfigService.notify(player, purchaseBlocked)
+			return false
+		end
+
 		local price = math.max(math.floor(unitStats.Price), 0)
 		if data.Items.Gold < price then
 			return false
@@ -153,6 +161,9 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 
 		local purchased = false
 		local updated = PlayerDataService.update(player, function(draft)
+			if OperationConfigService.spendBlock(player, "GoldPurchase") ~= nil then
+				return
+			end
 			if draft.Units[unitKey] ~= nil then
 				return
 			end
@@ -170,6 +181,13 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 		end)
 
 		return updated ~= nil and purchased
+	end
+
+	OperationConfigService.awaitSettled()
+	local levelBlocked = OperationConfigService.spendBlock(player, "LevelUp")
+	if levelBlocked ~= nil then
+		OperationConfigService.notify(player, levelBlocked)
+		return false
 	end
 
 	local maxLevel = getUnitMaxLevel(unitStats)
@@ -195,6 +213,9 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 
 	local leveledUp = false
 	local updated = PlayerDataService.update(player, function(draft)
+		if OperationConfigService.spendBlock(player, "LevelUp") ~= nil then
+			return
+		end
 		local record = draft.Units[unitKey]
 		if record == nil or record.Level >= maxLevel then
 			return
@@ -221,6 +242,14 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 		leveledUp = true
 	end)
 
+	if updated ~= nil and leveledUp then
+		local recorded, recordError = pcall(function()
+			require(Services:WaitForChild("AnalyticsEventService")).noteUnitLevelUp(player, updated, unitId)
+		end)
+		if not recorded then
+			warn(`[Analytics] LevelUpData 기록을 건너뜁니다: {recordError}`)
+		end
+	end
 	return updated ~= nil and leveledUp
 end
 

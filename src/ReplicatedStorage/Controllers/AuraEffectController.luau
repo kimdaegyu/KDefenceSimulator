@@ -5,6 +5,7 @@
 
 	플레이어: 구버전 지면 글로우 + 내부 회전 링 + 궤도 광점(ceil(AuraPower/2) 개) +
 	          상승 기류와 코어 섬광. RenderStep 으로 캐릭터를 따라갑니다.
+	          같은 서버의 다른 플레이어와 Studio 레이드 봇도 같은 이펙트를 표시합니다.
 	오오라는 색만 인지될 정도로 매우 투명하게 표시합니다.
 
 	반지름은 AuraPowerDataSheet.Radius, 색은 AuraDataSheet.ColorHex 를 따릅니다.
@@ -19,6 +20,8 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local Enums = require(Shared:WaitForChild("Enums"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local AreaData = require(Data:WaitForChild("AreaData"))
 local AuraData = require(Data:WaitForChild("AuraData"))
 local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
 local MapLayoutUtil = require(Shared:WaitForChild("Util"):WaitForChild("MapLayoutUtil"))
@@ -75,6 +78,10 @@ type AuraVisual = {
 	RangeOutline: UIStroke,
 	Light: PointLight,
 	Radius: number,
+	ParticleSizeScale: number,
+	MoteSizeScale: number,
+	MoteSizedRadius: number,
+	MoteSizedCount: number,
 	MoteCount: number,
 	Color: Color3?,
 	GroundY: number,
@@ -138,6 +145,24 @@ end
 
 local SPARK_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
 local WISP_TEXTURE = "rbxasset://textures/particles/fire_main.dds"
+
+local RIM_SPARK_SIZE = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0.1),
+	NumberSequenceKeypoint.new(0.35, 0.4),
+	NumberSequenceKeypoint.new(1, 0),
+})
+
+local COLUMN_SIZE = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0.5),
+	NumberSequenceKeypoint.new(0.45, 1.5),
+	NumberSequenceKeypoint.new(1, 0.2),
+})
+
+local CORE_FLARE_SIZE = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0.05),
+	NumberSequenceKeypoint.new(0.4, 0.32),
+	NumberSequenceKeypoint.new(1, 0),
+})
 
 local RIM_RING_NAME = "SweepRing"
 local MID_RING_NAME = "MidRing"
@@ -210,6 +235,7 @@ local SWEEP_BAND = fadeNumberSequence(NumberSequence.new({
 }))
 
 local visuals: { [Player]: AuraVisual } = {}
+local botVisuals: { [Model]: AuraVisual } = {}
 local isInitialized = false
 local effectFolder: Folder? = nil
 
@@ -431,11 +457,7 @@ local function createRimSparks(parent: BasePart): ParticleEmitter
 	emitter.Shape = Enum.ParticleEmitterShape.Disc
 	emitter.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
 	emitter.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
-	emitter.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.1),
-		NumberSequenceKeypoint.new(0.35, 0.4),
-		NumberSequenceKeypoint.new(1, 0),
-	})
+	emitter.Size = RIM_SPARK_SIZE
 	emitter.Transparency = fadeNumberSequence(NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.1),
 		NumberSequenceKeypoint.new(0.6, 0.4),
@@ -461,11 +483,7 @@ local function createColumn(parent: BasePart): ParticleEmitter
 	emitter.EmissionDirection = Enum.NormalId.Top
 	emitter.Shape = Enum.ParticleEmitterShape.Disc
 	emitter.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
-	emitter.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.5),
-		NumberSequenceKeypoint.new(0.45, 1.5),
-		NumberSequenceKeypoint.new(1, 0.2),
-	})
+	emitter.Size = COLUMN_SIZE
 	emitter.Transparency = fadeNumberSequence(NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.78),
 		NumberSequenceKeypoint.new(0.5, 0.85),
@@ -490,11 +508,7 @@ local function createCoreFlare(parent: BasePart): ParticleEmitter
 	emitter.LightInfluence = 0
 	emitter.Shape = Enum.ParticleEmitterShape.Sphere
 	emitter.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
-	emitter.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.05),
-		NumberSequenceKeypoint.new(0.4, 0.32),
-		NumberSequenceKeypoint.new(1, 0),
-	})
+	emitter.Size = CORE_FLARE_SIZE
 	emitter.Transparency = fadeNumberSequence(NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.2),
 		NumberSequenceKeypoint.new(0.65, 0.55),
@@ -514,9 +528,9 @@ local function findRingRoot(rings: { RingLayer }, name: string): Part
 	return rings[1].Root
 end
 
-local function createVisual(player: Player): AuraVisual
+local function createVisual(visualName: string): AuraVisual
 	local model = Instance.new("Model")
-	model.Name = `Aura_{player.UserId}`
+	model.Name = visualName
 	model.Parent = getEffectFolder()
 
 	local floor = createEffectPart("FloorGlow", model)
@@ -553,13 +567,16 @@ local function createVisual(player: Player): AuraVisual
 		RangeOutline = rangeOutline,
 		Light = light,
 		Radius = 0,
+		ParticleSizeScale = 1,
+		MoteSizeScale = 1,
+		MoteSizedRadius = 0,
+		MoteSizedCount = 0,
 		MoteCount = 0,
 		Color = nil,
 		GroundY = 0,
 		LastGroundCheck = 0,
 	}
 
-	visuals[player] = visual
 	return visual
 end
 
@@ -590,13 +607,85 @@ local function syncMoteCount(visual: AuraVisual, auraPower: number, color: Color
 			mote.Trail.Color = ColorSequence.new(color)
 		end
 	end
+end
 
-	if visual.Radius > 0 then
-		local moteSize = math.clamp(visual.Radius * 0.055, 0.22, 0.6) * MOTE_SIZE_SCALE
-		for _, mote in visual.Motes do
-			mote.Part.Size = Vector3.one * moteSize
-		end
+local function scaleNumberSequence(sequence: NumberSequence, scale: number): NumberSequence
+	if scale == 1 then
+		return sequence
 	end
+	local keypoints: { NumberSequenceKeypoint } = {}
+	for _, keypoint in sequence.Keypoints do
+		table.insert(
+			keypoints,
+			NumberSequenceKeypoint.new(keypoint.Time, keypoint.Value * scale, keypoint.Envelope * scale)
+		)
+	end
+	return NumberSequence.new(keypoints)
+end
+
+local function isRaidMatch(): boolean
+	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+	if matchState == nil then
+		return false
+	end
+	local areaId = matchState:GetAttribute("AreaId")
+	if typeof(areaId) ~= "number" then
+		return false
+	end
+	local area = AreaData.getArea(areaId)
+	return area ~= nil and area.AreaType == Enums.AreaType.Raid
+end
+
+local function particleSizeScale(): number
+	if isRaidMatch() then
+		return IngameConstants.Raid.AuraParticleSizeScale
+	end
+	return 1
+end
+
+local function moteSizeScale(): number
+	if isRaidMatch() then
+		return IngameConstants.Raid.AuraMoteSizeScale
+	end
+	return 1
+end
+
+local function moteMoveSpeedScale(): number
+	if isRaidMatch() then
+		return IngameConstants.Raid.AuraMoteMoveSpeedScale
+	end
+	return 1
+end
+
+local function applyMoteSize(visual: AuraVisual, scale: number)
+	local moteCount = #visual.Motes
+	if
+		visual.Radius <= 0
+		or (
+			visual.MoteSizeScale == scale
+			and visual.MoteSizedRadius == visual.Radius
+			and visual.MoteSizedCount == moteCount
+		)
+	then
+		return
+	end
+	visual.MoteSizeScale = scale
+	visual.MoteSizedRadius = visual.Radius
+	visual.MoteSizedCount = moteCount
+	local moteSize = math.clamp(visual.Radius * 0.055, 0.22, 0.6) * MOTE_SIZE_SCALE * scale
+	for _, mote in visual.Motes do
+		mote.Part.Size = Vector3.one * moteSize
+	end
+end
+
+local function applyParticleSize(visual: AuraVisual, scale: number)
+	if visual.ParticleSizeScale == scale then
+		return
+	end
+	visual.ParticleSizeScale = scale
+	visual.RimSparks.Size = scaleNumberSequence(RIM_SPARK_SIZE, scale)
+	visual.Column.Size = scaleNumberSequence(COLUMN_SIZE, scale)
+	visual.CoreFlare.Size = scaleNumberSequence(CORE_FLARE_SIZE, scale)
 end
 
 local function applyRadius(visual: AuraVisual, radius: number)
@@ -612,11 +701,6 @@ local function applyRadius(visual: AuraVisual, radius: number)
 	for _, ring in visual.Rings do
 		local ringDiameter = diameter * ring.Config.RadiusScale
 		ring.Root.Size = Vector3.new(ringDiameter, RING_PART_THICKNESS, ringDiameter)
-	end
-
-	local moteSize = math.clamp(radius * 0.055, 0.22, 0.6) * MOTE_SIZE_SCALE
-	for _, mote in visual.Motes do
-		mote.Part.Size = Vector3.one * moteSize
 	end
 
 	visual.RimSparks.Rate = math.clamp(radius * 2.6, 14, 44) * PARTICLE_RATE_SCALE
@@ -684,9 +768,10 @@ local function animate(visual: AuraVisual, center: Vector3, now: number)
 		)
 	end
 
+	local moteSpeed = moteMoveSpeedScale()
 	for _, mote in visual.Motes do
 		local config = mote.Config
-		local angle = now * config.AngularSpeed * ROTATION_SPEED_SCALE + config.Phase
+		local angle = now * config.AngularSpeed * ROTATION_SPEED_SCALE * moteSpeed + config.Phase
 		local orbitRadius = visual.Radius * config.RadiusScale
 		local height = config.Height + config.BobAmplitude * math.sin(now * config.BobSpeed + config.Phase)
 
@@ -710,7 +795,7 @@ local function raycastGroundY(origin: Vector3, include: { Instance }): number?
 	return if result ~= nil then result.Position.Y else nil
 end
 
-local function getGroundY(root: BasePart, visual: AuraVisual, now: number): number
+local function getGroundY(root: BasePart, visual: AuraVisual, now: number, ignore: Instance?): number
 	if now - visual.LastGroundCheck < GROUND_CHECK_INTERVAL then
 		return visual.GroundY
 	end
@@ -746,6 +831,9 @@ local function getGroundY(root: BasePart, visual: AuraVisual, now: number): numb
 			table.insert(excluded, player.Character)
 		end
 	end
+	if ignore ~= nil then
+		table.insert(excluded, ignore)
+	end
 
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -757,18 +845,10 @@ local function getGroundY(root: BasePart, visual: AuraVisual, now: number): numb
 	return visual.GroundY
 end
 
-local function resolvePlayerAura(player: Player): (Enums.AuraType?, number?)
-	local auraTypeValue = player:GetAttribute("AuraType")
-	local auraPowerValue = player:GetAttribute("AuraPower")
+local function resolveAuraAttributes(instance: Instance): (Enums.AuraType?, number?)
+	local auraTypeValue = instance:GetAttribute("AuraType")
+	local auraPowerValue = instance:GetAttribute("AuraPower")
 	local stats = if typeof(auraPowerValue) == "number" then AuraPowerData.getAuraPower(auraPowerValue) else nil
-	if player == Players.LocalPlayer and (typeof(auraTypeValue) ~= "string" or Enums.parseAuraType(auraTypeValue) == nil or stats == nil) then
-		local data = PlayerDataController.get()
-		if data ~= nil then
-			auraTypeValue = data.Account.AuraType
-			auraPowerValue = data.Account.AuraPower
-			stats = if typeof(auraPowerValue) == "number" then AuraPowerData.getAuraPower(auraPowerValue) else nil
-		end
-	end
 	local auraType: Enums.AuraType? = if typeof(auraTypeValue) == "string" then Enums.parseAuraType(auraTypeValue) else nil
 	if auraType == nil or typeof(auraPowerValue) ~= "number" or stats == nil or stats.Radius <= 0 then
 		return nil, nil
@@ -776,32 +856,97 @@ local function resolvePlayerAura(player: Player): (Enums.AuraType?, number?)
 	return auraType, auraPowerValue
 end
 
-local function updatePlayerVisual(player: Player, now: number)
-	local character = player.Character
-	local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
-	local auraType, auraPowerValue = resolvePlayerAura(player)
-	if root == nil or not root:IsA("BasePart") or auraType == nil or auraPowerValue == nil then
-		destroyVisual(player)
-		return
+local function resolvePlayerAura(player: Player): (Enums.AuraType?, number?)
+	local auraType, auraPowerValue = resolveAuraAttributes(player)
+	if player == Players.LocalPlayer and (auraType == nil or auraPowerValue == nil) then
+		local data = PlayerDataController.get()
+		if data ~= nil then
+			auraType = data.Account.AuraType
+			auraPowerValue = data.Account.AuraPower
+			local stats = AuraPowerData.getAuraPower(auraPowerValue)
+			if stats == nil or stats.Radius <= 0 then
+				return nil, nil
+			end
+		end
+	end
+	return auraType, auraPowerValue
+end
+
+local function releaseVisual(visual: AuraVisual?)
+	if visual ~= nil then
+		visual.Model:Destroy()
+	end
+end
+
+local function updateFollowVisual(
+	existing: AuraVisual?,
+	visualName: string,
+	root: BasePart?,
+	auraType: Enums.AuraType?,
+	auraPowerValue: number?,
+	now: number,
+	groundIgnore: Instance?
+): AuraVisual?
+	if root == nil or auraType == nil or auraPowerValue == nil then
+		releaseVisual(existing)
+		return nil
 	end
 
 	local powerStats = AuraPowerData.getAuraPower(auraPowerValue)
-	local auraStats = AuraData.getAura(auraType :: Enums.AuraType)
+	local auraStats = AuraData.getAura(auraType)
 	if powerStats == nil or powerStats.Radius <= 0 or auraStats == nil then
-		destroyVisual(player)
-		return
+		releaseVisual(existing)
+		return nil
 	end
 
-	local visual = visuals[player] or createVisual(player)
+	local visual = existing
+	if visual == nil or visual.Model.Parent == nil then
+		releaseVisual(visual)
+		visual = createVisual(visualName)
+	end
 	local auraPower = math.floor(auraPowerValue)
 	local color = auraStats.Color
 
 	syncMoteCount(visual, auraPower, color)
 	applyRadius(visual, powerStats.Radius)
+	applyMoteSize(visual, moteSizeScale())
+	applyParticleSize(visual, particleSizeScale())
 	applyColor(visual, color)
 
-	local groundY = getGroundY(root, visual, now)
+	local groundY = getGroundY(root, visual, now, groundIgnore)
 	animate(visual, Vector3.new(root.Position.X, groundY, root.Position.Z), now)
+	return visual
+end
+
+local function updatePlayerVisual(player: Player, now: number)
+	local character = player.Character
+	local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
+	local auraType, auraPowerValue = resolvePlayerAura(player)
+	visuals[player] = updateFollowVisual(
+		visuals[player],
+		`Aura_{player.UserId}`,
+		if root ~= nil and root:IsA("BasePart") then root else nil,
+		auraType,
+		auraPowerValue,
+		now,
+		character
+	)
+end
+
+local function updateBotVisual(model: Model, now: number)
+	local root = model:FindFirstChild("HumanoidRootPart")
+	local auraType, auraPowerValue = resolveAuraAttributes(model)
+	local slot = model:GetAttribute("RaidSlot")
+	local visualName = if typeof(slot) == "number" then `AuraBot_{slot}` else `AuraBot_{model.Name}`
+	botVisuals[model] = updateFollowVisual(
+		botVisuals[model],
+		visualName,
+		if root ~= nil and root:IsA("BasePart") then root else nil,
+		auraType,
+		auraPowerValue,
+		now,
+		model
+	)
 end
 
 local function onRenderStep()
@@ -818,11 +963,29 @@ local function onRenderStep()
 			destroyVisual(player)
 		end
 	end
+
+	local seenBots: { [Model]: boolean } = {}
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:GetAttribute("RaidBot") == true then
+			seenBots[child] = true
+			updateBotVisual(child, now)
+		end
+	end
+	for model in botVisuals do
+		if not seenBots[model] then
+			releaseVisual(botVisuals[model])
+			botVisuals[model] = nil
+		end
+	end
 end
 
 function AuraEffectController.clear()
 	for player in visuals do
 		destroyVisual(player)
+	end
+	for model in botVisuals do
+		releaseVisual(botVisuals[model])
+		botVisuals[model] = nil
 	end
 end
 

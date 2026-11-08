@@ -78,6 +78,20 @@ function RaidLayoutTest.run()
 		end
 	end
 
+	check(IngameConstants.Raid.CharacterSummonY == 10, "character hold height is 10")
+	check(IngameConstants.Raid.AuraParticleSizeScale == 2, "raid aura particle size scale is 2")
+	check(IngameConstants.Raid.AuraMoteSizeScale == 5, "raid aura mote size scale is 5")
+	check(IngameConstants.Raid.AuraMoteMoveSpeedScale == 2, "raid aura mote move speed scale is 2")
+	check(IngameConstants.Raid.RaidBonus.AttackBonus == 20, "raid attack aura bonus is 20")
+	check(IngameConstants.Raid.RaidBonus.AttackSpeedBonus == 20, "raid attack speed aura bonus is 20")
+	check(IngameConstants.Raid.RaidBonus.DamageReduction == 20, "raid damage reduction aura bonus is 20")
+	check(IngameConstants.Raid.RaidBonus.HealthRegen == 1500, "raid health regen aura bonus is 1500")
+	check(RaidLayout.characterFeetY(nil) == 10, "missing ground keeps the character at 10")
+	check(near(RaidLayout.characterFeetY(0), 0.25), "character stands just above the ground")
+	check(RaidLayout.characterFeetY(20) == 10, "character feet stay within the allowed height")
+	local stand = RaidLayout.characterCFrame(Vector3.new(4, 0.5, 0), Vector3.zero, 2, 0.25)
+	check(near(stand.Position.Y, 2.25) and near(stand.Position.X, 4), "root height is feet plus hip at the summon x")
+
 	local solo = RaidFocusOrder.record(RaidFocusOrder.empty(), 11)
 	check(solo.current == 11 and solo.rotating == false and #solo.sequence == 1, "solo focus stays")
 

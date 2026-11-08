@@ -1894,19 +1894,22 @@ local function beginRobuxPurchase(unitId: number, data: PlayerData): boolean
 		end
 		return true
 	end
+	local product = ShopData.getUnitProduct(unitId)
+	if product == nil then
+		return true
+	end
 	robuxPrompt = { UnitId = unitId, ProductId = productId }
 	SoundManager.playSfx("UIClick")
 	renderLatest()
-	local ok, err = pcall(function()
-		MarketplaceService:PromptProductPurchase(Players.LocalPlayer, productId)
-	end)
-	if not ok then
-		warn(`[UnitDeckScreenController] Developer Product {productId} 구매창을 열지 못했습니다: {err}`)
-		if robuxPrompt ~= nil and robuxPrompt.ProductId == productId then
-			robuxPrompt = nil
-		end
+	local OperationConfigController = require(Controllers:WaitForChild("OperationConfigController"))
+	local opened, promptedProductId = OperationConfigController.purchase("Shop", product.Id)
+	if not opened or promptedProductId == nil then
+		robuxPrompt = nil
 		renderLatest()
+		return true
 	end
+	robuxPrompt = { UnitId = unitId, ProductId = promptedProductId }
+	renderLatest()
 	return true
 end
 
@@ -1921,6 +1924,14 @@ local function onLevelUp()
 	end
 	local view = DeckScreenState.getUpgradeView(data, unitId)
 	if not view.CanSpendGold then
+		SoundManager.playSfx("UIError")
+		return
+	end
+	local OperationConfigController = require(Controllers:WaitForChild("OperationConfigController"))
+	local spendKind = if view.Status == "Unowned" then "GoldPurchase" else "LevelUp"
+	local blocked = OperationConfigController.spendBlock(spendKind)
+	if blocked ~= nil then
+		OperationConfigController.show(blocked)
 		SoundManager.playSfx("UIError")
 		return
 	end

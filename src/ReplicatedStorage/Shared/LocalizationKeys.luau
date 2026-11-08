@@ -298,6 +298,10 @@ local LocalizationKeys = {
 			},
 		},
 		UI = {
+			Admin = {
+				GrantNotice = "UI.Admin.GrantNotice",
+				RevokeNotice = "UI.Admin.RevokeNotice",
+			},
 			AreaEntry = {
 				AreaBoss = "UI.AreaEntry.AreaBoss",
 				AreaBossGrantClaimed = "UI.AreaEntry.AreaBossGrantClaimed",
@@ -664,6 +668,20 @@ local LocalizationKeys = {
 				UserId = "UI.LobbyPlayers.UserId",
 				You = "UI.LobbyPlayers.You",
 			},
+			Operation = {
+				AdminTitle = "UI.Operation.AdminTitle",
+				AuraOff = "UI.Operation.AuraOff",
+				ConfigPending = "UI.Operation.ConfigPending",
+				GachaOff = "UI.Operation.GachaOff",
+				LevelUpOff = "UI.Operation.LevelUpOff",
+				MaintenanceBody = "UI.Operation.MaintenanceBody",
+				MaintenanceConfirm = "UI.Operation.MaintenanceConfirm",
+				MaintenanceTitle = "UI.Operation.MaintenanceTitle",
+				Pending = "UI.Operation.Pending",
+				Rejected = "UI.Operation.Rejected",
+				ShopClosed = "UI.Operation.ShopClosed",
+				StageClosed = "UI.Operation.StageClosed",
+			},
 			Options = {
 				Applied = "UI.Options.Applied",
 				Applying = "UI.Options.Applying",
@@ -792,6 +810,8 @@ local LocalizationKeys = {
 				ExpiryWarnMaxAge = "UI.RaidParty.ExpiryWarnMaxAge",
 				FilterAll = "UI.RaidParty.FilterAll",
 				HudMyParty = "UI.RaidParty.HudMyParty",
+				InfoAura = "UI.RaidParty.InfoAura",
+				InfoAuraTitle = "UI.RaidParty.InfoAuraTitle",
 				InfoCoop = "UI.RaidParty.InfoCoop",
 				InfoCoopTitle = "UI.RaidParty.InfoCoopTitle",
 				InfoDaily = "UI.RaidParty.InfoDaily",

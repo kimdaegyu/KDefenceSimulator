@@ -47,6 +47,7 @@ local joinUnixByPlayer: { [Player]: number } = {}
 local claimingPlayers: { [Player]: boolean } = {}
 local claimAgain: { [Player]: boolean } = {}
 local pendingWrites = 0
+local pendingSettlements = 0
 local noticeRemote: RemoteEvent? = nil
 local clientReady: { [Player]: boolean } = {}
 local queuedNotices: { [Player]: { any } } = {}
@@ -329,7 +330,21 @@ function RaidSettlementService.settleConnected(
 ): RaidRewardService.GrantResult
 	local record = RaidSettlementRules.newRecord(matchId, player.UserId, areaId, stage, damage, victoryUnix)
 	record.State = RaidSettlementRules.State.Accepted
-	return settleRecord(player, record, onApplied)
+	pendingSettlements += 1
+	local ok, result = pcall(settleRecord, player, record, onApplied)
+	pendingSettlements -= 1
+	if not ok then error(result) end
+	return result
+end
+
+-- Travel waits for reward mutations and durable recovery records, then saves the player.
+function RaidSettlementService.awaitPending(timeout: number): boolean
+	local deadline = os.clock() + timeout
+	while pendingWrites > 0 or pendingSettlements > 0 do
+		if os.clock() >= deadline then return false end
+		task.wait(0.1)
+	end
+	return true
 end
 
 function RaidSettlementService.requestClaim(userId: number)

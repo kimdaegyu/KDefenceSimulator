@@ -656,6 +656,7 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 			end
 		else
 			model:SetAttribute("IsBoss", nil)
+			model:SetAttribute("IsRaidBoss", nil)
 			model:SetAttribute("BossGrade", nil)
 		end
 		if typeof(params.BossGaugeColor) == "Color3" then

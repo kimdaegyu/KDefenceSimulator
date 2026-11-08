@@ -56,6 +56,9 @@ Gacha.Reason = {
 	EmptyPool = "EmptyPool",
 	DataNotLoaded = "DataNotLoaded",
 	Busy = "Busy",
+	ConfigPending = "ConfigPending",
+	GachaOff = "GachaOff",
+	Maintenance = "Maintenance",
 }
 
 local GRADE_ORDER: { Enums.Grade } = {

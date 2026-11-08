@@ -25,6 +25,7 @@ local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local DialogueCueService = require(Services:WaitForChild("DialogueCueService"))
 local PlaceTeleportUtil = require(Services:WaitForChild("PlaceTeleportUtil"))
+local OperationConfigService = require(Services:WaitForChild("OperationConfigService"))
 
 local REMOTE_FOLDER_NAME = "AreaTeleportRemotes"
 local REQUEST_REMOTE_NAME = "RequestTeleport"
@@ -126,6 +127,9 @@ end
 
 local function notifyTeleportFailure(player: Player, err: string?)
 	teleportingPlayers[player] = nil
+	if PlayerDataService.isTestProfile(player) then
+		require(script.Parent.AdminTestSessionService).restoreTeleport(player)
+	end
 
 	local remote = requestRemote
 	if remote ~= nil and player.Parent ~= nil then
@@ -171,6 +175,12 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 			return false, blocked
 		end
 	end
+	OperationConfigService.awaitSettled()
+	local operationReason = OperationConfigService.combatBlockReason(player, areaId, stage)
+	if operationReason ~= nil then
+		teleportingPlayers[player] = nil
+		return false, OperationConfigService.travelMessage(operationReason)
+	end
 
 	local playerData = PlayerDataService.waitFor(player)
 	if player.Parent == nil then
@@ -180,6 +190,11 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 	if playerData == nil then
 		teleportingPlayers[player] = nil
 		return false, LoadingPolicy.formatError("LD-DATA", "유저 데이터를 불러오지 못했습니다.")
+	end
+	operationReason = OperationConfigService.combatBlockReason(player, areaId, stage)
+	if operationReason ~= nil then
+		teleportingPlayers[player] = nil
+		return false, OperationConfigService.travelMessage(operationReason)
 	end
 	if not AreaProgress.canEnter(playerData, areaId, stage) then
 		teleportingPlayers[player] = nil
@@ -198,9 +213,30 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 		teleportingPlayers[player] = nil
 		return false, LoadingPolicy.formatError("LD-SAVE", "데이터 저장에 실패했습니다.")
 	end
+	operationReason = OperationConfigService.combatBlockReason(player, areaId, stage)
+	if operationReason ~= nil then
+		teleportingPlayers[player] = nil
+		return false, OperationConfigService.travelMessage(operationReason)
+	end
 
 	local targetPlaceId = Constants.PlaceId.Game
+	local testNonce = nil
+	if PlayerDataService.isTestProfile(player) then
+		testNonce = require(script.Parent.AdminTestSessionService).prepareTeleport(player)
+		if testNonce == nil then
+			require(script.Parent.AdminTestSessionService).restoreTeleport(player)
+			teleportingPlayers[player] = nil
+			return false, LoadingPolicy.formatError("LD-SAVE", "테스트 프로필을 넘기지 못했습니다.")
+		end
+	end
 	local teleportOptions = buildTeleportOptions(player, areaId, stage)
+	if testNonce ~= nil then
+		local data = teleportOptions:GetTeleportData()
+		if typeof(data) == "table" then
+			(data :: any).AdminTestNonce = testNonce
+			teleportOptions:SetTeleportData(data)
+		end
+	end
 	-- 인게임에서 다시 인게임으로 갈 때는 지금 서버에 남기지 않고 빈 서버를 엽니다.
 	-- 그 서버에서 타워와 유닛을 처음부터 다시 만듭니다.
 	if game.PlaceId == targetPlaceId then
@@ -213,10 +249,18 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 		end
 		teleportOptions.ReservedServerAccessCode = accessCode
 	end
+	operationReason = OperationConfigService.combatBlockReason(player, areaId, stage)
+	if operationReason ~= nil then
+		teleportingPlayers[player] = nil
+		return false, OperationConfigService.travelMessage(operationReason)
+	end
 	logTeleport(player, "Teleporting", { TargetPlaceId = targetPlaceId, AreaId = areaId, Stage = stage })
 	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, teleportOptions)
 	if not success then
 		teleportingPlayers[player] = nil
+		if testNonce ~= nil then
+			require(script.Parent.AdminTestSessionService).restoreTeleport(player)
+		end
 		warn(
 			`[AreaTeleportService] Teleport 실패 (from={game.PlaceId}, to={targetPlaceId}, area={areaId}, stage={stage}): {err}`
 		)

@@ -30,7 +30,7 @@ check(not BossRules.stageCleared(true, true, false), "tower alone does not clear
 check(not BossRules.stageCleared(true, false, true), "boss alone does not clear")
 check(BossRules.stageCleared(true, true, true), "tower and boss together clear")
 check(BossRules.stageCleared(false, true, false), "a stage without a boss clears on the tower")
-check(BossRules.GaugeScale == 2 and BossRules.IconItemId == 10062, "gauge is twice as large and uses icon 10062")
+check(BossRules.GaugeScale == 1.3 and BossRules.IconItemId == 10062, "gauge is 1.3 times as large and uses icon 10062")
 check(BossRules.SpawnDelaySeconds == 2 and BossRules.CalloutStepSeconds == 1, "countdown is 2 then 1 then boss")
 check(BossRules.calloutText(0) == "2" and BossRules.calloutText(0.99) == "2", "first second shows 2")
 check(BossRules.calloutText(1) == "1" and BossRules.calloutText(1.99) == "1", "second second shows 1")

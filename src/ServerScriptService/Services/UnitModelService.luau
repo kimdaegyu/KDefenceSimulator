@@ -6,6 +6,7 @@
 	      매치 준비 중 덱·스테이지 유닛을 미리 만들어, 첫 소환에서 모델 생성과 에셋 로딩이 일어나지 않게 합니다.
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 local ServerStorage = game:GetService("ServerStorage")
@@ -258,8 +259,12 @@ local function resetPooledModelRuntime(model: Model)
 	model:SetAttribute("ElementWaterUntil", nil)
 	model:SetAttribute("ElementNatureUntil", nil)
 	model:SetAttribute("IsBoss", nil)
+	model:SetAttribute("IsRaidBoss", nil)
 	model:SetAttribute("BossGrade", nil)
 	model:SetAttribute("BossGaugeColor", nil)
+	if CollectionService:HasTag(model, "RaidBoss") then
+		CollectionService:RemoveTag(model, "RaidBoss")
+	end
 	recoilUntilClock[model] = nil
 	UnitModelBuilder.freezeUnitPhysics(model)
 

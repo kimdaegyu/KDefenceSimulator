@@ -31,6 +31,7 @@ local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 
 local Services = script.Parent
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+local OperationConfigService = require(Services:WaitForChild("OperationConfigService"))
 
 local REMOTE_FOLDER_NAME = "SweepRemotes"
 local REQUEST_REMOTE_NAME = "RequestSweep"
@@ -232,12 +233,22 @@ local function handle(player: Player, payload: any): { [string]: any }
 	if PlayerDataService.get(player) == nil then
 		return { Ok = false, Reason = "loading" }
 	end
+	OperationConfigService.awaitSettled()
+	local blocked = OperationConfigService.spendBlock(player, "Sweep")
+	if blocked ~= nil then
+		OperationConfigService.notify(player, blocked)
+		return { Ok = false, Reason = "operation" }
+	end
 
 	local now = TimeUtil.getCurrentUnixTime()
 	local dateStamp = TimeUtil.dateStampFromUnix(now)
 	local response: { [string]: any } = { Ok = false, Reason = "failed" }
 	local updatedOk, updatedOrErr = pcall(function()
 		return PlayerDataService.update(player, function(data)
+			if OperationConfigService.spendBlock(player, "Sweep") ~= nil then
+				response = { Ok = false, Reason = "operation" }
+				return
+			end
 			response = applySweep(data, request, now, dateStamp)
 		end)
 	end)

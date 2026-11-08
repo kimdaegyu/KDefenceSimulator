@@ -237,7 +237,7 @@ do
 	check(R.expiryOf(warn.Value) == T0 + IDLE - 30 + IDLE, "activity moves the expiry so the old warning is cleared")
 end
 
--- 4) Departed 는 만료 정책 대상이 아님 ---------------------------------------------
+-- 4) Active raid parties also have a non-renewable absolute lifetime.
 do
 	local store = newStore(R.newParty("A", input(1), 10001, 1, "Public", T0), T0)
 	update(store, T0 + 100, function(party: any)
@@ -250,11 +250,12 @@ do
 	end)
 	check(store.Value.State == R.State.Departed, "departs before expiry")
 	local writes = store.Writes
+	check(R.storageTtl(store.Value, T0 + 100) == MAX + Config.StoreGraceSeconds - 100, "departed TTL is capped at creation")
 	local late = update(store, T0 + 2 * MAX, heartbeat({ 1 }, T0 + 2 * MAX))
-	check(late ~= nil and not late.Expired and store.Value.State == R.State.Departed, "departed party is never expired")
-	check(store.Writes == writes, "heartbeat on departed party does not write")
+	check(late ~= nil and late.Expired and store.Value.State == R.State.Closed, "departed party expires at absolute limit")
+	check(store.Writes == writes + 1, "expiry writes a tombstone")
 	check(R.rosterHas(store.Value.Roster, 1) ~= nil and store.Value.MatchId == "M1", "roster and match stay for tickets")
-	check(R.storageTtl(store.Value, T0 + 100) == Config.DepartedKeepSeconds, "departed storage keeps the ticket window")
+	check(R.storageTtl(store.Value, T0 + 2 * MAX) == Config.ClosedKeepSeconds, "closed party has short tombstone TTL")
 	check(not R.ensureExpiry(store.Value), "departed party is not backfilled")
 end
 

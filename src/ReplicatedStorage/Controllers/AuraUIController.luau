@@ -14,6 +14,10 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Util = Shared:WaitForChild("Util")
 
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
+local DesignViewport = require(Shared:WaitForChild("Util"):WaitForChild("DesignViewport"))
+local Enums = require(Shared:WaitForChild("Enums"))
+local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
@@ -35,6 +39,7 @@ type BoundAuraUI = {
 	ScreenName: string,
 	Refs: AuraUIUtil.AuraUIRefs,
 	Badge: NoticeBadgeUtil.BadgeRefs?,
+	EffectLabel: TextLabel?,
 }
 
 local BINDINGS: { AuraBinding } = {
@@ -52,6 +57,8 @@ local BINDINGS: { AuraBinding } = {
 }
 
 local LOBBY_AURA_SCREEN = "MainDeckScreenGui"
+-- 1920×1080 에서 오오라 효과 숫자. 그 이상에서는 해상도 비율만큼 커집니다.
+local EFFECT_TEXT_AT_REFERENCE = 16
 
 local AuraUIController = {}
 
@@ -70,6 +77,89 @@ local function auraNoticeCount(data: PlayerData): number
 	return 0
 end
 
+local function formatEffectAmount(value: number): string
+	if value == math.floor(value) then
+		return tostring(math.floor(value))
+	end
+	local text = string.format("%.2f", value)
+	text = string.gsub(text, "0+$", "")
+	text = string.gsub(text, "%.$", "")
+	return text
+end
+
+local function isRaidMatch(): boolean
+	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+	if matchState == nil then
+		return false
+	end
+	local areaId = matchState:GetAttribute("AreaId")
+	if typeof(areaId) ~= "number" then
+		return false
+	end
+	local area = AreaData.getArea(areaId)
+	return area ~= nil and area.AreaType == Enums.AreaType.Raid
+end
+
+-- 공격력·공격속도·피해 감소는 퍼센트, 체력 회복은 수치 그대로입니다.
+-- 레이드에서는 전투에 더해지는 RaidBonus 까지 포함한 값을 보여 줍니다.
+local function formatAuraEffect(auraType: Enums.AuraType, auraPower: number): string
+	local amount = formatEffectAmount(AuraPowerUtil.getAppliedValue(auraPower, auraType, isRaidMatch()))
+	if auraType == Enums.AuraType.HealthRegen then
+		return amount
+	end
+	return `{amount}%`
+end
+
+local function currentViewport(): Vector2
+	local camera = workspace.CurrentCamera
+	if camera ~= nil and camera.ViewportSize.X > 0 and camera.ViewportSize.Y > 0 then
+		return camera.ViewportSize
+	end
+	return DesignViewport.Size
+end
+
+local function effectTextSize(): number
+	local viewport = currentViewport()
+	local scale = DesignViewport.getScale(viewport)
+	local highResolution = viewport.X >= DesignViewport.Size.X or viewport.Y >= DesignViewport.Size.Y
+	local used = if highResolution then math.max(scale, 1) else scale
+	return math.max(1, math.floor(EFFECT_TEXT_AT_REFERENCE * used + 0.5))
+end
+
+local function layoutEffectLabel(label: TextLabel)
+	local textSize = effectTextSize()
+	label.TextScaled = false
+	label.TextSize = textSize
+	label.AnchorPoint = Vector2.new(0.5, 0)
+	label.Position = UDim2.new(0.5, 0, 0, 2)
+	label.Size = UDim2.new(1, -4, 0, textSize + 4)
+end
+
+local function ensureEffectLabel(button: ImageButton): TextLabel
+	local existing = button:FindFirstChild("EffectValue")
+	local label = if existing ~= nil and existing:IsA("TextLabel") then existing else nil
+	if label == nil then
+		local created = Instance.new("TextLabel")
+		created.Name = "EffectValue"
+		created.BackgroundTransparency = 1
+		created.BorderSizePixel = 0
+		created.Font = Enum.Font.GothamBold
+		created.TextColor3 = ColorConstants.Common.White
+		created.TextStrokeColor3 = ColorConstants.Common.Black
+		created.TextStrokeTransparency = 0
+		created.TextWrapped = false
+		created.TextXAlignment = Enum.TextXAlignment.Center
+		created.TextYAlignment = Enum.TextYAlignment.Center
+		created.Text = ""
+		created.ZIndex = 3
+		created.Active = false
+		created.Parent = button
+		label = created
+	end
+	layoutEffectLabel(label)
+	return label
+end
+
 local function applyPlayerData(data: PlayerData)
 	for _, bound in boundUIs do
 		if bound.Refs.Frame.Parent == nil then
@@ -77,6 +167,10 @@ local function applyPlayerData(data: PlayerData)
 		end
 		local account = data.Account
 		AuraUIUtil.apply(bound.Refs, account.AuraType, account.AuraPower, bound.ContextName)
+		local effectLabel = bound.EffectLabel
+		if effectLabel ~= nil and effectLabel.Parent ~= nil then
+			effectLabel.Text = formatAuraEffect(account.AuraType, account.AuraPower)
+		end
 		local badge = bound.Badge
 		if badge ~= nil and badge.Frame.Parent ~= nil then
 			NoticeBadgeUtil.apply(badge, auraNoticeCount(data))
@@ -124,11 +218,16 @@ local function bindAuraUI(playerGui: PlayerGui, binding: AuraBinding): boolean
 		badge = NoticeBadgeUtil.create(refs.Button)
 	end
 
+	local effectLabel: TextLabel? = nil
+	if binding.screenGuiName == "HudGui" then
+		effectLabel = ensureEffectLabel(refs.Button)
+	end
 	local bound: BoundAuraUI = {
 		ContextName = binding.contextName,
 		ScreenName = binding.screenGuiName,
 		Refs = refs,
 		Badge = badge,
+		EffectLabel = effectLabel,
 	}
 	table.insert(boundUIs, bound)
 
@@ -174,12 +273,65 @@ local function ensurePlayerDataBinding()
 	end
 end
 
+local function layoutEffectLabels()
+	for _, bound in boundUIs do
+		local effectLabel = bound.EffectLabel
+		if effectLabel ~= nil and effectLabel.Parent ~= nil then
+			layoutEffectLabel(effectLabel)
+		end
+	end
+end
+
 function AuraUIController.init()
 	if isInitialized then
 		return
 	end
 
 	isInitialized = true
+
+	local boundMatchState: Instance? = nil
+	local function refreshAppliedEffect()
+		local data = PlayerDataController.get()
+		if data ~= nil then
+			applyPlayerData(data)
+		end
+	end
+	local function bindMatchState(matchState: Instance)
+		if boundMatchState == matchState or not matchState:IsA("Folder") then
+			return
+		end
+		boundMatchState = matchState
+		matchState:GetAttributeChangedSignal("AreaId"):Connect(refreshAppliedEffect)
+		refreshAppliedEffect()
+	end
+	local matchState = ReplicatedStorage:FindFirstChild("MatchState")
+	if matchState ~= nil then
+		bindMatchState(matchState)
+	end
+	ReplicatedStorage.ChildAdded:Connect(function(child)
+		if child.Name == "MatchState" then
+			bindMatchState(child)
+		end
+	end)
+
+	local cameraConnection: RBXScriptConnection? = nil
+	local function bindCamera(camera: Camera)
+		if cameraConnection ~= nil then
+			cameraConnection:Disconnect()
+		end
+		cameraConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(layoutEffectLabels)
+		layoutEffectLabels()
+	end
+	local camera = workspace.CurrentCamera
+	if camera ~= nil then
+		bindCamera(camera)
+	end
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+		local nextCamera = workspace.CurrentCamera
+		if nextCamera ~= nil then
+			bindCamera(nextCamera)
+		end
+	end)
 
 	task.spawn(function()
 		local player = Players.LocalPlayer

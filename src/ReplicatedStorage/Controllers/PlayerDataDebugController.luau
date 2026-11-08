@@ -1,13 +1,13 @@
 --!strict
 --[[
 	PlayerDataDebugController (Client, Studio only)
-	역할: Roblox Studio 플레이 중 F8 을 누르면 현재 PlayerData 를 Output 에
-	      스키마 필드 순서대로 보기 좋게 출력합니다.
+	역할: 현재 PlayerData 를 Output 에 스키마 필드 순서대로 출력할 수 있습니다.
+	      스튜디오 F8 출력은 운영 GUI 와 겹쳐 연결을 주석 처리했습니다.
 ]]
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
+-- local UserInputService = game:GetService("UserInputService")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -177,17 +177,18 @@ function PlayerDataDebugController.init()
 		return
 	end
 
-	UserInputService.InputBegan:Connect(function(input: InputObject, _gameProcessed: boolean)
-		if input.KeyCode ~= Enum.KeyCode.F8 then
-			return
-		end
-
-		if UserInputService:GetFocusedTextBox() ~= nil then
-			return
-		end
-
-		dumpPlayerData()
-	end)
+	-- 스튜디오 F8 Output 로그. 운영 GUI(AdminUIController)와 키가 겹쳐 꺼 둡니다.
+	-- UserInputService.InputBegan:Connect(function(input: InputObject, _gameProcessed: boolean)
+	-- 	if input.KeyCode ~= Enum.KeyCode.F8 then
+	-- 		return
+	-- 	end
+	--
+	-- 	if UserInputService:GetFocusedTextBox() ~= nil then
+	-- 		return
+	-- 	end
+	--
+	-- 	dumpPlayerData()
+	-- end)
 end
 
 return PlayerDataDebugController

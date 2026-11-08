@@ -6,6 +6,7 @@
 	      Phase 시작 시 가운데 위치까지 자동 이동합니다.
 	      속성 던전에서는 Map.SpawnLocation 의 회전을 캐릭터에 맞춥니다.
 	      레이드에서는 UserN.SummonPosition 에서 보스를 바라보게 둡니다.
+	      바닥이 준비되기 전에는 Y 10에 붙잡아 두어 떨어지지 않게 합니다.
 ]]
 
 local Players = game:GetService("Players")
@@ -20,6 +21,7 @@ local Enums = require(Shared:WaitForChild("Enums"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
 local MapLayoutUtil = require(Shared:WaitForChild("Util"):WaitForChild("MapLayoutUtil"))
+local PlacementGeometryUtil = require(Shared:WaitForChild("Util"):WaitForChild("PlacementGeometryUtil"))
 local RaidLayout = require(Shared:WaitForChild("Util"):WaitForChild("RaidLayout"))
 local PLASMA_COLORS = ColorConstants.VFX.PlayerPlasma
 
@@ -399,22 +401,35 @@ local function raidSlot(): number
 	return IngameConstants.Raid.ActiveSlot
 end
 
-local function placeRaidCharacter(character: Model): boolean
-	local summon = MapLayoutUtil.getRaidUserSummon(raidSlot())
-	local boss = MapLayoutUtil.getRaidBossPart()
-	local root = getRootPart(character)
-	if summon == nil or boss == nil or root == nil then
-		return false
-	end
-	local humanoid = getHumanoid(character)
-	local hip = if humanoid ~= nil then humanoid.HipHeight else 2
-	if hip ~= hip or hip < 0 then
-		hip = 2
-	end
-	root.CFrame = RaidLayout.characterCFrame(summon.Position, boss.Position, hip)
+local function stopRaidCharacterMotion(root: BasePart)
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero
-	return true
+end
+
+-- 바닥 배치가 복제되기 전에는 Y 10에 두고, 준비되면 바닥 위에 붙입니다.
+local function placeRaidCharacter(character: Model): boolean
+	local root = getRootPart(character)
+	if root == nil then
+		return false
+	end
+	local summon = MapLayoutUtil.getRaidUserSummon(raidSlot())
+	local boss = MapLayoutUtil.getRaidBossPart()
+	local humanoid = getHumanoid(character)
+	if summon == nil or boss == nil then
+		local lifted = Vector3.new(root.Position.X, IngameConstants.Raid.CharacterSummonY, root.Position.Z)
+		root.CFrame = CFrame.new(lifted) * (root.CFrame - root.CFrame.Position)
+		stopRaidCharacterMotion(root)
+		return false
+	end
+	local matchState = getMatchState()
+	local layoutReady = matchState ~= nil and matchState:GetAttribute("RaidLayoutReady") == true
+	local surface = PlacementGeometryUtil.getGroundSurfaceY(summon.Position.X, summon.Position.Z)
+	local onGround = layoutReady and surface ~= nil
+	local feet = if onGround then RaidLayout.characterFeetY(surface) else IngameConstants.Raid.CharacterSummonY
+	local hip = if onGround then RaidLayout.rootLift(if humanoid ~= nil then humanoid.HipHeight else 0, root.Size.Y) else 0
+	root.CFrame = RaidLayout.characterCFrame(summon.Position, boss.Position, hip, feet)
+	stopRaidCharacterMotion(root)
+	return onGround
 end
 
 function syncRaidCharacter()
@@ -424,18 +439,22 @@ function syncRaidCharacter()
 		return
 	end
 	task.spawn(function()
-		for _ = 1, 50 do
-			if token ~= raidPlaceToken or not isRaidDungeon() then
-				return
-			end
+		local started = os.clock()
+		local seatedFrames = 0
+		while token == raidPlaceToken and isRaidDungeon() and os.clock() - started < 8 do
 			local character = activeCharacter
 			if character == nil then
 				character = player.Character
 			end
 			if character ~= nil and placeRaidCharacter(character) then
-				return
+				seatedFrames += 1
+				if seatedFrames >= 20 then
+					return
+				end
+			else
+				seatedFrames = 0
 			end
-			task.wait(0.1)
+			RunService.PreSimulation:Wait()
 		end
 	end)
 end

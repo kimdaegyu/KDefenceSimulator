@@ -56,9 +56,33 @@ function RaidLayout.facingOriginCFrame(position: Vector3): CFrame
 	return CFrame.new(position) * CFrame.fromEulerAnglesYXZ(0, math.rad(yaw), 0)
 end
 
+-- 바닥을 못 찾으면 CharacterSummonY, 찾으면 그 표면 바로 위입니다. 허용 높이는 10입니다.
+function RaidLayout.characterFeetY(groundSurfaceY: number?): number
+	local ceiling = IngameConstants.Raid.CharacterSummonY
+	if typeof(groundSurfaceY) ~= "number" or groundSurfaceY ~= groundSurfaceY then
+		return ceiling
+	end
+	return math.min(ceiling, groundSurfaceY + 0.25)
+end
+
+-- HipHeight 가 0이면 뿌리 파트가 바닥 안에 들어갑니다. 스케일 적용 전에는 파트 높이로 띄웁니다.
+function RaidLayout.rootLift(hipHeight: number, rootHeight: number): number
+	if hipHeight == hipHeight and hipHeight > 0.05 then
+		return hipHeight
+	end
+	return math.max(rootHeight * 0.5, 2)
+end
+
 -- 소환 위치에서 보스를 바라보는 캐릭터 위치. hipHeight 는 발 기준 뿌리 높이입니다.
-function RaidLayout.characterCFrame(summonPosition: Vector3, bossPosition: Vector3, hipHeight: number): CFrame
-	local stand = Vector3.new(summonPosition.X, summonPosition.Y + hipHeight, summonPosition.Z)
+-- feetY 를 주면 마커 Y 대신 그 높이를 발로 씁니다.
+function RaidLayout.characterCFrame(
+	summonPosition: Vector3,
+	bossPosition: Vector3,
+	hipHeight: number,
+	feetY: number?
+): CFrame
+	local feet = if typeof(feetY) == "number" then feetY else summonPosition.Y
+	local stand = Vector3.new(summonPosition.X, feet + hipHeight, summonPosition.Z)
 	local look = Vector3.new(bossPosition.X, stand.Y, bossPosition.Z)
 	if (look - stand).Magnitude < 0.05 then
 		look = stand + Vector3.new(0, 0, -1)

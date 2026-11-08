@@ -226,6 +226,65 @@ local function scaleLayout(layout: ElementStatusVisualData.WidgetLayout): Elemen
 	}
 end
 
+-- UIScale 로 키우면 빌보드 왼쪽의 레벨과 왕관이 잘립니다. 배율을 칸 크기에 넣습니다.
+local function scaleWidgetLayout(layout: ElementStatusVisualData.WidgetLayout, factor: number): ElementStatusVisualData.WidgetLayout
+	local function s(value: number): number
+		return math.max(0, math.floor(value * factor + 0.5))
+	end
+
+	return {
+		BillboardWidth = s(layout.BillboardWidth),
+		BillboardHeight = s(layout.BillboardHeight),
+		BarX = s(layout.BarX),
+		BarY = s(layout.BarY),
+		BarW = s(layout.BarW),
+		BarH = s(layout.BarH),
+		BadgeX = s(layout.BadgeX),
+		BadgeY = s(layout.BadgeY),
+		BadgeW = s(layout.BadgeW),
+		BadgeH = s(layout.BadgeH),
+		DarkX = s(layout.DarkX),
+		DarkY = s(layout.DarkY),
+		DarkW = s(layout.DarkW),
+		DarkH = s(layout.DarkH),
+		RowX = s(layout.RowX),
+		RowY = s(layout.RowY),
+		RowW = s(layout.RowW),
+		RowH = s(layout.RowH),
+		LabelX = s(layout.LabelX),
+		LabelY = s(layout.LabelY),
+		LabelW = s(layout.LabelW),
+	}
+end
+
+-- 레벨 배지 위에 보스 아이콘이 들어갈 칸을 빌보드 안에 잡습니다.
+local function reserveBossIcon(layout: ElementStatusVisualData.WidgetLayout, gap: number): ElementStatusVisualData.WidgetLayout
+	local pad = math.max(layout.BadgeW, layout.BadgeH) + gap
+	return {
+		BillboardWidth = layout.BillboardWidth,
+		BillboardHeight = layout.BillboardHeight + pad,
+		BarX = layout.BarX,
+		BarY = layout.BarY + pad,
+		BarW = layout.BarW,
+		BarH = layout.BarH,
+		BadgeX = layout.BadgeX,
+		BadgeY = layout.BadgeY + pad,
+		BadgeW = layout.BadgeW,
+		BadgeH = layout.BadgeH,
+		DarkX = layout.DarkX,
+		DarkY = layout.DarkY + pad,
+		DarkW = layout.DarkW,
+		DarkH = layout.DarkH,
+		RowX = layout.RowX,
+		RowY = layout.RowY + pad,
+		RowW = layout.RowW,
+		RowH = layout.RowH,
+		LabelX = layout.LabelX,
+		LabelY = layout.LabelY + pad,
+		LabelW = layout.LabelW,
+	}
+end
+
 local function applyReadableText(label: TextLabel, textSize: number)
 	label.TextScaled = false
 	label.TextSize = scaledPixels(textSize)
@@ -410,8 +469,29 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 			DarkGap = design.DarkGap,
 		}))
 		else ElementStatusVisualData.widgetLayout(ElementStatusVisualData.profile(enlargeGauge).Width - 15)
-	local cornerRadius = if readable then scaledPixels(design.Corner) else 2
+	local isRaidBoss = model:GetAttribute("IsRaidBoss") == true
+	local showBossMark = isBossUnit and not isRaidBoss
+	local bossIconGap = 0
+	if showBossMark then
+		bossIconGap = if readable then scaledPixels(2) else 2
+		layout = reserveBossIcon(layout, bossIconGap)
+	end
+	-- 화면이 1920 보다 작으면 예전처럼 배율로 크기를 맞춥니다. 보스만 1.3배입니다.
+	local gaugeFactor = 1
+	if not readable and (isBossUnit or not enlargeGauge) then
+		local baseScale = if enlargeGauge then 1 else UNIT_HP_GAUGE_SCALE
+		gaugeFactor = if isBossUnit then baseScale * BossRules.GaugeScale else baseScale
+	end
+	if gaugeFactor ~= 1 then
+		layout = scaleWidgetLayout(layout, gaugeFactor)
+		if bossIconGap > 0 then
+			bossIconGap = math.max(1, math.floor(bossIconGap * gaugeFactor + 0.5))
+		end
+	end
+	local cornerRadius = if readable then scaledPixels(design.Corner) else math.max(1, math.floor(2 * gaugeFactor + 0.5))
 	local trackTransparency = if readable then HP_TRACK_TRANSPARENCY else 0.45
+	local compactText = math.max(1, math.floor(11 * gaugeFactor + 0.5))
+	local healthText = math.max(1, math.floor(16 * gaugeFactor + 0.5))
 
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = BILLBOARD_NAME
@@ -442,17 +522,8 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	container.Name = "Container"
 	container.BackgroundTransparency = 1
 	container.Size = UDim2.fromScale(1, 1)
+	container.ClipsDescendants = false
 	container.Parent = billboard
-	if not readable and (isBossUnit or not enlargeGauge) then
-		container.AnchorPoint = Vector2.new(0.5, 0.5)
-		container.Position = UDim2.fromScale(0.5, 0.5)
-		local gaugeScale = Instance.new("UIScale")
-		gaugeScale.Name = "UnitGaugeScale"
-		local baseScale = if enlargeGauge then 1 else UNIT_HP_GAUGE_SCALE
-		gaugeScale.Scale = if isBossUnit then baseScale * BossRules.GaugeScale else baseScale
-		gaugeScale:SetAttribute(DESIGNED_UI_SCALE_ATTRIBUTE, gaugeScale.Scale)
-		gaugeScale.Parent = container
-	end
 
 	-- Level 숫자보다 조금 큰 배지 배경으로 가독성 확보
 	local levelBadge = Instance.new("Frame")
@@ -478,7 +549,7 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	if readable then
 		applyReadableText(levelLabel, design.LevelText)
 	else
-		levelLabel.TextSize = 11
+		levelLabel.TextSize = compactText
 		levelLabel.TextColor3 = ColorConstants.HealthBar.Text
 		levelLabel.TextStrokeTransparency = 0.25
 	end
@@ -517,29 +588,14 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	fillCorner.Parent = fillFrame
 
 	local alwaysVisible = shouldAlwaysShowGauge(moveType) or isBossUnit
-	if isBossUnit then
-		local bossIcon = Instance.new("ImageLabel")
-		bossIcon.Name = "BossIcon"
-		bossIcon.BackgroundTransparency = 1
-		bossIcon.AnchorPoint = Vector2.new(0.5, 1)
-		bossIcon.Position = UDim2.new(0.5, 0, 0, if readable then scaledPixels(4) else 4)
-		bossIcon.Size = UDim2.fromOffset(layout.BadgeW, layout.BadgeW)
-		bossIcon.ScaleType = Enum.ScaleType.Fit
-		bossIcon.ZIndex = 5
-		bossIcon.Parent = levelBadge
-		ItemIconUtil.apply(bossIcon, BossRules.IconItemId)
-		if typeof(bossColor) == "Color3" then
-			bossIcon.ImageColor3 = bossColor
-		end
-	end
 	local healthValueLabel = createHealthValueLabel(container)
 	healthValueLabel.Visible = showHealthNumbers
 	healthValueLabel.Position = UDim2.fromOffset(layout.LabelX, layout.LabelY)
-	healthValueLabel.Size = UDim2.fromOffset(layout.LabelW, if readable then scaledPixels(design.LabelH) else 16)
+	healthValueLabel.Size = UDim2.fromOffset(layout.LabelW, if readable then scaledPixels(design.LabelH) else healthText)
 	if readable then
 		applyReadableText(healthValueLabel, design.HealthText)
 	else
-		healthValueLabel.TextSize = 16
+		healthValueLabel.TextSize = healthText
 		healthValueLabel.TextColor3 = ColorConstants.HealthBar.Text
 		healthValueLabel.TextStrokeTransparency = 0.2
 	end
@@ -566,12 +622,30 @@ local function createHealthBar(model: Model, moveType: Enums.MoveType?): BarWidg
 	ribbon.Parent = container
 	ElementStatusVisualUtil.buildRibbon(ribbon, layout.RowW)
 
+	-- 레이드가 아닌 던전 보스는 게이지 왼쪽 레벨과, 그 바로 위 보스 아이콘을 보여 줍니다.
+	if showBossMark then
+		levelBadge.ClipsDescendants = false
+		local iconSize = math.max(layout.BadgeW, layout.BadgeH)
+		local bossIcon = Instance.new("ImageLabel")
+		bossIcon.Name = "BossIcon"
+		bossIcon.BackgroundTransparency = 1
+		bossIcon.AnchorPoint = Vector2.new(0.5, 1)
+		bossIcon.Position = UDim2.fromOffset(layout.BadgeX + math.floor(layout.BadgeW * 0.5), layout.BadgeY - bossIconGap)
+		bossIcon.Size = UDim2.fromOffset(iconSize, iconSize)
+		bossIcon.ScaleType = Enum.ScaleType.Fit
+		bossIcon.ZIndex = 6
+		bossIcon.Parent = container
+		ItemIconUtil.apply(bossIcon, BossRules.IconItemId)
+		if typeof(bossColor) == "Color3" then
+			bossIcon.ImageColor3 = bossColor
+		end
+	end
+
 	-- 레이드 보스만 머리 위 체력 바와 숫자, 그 바의 레벨 칩을 숨깁니다. 상태 효과는 남깁니다.
-	local hideRaidBossHp = model:GetAttribute("IsRaidBoss") == true
-	barBackground.Visible = not hideRaidBossHp
-	levelBadge.Visible = not hideRaidBossHp
-	healthValueLabel.Visible = not hideRaidBossHp
-	darkColumn.Visible = not hideRaidBossHp
+	barBackground.Visible = not isRaidBoss
+	levelBadge.Visible = not isRaidBoss
+	healthValueLabel.Visible = not isRaidBoss
+	darkColumn.Visible = not isRaidBoss
 
 	return {
 		Billboard = billboard,
@@ -650,6 +724,11 @@ local function applyVisibility(widgets: BarWidgets, model: Model)
 	local badge = widgets.LevelLabel.Parent
 	if badge ~= nil and badge:IsA("GuiObject") and badge.Name == "LevelBadge" then
 		badge.Visible = not hideRaidBossHp
+	end
+	local container = widgets.Billboard:FindFirstChild("Container")
+	local bossIcon = if container ~= nil then container:FindFirstChild("BossIcon") else nil
+	if bossIcon ~= nil and bossIcon:IsA("GuiObject") then
+		bossIcon.Visible = not hideRaidBossHp
 	end
 	if hideRaidBossHp then
 		local container = widgets.Billboard:FindFirstChild("Container")
@@ -1320,7 +1399,7 @@ local function trackUnitModel(unitModel: Model)
 
 		unitModel:GetAttributeChangedSignal("IsRaidBoss"):Connect(function()
 			if isCurrentWatch() then
-				refreshHealthBar(unitModel)
+				rebuildHealthBar(unitModel)
 			end
 		end)
 

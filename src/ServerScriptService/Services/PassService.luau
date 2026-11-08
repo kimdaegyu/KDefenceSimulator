@@ -277,11 +277,29 @@ local function registerPremiumProducts(): number
 		end
 		local targetPassId = passId
 		ReceiptService.registerProduct(schedule.PremiumProductId, `PassPremium {passId}`, function(player, draft, _receiptInfo)
-			if PassProgress.applyPremiumPurchase(draft, targetPassId, TimeUtil.getCurrentUnixTime()) then
-				return true
+			if not PassProgress.applyPremiumPurchase(draft, targetPassId, TimeUtil.getCurrentUnixTime()) then
+				warn(`[PassService] {player.Name} 패스 {targetPassId} 프리미엄을 적용할 수 없어 영수증을 보류합니다(이미 보유·정산 완료·시작 전).`)
+				return false, "GrantRejected"
 			end
-			warn(`[PassService] {player.Name} 패스 {targetPassId} 프리미엄을 적용할 수 없어 영수증을 보류합니다(이미 보유·정산 완료·시작 전).`)
-			return false
+			return true, {
+				Grants = {
+					{
+						Kind = "Entitlement",
+						EntitlementKey = "PassPremium",
+						PassId = targetPassId,
+						DataId = targetPassId,
+						NameSnapshot = `Pass {targetPassId}`,
+						Before = false,
+						After = true,
+					},
+				},
+				Product = {
+					Kind = "Pass",
+					PassId = targetPassId,
+					Name = `Pass {targetPassId}`,
+					MappingVersion = "pass-premium",
+				},
+			}
 		end)
 		registered += 1
 	end

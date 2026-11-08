@@ -15,6 +15,7 @@ local Constants = require(Shared:WaitForChild("Constants"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+local OperationConfigService = require(Services:WaitForChild("OperationConfigService"))
 
 local REMOTE_FOLDER_NAME = "GachaRemotes"
 local REQUEST_REMOTE_NAME = "RequestSummon"
@@ -111,10 +112,26 @@ local function requestSummon(player: Player, itemIdValue: unknown, countValue: u
 		return fail(Gacha.Reason.Busy)
 	end
 
+	OperationConfigService.awaitSettled()
+	local blocked = OperationConfigService.spendBlock(player, "Gacha")
+	if blocked ~= nil then
+		OperationConfigService.notify(player, blocked)
+		return fail(blocked)
+	end
+
 	local response: Gacha.GachaResponse? = nil
 	local updated = PlayerDataService.update(player, function(draft)
+		local again = OperationConfigService.spendBlock(player, "Gacha")
+		if again ~= nil then
+			response = fail(again)
+			return
+		end
 		response = Gacha.tryPull(draft, itemId, count, nil)
 	end)
+	if response ~= nil and (response.Reason == "ConfigPending" or response.Reason == "GachaOff" or response.Reason == "Maintenance") then
+		OperationConfigService.notify(player, response.Reason)
+		return response
+	end
 
 	if updated == nil or response == nil then
 		return fail(Gacha.Reason.DataNotLoaded)

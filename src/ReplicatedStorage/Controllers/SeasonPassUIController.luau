@@ -1128,14 +1128,15 @@ local function bind(ui: ScreenRefs)
 		pendingPremiumProductId = productId
 		SoundManager.playSfx("UIClick")
 		scheduleRender()
-		local ok, err = pcall(function()
-			MarketplaceService:PromptProductPurchase(Players.LocalPlayer, productId)
-		end)
-		if not ok then
-			warn(`[SeasonPassUIController] 프리미엄 구매창을 열지 못했습니다: {err}`)
+		local OperationConfigController = require(Controllers:WaitForChild("OperationConfigController"))
+		local opened, promptedProductId = OperationConfigController.purchase("Pass", passId)
+		if not opened or promptedProductId == nil then
 			pendingPremiumProductId = nil
 			scheduleRender()
+			return
 		end
+		pendingPremiumProductId = promptedProductId
+		scheduleRender()
 	end)
 	-- 구매창 종료는 버튼 대기 상태만 풉니다. 성공 표시는 서버가 Premium 을 저장한 데이터로만 바뀝니다.
 	MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId: number, productId: number, _isPurchased: boolean)

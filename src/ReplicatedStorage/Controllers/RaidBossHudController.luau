@@ -31,8 +31,9 @@ local ROW_LIMIT = 4
 local STAGE_HEIGHT_SCALE = 0.046
 local STAGE_HEIGHT_MIN = 30
 local STAGE_HEIGHT_MAX = 48
-local GAUGE_TOP_GAP = 8
-local GAUGE_HEIGHT = 28 * 0.8
+local GAUGE_TOP_GAP = 2
+-- 기존 보스 게이지 높이의 80%입니다.
+local GAUGE_HEIGHT = 28 * 0.8 * 0.8
 local NOTICE_GAP = 8
 local DARK_SLOT_WIDTH = 24
 local DARK_SLOT_HEIGHT = (28 * 0.8) * 1.5
@@ -40,8 +41,10 @@ local DARK_SLOT_GAP = 2
 local BOARD_MARGIN = 8
 local BOARD_TITLE_HEIGHT = 20
 local BOARD_TITLE_GAP = 4
-local BOARD_ROW_PITCH = 24
-local BOARD_ROW_HEIGHT = 22
+local BOARD_NAME_HEIGHT = 16
+local BOARD_BAR_HEIGHT = 4 * 3
+local BOARD_ROW_PITCH = BOARD_NAME_HEIGHT + 2 + BOARD_BAR_HEIGHT + 2
+local BOARD_ROW_HEIGHT = BOARD_NAME_HEIGHT + 2 + BOARD_BAR_HEIGHT
 
 local COLOR = ColorConstants.Hud
 
@@ -208,7 +211,8 @@ local function layout()
 	board.Size = UDim2.fromOffset(panelWidth, damageBoardHeight(shownRows))
 	local compact = gaugeWidth < 300
 	if bossValue ~= nil then
-		bossValue.TextSize = if compact then 13 else 16
+		local valueCap = math.max(10, math.floor(GAUGE_HEIGHT - 3))
+		bossValue.TextSize = math.min(if compact then 13 else 16, valueCap)
 	end
 	if bossNameLabel ~= nil then
 		bossNameLabel.TextSize = if compact then 15 else 18
@@ -238,7 +242,7 @@ local function refreshBoss()
 	local maximum = if typeof(maxHealth) == "number" then math.max(0, maxHealth) else 0
 	local ratio = if maximum > 0 then math.clamp(current / maximum, 0, 1) else 0
 	fill.Size = UDim2.fromScale(ratio, 1)
-	value.Text = `{RaidDamageBoard.format(current)} / {RaidDamageBoard.format(maximum)}`
+	value.Text = RaidDamageBoard.format(current)
 	refreshBossDark()
 end
 
@@ -560,27 +564,36 @@ local function build(playerGui: PlayerGui)
 		row.Parent = board
 
 		local rank = makeLabel("Rank", row, 14)
-		rank.Size = UDim2.fromOffset(18, 16)
+		rank.Size = UDim2.fromOffset(18, BOARD_NAME_HEIGHT)
 		rank.TextXAlignment = Enum.TextXAlignment.Left
 		local unitName = makeLabel("Name", row, 14)
 		unitName.Position = UDim2.fromOffset(20, 0)
-		unitName.Size = UDim2.new(1, -116, 0, 16)
+		unitName.Size = UDim2.new(1, -22, 0, BOARD_NAME_HEIGHT)
 		unitName.Font = Enum.Font.Gotham
-		local damage = makeLabel("Damage", row, 14)
-		damage.AnchorPoint = Vector2.new(1, 0)
-		damage.Position = UDim2.new(1, 0, 0, 0)
-		damage.Size = UDim2.fromOffset(88, 16)
-		damage.TextTruncate = Enum.TextTruncate.None
-		damage.TextXAlignment = Enum.TextXAlignment.Right
+		unitName.TextWrapped = false
+		unitName.TextTruncate = Enum.TextTruncate.None
+		unitName.TextScaled = true
+		local nameSize = Instance.new("UITextSizeConstraint")
+		nameSize.MaxTextSize = 14
+		nameSize.MinTextSize = 1
+		nameSize.Parent = unitName
 		local bar = Instance.new("Frame")
 		bar.Name = "Track"
 		bar.BackgroundColor3 = COLOR.EnergyEmpty
 		bar.BackgroundTransparency = 0.15
 		bar.BorderSizePixel = 0
-		bar.Position = UDim2.fromOffset(0, 18)
-		bar.Size = UDim2.new(1, 0, 0, 4)
+		bar.Position = UDim2.fromOffset(0, BOARD_NAME_HEIGHT + 2)
+		bar.Size = UDim2.new(1, 0, 0, BOARD_BAR_HEIGHT)
 		bar.ClipsDescendants = true
 		bar.Parent = row
+		local damage = makeLabel("Damage", bar, 12)
+		damage.Size = UDim2.new(1, -8, 1, 0)
+		damage.Position = UDim2.fromOffset(4, 0)
+		damage.TextTruncate = Enum.TextTruncate.None
+		damage.TextXAlignment = Enum.TextXAlignment.Right
+		damage.ZIndex = 3
+		damage.TextStrokeColor3 = COLOR.EnergyEmpty
+		damage.TextStrokeTransparency = 0.4
 		local barCorner = Instance.new("UICorner")
 		barCorner.CornerRadius = UDim.new(1, 0)
 		barCorner.Parent = bar

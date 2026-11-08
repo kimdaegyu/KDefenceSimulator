@@ -842,6 +842,13 @@ local function requestPowerUpAura()
 		return
 	end
 
+	local OperationConfigController = require(Controllers:WaitForChild("OperationConfigController"))
+	local blocked = OperationConfigController.spendBlock("Aura")
+	if blocked ~= nil then
+		OperationConfigController.show(blocked)
+		return
+	end
+
 	powerUpPending = true
 	powerUpToken += 1
 	local token = powerUpToken

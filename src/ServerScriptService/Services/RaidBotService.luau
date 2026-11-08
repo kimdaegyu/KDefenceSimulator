@@ -25,6 +25,7 @@ local IngameDeckUtil = require(Util:WaitForChild("IngameDeckUtil"))
 local DeckRules = require(Util:WaitForChild("DeckRules"))
 local RaidDeck = require(Shared:WaitForChild("RaidDeck"))
 local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
+local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
 local RaidLayout = require(Util:WaitForChild("RaidLayout"))
 local TowerTierUtil = require(Util:WaitForChild("TowerTierUtil"))
 
@@ -170,14 +171,15 @@ local function placeModel(model: Model, slot: number)
 		return
 	end
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
-	local hip = if humanoid ~= nil then humanoid.HipHeight else 2
-	if hip ~= hip or hip < 0 then
-		hip = 2
-	end
+	local surface = PlacementGeometryUtil.getGroundSurfaceY(summon.Position.X, summon.Position.Z)
+	local feet = RaidLayout.characterFeetY(surface)
+	local hip = RaidLayout.rootLift(if humanoid ~= nil then humanoid.HipHeight else 0, root.Size.Y)
 	if model.PrimaryPart == nil then
 		model.PrimaryPart = root
 	end
-	model:PivotTo(RaidLayout.characterCFrame(summon.Position, boss.Position, hip))
+	model:PivotTo(RaidLayout.characterCFrame(summon.Position, boss.Position, hip, feet))
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
 end
 
 local function tryRandomSummon(bot: Bot)
@@ -337,6 +339,8 @@ function RaidBotService.spawn(owner: Player, areaId: number)
 			continue
 		end
 		local model = createModel(owner, slot)
+		model:SetAttribute("AuraType", data.Account.AuraType)
+		model:SetAttribute("AuraPower", data.Account.AuraPower)
 		freezeModel(model)
 		placeModel(model, slot)
 		model.Parent = workspace

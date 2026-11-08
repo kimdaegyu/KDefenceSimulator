@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
+local ColorConstants = require(Shared:WaitForChild("ColorConstants"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local RaidBossHudController = require(Controllers:WaitForChild("RaidBossHudController"))
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
@@ -20,7 +21,7 @@ local KEY_WATCH = "UI.Raid.FocusWatch"
 local KEY_SOON = "UI.Raid.FocusSoon"
 local FOCUS_VISIBLE_SECONDS = 3
 local FOCUS_FADE_SECONDS = 1
-local NOTICE_BACKGROUND_TRANSPARENCY = 0.12
+local NOTICE_BACKGROUND_TRANSPARENCY = 1
 
 local RaidFocusNoticeController = {}
 
@@ -65,11 +66,13 @@ local function ensureLabel(): TextLabel
 	created.AutomaticSize = Enum.AutomaticSize.XY
 	created.Size = UDim2.fromOffset(0, 0)
 	created.BackgroundColor3 = Color3.fromRGB(28, 22, 42)
-	created.BackgroundTransparency = 0.12
+	created.BackgroundTransparency = NOTICE_BACKGROUND_TRANSPARENCY
 	created.BorderSizePixel = 0
 	created.Font = Enum.Font.GothamBold
 	created.TextSize = 22
-	created.TextColor3 = Color3.fromRGB(245, 247, 251)
+	created.TextColor3 = ColorConstants.Common.White
+	created.TextStrokeColor3 = ColorConstants.Common.Black
+	created.TextStrokeTransparency = 0
 	created.TextWrapped = false
 	created.Visible = false
 	created.Parent = screen
@@ -100,6 +103,7 @@ end
 
 local function showOpaque(notice: TextLabel)
 	notice.TextTransparency = 0
+	notice.TextStrokeTransparency = 0
 	notice.BackgroundTransparency = NOTICE_BACKGROUND_TRANSPARENCY
 	notice.Visible = true
 end
@@ -112,6 +116,7 @@ local function playFocusFade(serial: number, notice: TextLabel)
 		end
 		local tween = TweenService:Create(notice, TweenInfo.new(FOCUS_FADE_SECONDS, Enum.EasingStyle.Linear), {
 			TextTransparency = 1,
+			TextStrokeTransparency = 1,
 			BackgroundTransparency = 1,
 		})
 		activeFade = tween

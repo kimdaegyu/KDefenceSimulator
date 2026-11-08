@@ -1293,6 +1293,13 @@ local function teleportToGame(areaId: number, stage: number)
 			LoadingSessionController.failTravel(LoadingPolicy.formatError("LD-SETTINGS", "설정 동기화에 실패했습니다."))
 			return
 		end
+		local OperationConfigController = require(Controllers:WaitForChild("OperationConfigController"))
+		local blocked = OperationConfigController.combatBlock(areaId, stage)
+		if blocked ~= nil then
+			OperationConfigController.show(blocked)
+			LoadingSessionController.cancelTravel()
+			return
+		end
 		LoadingSessionController.markTraveling()
 		requestRemote:FireServer(areaId, stage)
 	end)
@@ -1351,6 +1358,21 @@ local function populateButtons(isVictory: boolean, player: Player)
 	local resultArea = AreaData.getArea(areaId)
 	-- 레이드는 로비 파티 대기실에서만 다시 출발합니다.
 	local isRaid = resultArea ~= nil and resultArea.AreaType == Enums.AreaType.Raid
+	if isRaid then
+		local continuation = require(Controllers:WaitForChild("RaidContinuationController"))
+		continuation.init()
+		local canChoose = player:GetAttribute("RaidPartyActive") == true
+			and player:GetAttribute("RaidPartyLeader") == player.UserId
+			and player:GetAttribute("RaidPartyBusy") == false
+		createResultButton(refs, "Leave", "나가기", COLOR_PURPLE, 1, function()
+			if ReplicatedStorage:FindFirstChild("RaidContinuation") then continuation.request("Leave")
+			else teleportToLobby() end
+		end, true)
+		createResultButton(refs, "Retry", "재도전", COLOR_MINT, 2, function() continuation.request("Retry") end, canChoose)
+		createResultButton(refs, "Lobby", "로비로", COLOR_PURPLE, 3, function() continuation.request("Lobby") end, canChoose)
+		layoutResult(refs)
+		return
+	end
 	local lobbyOnly = isRaid or (isVictory and player:GetAttribute(STAGE_CLEAR_LOBBY_ONLY_ATTRIBUTE) == true)
 	local layoutOrder = 1
 
@@ -1462,6 +1484,13 @@ local function bindRewardRefresh(player: Player)
 		return
 	end
 	rewardRefreshBound = true
+	for _, attribute in { "RaidPartyLeader", "RaidPartyActive", "RaidPartyBusy" } do
+		player:GetAttributeChangedSignal(attribute):Connect(function()
+			if uiRefs and uiRefs.ScreenGui.Enabled and shownVictory ~= nil then
+				populateButtons(shownVictory, player)
+			end
+		end)
+	end
 
 	local function refresh()
 		local refs = uiRefs

@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 
 local Enums = require(Shared:WaitForChild("Enums"))
+local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
 
 export type AuraType = Enums.AuraType
@@ -33,6 +34,15 @@ local AuraPowerUtil = {}
 
 local function toNonNegativeInteger(value: number): number
 	return math.max(0, math.ceil(value))
+end
+
+-- 시트 수치에 레이드 보너스를 더한, 전투에 실제로 들어가는 값입니다.
+function AuraPowerUtil.getAppliedValue(auraPower: number, auraType: AuraType, inRaid: boolean): number
+	local value = AuraPowerUtil.getAuraTypeValue(auraPower, auraType)
+	if not inRaid then
+		return value
+	end
+	return value + IngameConstants.Raid.RaidBonus[auraType]
 end
 
 function AuraPowerUtil.getAuraTypeValue(auraPower: number, auraType: AuraType): number

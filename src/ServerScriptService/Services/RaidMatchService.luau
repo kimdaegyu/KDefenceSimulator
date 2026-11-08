@@ -39,7 +39,7 @@ export type Match = {
 
 local RaidMatchService = {}
 
-RaidMatchService.ARRIVAL_WAIT_SECONDS = 8
+RaidMatchService.ARRIVAL_WAIT_SECONDS = 60
 
 local isInitialized = false
 local resolved = false
@@ -164,6 +164,18 @@ function RaidMatchService.resolve(firstPlayer: Player): Match?
 		warn(`[RaidMatchService] 매치 {matchId} 기록이 없거나 이 서버와 맞지 않습니다.`)
 		return nil
 	end
+	-- A reserved-server code survives a server process. Only the first process may own this match.
+	local claimed = false
+	local claimOk = RaidPartyStore.updateMatch(matchId, function(old: any)
+		claimed = false
+		if typeof(old) ~= "table" or old.State == "Ended"
+			or (old.OwnerJobId ~= nil and old.OwnerJobId ~= game.JobId)
+			or (old.OwnerJobId == nil and now() >= (old.ArrivalDeadline or (old.CreatedAt + 60))) then return nil end
+		old.OwnerJobId = game.JobId
+		claimed = true
+		return old
+	end)
+	if not claimOk or not claimed then match.State = "Ended" end
 	currentMatch = match
 	for _, entry in match.Roster do
 		slotByUserId[entry.UserId] = entry.Slot
@@ -327,6 +339,10 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 	if ended then
+		sendToLobby(player, "MatchEnded")
+		return
+	end
+	if now() >= match.CreatedAt + 60 and arrivedOnce[player.UserId] ~= true then
 		sendToLobby(player, "MatchEnded")
 		return
 	end

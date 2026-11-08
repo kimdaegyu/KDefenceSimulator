@@ -15,6 +15,12 @@ require(Controllers:WaitForChild("UnitMotionController")).init()
 require(Shared:WaitForChild("Util"):WaitForChild("StatUtil")).init()
 
 require(Controllers:WaitForChild("PlayerDataController")).init()
+require(Controllers:WaitForChild("AdminUIController")).init({
+	Place = "Game",
+})
+require(Controllers:WaitForChild("OperationConfigController")).init({
+	Place = "Game",
+})
 require(Controllers:WaitForChild("SettingsController")).init()
 local settingsUi = require(Controllers:WaitForChild("SettingsUIController"))
 settingsUi.init()

@@ -593,6 +593,12 @@ local function remote(): RemoteFunction?
 end
 
 local function invoke(requestId: number, count: number): { [string]: any }?
+	local OperationConfigController = require(Controllers:WaitForChild("OperationConfigController"))
+	local blocked = OperationConfigController.spendBlock("Sweep")
+	if blocked ~= nil then
+		OperationConfigController.show(blocked)
+		return nil
+	end
 	local request = remote()
 	if request == nil then
 		return nil

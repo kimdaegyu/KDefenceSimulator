@@ -43,6 +43,7 @@ local ProjectileService = require(Services:WaitForChild("ProjectileService"))
 local FreeOrbService = require(Services:WaitForChild("FreeOrbService"))
 local RaidMatchService = require(Services:WaitForChild("RaidMatchService"))
 local RaidSettlementService = require(Services:WaitForChild("RaidSettlementService"))
+local OperationConfigService = require(Services:WaitForChild("OperationConfigService"))
 
 local GameManager = {}
 
@@ -79,6 +80,19 @@ local function runRaidPartyEntry(match: RaidMatchService.Match)
 		break
 	end
 	local starter = LoadingGateService.getOwner() or current
+	local rosterIds: { number } = {}
+	for _, entry in match.Roster do
+		table.insert(rosterIds, entry.UserId)
+	end
+	OperationConfigService.awaitSettled()
+	if OperationConfigService.combatBlockForUserIds(rosterIds, match.AreaId, match.Stage) ~= nil then
+		LoadingGateService.fail(entryToken, "LD-OPERATION", "지금은 전투를 시작할 수 없습니다.")
+		RaidMatchService.markEnded("Operation")
+		for _, player in Players:GetPlayers() do
+			task.spawn(LobbyTeleportService.returnToLobby, player)
+		end
+		return
+	end
 	if not LoadingGateService.confirmEntry(entryToken, starter, match.AreaId, match.Stage) then
 		RaidMatchService.markEnded("LoadFailed")
 		return
@@ -95,7 +109,9 @@ function GameManager.init()
 	-- 다른 시스템이 유저 데이터를 참조하기 전에 로드가 시작되도록 가장 먼저 초기화합니다.
 	PlayerDataService.setApplyDefaultAuraOnLoad(true)
 	require(Services:WaitForChild("PlayerMoveSpeedService")).init()
+	require(Services:WaitForChild("AdminTestSessionService")).init()
 	PlayerDataService.init()
+	OperationConfigService.init("Game")
 	require(Services:WaitForChild("TitleService")).init()
 	require(Services:WaitForChild("DialogueCueService")).init("Game")
 	require(Services:WaitForChild("SettingsService")).init()
@@ -130,7 +146,21 @@ function GameManager.init()
 
 		local raidPartyMatch = RaidMatchService.resolve(owner)
 		if raidPartyMatch ~= nil then
+			if not RaidMatchService.isEnded() then
+				require(Services:WaitForChild("RaidContinuationService")).init(raidPartyMatch)
+			end
 			runRaidPartyEntry(raidPartyMatch)
+			return
+		end
+		-- An expired/missing raid record must never fall through to ordinary fresh-game entry.
+		local raidJoin = owner:GetJoinData().TeleportData
+		if typeof(raidJoin) == "table" and raidJoin.RaidMatchId ~= nil then
+			for _, stranded in Players:GetPlayers() do
+				task.spawn(LobbyTeleportService.returnToLobby, stranded)
+			end
+			Players.PlayerAdded:Connect(function(stranded)
+				task.spawn(LobbyTeleportService.returnToLobby, stranded)
+			end)
 			return
 		end
 		if owner.Parent == nil then
@@ -202,6 +232,13 @@ function GameManager.init()
 		end)
 
 		local function confirmAndStart(areaId: number, stage: number): boolean
+			OperationConfigService.awaitSettled()
+			local blocked = OperationConfigService.combatBlockReason(owner, areaId, stage)
+			if blocked ~= nil then
+				LoadingGateService.fail(entryToken, "LD-OPERATION", "지금은 전투를 시작할 수 없습니다.")
+				task.spawn(LobbyTeleportService.returnToLobby, owner)
+				return false
+			end
 			if owner.Parent == nil or not LoadingGateService.confirmEntry(entryToken, owner, areaId, stage) then
 				return false
 			end

@@ -15,7 +15,7 @@ BossRules.SpawnDelaySeconds = 2
 BossRules.CalloutStepSeconds = 1
 BossRules.SummonXOffset = 12
 -- 일반 유닛 HP 게이지 대비 배수입니다.
-BossRules.GaugeScale = 2
+BossRules.GaugeScale = 1.3
 -- ItemDataSheet 프리미엄 왕관.
 BossRules.IconItemId = 10062
 

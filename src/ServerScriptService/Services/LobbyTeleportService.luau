@@ -20,6 +20,7 @@ local PlaceTeleportUtil = require(ServerScriptService:WaitForChild("Services"):W
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local DialogueCueService = require(Services:WaitForChild("DialogueCueService"))
+local InGameService = require(Services:WaitForChild("InGameService"))
 
 local REMOTE_FOLDER_NAME = "LobbyTeleportRemotes"
 local REQUEST_REMOTE_NAME = "RequestReturnToLobby"
@@ -34,6 +35,11 @@ local lastRequestAt: { [Player]: number } = {}
 local teleportingPlayers: { [Player]: boolean } = {}
 local initFailedAttempts: { [Player]: number } = {}
 local requestRemote: RemoteEvent? = nil
+local partyExitHandler: ((Player) -> ())? = nil
+
+function LobbyTeleportService.setPartyExitHandler(handler: (Player) -> ())
+	partyExitHandler = handler
+end
 
 local function logTeleport(player: Player, phase: string, extra: { [string]: any }?)
 	local fields: { [string]: any } = {
@@ -228,6 +234,9 @@ function LobbyTeleportService.init()
 		teleportOptions: Instance
 	)
 		local lobbyPlaceId = resolveLobbyPlaceId(player)
+		-- Party transfers own their destination, retry budget and deadline.
+		local partyData = if teleportOptions:IsA("TeleportOptions") then teleportOptions:GetTeleportData() else nil
+		if typeof(partyData) == "table" and partyData.RaidTransferId ~= nil then return end
 		if lobbyPlaceId == nil or placeId ~= lobbyPlaceId then
 			return
 		end
@@ -273,6 +282,14 @@ function LobbyTeleportService.init()
 	assert(remote ~= nil)
 
 	remote.OnServerEvent:Connect(function(player: Player)
+		local recorded, recordError = pcall(function()
+			InGameService.noteExplicitAbandon(player)
+		end)
+		if not recorded then
+			warn(`[Analytics] StageData 포기 기록을 건너뜁니다: {recordError}`)
+		end
+		local handler = partyExitHandler
+		if handler ~= nil then handler(player); return end
 		local success, err = teleportPlayerToLobby(player)
 		if success or err == nil then
 			return

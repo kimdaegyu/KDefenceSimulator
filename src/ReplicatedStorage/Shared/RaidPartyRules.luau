@@ -60,6 +60,9 @@ export type Party = {
 	-- 해산 시점의 멤버. 다른 서버가 Members 점유를 조건부로 정리할 때 씁니다.
 	ClosedMembers: { number }?,
 	ExpiryVersion: number?,
+	Phase: string?,
+	Vote: any?,
+	Transfer: any?,
 }
 
 export type MemberInput = {
@@ -140,7 +143,7 @@ local RaidPartyRules = {}
 RaidPartyRules.Config = {
 	MaxMembers = 4,
 	-- 대기 중 연결이 끊긴 멤버의 좌석 보류 시간(초).
-	ReserveSeconds = 30,
+	ReserveSeconds = 60,
 	-- 이 시간 동안 하트비트가 없으면 로비 서버가 사라진 것으로 보고 끊김 처리합니다.
 	StaleSeconds = 25,
 	HeartbeatSeconds = 8,
@@ -153,8 +156,8 @@ RaidPartyRules.Config = {
 	-- 유효 활동(참가·명시적 나가기·준비 변경·목적지/공개 변경)만 유휴 만료를 늦춥니다.
 	WaitingIdleSeconds = 15 * 60,
 	-- 생성 시각 기준 상한입니다. 어떤 활동으로도 늘어나지 않습니다.
-	WaitingMaxAgeSeconds = 60 * 60,
-	ExpiryWarningSeconds = 60,
+	WaitingMaxAgeSeconds = 2 * 60 * 60,
+	ExpiryWarningSeconds = 300,
 	-- 논리 만료 뒤 물리 키가 남는 여유입니다. Parties 와 Members 가 같은 값을 씁니다.
 	StoreGraceSeconds = 60,
 	-- 해산 기록(tombstone)은 ClosedAt 기준으로 고정 보존합니다. 반복 요청으로 늘어나지 않습니다.
@@ -586,6 +589,10 @@ function RaidPartyRules.expiryOf(party: Party): (number, string)
 	local config = RaidPartyRules.Config
 	local idleAt = (party.LastActivityAt or math.max(party.CreatedAt, party.UpdatedAt)) + config.WaitingIdleSeconds
 	local maxAt = party.MaxWaitingExpiresAt or (party.CreatedAt + config.WaitingMaxAgeSeconds)
+	if party.State == State.Departed then
+		idleAt = if party.Phase == "Result" or party.Phase == "Voting"
+			then (party.LastActivityAt or party.UpdatedAt) + 300 else math.huge
+	end
 	if maxAt <= idleAt then
 		return maxAt, RaidPartyRules.CloseReason.MaxAgeExpired
 	end
@@ -593,7 +600,7 @@ function RaidPartyRules.expiryOf(party: Party): (number, string)
 end
 
 function RaidPartyRules.isExpired(party: Party, now: number): boolean
-	if party.State ~= State.Waiting then
+	if party.State == State.Closed then
 		return false
 	end
 	local expiresAt = RaidPartyRules.expiryOf(party)
@@ -665,7 +672,7 @@ function RaidPartyRules.storageTtl(party: Party, now: number): number
 	if party.State == State.Waiting then
 		untilAt = (party.MaxWaitingExpiresAt or (party.CreatedAt + config.WaitingMaxAgeSeconds)) + config.StoreGraceSeconds
 	elseif party.State == State.Departed then
-		untilAt = party.DepartedAt + config.DepartedKeepSeconds
+		untilAt = (party.MaxWaitingExpiresAt or (party.CreatedAt + config.WaitingMaxAgeSeconds)) + config.StoreGraceSeconds
 	else
 		local closedAt = party.ClosedAt or 0
 		untilAt = (if closedAt > 0 then closedAt else now) + config.ClosedKeepSeconds
@@ -747,6 +754,10 @@ function RaidPartyRules.markDeparted(party: Party, matchId: string, roster: { Ro
 	party.MatchId = matchId
 	party.Roster = roster
 	party.DepartedAt = now
+	party.Phase = "Travel"
+	party.LastActivityAt = now
+	party.Vote = nil
+	party.Transfer = nil
 end
 
 function RaidPartyRules.rosterHas(roster: { RosterEntry }, userId: number): RosterEntry?

@@ -68,6 +68,17 @@ type Session = {
 	Saving: boolean,
 	-- 옵션 갱신마다 증가합니다. 골드 갱신만으로는 올리지 않습니다.
 	SettingsRevision: number,
+	-- 운영 테스트 프로필을 보고 있을 때만 true 입니다. 본계정 키와는 다른 문서입니다.
+	TestProfile: boolean,
+	-- 본계정과 테스트 문서를 바꾸는 동안 다른 갱신을 막습니다.
+	Frozen: boolean,
+}
+
+export type TestOpenChoice = {
+	Handled: boolean,
+	Document: Document?,
+	Reason: string?,
+	TestProfile: boolean,
 }
 
 local loadedCallbacks: { (Player) -> () } = {}
@@ -89,6 +100,7 @@ local openingPlayers: { [Player]: boolean } = {}
 local syncRemote: RemoteEvent? = nil
 local isRunning = false
 local applyDefaultAuraOnLoad = false
+local testOpener: ((Player) -> TestOpenChoice)? = nil
 
 local function getDocumentStore(): DocumentService.DocumentStore<PlayerData>
 	local existing = documentStore
@@ -194,6 +206,45 @@ end
 
 function PlayerDataService.isLoaded(player: Player): boolean
 	return sessions[player] ~= nil
+end
+
+function PlayerDataService.isTestProfile(player: Player): boolean
+	local session = sessions[player]
+	return session ~= nil and session.TestProfile == true
+end
+
+function PlayerDataService.setTestDocumentOpener(opener: (Player) -> TestOpenChoice)
+	testOpener = opener
+end
+
+function PlayerDataService.setFrozen(player: Player, frozen: boolean)
+	local session = sessions[player]
+	if session ~= nil then
+		session.Frozen = frozen
+	end
+end
+
+function PlayerDataService.adoptDocument(player: Player, document: Document, isTest: boolean): boolean
+	local session = sessions[player]
+	if session == nil then
+		return false
+	end
+	session.Document = document
+	session.TestProfile = isTest
+	session.Frozen = false
+	local cache = document:GetCache()
+	if cache ~= nil then
+		pushToClient(player, cache)
+	end
+	return true
+end
+
+function PlayerDataService.currentDocument(player: Player): Document?
+	local session = sessions[player]
+	if session == nil then
+		return nil
+	end
+	return session.Document
 end
 
 -- 문서 열기 결과만 조회합니다. 아직 열기를 시작하지 않았으면 nil 입니다.
@@ -322,7 +373,7 @@ end
 ]]
 function PlayerDataService.update(player: Player, mutate: (PlayerData) -> ()): PlayerData?
 	local session = sessions[player]
-	if session == nil then
+	if session == nil or session.Frozen then
 		warn(`[PlayerDataService] {player.Name} 의 데이터가 로드되지 않아 갱신을 건너뜁니다.`)
 		return nil
 	end
@@ -527,7 +578,14 @@ local function applyDefaultAura(player: Player)
 	end)
 end
 
-local function openDocument(player: Player): (Document?, string?)
+local function openDocument(player: Player): (Document?, string?, boolean)
+	if testOpener ~= nil then
+		local choice = testOpener(player)
+		if choice.Handled then
+			return choice.Document, choice.Reason, choice.TestProfile == true
+		end
+	end
+
 	local document = getDocumentStore():GetDocument(tostring(player.UserId))
 
 	-- OpenAndUpdate 로 여는 이유는 저장된 데이터를 현재 스키마에 맞춰 보정하기 위해서입니다.
@@ -545,10 +603,49 @@ local function openDocument(player: Player): (Document?, string?)
 	end
 
 	if not result.success then
-		return nil, result.reason
+		return nil, result.reason, false
 	end
 
-	return document, nil
+	return document, nil, false
+end
+
+function PlayerDataService.reopenRealProfile(player: Player): (boolean, string)
+	local session = sessions[player]
+	if session == nil then
+		return false, "NoSession"
+	end
+	local previous = session.Document
+	session.Frozen = true
+	local real = getDocumentStore():GetDocument(tostring(player.UserId))
+	if not real:IsOpen() then
+		local result = real:OpenAndUpdate(PlayerDataSchema.reconcile)
+		if not result.success and result.reason == "SessionLockedError" then
+			real:Steal()
+			result = real:OpenAndUpdate(PlayerDataSchema.reconcile)
+		end
+		if not result.success then
+			session.Frozen = false
+			return false, result.reason
+		end
+	end
+	if previous ~= real and previous:IsOpen() and not previous:IsClosing() then
+		local closed = previous:Close()
+		if not closed.success then
+			if real:IsOpen() and not real:IsClosing() then
+				real:Close()
+			end
+			session.Frozen = false
+			return false, closed.reason
+		end
+	end
+	session.Document = real
+	session.TestProfile = false
+	session.Frozen = false
+	local cache = real:GetCache()
+	if cache ~= nil then
+		pushToClient(player, cache)
+	end
+	return true, "Ok"
 end
 
 local function onPlayerAdded(player: Player)
@@ -558,7 +655,7 @@ local function onPlayerAdded(player: Player)
 
 	openingPlayers[player] = true
 	local token = openRecords:begin(player)
-	local document, reason = openDocument(player)
+	local document, reason, isTest = openDocument(player)
 	openingPlayers[player] = nil
 
 	if document == nil then
@@ -584,6 +681,8 @@ local function onPlayerAdded(player: Player)
 		Document = document,
 		Saving = false,
 		SettingsRevision = 0,
+		TestProfile = isTest == true,
+		Frozen = false,
 	}
 	openRecords:finish(player, token, "Opened", "")
 

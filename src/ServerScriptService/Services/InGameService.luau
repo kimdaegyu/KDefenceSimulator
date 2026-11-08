@@ -68,6 +68,8 @@ local SmartSummonPolicy = require(Services:WaitForChild("SmartSummonPolicy"))
 local SmartSummonService = require(Services:WaitForChild("SmartSummonService"))
 local StageUnitSpawnService = require(Services:WaitForChild("StageUnitSpawnService"))
 local LoadingGateService = require(Services:WaitForChild("LoadingGateService"))
+local OperationConfigService = require(Services:WaitForChild("OperationConfigService"))
+local AnalyticsEventService = require(Services:WaitForChild("AnalyticsEventService"))
 
 type TeamType = Enums.TeamType
 type MatchPhase = Enums.MatchPhase
@@ -118,6 +120,7 @@ local bossRequired = false
 local raidMatch = false
 local raidClockArmed = false
 local raidCharacterConnections: { RBXScriptConnection } = {}
+local raidCharacterHoldSerial: { [Player]: number } = {}
 -- 레이드 파티 예약 서버 매치인지. 슬롯은 도착 순서가 아니라 출발 명단 슬롯을 씁니다.
 local raidPartyMatch = false
 -- 이번 매치에서 이미 타워를 만든 레이드 슬롯. 늦은 도착·재접속에도 슬롯마다 한 번만 만듭니다.
@@ -249,6 +252,7 @@ local function ensureMatchState(): Folder
 	folder:SetAttribute("BossCalloutStart", 0)
 	folder:SetAttribute("BossCalloutPaused", 0)
 	folder:SetAttribute("BossCalloutPauseBegan", 0)
+	folder:SetAttribute("RaidLayoutReady", false)
 	return folder
 end
 
@@ -375,6 +379,7 @@ local function registerListeners()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		animationPreloadReadyPlayers[player] = nil
 		raidCharacterBound[player] = nil
+		raidCharacterHoldSerial[player] = (raidCharacterHoldSerial[player] or 0) + 1
 		if raidMatch then
 			-- 이탈은 전투를 끝내지 않습니다. 주시 대상이면 다음 유효 대상으로 넘깁니다.
 			RaidFocusService.setAbsent(player.UserId, true)
@@ -793,6 +798,24 @@ endMatch = function(winner: TeamType?, reason: string)
 			end
 		end
 	end
+	local reported, reportError = pcall(function()
+		local area = AreaData.getArea(InGameService.CurrentAreaId)
+		if area == nil or area.AreaType ~= Enums.AreaType.Normal then
+			return
+		end
+		local resultName = if winner == Enums.TeamType.Blue then "Win" elseif winner == Enums.TeamType.Red then "Lose" else nil
+		if resultName == nil then
+			return
+		end
+		for _, player in Players:GetPlayers() do
+			if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
+				AnalyticsEventService.noteStageResult(player, matchId, resultName)
+			end
+		end
+	end)
+	if not reported then
+		warn(`[Analytics] StageData 결과 기록을 건너뜁니다: {reportError}`)
+	end
 	print(`[InGameService] Match ended: {winner or "Draw"} ({reason})`)
 end
 
@@ -892,6 +915,11 @@ function spawnBoss(token: number, prepared: { PreparedBoss }, requireActive: boo
 		if raidMatch then
 			model:SetAttribute("IsRaidBoss", true)
 			CollectionService:AddTag(model, "RaidBoss")
+		else
+			model:SetAttribute("IsRaidBoss", nil)
+			if CollectionService:HasTag(model, "RaidBoss") then
+				CollectionService:RemoveTag(model, "RaidBoss")
+			end
 		end
 		-- publish 가 시트 Scale 로 다시 맞추므로, 등급 배율은 그 다음에 적용합니다.
 		UnitModelService.publishAndPlaceUnit(model, standX, standZ, bodyYaw, stats.MoveType)
@@ -1468,6 +1496,41 @@ local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token
 		return
 	end
 	InGameService.IsMatchActive = true
+	local captured, captureError = pcall(function()
+		local stageArea = AreaData.getArea(InGameService.CurrentAreaId)
+		local stageEntry = currentAreaStageEntry
+		if stageArea == nil or stageArea.AreaType ~= Enums.AreaType.Normal or stageEntry == nil then
+			return
+		end
+		local sheetId = tostring(stageEntry.Id)
+		for _, player in Players:GetPlayers() do
+			if player:GetAttribute("TeamType") ~= Enums.TeamType.Blue then
+				continue
+			end
+			local unitIds = {}
+			local deck = DeckManager.cloneMatchDeck(player)
+			if deck ~= nil then
+				local seen: { [number]: boolean } = {}
+				local function addUnit(unitId: number)
+					if unitId > 0 and seen[unitId] ~= true then
+						seen[unitId] = true
+						table.insert(unitIds, unitId)
+					end
+				end
+				for _, unitId in deck.Hand do
+					addUnit(unitId)
+				end
+				for _, unitId in deck.Queue do
+					addUnit(unitId)
+				end
+				addUnit(deck.NextUnitId)
+			end
+			AnalyticsEventService.captureNormalStage(player, matchId, sheetId, unitIds)
+		end
+	end)
+	if not captured then
+		warn(`[Analytics] StageData 시작 스냅샷을 건너뜁니다: {captureError}`)
+	end
 	raidClockArmed = not raidMatch
 	matchStartClock = if raidMatch then 0 else simulationNow()
 	ensureMatchState():SetAttribute("MatchPhase", Enums.MatchPhase.Playing)
@@ -1541,53 +1604,82 @@ local function clearRaidCharacterPlacement()
 	end
 	table.clear(raidCharacterConnections)
 	table.clear(raidCharacterBound)
+	for player in raidCharacterHoldSerial do
+		raidCharacterHoldSerial[player] += 1
+	end
+	table.clear(raidCharacterHoldSerial)
 	for _, player in Players:GetPlayers() do
 		player:SetAttribute("RaidSlot", nil)
 	end
 end
 
-local function placeRaidCharacter(player: Player)
-	if not raidMatch then
-		return
-	end
-	local slot = player:GetAttribute("RaidSlot")
-	if typeof(slot) ~= "number" then
-		return
-	end
-	local character = player.Character
-	if character == nil then
-		return
-	end
-	local root = character:FindFirstChild("HumanoidRootPart")
-	if root == nil or not root:IsA("BasePart") then
-		return
-	end
-	local summon = MapLayoutUtil.getRaidUserSummon(slot)
-	local boss = MapLayoutUtil.getRaidBossPart()
-	if summon == nil or boss == nil then
-		return
-	end
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	local hip = if humanoid ~= nil then humanoid.HipHeight else 2
-	if hip ~= hip or hip < 0 then
-		hip = 2
-	end
-	root.CFrame = RaidLayout.characterCFrame(summon.Position, boss.Position, hip)
+local function stopRaidCharacterMotion(root: BasePart)
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero
 end
 
+-- 바닥이 없거나 크기가 바뀌는 동안은 Y 10에 두고, 바닥이 보이면 그 위에 붙입니다.
+local function placeRaidCharacter(player: Player): boolean
+	if not raidMatch or player.Parent == nil then
+		return false
+	end
+	local character = player.Character
+	if character == nil then
+		return false
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root == nil or not root:IsA("BasePart") then
+		return false
+	end
+	local slot = player:GetAttribute("RaidSlot")
+	local summon = if typeof(slot) == "number" then MapLayoutUtil.getRaidUserSummon(slot) else nil
+	local boss = MapLayoutUtil.getRaidBossPart()
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if summon == nil or boss == nil then
+		local lifted = Vector3.new(root.Position.X, IngameConstants.Raid.CharacterSummonY, root.Position.Z)
+		root.CFrame = CFrame.new(lifted) * (root.CFrame - root.CFrame.Position)
+		stopRaidCharacterMotion(root)
+		return false
+	end
+	local surface = PlacementGeometryUtil.getGroundSurfaceY(summon.Position.X, summon.Position.Z)
+	local layoutReady = ensureMatchState():GetAttribute("RaidLayoutReady") == true
+	local onGround = layoutReady and surface ~= nil
+	local feet = if onGround then RaidLayout.characterFeetY(surface) else IngameConstants.Raid.CharacterSummonY
+	local hip = if onGround then RaidLayout.rootLift(if humanoid ~= nil then humanoid.HipHeight else 0, root.Size.Y) else 0
+	root.CFrame = RaidLayout.characterCFrame(summon.Position, boss.Position, hip, feet)
+	stopRaidCharacterMotion(root)
+	return onGround
+end
+
+local function ensureRaidCharacterHold(player: Player)
+	local serial = (raidCharacterHoldSerial[player] or 0) + 1
+	raidCharacterHoldSerial[player] = serial
+	task.spawn(function()
+		local started = os.clock()
+		local seatedFrames = 0
+		while raidCharacterHoldSerial[player] == serial and raidMatch and player.Parent ~= nil and os.clock() - started < 8 do
+			if placeRaidCharacter(player) then
+				seatedFrames += 1
+				if seatedFrames >= 20 then
+					return
+				end
+			else
+				seatedFrames = 0
+			end
+			RunService.PreSimulation:Wait()
+		end
+	end)
+end
+
 local function bindRaidPlayer(player: Player, slot: number)
 	player:SetAttribute("RaidSlot", slot)
-	placeRaidCharacter(player)
+	ensureRaidCharacterHold(player)
 	if raidCharacterBound[player] == true then
 		return
 	end
 	raidCharacterBound[player] = true
 	table.insert(raidCharacterConnections, player.CharacterAdded:Connect(function()
-		task.defer(function()
-			placeRaidCharacter(player)
-		end)
+		ensureRaidCharacterHold(player)
 	end))
 end
 
@@ -1687,6 +1779,19 @@ onRaidPartyArrival = function(player: Player, _firstTime: boolean)
 end
 
 function InGameService.init(areaId: number, stage: number?, owner: Player, entryToken: number): boolean
+	local stageNumber = if typeof(stage) == "number" and stage > 0 then math.floor(stage) else 1
+	OperationConfigService.awaitSettled()
+	if RaidMatchService.isPartyMatch() then
+		local rosterIds: { number } = {}
+		for _, entry in RaidMatchService.roster() do
+			table.insert(rosterIds, entry.UserId)
+		end
+		if OperationConfigService.combatBlockForUserIds(rosterIds, areaId, stageNumber) ~= nil then
+			return false
+		end
+	elseif OperationConfigService.combatBlockReason(owner, areaId, stageNumber) ~= nil then
+		return false
+	end
 	clearRaidCharacterPlacement()
 	RaidFocusService.stop()
 	require(script.Parent:WaitForChild("RaidDamageService")).stop()
@@ -1756,6 +1861,7 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 	state:SetAttribute("BossCalloutStart", 0)
 	state:SetAttribute("BossCalloutPaused", 0)
 	state:SetAttribute("BossCalloutPauseBegan", 0)
+	state:SetAttribute("RaidLayoutReady", false)
 	-- 입장 준비 화면부터 결과 화면 전까지 단일 전장 카메라를 고정합니다.
 	publishMatchState(false); publishMapActive(true)
 	CostManager.setRegen(false); CombatService.setEnabled(false); DeckManager.initMatchForAllPlayers(InGameService.CurrentAreaId)
@@ -1846,11 +1952,17 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 			end
 			return
 		end
+		if raidMatch then
+			for _, player in Players:GetPlayers() do
+				ensureRaidCharacterHold(player)
+			end
+		end
 		local visualOk = AreaVisualService.apply(areaId)
 		-- 레이드·속성 전장은 바닥 크기를 바꾼 뒤라, 그 전에 잡은 보행 영역으로는 소환 위치가 바깥이 됩니다.
 		MovementService.bindWalkEnvironment(false)
 		PlacementGeometryUtil.invalidateCaches()
 		if raidMatch then
+			ensureMatchState():SetAttribute("RaidLayoutReady", true)
 			bindRaidPlayers(owner)
 			-- StudioTest.Enabled 인 스튜디오에서는 파티 매치의 빈 슬롯도 봇으로 채웁니다.
 			-- 실제 서버는 RaidBotService 가 스튜디오가 아니면 바로 반환합니다.
@@ -2000,6 +2112,19 @@ end
 function InGameService.getActiveMapPhase(): number return 1 end
 function InGameService.assignUnitMarchGoal(unitId: number, teamType: TeamType, _phase: number?) assignMarchGoal(unitId, teamType) end
 function InGameService.getMatchResult(): MatchResult? return InGameService.MatchResult end
+
+-- 결과 확정 전, 일반 스테이지 전투 중에 로비로 돌아가겠다고 요청한 경우만 포기입니다.
+-- 연결 종료와 서버 종료는 여기서 처리하지 않습니다.
+function InGameService.noteExplicitAbandon(player: Player)
+	if not InGameService.IsMatchActive or InGameService.getMatchPhase() == Enums.MatchPhase.Ended then
+		return
+	end
+	local area = AreaData.getArea(InGameService.CurrentAreaId)
+	if area == nil or area.AreaType ~= Enums.AreaType.Normal then
+		return
+	end
+	AnalyticsEventService.noteStageResult(player, matchId, "Abandon")
+end
 
 ensureMatchState()
 return InGameService

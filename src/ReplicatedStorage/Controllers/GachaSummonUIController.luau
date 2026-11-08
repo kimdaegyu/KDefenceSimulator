@@ -1485,6 +1485,13 @@ local function requestSummon(count: number, fromResult: boolean?)
 		return
 	end
 
+	local OperationConfigController = require(Controllers:WaitForChild("OperationConfigController"))
+	local blocked = OperationConfigController.spendBlock("Gacha")
+	if blocked ~= nil then
+		OperationConfigController.show(blocked)
+		return
+	end
+
 	local remote = findRemote()
 	if remote == nil then
 		statusOverride = Keys.Unconfirmed
@@ -1530,7 +1537,10 @@ local function requestSummon(count: number, fromResult: boolean?)
 		end
 
 		if not success or #results == 0 then
-			if reason == Gacha.Reason.NotEnoughTickets then
+			if reason == "ConfigPending" or reason == "GachaOff" or reason == "Maintenance" then
+				require(Controllers:WaitForChild("OperationConfigController")).show(reason)
+				failResult(nil)
+			elseif reason == Gacha.Reason.NotEnoughTickets then
 				failResult(nil)
 			elseif reason == Gacha.Reason.Busy then
 				failResult(Keys.Busy)

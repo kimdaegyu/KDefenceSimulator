@@ -2613,6 +2613,14 @@ local function teleportToGame()
 		end
 		local LobbyArrowController = require(Controllers:WaitForChild("LobbyArrowController"))
 		LobbyArrowController.setTraveling(true)
+		local OperationConfigController = require(Controllers:WaitForChild("OperationConfigController"))
+		local blocked = OperationConfigController.combatBlock(areaId, selectedStage)
+		if blocked ~= nil then
+			OperationConfigController.show(blocked)
+			SoundManager.playSfx("UIError")
+			LoadingSessionController.cancelTravel()
+			return
+		end
 		LoadingSessionController.markTraveling()
 		requestRemote:FireServer(areaId, selectedStage)
 	end)
@@ -3155,7 +3163,11 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 	refs.PlayButton.Size = UDim2.new(1, 0, 0, enterHeight)
 	refs.PlayButton.TextScaled = false
 	refs.PlayButton.TextWrapped = false
-	refs.PlayButton.TextSize = if compact then 18 else 22
+	local enterTextSize = if compact then 18 else 22
+	if DesignViewport.getScale(viewport) >= 1 then
+		enterTextSize = math.floor(enterTextSize * 1.5 + 0.5)
+	end
+	refs.PlayButton.TextSize = enterTextSize
 	refs.PlayButton.TextXAlignment = Enum.TextXAlignment.Center
 	refs.PlayButton.TextYAlignment = Enum.TextYAlignment.Center
 	SweepUIController.layout(enterHeight)

@@ -102,6 +102,8 @@ export type RaidConstants = {
 	-- User1~User4 MainTower Orientation.Z. 원점을 보는 Y 회전과 함께 고정합니다.
 	TowerRollDegrees: number,
 	SummonY: number,
+	-- 바닥 충돌이 확정되기 전 유저 캐릭터를 올려 두는 높이입니다.
+	CharacterSummonY: number,
 	BossY: number,
 	-- BlueFaction/RedFaction MainTower 를 레이드에서 숨기는 Y.
 	HiddenFactionTowerY: number,
@@ -117,6 +119,19 @@ export type RaidConstants = {
 	FocusArrowBobSeconds: number,
 	-- Circle180 이 월드 Y축으로 시계방향 회전하는 속도(도/초).
 	CircleYawDegreesPerSecond: number,
+	-- 레이드에서 오오라 이펙트 입자 크기에 곱하는 배율입니다.
+	AuraParticleSizeScale: number,
+	-- 레이드에서 오오라 궤도 광점 크기에 곱하는 배율입니다.
+	AuraMoteSizeScale: number,
+	-- 레이드에서 오오라 궤도 광점 이동 속도에 곱하는 배율입니다.
+	AuraMoteMoveSpeedScale: number,
+	-- 레이드에서 오오라 시트 수치에 더하는 값입니다. 공격력·공격속도·피해 감소는 %p, 체력 회복은 HP/초입니다.
+	RaidBonus: {
+		HealthRegen: number,
+		DamageReduction: number,
+		AttackBonus: number,
+		AttackSpeedBonus: number,
+	},
 }
 
 export type RaidPartyListConstants = {
@@ -335,6 +350,7 @@ IngameConstants.Raid = {
 	TowerY = 1.5,
 	TowerRollDegrees = -90,
 	SummonY = 0.5,
+	CharacterSummonY = 10,
 	BossY = 0,
 	HiddenFactionTowerY = -50,
 	FocusIntervalSeconds = 35,
@@ -343,6 +359,15 @@ IngameConstants.Raid = {
 	FocusArrowColor = Color3.fromRGB(255, 30, 30),
 	FocusArrowBobSeconds = 0.3,
 	CircleYawDegreesPerSecond = 3,
+	AuraParticleSizeScale = 2,
+	AuraMoteSizeScale = 5,
+	AuraMoteMoveSpeedScale = 5,
+	RaidBonus = {
+		HealthRegen = 1500,
+		DamageReduction = 20,
+		AttackBonus = 20,
+		AttackSpeedBonus = 20,
+	},
 } :: RaidConstants
 
 IngameConstants.VFX = {

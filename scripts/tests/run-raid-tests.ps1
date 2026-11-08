@@ -6,6 +6,7 @@ $root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 $utf8 = New-Object System.Text.UTF8Encoding $false
 # Extra 모듈은 Module 보다 먼저 붙습니다. 모듈 안의 `local X = require(...)` 줄은 지우고, 앞에 붙은 같은 이름의 모듈을 씁니다.
 $suites = @(
+	@{ Module = "src/ReplicatedStorage/Shared/RaidContinuationRules.luau"; Test = "scripts/tests/raid-continuation-test.luau"; Extra = @("src/ReplicatedStorage/Shared/RaidPartyRules.luau") },
 	@{ Module = "src/ReplicatedStorage/Shared/RaidPartyRules.luau"; Test = "scripts/tests/raid-party-rules-test.luau"; Extra = @() },
 	@{ Module = "src/ReplicatedStorage/Shared/RaidPartyRules.luau"; Test = "scripts/tests/raid-party-expiry-test.luau"; Extra = @() },
 	@{ Module = "src/ReplicatedStorage/Shared/RaidSettlementRules.luau"; Test = "scripts/tests/raid-settlement-rules-test.luau"; Extra = @() },
@@ -53,3 +54,5 @@ foreach ($suite in $suites) {
 	if ($LASTEXITCODE -ne 0) { $failed += 1 }
 }
 if ($failed -gt 0) { exit 1 }
+& (Join-Path $PSScriptRoot 'run-raid-continuation-service-tests.ps1') -Luau $Luau
+if ($LASTEXITCODE -ne 0) { exit 1 }

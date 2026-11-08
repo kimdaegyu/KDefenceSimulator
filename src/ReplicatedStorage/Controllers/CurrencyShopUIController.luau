@@ -490,18 +490,18 @@ requestPurchase = function(card: CardRefs)
 	if state ~= "Ready" then
 		return
 	end
-	local productId = card.Product.DeveloperProductId
-	pendingProductId = productId
+	pendingProductId = card.Product.DeveloperProductId
 	SoundManager.playSfx("UIClick")
 	scheduleRender()
-	local ok, err = pcall(function()
-		MarketplaceService:PromptProductPurchase(Players.LocalPlayer, productId)
-	end)
-	if not ok then
-		warn(`[CurrencyShopUIController] Developer Product {productId} 구매창을 열지 못했습니다: {err}`)
+	local OperationConfigController = require(Controllers:WaitForChild("OperationConfigController"))
+	local opened, productId = OperationConfigController.purchase("Shop", card.Product.Id)
+	if not opened or productId == nil then
 		pendingProductId = nil
 		scheduleRender()
+		return
 	end
+	pendingProductId = productId
+	scheduleRender()
 end
 
 -- ------------------------------------------------------------------ bind

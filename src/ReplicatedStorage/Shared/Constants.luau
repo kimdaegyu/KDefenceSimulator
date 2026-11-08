@@ -203,6 +203,14 @@ Constants.PlayerData = {
 	LoadTimeoutSeconds = 30,
 } :: PlayerDataConstants
 
+-- 운영 작업과 테스트 프로필은 유저 본계정 저장소와 키를 공유하지 않습니다.
+Constants.AdminData = {
+	OperationStoreName = "AdminOperations_v1",
+	TestProfileStoreName = "AdminTestProfiles_v1",
+	TestSessionStoreName = "AdminTestSessions_v1",
+	ReceiptAuditStoreName = "ReceiptAudit_v1",
+}
+
 -- 공통 로딩. 고정 대기나 game:IsLoaded() 로 준비 완료를 판단하지 않습니다.
 -- 매치는 한 명만 이동하는 솔로 세션입니다. 준비 신호는 매치 오너만 필요하며,
 -- 다른 플레이어가 응답하지 않아도 오너 제한 시간 안에 시작합니다. 오너가 없으면 시작하지 않습니다.
