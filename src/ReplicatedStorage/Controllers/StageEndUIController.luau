@@ -22,6 +22,8 @@ local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local AreaReward = require(Shared:WaitForChild("AreaReward"))
 local AreaData = require(Data:WaitForChild("AreaData"))
+local ElementDungeonProgress = require(Shared:WaitForChild("ElementDungeonProgress"))
+local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local AchievementData = require(Data:WaitForChild("AchievementData"))
 local AreaDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("AreaDisplayTextUtil"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
@@ -75,7 +77,11 @@ local REWARD_ROW_WIDTH = REWARD_CELL_WIDTH * REWARD_COLUMNS + REWARD_CELL_PADDIN
 local PANEL_DESIGN_WIDTH = REWARD_ROW_WIDTH + REWARD_FRAME_PADDING * 2 + PANEL_PADDING * 2 + 12
 local REWARD_SCROLL_HEIGHT = REWARD_CELL_HEIGHT + 4
 local COLOR_WARNING = Color3.fromRGB(255, 200, 96)
+local COLOR_GUIDE = Color3.fromRGB(46, 36, 72)
+local COLOR_GUIDE_HINT = Color3.fromRGB(176, 166, 198)
 local ORB_SHORTAGE_LABEL_HEIGHT = 40
+local ELEMENT_GUIDE_HEIGHT = 264
+local ELEMENT_GUIDE_ICON_IDS = { 10032, 10033, 10034, 10035, 10036 }
 
 type StageEndUIRefs = {
 	ScreenGui: ScreenGui,
@@ -90,6 +96,10 @@ type StageEndUIRefs = {
 	TitleRewardScroll: ScrollingFrame,
 	ButtonFrame: Frame,
 	ButtonTemplate: TextButton,
+	ElementGuideFrame: Frame,
+	ElementGuideTitle: TextLabel,
+	ElementGuideBody: TextLabel,
+	ElementGuideHint: TextLabel,
 	StarFrame: Frame?,
 	StarIcons: { ImageLabel },
 	PanelScale: UIScale,
@@ -101,6 +111,7 @@ local uiRefs: StageEndUIRefs? = nil
 local isInitialized = false
 local shownVictory: boolean? = nil
 local rewardRefreshBound = false
+local guideDataBound = false
 local layoutBound = false
 local buttonConnections: { RBXScriptConnection } = {}
 local rewardCells: { Frame } = {}
@@ -284,6 +295,151 @@ local function waitForRewardTemplate(): Frame?
 end
 
 local rewardTemplate: Frame? = nil
+
+local function richHighlight(body: string, highlight: string): string
+	if highlight == "" then
+		return body
+	end
+	local startIndex, endIndex = string.find(body, highlight, 1, true)
+	if startIndex == nil or endIndex == nil then
+		return body
+	end
+	local highlighted = string.sub(body, startIndex, endIndex)
+	return string.sub(body, 1, startIndex - 1)
+		.. `<font color="#62EAD4">{highlighted}</font>`
+		.. string.sub(body, endIndex + 1)
+end
+
+local function ensureGuideLabel(parent: Instance, name: string, layoutOrder: number, height: number, textSize: number, color: Color3): TextLabel
+	local label = ensureTextLabel(parent, name, layoutOrder)
+	styleText(label, textSize, color)
+	label.Size = UDim2.new(1, 0, 0, height)
+	label.RichText = true
+	return label
+end
+
+-- 실패 화면에서만 쓰는 속성 던전 안내. 결과창을 다시 열어도 같은 프레임을 재사용합니다.
+local function ensureElementGuide(mainPanel: Frame): (Frame, TextLabel, TextLabel, TextLabel)
+	local existing = mainPanel:FindFirstChild("ElementGuideFrame")
+	local guide: Frame
+	if existing ~= nil and existing:IsA("Frame") then
+		guide = existing
+	else
+		if existing ~= nil then
+			existing:Destroy()
+		end
+		guide = Instance.new("Frame")
+		guide.Name = "ElementGuideFrame"
+		guide.Parent = mainPanel
+	end
+
+	guide.LayoutOrder = 4
+	guide.AnchorPoint = Vector2.zero
+	guide.BackgroundColor3 = COLOR_GUIDE
+	guide.BackgroundTransparency = 0
+	guide.BorderSizePixel = 0
+	guide.Size = UDim2.new(1, 0, 0, ELEMENT_GUIDE_HEIGHT)
+	guide.Visible = false
+	guide.Active = false
+	applyCorner(guide, 16)
+	applyStroke(guide, COLOR_MINT, 1.5)
+
+	local padding = guide:FindFirstChild("ResultPadding")
+	if padding == nil then
+		padding = Instance.new("UIPadding")
+		padding.Name = "ResultPadding"
+		padding.Parent = guide
+	end
+	if padding:IsA("UIPadding") then
+		padding.PaddingTop = UDim.new(0, 16)
+		padding.PaddingBottom = UDim.new(0, 16)
+		padding.PaddingLeft = UDim.new(0, 16)
+		padding.PaddingRight = UDim.new(0, 16)
+	end
+
+	local list = guide:FindFirstChild("ResultLayout")
+	if list == nil or not list:IsA("UIListLayout") then
+		if list ~= nil then
+			list:Destroy()
+		end
+		list = Instance.new("UIListLayout")
+		list.Name = "ResultLayout"
+		list.Parent = guide
+	end
+	if list:IsA("UIListLayout") then
+		list.FillDirection = Enum.FillDirection.Vertical
+		list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		list.VerticalAlignment = Enum.VerticalAlignment.Top
+		list.SortOrder = Enum.SortOrder.LayoutOrder
+		list.Padding = UDim.new(0, 8)
+	end
+
+	local title = ensureGuideLabel(guide, "ElementGuideTitle", 1, 30, 22, COLOR_TEXT)
+	local body = ensureGuideLabel(guide, "ElementGuideBody", 3, 58, 18, COLOR_TEXT)
+	local hint = ensureGuideLabel(guide, "ElementGuideHint", 4, 40, 14, COLOR_GUIDE_HINT)
+	hint.Font = Enum.Font.Gotham
+
+	local iconRowInstance = guide:FindFirstChild("ElementGuideIcons")
+	local iconRow: Frame
+	if iconRowInstance ~= nil and iconRowInstance:IsA("Frame") then
+		iconRow = iconRowInstance
+	else
+		if iconRowInstance ~= nil then
+			iconRowInstance:Destroy()
+		end
+		iconRow = Instance.new("Frame")
+		iconRow.Name = "ElementGuideIcons"
+		iconRow.Parent = guide
+	end
+	iconRow.LayoutOrder = 2
+	iconRow.BackgroundTransparency = 1
+	iconRow.BorderSizePixel = 0
+	iconRow.Size = UDim2.new(1, 0, 0, 80)
+	iconRow.Active = false
+	local iconLayout = iconRow:FindFirstChild("ResultLayout")
+	if iconLayout == nil or not iconLayout:IsA("UIListLayout") then
+		if iconLayout ~= nil then
+			iconLayout:Destroy()
+		end
+		iconLayout = Instance.new("UIListLayout")
+		iconLayout.Name = "ResultLayout"
+		iconLayout.Parent = iconRow
+	end
+	if iconLayout:IsA("UIListLayout") then
+		iconLayout.FillDirection = Enum.FillDirection.Horizontal
+		iconLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		iconLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+		iconLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		iconLayout.Padding = UDim.new(0, 18)
+	end
+
+	for index, itemId in ELEMENT_GUIDE_ICON_IDS do
+		local iconName = `ElementGuideIcon{index}`
+		local iconInstance = iconRow:FindFirstChild(iconName)
+		local icon: ImageLabel
+		if iconInstance ~= nil and iconInstance:IsA("ImageLabel") then
+			icon = iconInstance
+		else
+			if iconInstance ~= nil then
+				iconInstance:Destroy()
+			end
+			icon = Instance.new("ImageLabel")
+			icon.Name = iconName
+			icon.Parent = iconRow
+		end
+		icon.LayoutOrder = index
+		icon.BackgroundTransparency = 1
+		icon.BorderSizePixel = 0
+		icon.AnchorPoint = Vector2.new(0.5, 0.5)
+		icon.Size = UDim2.fromOffset(72, 72)
+		icon.ScaleType = Enum.ScaleType.Fit
+		icon.Active = false
+		icon.ZIndex = 3
+		applyItemIcon(icon, itemId, iconName)
+	end
+
+	return guide, title, body, hint
+end
 
 local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 	if not root:IsA("ScreenGui") then
@@ -586,6 +742,8 @@ local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 	buttonTemplate.TextScaled = false
 	applyCorner(buttonTemplate, 12)
 
+	local guideFrame, guideTitle, guideBody, guideHint = ensureElementGuide(mainPanel)
+
 	local titleRewardInstance = mainPanel:FindFirstChild("TitleRewardFrame")
 	if titleRewardInstance ~= nil and not titleRewardInstance:IsA("Frame") then
 		titleRewardInstance:Destroy()
@@ -697,6 +855,10 @@ local function resolveStageEndUI(root: Instance): StageEndUIRefs?
 		TitleRewardScroll = titleScroll,
 		ButtonFrame = buttonFrame,
 		ButtonTemplate = buttonTemplate,
+		ElementGuideFrame = guideFrame,
+		ElementGuideTitle = guideTitle,
+		ElementGuideBody = guideBody,
+		ElementGuideHint = guideHint,
 		StarFrame = starFrame,
 		StarIcons = starIcons,
 		PanelScale = panelScale,
@@ -775,6 +937,9 @@ local function layoutResult(refs: StageEndUIRefs)
 		safePosition.Y - origin.Y + safeSize.Y * 0.5
 	)
 	local chromeHeight = if shownVictory == false then 180 else 286
+	if shownVictory == false and refs.ElementGuideFrame.Visible then
+		chromeHeight += ELEMENT_GUIDE_HEIGHT + 10
+	end
 	if shownVictory ~= false and refs.OrbShortageLabel.Visible then
 		chromeHeight += ORB_SHORTAGE_LABEL_HEIGHT + 8
 	end
@@ -1335,6 +1500,34 @@ teleportToLobby = function()
 	end)
 end
 
+local function applyElementGuide(isVictory: boolean, player: Player)
+	local refs = uiRefs
+	if refs == nil then
+		return
+	end
+
+	local guide = refs.ElementGuideFrame
+	if isVictory then
+		guide.Visible = false
+		return
+	end
+	-- 문구를 읽는 동안 이전 결과의 카드가 남지 않게 먼저 숨깁니다.
+	guide.Visible = false
+
+	Localization.preloadAsync(player)
+	local highlight = Localization.getTextAsync(LocalizationKeys.UI.Result.ElementGuideHighlight, player)
+	local body = Localization.getTextAsync(LocalizationKeys.UI.Result.ElementGuideBody, player, {
+		highlight = highlight,
+	})
+	refs.ElementGuideTitle.Text = Localization.getTextAsync(LocalizationKeys.UI.Result.ElementGuideTitle, player)
+	refs.ElementGuideBody.Text = richHighlight(body, highlight)
+	refs.ElementGuideHint.Text = Localization.getTextAsync(LocalizationKeys.UI.Result.ElementGuideHint, player)
+
+	-- 데이터가 오기 전에는 미경험으로 보지 않습니다. 카드는 숨긴 채 결과창만 엽니다.
+	local data = PlayerDataController.get()
+	guide.Visible = data ~= nil and not ElementDungeonProgress.hasPlayedAnyGuideArea(data)
+end
+
 local function populateButtons(isVictory: boolean, player: Player)
 	local refs = uiRefs
 	if refs == nil then
@@ -1411,6 +1604,7 @@ function StageEndUIController.hide()
 	clearResultButtons(refs)
 	clearRewardDisplay()
 	clearTitleRewardDisplay()
+	refs.ElementGuideFrame.Visible = false
 	if refs.TitleRewardFrame ~= nil then
 		refs.TitleRewardFrame.Visible = false
 	end
@@ -1446,9 +1640,11 @@ function StageEndUIController.show(isVictory: boolean, player: Player)
 	applyClearRewardFrame(isVictory, player)
 	applyTitleRewardFrame(isVictory, player)
 	applyStarFrame(isVictory, player)
+	applyElementGuide(isVictory, player)
 	populateButtons(isVictory, player)
 	layoutResult(refs)
 	refs.ScreenGui.Enabled = true
+	require(Shared:WaitForChild("Util"):WaitForChild("CombatDiagnostics")).attachResult(refs.ScreenGui)
 	task.defer(layoutResult, refs)
 end
 
@@ -1590,6 +1786,18 @@ function StageEndUIController.init()
 		local player = Players.LocalPlayer
 		if player ~= nil then
 			bindRewardRefresh(player)
+			if not guideDataBound then
+				guideDataBound = true
+				PlayerDataController.onChanged(function()
+					local current = uiRefs
+					local localPlayer = Players.LocalPlayer
+					if current == nil or localPlayer == nil or not current.ScreenGui.Enabled or shownVictory ~= false then
+						return
+					end
+					applyElementGuide(false, localPlayer)
+					layoutResult(current)
+				end)
+			end
 		end
 	end)
 end

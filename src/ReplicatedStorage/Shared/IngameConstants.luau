@@ -189,6 +189,50 @@ export type CombatBalanceConstants = {
 
 local IngameConstants = {}
 
+-- 테스트 배포에서만 켭니다. false면 기록·진단 전송·결과창 표시를 모두 생략합니다.
+IngameConstants.CombatDiagnostics = {
+	Enabled = true,
+	ReportInterval = 0.5,
+	SpikeSeconds = 0.2,
+	MotionGapSeconds = 0.75, -- 정지 유닛의 정상 0.5초 재전송과 구분
+	CorrectionStuds = 1,
+	MaxEvents = 20,
+	-- 공통 서버 시각 기준 고정 구간. 길이와 보관 개수만 바꿉니다.
+	BucketSeconds = 0.25,
+	MaxBuckets = 24,
+	-- 이동으로 추정된 유닛의 예측 소진이 이 시간 이상 이어지면 끊김 사건입니다.
+	HitchPredictSeconds = 0.2,
+	-- 같은 구간에 예측이 소진된 이동 유닛이 이 수 이상이면 끊김 사건입니다.
+	HitchPredictUnits = 4,
+	HitchNoticeSeconds = 0.75,
+	HitchVisualWaitSeconds = 0.25,
+	MaxHitchEvents = 8,
+}
+
+-- Mode "Replicated" 는 서버 모델을 Workspace.Units 로 복제합니다.
+-- "ClientVisual" 은 권한 모델을 서버에 두고 표시 모델만 클라이언트가 만듭니다.
+-- VisualFidelity "Simplified" 는 표시 비교용이며 전투 규칙은 바꾸지 않습니다.
+IngameConstants.UnitPresentation = {
+	Mode = "ClientVisual",
+	VisualFidelity = "Full",
+	RemoteName = "UnitPresentation",
+	SpawnBatchMax = 8,
+	SpawnBatchDelay = 0.05,
+	StateBatchMax = 24,
+	StateBatchDelay = 0.05,
+	MaxQueuedSpawns = 48,
+	MaxQueuedStates = 192,
+	PendingTtl = 3,
+	MaxRememberedRemovals = 128,
+	PoolPerType = 8,
+	PoolTotal = 48,
+	CreatesPerFrame = 1,
+	ReusesPerFrame = 4,
+	WarmPerType = 2,
+	ServerPoolPerType = 12,
+	ServerPoolTotal = 96,
+}
+
 -- Lobby Place 와 Game Place 화면 우하단에 표시하는 빌드 버전입니다.
 IngameConstants.Version = "0.0.1"
 
@@ -196,7 +240,7 @@ IngameConstants.Version = "0.0.1"
 IngameConstants.UnitMotion = {
 	SendRate = 15,
 	InterpolationDelay = 0.1,
-	MaxExtrapolation = 0.1,
+	MaxExtrapolation = 0.2,
 	CorrectionSeconds = 0.1,
 	StationaryRefreshSeconds = 0.5,
 	-- buffer 1개: 헤더 12 + 유닛당 60바이트. 이벤트 제한에 여유를 둡니다.
@@ -226,7 +270,7 @@ IngameConstants.AreaEntryPad = {
 -- 속성 던전만 카메라 고정을 끄고 이 거리 안에서 줌합니다.
 IngameConstants.ElementDungeonCamera = {
 	ZoomInMax = 15,
-	ZoomOutMax = 60,
+	ZoomOutMax = 70,
 	CharacterYawDegrees = -90,
 } :: ElementDungeonCameraConstants
 
@@ -385,8 +429,8 @@ IngameConstants.TowerCollapse = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 10001,
-	Stage = 1,
+	AreaId = 5,
+	Stage = 3,
 	RaidMember = true,
 	RaidBotCount = 3,
 } :: StudioTestConstants

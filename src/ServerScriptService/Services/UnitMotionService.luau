@@ -7,6 +7,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("IngameConstants")).UnitMotion
 local Codec = require(Shared:WaitForChild("Util"):WaitForChild("UnitMotionCodec"))
+local Diagnostics = require(Shared:WaitForChild("Util"):WaitForChild("CombatDiagnostics"))
 
 local folder = ReplicatedStorage:FindFirstChild("CombatRemotes")
 if folder == nil then
@@ -26,6 +27,13 @@ local function remote(name: string, class: string): any
 end
 local motion = remote(Config.RemoteName, "UnreliableRemoteEvent") :: UnreliableRemoteEvent
 local control = remote(Config.ControlRemoteName, "RemoteEvent") :: RemoteEvent
+local function sendMotion(packet: buffer, entries: number)
+	if Diagnostics.Enabled then
+		motion:FireAllClients(packet, Diagnostics.packetSent(buffer.len(packet), entries))
+	else
+		motion:FireAllClients(packet)
+	end
+end
 local UnitMotionService = {}
 type Record = {
 	Model: Model, Revision: number, Scale: number, Owned: boolean,
@@ -114,11 +122,15 @@ RunService.Heartbeat:Connect(function(dt: number)
 		record.LastPose, record.LastScale, record.LastSent = pose, record.Scale, now
 		table.insert(batch, { Id = id, Revision = record.Revision, Pose = pose, Scale = record.Scale })
 		if #batch >= Config.MaxUnitsPerPacket then
-			motion:FireAllClients(Codec.encode(epoch, now, batch))
+			Diagnostics.motion(now)
+			sendMotion(Codec.encode(epoch, now, batch), #batch)
 			table.clear(batch)
 		end
 	end
-	if #batch > 0 then motion:FireAllClients(Codec.encode(epoch, now, batch)) end
+	if #batch > 0 then
+		Diagnostics.motion(now)
+		sendMotion(Codec.encode(epoch, now, batch), #batch)
+	end
 	debug.profileend()
 end)
 

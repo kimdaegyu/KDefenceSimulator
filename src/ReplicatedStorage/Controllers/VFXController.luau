@@ -12,6 +12,7 @@ local HttpService = game:GetService("HttpService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local Diagnostics = require(Util:WaitForChild("CombatDiagnostics"))
 local WorldVFXUtil = require(Util:WaitForChild("WorldVFXUtil"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local CombatVFXUtil = require(Util:WaitForChild("CombatVFXUtil"))
@@ -205,34 +206,37 @@ function VFXController.playAtPosition(effectId: string, position: Vector3, scale
 end
 
 local function onWorldVfxEvent(payload: any)
+	local started = if Diagnostics.Enabled then os.clock() else 0
+	local items = 0
 	if typeof(payload) ~= "table" then
+		if Diagnostics.Enabled then
+			Diagnostics.noteReceive("Combat", nil, 0, os.clock() - started)
+		end
 		return
 	end
+	items = if payload.Action == "Batch" and typeof(payload.Events) == "table" then #payload.Events else 1
 	if payload.Action == "ClearCombat" then
 		VFXController.clearCombat()
-		return
 	elseif payload.Action == "Batch" and typeof(payload.Events) == "table" then
 		for _, event in payload.Events do
 			if typeof(event) == "table" then handleCombatEvent(event) end
 		end
 		SummonVFXUtil.flush()
-		return
-	elseif payload.Action ~= "Play" then
-		return
+	elseif payload.Action == "Play" then
+		local effectId = payload.EffectId
+		local position = payload.Position
+		local scale = payload.Scale
+		if typeof(effectId) == "string" and typeof(position) == "Vector3" then
+			VFXController.playAtPosition(
+				effectId,
+				position,
+				if typeof(scale) == "number" then scale else 1
+			)
+		end
 	end
-
-	local effectId = payload.EffectId
-	local position = payload.Position
-	local scale = payload.Scale
-	if typeof(effectId) ~= "string" or typeof(position) ~= "Vector3" then
-		return
+	if Diagnostics.Enabled then
+		Diagnostics.noteReceive("Combat", nil, items, os.clock() - started)
 	end
-
-	VFXController.playAtPosition(
-		effectId,
-		position,
-		if typeof(scale) == "number" then scale else 1
-	)
 end
 
 function VFXController.init()

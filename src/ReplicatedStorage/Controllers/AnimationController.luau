@@ -24,6 +24,7 @@ local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local UnitAnimationUtil = require(Util:WaitForChild("UnitAnimationUtil"))
+local UnitModelBuilder = require(Util:WaitForChild("UnitModelBuilder"))
 local UnitFaceUtil = require(Util:WaitForChild("UnitFaceUtil"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 
@@ -204,6 +205,9 @@ local function stopCover(track: AnimationTrack?, animation: Animation?)
 end
 
 local function setPoseHidden(unitModel: Model, hidden: boolean)
+	if hidden and unitModel:GetAttribute("ClientVisual") == true then
+		hidden = false
+	end
 	poseHidden[unitModel] = hidden
 	for _, descendant in unitModel:GetDescendants() do
 		if descendant:IsA("BasePart") then
@@ -247,6 +251,10 @@ local function playCoverUntilServerAnimation(unitModel: Model, animator: Animato
 
 	local hiddenAt = os.clock()
 	while unitModel.Parent ~= nil do
+		if unitModel:GetAttribute("ClientVisual") == true then
+			setPoseHidden(unitModel, false)
+			break
+		end
 		applyWalkAnimSpeed(unitModel, animator)
 		revealIfPosing(unitModel, animator, coverTrack)
 		if poseHidden[unitModel] == true and os.clock() - hiddenAt > 2.5 then
@@ -309,7 +317,55 @@ local function waitForUnitHumanoid(unitModel: Model): Humanoid?
 	return unitModel:FindFirstChildOfClass("Humanoid")
 end
 
+local CLIENT_RECOIL_PITCH = math.rad(-16)
+local CLIENT_RECOIL_DURATION = 0.12
+
+local function bindClientVisual(unitModel: Model)
+	local function play()
+		if unitModel.Parent == nil then
+			return
+		end
+		local state = unitModel:GetAttribute("UnitState")
+		if typeof(state) == "string" then
+			UnitAnimationUtil.ensureStateAnimation(unitModel, state :: any)
+			if state == "Moving" or state == "Idle" then
+				UnitAnimationUtil.warmStateAnimation(unitModel, "Attacking" :: any)
+			end
+		end
+	end
+	play()
+	unitModel:GetAttributeChangedSignal("UnitState"):Connect(play)
+	unitModel:GetAttributeChangedSignal("AttackSwing"):Connect(play)
+	unitModel:GetAttributeChangedSignal("HandRecoilSerial"):Connect(function()
+		local motor = UnitModelBuilder.getHandGrip(unitModel)
+		if motor == nil then
+			return
+		end
+		motor.C0 = UnitModelBuilder.getRestGripC0(motor) * CFrame.Angles(CLIENT_RECOIL_PITCH, 0, 0)
+		task.delay(CLIENT_RECOIL_DURATION, function()
+			if motor.Parent == nil then
+				return
+			end
+			motor.C0 = UnitModelBuilder.getRestGripC0(motor)
+		end)
+	end)
+	unitModel.Destroying:Connect(function()
+		trackedModels[unitModel] = nil
+		poseHidden[unitModel] = nil
+		UnitAnimationUtil.stopUnitAnimation(unitModel)
+	end)
+end
+
 local function trackUnitModel(unitModel: Model)
+	if unitModel:GetAttribute("ClientVisual") == true then
+		setPoseHidden(unitModel, false)
+		if trackedModels[unitModel] then
+			return
+		end
+		trackedModels[unitModel] = true
+		bindClientVisual(unitModel)
+		return
+	end
 	if trackedModels[unitModel] then
 		return
 	end
@@ -318,6 +374,12 @@ local function trackUnitModel(unitModel: Model)
 	-- 첫 소환은 클립이 로드되기 전에 T-Pose 가 보입니다. 포즈가 잡히기 전까지 숨깁니다.
 	setPoseHidden(unitModel, true)
 	local descendantConnection = unitModel.DescendantAdded:Connect(function(descendant)
+		if unitModel:GetAttribute("ClientVisual") == true then
+			if descendant:IsA("BasePart") then
+				descendant.LocalTransparencyModifier = 0
+			end
+			return
+		end
 		if poseHidden[unitModel] == true and descendant:IsA("BasePart") then
 			descendant.LocalTransparencyModifier = 1
 		end
@@ -426,6 +488,7 @@ local function appendStageSummonIds(unitIds: { number }, seen: { [number]: boole
 	for _, summon in entry.SummonUnits do
 		addUniqueUnitId(unitIds, seen, summon.UnitId)
 	end
+	addUniqueUnitId(unitIds, seen, entry.BossId)
 end
 
 local function collectEarlyMatchUnitIds(areaId: number): { number }

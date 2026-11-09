@@ -9,6 +9,7 @@ $modules = [ordered]@{
     MovementProgress = 'src/ReplicatedStorage/Shared/Util/MovementProgress.luau'
     Constants = 'src/ReplicatedStorage/Shared/IngameConstants.luau'
     Enums = 'src/ReplicatedStorage/Shared/Enums.luau'
+    CollisionRules = 'src/ReplicatedStorage/Shared/Util/CollisionRules.luau'
     Movement = 'src/ServerScriptService/Services/MovementService.luau'
     Service = 'src/ServerScriptService/Services/UnitMotionService.luau'
     Controller = 'src/ReplicatedStorage/Controllers/UnitMotionController.luau'
@@ -16,7 +17,7 @@ $modules = [ordered]@{
 }
 foreach ($entry in $modules.GetEnumerator()) {
     if ($entry.Key -eq 'Movement') {
-        $chunks.Add('modules.UnitMotionCodec = Codec; modules.UnitMotionBuffer = MotionBuffer; modules.IngameConstants = Constants; modules.Enums = Enums; modules.MapLayoutUtil = {}')
+        $chunks.Add('modules.UnitMotionCodec = Codec; modules.UnitMotionBuffer = MotionBuffer; modules.IngameConstants = Constants; modules.Enums = Enums; modules.MapLayoutUtil = {}; modules.CollisionRules = CollisionRules')
     }
     $source = [IO.File]::ReadAllText((Join-Path $repoRoot $entry.Value))
     $chunks.Add("local $($entry.Key) = (function()`n$source`nend)()")

@@ -12,6 +12,7 @@ local Data = Shared:WaitForChild("Data")
 local AreaData = require(Data:WaitForChild("AreaData"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local DeckDataUtil = require(Shared:WaitForChild("Util"):WaitForChild("DeckDataUtil"))
 
 export type DeckData = PlayerDataSchema.DeckData
 export type PlayerData = PlayerDataSchema.PlayerData
@@ -58,6 +59,19 @@ function ElementDungeonDecks.ensure(data: PlayerData, areaId: number): DeckData
 		data.ElementDungeonDecks[key] = stored
 	end
 	return stored
+end
+
+-- 일반 덱의 8칸을 그 속성 던전 덱으로 복사합니다. 다른 속성 덱과 일반 덱은 바꾸지 않습니다.
+function ElementDungeonDecks.copyFrom(data: PlayerData, areaId: number, source: DeckData)
+	if not ElementDungeonDecks.isElementArea(areaId) then
+		return
+	end
+	local target = ElementDungeonDecks.ensure(data, areaId)
+	target.MainTower = source.MainTower
+	target.SubTower = source.SubTower
+	for slotIndex = 1, DeckDataUtil.SLOT_COUNT do
+		DeckDataUtil.setSlotUnitId(target, slotIndex, DeckDataUtil.getSlotUnitId(source, slotIndex))
+	end
 end
 
 return ElementDungeonDecks

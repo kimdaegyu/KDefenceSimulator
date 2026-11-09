@@ -28,6 +28,7 @@ local Util = Shared:WaitForChild("Util")
 local Enums = require(Shared:WaitForChild("Enums"))
 local Constants = require(Shared:WaitForChild("Constants"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local CombatDiagnostics = require(Shared:WaitForChild("Util"):WaitForChild("CombatDiagnostics"))
 local MovementProgress = require(Shared:WaitForChild("Util"):WaitForChild("MovementProgress"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local UnitModelData = require(Data:WaitForChild("UnitModelData"))
@@ -121,6 +122,9 @@ function CombatService.playCombatVFX(event: { [string]: any })
 		for first = 1, #events, 64 do
 			local batch = {}
 			for index = first, math.min(first + 63, #events) do table.insert(batch, events[index]) end
+			if CombatDiagnostics.Enabled then
+				CombatDiagnostics.noteSend("Combat", #batch)
+			end
 			remote:FireAllClients({ Action = "Batch", Events = batch })
 		end
 	end)
@@ -154,6 +158,9 @@ function CombatService.playWorldEffect(effectId: string, position: Vector3, scal
 		return
 	end
 
+	if CombatDiagnostics.Enabled then
+		CombatDiagnostics.noteSend("Combat", 1)
+	end
 	remote:FireAllClients({
 		Action = "Play",
 		EffectId = effectId,
@@ -1769,15 +1776,18 @@ local function onHeartbeat(deltaTime: number)
 end
 
 function CombatService.start()
+	CombatDiagnostics.init()
 	if heartbeatConnection ~= nil then
 		return
 	end
 
 	ensureRemotes()
 	heartbeatConnection = RunService.Heartbeat:Connect(function(dt)
+		local diagnosticStart = CombatDiagnostics.beginTick()
 		debug.profilebegin("Combat.Simulation")
 		onHeartbeat(dt)
 		debug.profileend()
+		CombatDiagnostics.endTick(diagnosticStart)
 	end)
 	UnitManager.setStateUpdatesFrozen(false)
 	isEnabled = true

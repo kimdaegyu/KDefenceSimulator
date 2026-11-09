@@ -102,6 +102,19 @@ function ElementDungeonDeckTest.run()
 		)
 		check(DeckRules.allowsEntry(data, 1005), "entry uses the earth deck")
 		check(DeckRules.allowsEntry(data, 1) == DeckRules.canEnter(data), "a normal area still uses the normal deck")
+
+		local loaded = PlayerDataSchema.createDefault()
+		for index = 1, 8 do
+			owned(loaded, ids[index])
+			DeckDataUtil.setSlotUnitId(loaded.Deck, index, ids[index])
+		end
+		ElementDungeonDecks.copyFrom(loaded, 1005, loaded.Deck)
+		local earthLoaded = ElementDungeonDecks.get(loaded, 1005)
+		check(DeckDataUtil.getSlotUnitId(earthLoaded, 1) == ids[1], "earth deck copies normal slot 1")
+		check(DeckDataUtil.getSlotUnitId(earthLoaded, 8) == ids[8], "earth deck copies normal slot 8")
+		check(DeckRules.canEnterElement(loaded, 1005), "a copied earth deck can enter")
+		check(DeckRules.elementValidCount(loaded, 1001) == 0, "loading earth does not fill fire")
+		check(DeckDataUtil.getSlotUnitId(loaded.Deck, 1) == ids[1], "loading leaves the normal deck")
 	end
 
 	if #failures == 0 then

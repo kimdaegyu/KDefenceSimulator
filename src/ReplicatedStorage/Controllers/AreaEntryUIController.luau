@@ -7,6 +7,7 @@
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local TextService = game:GetService("TextService")
 local UserInputService = game:GetService("UserInputService")
@@ -2007,6 +2008,70 @@ local function applyCellSelection(cell: StageCellRefs, isSelected: boolean)
 	stroke.BorderStrokePosition = Enum.BorderStrokePosition.Inner
 end
 
+local ENTER_ARROW_COLOR = Color3.fromRGB(98, 234, 212)
+local ENTER_ARROW_OUTLINE = Color3.fromRGB(8, 18, 20)
+local enterArrowTween: Tween? = nil
+
+local function needsEnterArrow(): boolean
+	local data = PlayerDataController.get()
+	return data ~= nil and data.Account.EnteredArea1Stage1 ~= true
+end
+
+local function syncEnterArrow(button: TextButton, _enterHeight: number)
+	local existing = button:FindFirstChild("EnterArrow")
+	if existing ~= nil and not existing:IsA("TextLabel") then
+		existing:Destroy()
+		existing = nil
+	end
+	local arrow = if existing ~= nil and existing:IsA("TextLabel") then existing else TextLabelUtil.create()
+	arrow.Name = "EnterArrow"
+	arrow.BackgroundTransparency = 1
+	arrow.AnchorPoint = Vector2.new(0.5, 1)
+	arrow.Size = UDim2.fromOffset(72, 64)
+	arrow.Font = Enum.Font.GothamBold
+	arrow.Text = "▼"
+	arrow.TextColor3 = ENTER_ARROW_COLOR
+	arrow.TextSize = 56
+	arrow.TextYAlignment = Enum.TextYAlignment.Bottom
+	arrow.TextXAlignment = Enum.TextXAlignment.Center
+	arrow.Active = false
+	arrow.ZIndex = 8
+	arrow.Parent = button
+	button.ClipsDescendants = false
+	local foundOutline = arrow:FindFirstChild("Outline")
+	local outline = if foundOutline ~= nil and foundOutline:IsA("UIStroke") then foundOutline else nil
+	if outline == nil then
+		local created = Instance.new("UIStroke")
+		created.Name = "Outline"
+		created.Parent = arrow
+		outline = created
+	end
+	outline.Color = ENTER_ARROW_OUTLINE
+	outline.Thickness = 4
+
+	local show = needsEnterArrow()
+	arrow.Visible = show
+	if not show then
+		if enterArrowTween ~= nil then
+			enterArrowTween:Cancel()
+			enterArrowTween = nil
+		end
+		arrow.Position = UDim2.new(0.5, 0, 0, -6)
+		return
+	end
+	if enterArrowTween ~= nil then
+		return
+	end
+	arrow.Position = UDim2.new(0.5, 0, 0, -14)
+	local tween = TweenService:Create(
+		arrow,
+		TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ Position = UDim2.new(0.5, 0, 0, 2) }
+	)
+	enterArrowTween = tween
+	tween:Play()
+end
+
 local function applyPlayButtonState(refs: AreaEntryUIRefs, areaId: number, playerData: PlayerData?)
 	local player = Players.LocalPlayer
 	local canPlay = not isTeleporting and selectedStage > 0 and AreaProgress.canEnter(playerData, areaId, selectedStage)
@@ -3163,13 +3228,21 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 	refs.PlayButton.Size = UDim2.new(1, 0, 0, enterHeight)
 	refs.PlayButton.TextScaled = false
 	refs.PlayButton.TextWrapped = false
-	local enterTextSize = if compact then 18 else 22
-	if DesignViewport.getScale(viewport) >= 1 then
-		enterTextSize = math.floor(enterTextSize * 1.5 + 0.5)
-	end
+	local enterDesignSize = if compact then 18 else 22
+	-- 1920×1080 은 기존 150%(33, 좁은 화면 27)입니다. 그보다 큰 화면은 이 크기에 해상도 비율을 곱합니다.
+	local resolutionScale = DesignViewport.getScale(viewport)
+	local enterTextSize = if resolutionScale >= 1
+		then math.max(1, math.floor(enterDesignSize * 1.5 * resolutionScale + 0.5))
+		else enterDesignSize
 	refs.PlayButton.TextSize = enterTextSize
+	local enterLimit = refs.PlayButton:FindFirstChildOfClass("UITextSizeConstraint")
+	if enterLimit ~= nil then
+		enterLimit.MaxTextSize = enterTextSize
+		enterLimit.MinTextSize = math.min(enterLimit.MinTextSize, enterTextSize)
+	end
 	refs.PlayButton.TextXAlignment = Enum.TextXAlignment.Center
 	refs.PlayButton.TextYAlignment = Enum.TextYAlignment.Center
+	syncEnterArrow(refs.PlayButton, enterHeight)
 	SweepUIController.layout(enterHeight)
 	local sweepHeight = if normalLayout then enterHeight + gap else 0
 

@@ -272,6 +272,8 @@ export type ElementDungeonAreaRecord = {
 	WeekId: number,
 	Cleared: FlagMap,
 	Claimed: FlagMap,
+	-- 이 지역에서 플레이를 시작한 적 있는지. 실패와 주간 초기화 뒤에도 남습니다.
+	Played: boolean,
 }
 
 -- 같은 매치 정산을 다시 실행할 때 보상을 재지급하지 않고 결과 속성만 되돌립니다.
@@ -1134,10 +1136,15 @@ end
 
 local function toElementAreaRecord(value: any): ElementDungeonAreaRecord
 	local source = toTable(value)
+	local cleared = toFlagMap(source.Cleared)
+	local claimed = toFlagMap(source.Claimed)
+	-- 예전 저장본에는 Played 가 없습니다. 남아 있는 클리어·수령 기록으로 한 번 복원합니다.
+	local played = source.Played == true or next(cleared) ~= nil or next(claimed) ~= nil
 	return {
 		WeekId = math.max(toInteger(source.WeekId, 0), 0),
-		Cleared = toFlagMap(source.Cleared),
-		Claimed = toFlagMap(source.Claimed),
+		Cleared = cleared,
+		Claimed = claimed,
+		Played = played,
 	}
 end
 

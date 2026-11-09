@@ -12,6 +12,7 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 require(Controllers:WaitForChild("VersionLabelController")).init()
 require(Controllers:WaitForChild("LoadingSessionController")).beginGame()
 require(Controllers:WaitForChild("UnitMotionController")).init()
+require(Controllers:WaitForChild("UnitVisualController")).init()
 require(Shared:WaitForChild("Util"):WaitForChild("StatUtil")).init()
 
 require(Controllers:WaitForChild("PlayerDataController")).init()

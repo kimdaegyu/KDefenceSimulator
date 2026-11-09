@@ -12,6 +12,7 @@
     "LocalizationService": {
       "$className": "LocalizationService",
       "KDefenceSimulator": {
+        "$properties": { "SourceLocaleId": "en-us" },
         "$path": "../../src/localization/KDefenceSimulator.rojo.csv"
       }
     },

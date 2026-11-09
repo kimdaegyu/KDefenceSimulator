@@ -96,7 +96,7 @@ local function showUserNotice(notice: any)
 	end
 	local verb = if notice.Direction == "Revoke" then "회수" else "지급"
 	local extra = if notice.Converted == true then " 이미 보유한 유닛이라 조각으로 반영되었습니다." else ""
-	local titleKey = if notice.Direction == "Revoke" then LocalizationKeys.Admin.RevokeNotice else LocalizationKeys.Admin.GrantNotice
+	local titleKey = if notice.Direction == "Revoke" then LocalizationKeys.UI.Admin.RevokeNotice else LocalizationKeys.UI.Admin.GrantNotice
 	local title = Localization.getText(titleKey)
 	if title == titleKey then
 		title = if notice.Direction == "Revoke" then "운영 회수가 반영되었습니다." else "운영 지급이 반영되었습니다."

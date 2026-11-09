@@ -84,5 +84,8 @@ local shared=child(ReplicatedStorage,'Shared'); local util=child(shared,'Util')
 child(shared,'IngameConstants','ModuleScript')
 child(shared,'Enums','ModuleScript'); child(util,'MapLayoutUtil','ModuleScript')
 child(util,'UnitMotionCodec','ModuleScript'); child(util,'UnitMotionBuffer','ModuleScript')
+child(util,'CombatDiagnostics','ModuleScript')
+child(util,'CollisionRules','ModuleScript')
+modules.CombatDiagnostics = {init=function() end,motion=function() end}
 local units=child(Workspace,'Units')
 local function require(module) return assert(modules[module.Name], module.Name) end

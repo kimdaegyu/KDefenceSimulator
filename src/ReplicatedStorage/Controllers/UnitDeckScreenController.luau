@@ -155,6 +155,10 @@ local function isRaidEdit(): boolean
 	return editingAreaId ~= nil and RaidDeck.isRaidArea(editingAreaId)
 end
 
+local function isElementEdit(): boolean
+	return editingAreaId ~= nil and ElementDungeonDecks.isElementArea(editingAreaId)
+end
+
 local function activeDeck(data: PlayerData): PlayerDataSchema.DeckData
 	if editingAreaId ~= nil then
 		if RaidDeck.isRaidArea(editingAreaId) then
@@ -319,28 +323,42 @@ local function layoutDeckHeader(ui: UnitDeckGuiRefs, player: Player, noticeText:
 	local edge = 2
 	local countWidth = 92
 	local selectText = textOrEmpty(LocalizationKeys.UI.Deck.SelectDeck, player)
-	local selectWidth = math.clamp(textWidth(selectText) + 16, 64, 104)
+	local selectWidth = math.max(64, textWidth(selectText) + 16)
 	local preset = block:FindFirstChild("RaidPresetButton")
-	local presetVisible = preset ~= nil and preset:IsA("GuiObject") and preset.Visible
-	local presetWidth = if presetVisible then 112 else 0
+	local presetButton = if preset ~= nil and preset:IsA("TextButton") then preset else nil
+	local presetVisible = presetButton ~= nil and presetButton.Visible
+	local presetWidth = if presetVisible and presetButton ~= nil then math.max(64, textWidth(presetButton.Text) + 16) else 0
 	local blockWidth = math.max(block.Size.X.Offset, 1)
-	local fixedLeft = edge + selectWidth + gap
-	local fixedRight = edge + countWidth + if presetWidth > 0 then gap + presetWidth else 0
-	local room = blockWidth - fixedLeft - fixedRight - gap
-	local nameWidth = math.clamp(textWidth(ui.DeckLabel.Text) + 8, 48, 160)
-	local noticeWidth = room - nameWidth
-	if noticeText ~= "" and noticeWidth < 48 then
-		nameWidth = math.clamp(room - 48, 48, nameWidth)
-		noticeWidth = math.max(0, room - nameWidth)
-	else
-		noticeWidth = math.max(0, noticeWidth)
+	if presetWidth > 0 then
+		local maxPreset = blockWidth - edge * 2 - countWidth - gap * 2 - 64
+		presetWidth = math.min(presetWidth, math.max(64, maxPreset))
+	end
+	-- 오른쪽 끝은 평균 레벨, 그 왼쪽은 불러오기입니다. 덱 선택 버튼은 그 왼쪽에서 끝납니다.
+	local selectRightMax = blockWidth - edge - countWidth - gap - if presetWidth > 0 then presetWidth + gap else 0
+	local nameWidth = math.min(160, textWidth(ui.DeckLabel.Text) + 8)
+	local selectX = edge + if nameWidth > 0 then nameWidth + gap else 0
+	if selectX + selectWidth > selectRightMax then
+		nameWidth = math.max(0, selectRightMax - selectWidth - gap - edge)
+		selectX = edge + if nameWidth > 0 then nameWidth + gap else 0
+	end
+	if selectX + selectWidth > selectRightMax then
+		selectWidth = math.max(1, selectRightMax - selectX)
+	end
+	local noticeX = selectX + selectWidth + gap
+	local noticeWidth = math.max(0, selectRightMax - noticeX)
+	if noticeText ~= "" and noticeWidth < 48 and nameWidth > 0 then
+		local given = math.min(nameWidth, 48 - noticeWidth)
+		nameWidth -= given
+		selectX = edge + if nameWidth > 0 then nameWidth + gap else 0
+		noticeX = selectX + selectWidth + gap
+		noticeWidth = math.max(0, selectRightMax - noticeX)
 	end
 	ui.DeckLabel.Position = UDim2.fromOffset(edge, 0)
 	ui.DeckLabel.Size = UDim2.fromOffset(nameWidth, rowHeight)
 	local selectButton = headerButton(block, "DeckSelectButton")
 	selectButton.Text = selectText
 	selectButton.Size = UDim2.fromOffset(selectWidth, rowHeight)
-	selectButton.Position = UDim2.fromOffset(edge + nameWidth + gap, 0)
+	selectButton.Position = UDim2.fromOffset(selectX, 0)
 	if selectButton:GetAttribute("DeckSelectBound") ~= true then
 		selectButton:SetAttribute("DeckSelectBound", true)
 		selectButton.Activated:Connect(function()
@@ -353,15 +371,17 @@ local function layoutDeckHeader(ui: UnitDeckGuiRefs, player: Player, noticeText:
 	ui.DeckCount.AnchorPoint = Vector2.new(1, 0)
 	ui.DeckCount.Position = UDim2.new(1, -edge, 0, 0)
 	ui.DeckCount.Size = UDim2.fromOffset(countWidth, rowHeight)
-	if preset ~= nil and preset:IsA("GuiObject") then
-		preset.Size = UDim2.fromOffset(if presetWidth > 0 then presetWidth else 112, rowHeight)
-		preset.Position = UDim2.new(1, -(edge + countWidth + gap + presetWidth), 0, 0)
+	if presetButton ~= nil then
+		presetButton.TextScaled = false
+		presetButton.TextSize = 12
+		presetButton.TextTruncate = Enum.TextTruncate.AtEnd
+		presetButton.Size = UDim2.fromOffset(if presetWidth > 0 then presetWidth else 112, rowHeight)
+		presetButton.Position = UDim2.fromOffset(blockWidth - edge - countWidth - gap - presetButton.Size.X.Offset, 0)
 	end
 	local notice = headerNotice(block)
 	notice.Text = noticeText
 	notice.TextColor3 = noticeColor
 	notice.Visible = noticeText ~= "" and noticeWidth > 0
-	local noticeX = edge + nameWidth + gap + selectWidth + gap
 	notice.Position = UDim2.fromOffset(noticeX, 0)
 	notice.Size = UDim2.fromOffset(noticeWidth, rowHeight)
 end
@@ -1588,7 +1608,7 @@ local function renderDetail(ui: UnitDeckGuiRefs, data: PlayerData, player: Playe
 	syncExpandedChrome(ui)
 end
 
--- 레이드 덱 편집 중에만 보이는 '일반 덱 불러오기'입니다. 막힌 유닛 칸은 그대로 남아 '수정 필요'로 표시됩니다.
+-- 레이드·속성 던전 덱을 편집하는 동안 보이는 '일반 덱 불러오기'입니다.
 local function renderRaidPresetButton(ui: UnitDeckGuiRefs, player: Player)
 	local block = ui.DeckLabel.Parent
 	if block == nil then
@@ -1607,7 +1627,9 @@ local function renderRaidPresetButton(ui: UnitDeckGuiRefs, player: Player)
 		button.BackgroundColor3 = PURPLE_COLOR
 		button.TextColor3 = COLOR.Text
 		button.Font = Enum.Font.GothamBold
-		button.TextScaled = true
+		button.TextScaled = false
+		button.TextSize = 12
+		button.TextTruncate = Enum.TextTruncate.AtEnd
 		local labelSize = ui.DeckLabel.Size
 		button.Size = UDim2.fromOffset(132, labelSize.Y.Offset)
 		button.Position = UDim2.fromOffset(ui.DeckCount.Position.X.Offset - 136, 0)
@@ -1621,18 +1643,20 @@ local function renderRaidPresetButton(ui: UnitDeckGuiRefs, player: Player)
 		padding.PaddingBottom = UDim.new(0, 2)
 		padding.Parent = button
 		button.Activated:Connect(function()
-			if actionPending or not isRaidEdit() then
+			local areaId = editingAreaId
+			if actionPending or areaId == nil or not (RaidDeck.isRaidArea(areaId) or ElementDungeonDecks.isElementArea(areaId)) then
 				return
 			end
 			local folder = ReplicatedStorage:FindFirstChild(REMOTE_FOLDER_NAME)
 			local remote = if folder ~= nil then folder:FindFirstChild("LoadRaidPreset") else nil
 			if remote ~= nil and remote:IsA("RemoteEvent") then
-				remote:FireServer()
+				remote:FireServer(areaId)
 			end
 		end)
 		button.Parent = block
 	end
-	button.Visible = isRaidEdit()
+	button.Visible = isRaidEdit() or isElementEdit()
+	button.Active = button.Visible
 	button.Text = textOrEmpty(LocalizationKeys.UI.RaidParty.LoadNormalDeck, player)
 end
 

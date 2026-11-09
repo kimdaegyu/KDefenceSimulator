@@ -25,6 +25,7 @@ local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local AreaStageStars = require(Shared:WaitForChild("AreaStageStars"))
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
+local ElementDungeonProgress = require(Shared:WaitForChild("ElementDungeonProgress"))
 local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
 local PlacementGeometryUtil = require(Util:WaitForChild("PlacementGeometryUtil"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
@@ -452,8 +453,8 @@ local function collectMatchPreloadUnitIds(_areaId: number, stageEntry: AreaStage
 		for _, summon in stageEntry.SummonUnits do
 			addPreloadUnitId(unitIds, seen, summon.UnitId)
 		end
-		local preloadArea = AreaData.getArea(_areaId)
-		if preloadArea ~= nil and preloadArea.AreaType == Enums.AreaType.Raid and stageEntry.BossId > 0 then
+		-- 보스는 등장 직후 바로 걷습니다. 클립과 모델을 로딩 중에 받아야 첫 이동이 T-Pose 로 보이지 않습니다.
+		if stageEntry.BossId > 0 then
 			addPreloadUnitId(unitIds, seen, stageEntry.BossId)
 		end
 	end
@@ -1489,6 +1490,24 @@ local function beginRaidDamageBoard()
 	damageService.begin(entries)
 end
 
+-- 속성 던전 전투가 시작된 뒤에만 남깁니다. 입장 실패나 로딩 중단은 기록이 아닙니다.
+local function recordGuideElementDungeonPlay()
+	local areaId = InGameService.CurrentAreaId
+	local area = AreaData.getArea(areaId)
+	if area == nil or area.AreaType ~= Enums.AreaType.Element or not ElementDungeonProgress.isGuideArea(areaId) then
+		return
+	end
+	local unix = TimeUtil.getCurrentUnixTime()
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("TeamType") ~= Enums.TeamType.Blue then
+			continue
+		end
+		PlayerDataService.update(player, function(data)
+			ElementDungeonProgress.markPlayed(data, areaId, unix)
+		end)
+	end
+end
+
 local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token: number)
 	if token ~= matchToken or InGameService.IsMatchActive then return end
 	if smartSummonBlockReason ~= nil then
@@ -1496,6 +1515,10 @@ local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token
 		return
 	end
 	InGameService.IsMatchActive = true
+	local recorded, recordError = pcall(recordGuideElementDungeonPlay)
+	if not recorded then
+		warn(`[InGameService] 속성 던전 플레이 기록을 건너뜁니다: {recordError}`)
+	end
 	local captured, captureError = pcall(function()
 		local stageArea = AreaData.getArea(InGameService.CurrentAreaId)
 		local stageEntry = currentAreaStageEntry

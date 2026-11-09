@@ -3,7 +3,7 @@ local function check(condition,message) checks+=1; assert(condition,message) end
 local function near(a,b) return math.abs(a-b)<1e-5 end
 local function entry(id,x,revision) return {Id=id,Revision=revision or 0,Pose=CFrame.new(x,2,3),Scale=1} end
 local config=Constants.UnitMotion
-check(config.SendRate==15 and config.InterpolationDelay==0.1 and config.MaxExtrapolation==0.1,'requested settings')
+check(config.SendRate==15 and config.InterpolationDelay==0.1 and config.MaxExtrapolation==0.2,'requested settings')
 local entries={}; for i=1,config.MaxUnitsPerPacket do table.insert(entries,entry(i,i)) end
 local packet=Codec.encode(7,1.25,entries)
 check(buffer.len(packet)==732 and buffer.len(packet)<1000,'bounded batch payload')
@@ -92,7 +92,7 @@ motion.OnClientEvent:Fire(Codec.encode(100,10.1,{entry(100,1)}))
 RunService.PreRender:Fire(1/60)
 check(near(late.Pose.Position.X,1),'100ms render delay')
 clock=10.7; RunService.PreRender:Fire(1/60)
-check(near(late.Pose.Position.X,2),'client stops prediction after 100ms during packet silence')
+check(near(late.Pose.Position.X,3),'client stops prediction after 200ms during packet silence')
 motion.OnClientEvent:Fire(Codec.encode(100,10.7,{entry(100,7)}))
 RunService.PreRender:Fire(1/60)
 check(late.Pose.Position.X>2 and late.Pose.Position.X<6,'recovery smooths position error instead of snapping')

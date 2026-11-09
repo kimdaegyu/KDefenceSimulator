@@ -5,6 +5,7 @@
 	      주차는 일일 보상과 같은 UTC 달력의 월요일 00:00 입니다.
 	      지난 주 기록은 조회·정산 때 비우고, 일반·나이트 기록과 이미 지급한 재화는 건드리지 않습니다.
 	      던전별 전용 덱은 이 기록과 따로 두어 주간 초기화로 비우지 않습니다.
+	      Played 는 안내 대상 던전에서 플레이를 시작한 영구 기록입니다. 주간 초기화로 지우지 않습니다.
 ]]
 
 local Shared = script.Parent
@@ -18,6 +19,18 @@ local TimeUtil = require(Util:WaitForChild("TimeUtil"))
 export type PlayerData = PlayerDataSchema.PlayerData
 
 local ElementDungeonProgress = {}
+
+-- 실패 화면 안내를 끄는 속성 던전. 하나라도 플레이를 시작하면 안내를 숨깁니다.
+ElementDungeonProgress.GuideAreaIds = { 1001, 1002, 1003, 1004, 1005 }
+
+function ElementDungeonProgress.isGuideArea(areaId: number): boolean
+	for _, guideAreaId in ElementDungeonProgress.GuideAreaIds do
+		if guideAreaId == areaId then
+			return true
+		end
+	end
+	return false
+end
 
 local function stageKey(stageId: number): string?
 	if stageId ~= stageId or stageId <= 0 or stageId ~= math.floor(stageId) then
@@ -54,10 +67,12 @@ local function ensureArea(playerData: PlayerData, areaId: number, unix: number):
 	local key = PlayerDataSchema.areaKey(areaId)
 	local record = playerData.ElementDungeons.Areas[key]
 	if record == nil or record.WeekId ~= weekId then
+		local played = record ~= nil and record.Played == true
 		record = {
 			WeekId = weekId,
 			Cleared = {},
 			Claimed = {},
+			Played = played,
 		}
 		playerData.ElementDungeons.Areas[key] = record
 	end
@@ -88,6 +103,28 @@ function ElementDungeonProgress.markCleared(playerData: PlayerData, areaId: numb
 		return
 	end
 	ensureArea(playerData, areaId, unix).Cleared[key] = true
+end
+
+-- 안내 대상 던전에서 전투가 시작되면 남깁니다. 실패해도 지우지 않습니다.
+function ElementDungeonProgress.markPlayed(playerData: PlayerData, areaId: number, unix: number)
+	if not ElementDungeonProgress.isGuideArea(areaId) then
+		return
+	end
+	ensureArea(playerData, areaId, unix).Played = true
+end
+
+-- 1001~1005 중 하나라도 플레이를 시작했으면 true 입니다.
+function ElementDungeonProgress.hasPlayedAnyGuideArea(playerData: PlayerData?): boolean
+	if playerData == nil or playerData.ElementDungeons == nil then
+		return false
+	end
+	for _, areaId in ElementDungeonProgress.GuideAreaIds do
+		local record = areaRecord(playerData, areaId)
+		if record ~= nil and record.Played == true then
+			return true
+		end
+	end
+	return false
 end
 
 function ElementDungeonProgress.markClaimed(playerData: PlayerData, areaId: number, stageId: number, unix: number)

@@ -41,8 +41,8 @@ Area1 Stage1 이탈, 전투 종료, UI 파괴, Place 이동 시 포인터와 Twe
 기존 TutorialGroupDataSheet의 DeployUnit / AffordableUnitCard 정의를 활용합니다. 필요한 경우 동일 그룹에 `PointerMode=DownArrow`, `PointerUntilActionDone=1`, `PointerTextKey=Tutorial.DeployUnit.PointerText` 컬럼을 추가하고 다른 그룹에는 None/0/빈 값을 사용합니다. 첫 소환 이전에는 Seen과 독립적으로 동작한다는 의미를 명시합니다.
 
 로컬라이징 키:
-- `Tutorial.DeployUnit.PointerText`: Source=`Select this unit!`, ko-kr=`이 유닛을 눌러봐!`
-- `Tutorial.DeployUnit.PointerKeyboardHint`: Source=`PC: {key}`, ko-kr=`PC: {key}`. 프로젝트의 실제 파라미터 치환 규약을 확인해 적용합니다.
+- `Tutorial.DeployUnit.PointerText`: Source=`Select this unit!`, ko=`이 유닛을 눌러봐!`
+- `Tutorial.DeployUnit.PointerKeyboardHint`: Source=`PC: {key}`, ko=`PC: {key}`. 프로젝트의 실제 파라미터 치환 규약을 확인해 적용합니다.
 
 변경 시 xlsx와 txt를 함께 동기화하고 기존 인코딩을 유지합니다. PNG 시안은 참고 파일이며 게임 리소스로 등록하지 않습니다.
 

@@ -187,7 +187,7 @@ local function logGameSfx(row: SoundRow)
 	if bgmPlace ~= "Game" then
 		return
 	end
-	print(`[SoundManager] SFX key={row.SoundKey} category={row.Category} id={row.Id}`)
+	-- print(`[SoundManager] SFX key={row.SoundKey} category={row.Category} id={row.Id}`)
 end
 
 local function poolKey(rowId: number, spatialMode: string): string

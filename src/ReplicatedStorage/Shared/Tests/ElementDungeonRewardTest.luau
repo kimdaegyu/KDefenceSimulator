@@ -51,6 +51,42 @@ function ElementDungeonRewardTest.run()
 	local reconciled = PlayerDataSchema.reconcile({})
 	check(reconciled.ElementDungeons.Areas ~= nil, "missing element record reconciles")
 	check(reconciled.ElementDungeons.LastSettlement.MatchId == "", "missing settlement reconciles empty")
+	check(not ElementDungeonProgress.hasPlayedAnyGuideArea(reconciled), "a new account has not played a guide dungeon")
+
+	local legacy = PlayerDataSchema.reconcile({
+		ElementDungeons = {
+			Areas = {
+				Area_1001 = { WeekId = 20261019, Cleared = { ["1"] = true }, Claimed = {} },
+				Area_1003 = { WeekId = 20261019, Cleared = {}, Claimed = {} },
+			},
+		},
+	})
+	check(legacy.ElementDungeons.Areas.Area_1001.Played == true, "a stored clear restores play experience")
+	check(legacy.ElementDungeons.Areas.Area_1003.Played ~= true, "an empty weekly record is not play experience")
+	check(ElementDungeonProgress.hasPlayedAnyGuideArea(legacy), "one restored guide area hides the prompt")
+	ElementDungeonProgress.roll(legacy, nextMonday)
+	check(legacy.ElementDungeons.Areas.Area_1001.Played == true, "weekly reset keeps restored play experience")
+	check(not ElementDungeonProgress.isCleared(legacy, 1001, 1, nextMonday), "weekly reset still clears the stage flag")
+
+	local kept = PlayerDataSchema.reconcile({
+		ElementDungeons = {
+			Areas = {
+				Area_1002 = { WeekId = 20261102, Cleared = {}, Claimed = {}, Played = true },
+			},
+		},
+	})
+	ElementDungeonProgress.roll(kept, nextMonday)
+	check(kept.ElementDungeons.Areas.Area_1002.Played == true, "an explicit play record survives the weekly reset")
+
+	local failedRun = PlayerDataSchema.createDefault()
+	ElementDungeonProgress.markPlayed(failedRun, 1004, currentUnix)
+	check(not ElementDungeonProgress.isCleared(failedRun, 1004, 1, currentUnix), "starting play is not a clear")
+	ElementDungeonProgress.roll(failedRun, nextMonday)
+	check(ElementDungeonProgress.hasPlayedAnyGuideArea(failedRun), "a failed run stays recorded after the weekly reset")
+
+	local otherDungeon = PlayerDataSchema.createDefault()
+	ElementDungeonProgress.markPlayed(otherDungeon, 1006, currentUnix)
+	check(not ElementDungeonProgress.hasPlayedAnyGuideArea(otherDungeon), "an area outside 1001-1005 does not count")
 
 	if #failures == 0 then
 		print("[ElementDungeonRewardTest] ok")

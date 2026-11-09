@@ -6,8 +6,10 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 local HttpService = game:GetService("HttpService")
 local Enums = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Enums"))
+local UnitManager = require(ServerScriptService:WaitForChild("Managers"):WaitForChild("UnitManager"))
 local StatusEffectService = {}
 
 export type TimedEffect = {
@@ -18,9 +20,21 @@ local active: { [number]: { TimedEffect } } = {}
 local nextId = 0
 local lastStep = 0
 
-local function sync(targetId: number)
+local function findModel(targetId: number): Model?
+	local unit = UnitManager.getUnit(targetId)
+	if unit ~= nil and unit.Model ~= nil then
+		return unit.Model
+	end
 	local units = workspace:FindFirstChild("Units")
 	local model = if units ~= nil then units:FindFirstChild(tostring(targetId)) else nil
+	if model ~= nil and model:IsA("Model") then
+		return model
+	end
+	return nil
+end
+
+local function sync(targetId: number)
+	local model = findModel(targetId)
 	if model ~= nil then
 		local effects = active[targetId]
 		model:SetAttribute("DebuffVFX", if effects ~= nil then HttpService:JSONEncode(effects) else nil)

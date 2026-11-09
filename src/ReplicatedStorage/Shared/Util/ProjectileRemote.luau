@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local Diagnostics = require(Shared:WaitForChild("Util"):WaitForChild("CombatDiagnostics"))
 
 export type VisualSpawnPayload = {
 	ElementType: string?,
@@ -39,6 +40,9 @@ local function flushReliable(remote: RemoteEvent)
 	if #pending == 0 then return end
 	local events = pending
 	pending = {}
+	if Diagnostics.Enabled then
+		Diagnostics.noteSend("Projectile", #events)
+	end
 	remote:FireAllClients({ Action = "Batch", Events = events })
 end
 
@@ -97,6 +101,9 @@ function ProjectileRemote.fireAllClients(payload: { [string]: any })
 		if payload.Action == "Clear" then
 			-- 이전 스테이지의 발사 알림도 폐기합니다.
 			table.clear(pending)
+			if Diagnostics.Enabled then
+				Diagnostics.noteSend("Projectile", 1)
+			end
 			remote:FireAllClients(payload)
 			return
 		end
@@ -111,6 +118,9 @@ function ProjectileRemote.fireAllClients(payload: { [string]: any })
 		end
 	elseif remote:IsA("UnreliableRemoteEvent") then
 		-- 유실 채널의 크기 제한에 맞지 않는 테이블 배치는 사용하지 않습니다.
+		if Diagnostics.Enabled then
+			Diagnostics.noteSend("Projectile", 1)
+		end
 		remote:FireAllClients(payload)
 	end
 end
@@ -133,10 +143,17 @@ function ProjectileRemote.connectClient(callback: (payload: any) -> ()): RBXScri
 	end
 
 	local function receive(payload: any)
+		local started = if Diagnostics.Enabled then os.clock() else 0
+		local items = 1
 		if typeof(payload) == "table" and payload.Action == "Batch" and typeof(payload.Events) == "table" then
+			items = #payload.Events
 			for _, event in payload.Events do callback(event) end
 		else
 			callback(payload)
+		end
+		-- 발사 시각은 비행 보간용이라 패킷 나이로 쓰지 않습니다.
+		if Diagnostics.Enabled then
+			Diagnostics.noteReceive("Projectile", nil, items, os.clock() - started)
 		end
 	end
 	if remote:IsA("RemoteEvent") then

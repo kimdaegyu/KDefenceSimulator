@@ -24,6 +24,7 @@ local ProjectileData = require(Data:WaitForChild("ProjectileData"))
 local ProjectileEnums = require(Shared:WaitForChild("ProjectileEnums"))
 local UnitModelBuilder = require(Util:WaitForChild("UnitModelBuilder"))
 local UnitAnimationUtil = require(Util:WaitForChild("UnitAnimationUtil"))
+local Diagnostics = require(Util:WaitForChild("CombatDiagnostics"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local CollisionService = require(Services:WaitForChild("CollisionService"))
@@ -43,13 +44,17 @@ local POOL_IDLE_ROOT_NAME = "UnitModelPool"
 local TEMPLATE_MODEL_NAME = "Template"
 local POOL_READY_ATTRIBUTE = "PoolReady"
 local PRELOAD_TEMPLATE_ATTRIBUTE = "PreloadTemplate"
+local PRELOAD_PART_COUNT_ATTRIBUTE = "PreloadPartCount"
 local CLIENT_PRELOAD_FOLDER_NAME = "UnitModelPreload"
 local WARM_STAGING_FOLDER_NAME = "UnitModelWarmStaging"
 local UNIT_ASSET_ROOT_NAME = "UnitAssets"
 local USER_UNIT_ASSET_NAME = "user"
 local APPEARANCE_WAIT_SECONDS = 8
 local POOL_WARM_CONCURRENCY = 4
-local POOL_MAX_IDLE_PER_UNIT = 12
+local Presentation = IngameConstants.UnitPresentation
+local POOL_MAX_IDLE_PER_UNIT = Presentation.ServerPoolPerType
+local POOL_MAX_IDLE_TOTAL = Presentation.ServerPoolTotal
+local AUTHORITY_ROOT_NAME = "UnitAuthorityModels"
 
 type PoolEntry = {
 	Template: Model,
@@ -66,6 +71,17 @@ local templateRoot: Folder? = nil
 local poolIdleRoot: Folder? = nil
 local warmStagingFolder: Folder? = nil
 local clientPreloadFolder: Folder? = nil
+local authorityRoot: Folder? = nil
+local descendantCountByType: { [number]: number } = {}
+
+type BuildRecord = {
+	Prepare: number,
+	Parent: number,
+	Kind: string,
+	Descendants: number,
+	Replicated: boolean,
+}
+local buildRecords: { [Model]: BuildRecord } = {}
 
 local RECOIL_DURATION = 0.12
 local RECOIL_PITCH = math.rad(-16)
@@ -140,6 +156,79 @@ local function getWarmStagingFolder(): Folder
 	folder.Parent = Workspace
 	warmStagingFolder = folder
 	return folder
+end
+
+local function getAuthorityRoot(): Folder
+	if authorityRoot ~= nil and authorityRoot.Parent ~= nil then
+		return authorityRoot
+	end
+	local existing = ServerStorage:FindFirstChild(AUTHORITY_ROOT_NAME)
+	if existing ~= nil and existing:IsA("Folder") then
+		authorityRoot = existing
+		return existing
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = AUTHORITY_ROOT_NAME
+	folder.Parent = ServerStorage
+	authorityRoot = folder
+	return folder
+end
+
+function UnitModelService.clientVisualsActive(): boolean
+	return Presentation.Mode == "ClientVisual"
+end
+
+function UnitModelService.replicatesModel(model: Model): boolean
+	if not UnitModelService.clientVisualsActive() then
+		return true
+	end
+	return model:GetAttribute("PlayerAppearance") == true or model:GetAttribute("AreaThemeAppearance") == true
+end
+
+function UnitModelService.getUnitsFolder(): Folder
+	return getUnitsFolder()
+end
+
+function UnitModelService.ensureUnitsFolder(): Folder
+	return getUnitsFolder()
+end
+
+local function touchBuild(model: Model): BuildRecord
+	local record = buildRecords[model]
+	if record == nil then
+		record = { Prepare = 0, Parent = 0, Kind = "Build", Descendants = 0, Replicated = false }
+		buildRecords[model] = record
+	end
+	return record
+end
+
+local function descendantCount(model: Model): number
+	if not IngameConstants.CombatDiagnostics.Enabled then
+		return 0
+	end
+	local unitType = model:GetAttribute("UnitType")
+	if typeof(unitType) == "number" and descendantCountByType[unitType] ~= nil then
+		return descendantCountByType[unitType]
+	end
+	local count = #model:GetDescendants()
+	if typeof(unitType) == "number" then
+		descendantCountByType[unitType] = count
+	end
+	return count
+end
+
+function UnitModelService.consumeBuildRecord(model: Model): BuildRecord?
+	local record = buildRecords[model]
+	buildRecords[model] = nil
+	return record
+end
+
+local function totalIdle(): number
+	local count = 0
+	for _, entry in unitModelPools do
+		count += #entry.Idle
+	end
+	return count
 end
 
 local function getClientPreloadFolder(): Folder
@@ -282,11 +371,15 @@ local function acquirePooledModel(unitId: number, instanceId: number): Model?
 
 	local pooled = table.remove(entry.Idle)
 	local model: Model
+	local kind: string
 	if pooled == nil then
 		model = entry.Template:Clone()
+		kind = "Clone"
 	else
 		model = pooled
+		kind = "Reuse"
 	end
+	touchBuild(model).Kind = kind
 
 	model.Name = tostring(instanceId)
 	model:SetAttribute("InstanceId", instanceId)
@@ -310,7 +403,7 @@ local function releasePooledModel(model: Model)
 		return
 	end
 
-	if #entry.Idle >= POOL_MAX_IDLE_PER_UNIT then
+	if #entry.Idle >= POOL_MAX_IDLE_PER_UNIT or totalIdle() >= POOL_MAX_IDLE_TOTAL then
 		model:Destroy()
 		return
 	end
@@ -495,7 +588,7 @@ local function seedIdleModels(unitId: number, template: Model)
 	end
 
 	local targetCount = getWarmIdleCount(unitId)
-	while #entry.Idle < targetCount do
+	while #entry.Idle < targetCount and totalIdle() < POOL_MAX_IDLE_TOTAL do
 		local clonedOk, cloned = pcall(function()
 			return template:Clone()
 		end)
@@ -528,7 +621,7 @@ requestPoolRefill = function(unitId: number)
 			if id == nil then break end
 			refillPending[id] = nil
 			local entry = unitModelPools[id]
-			if entry == nil or #entry.Idle >= getWarmIdleCount(id) then continue end
+			if entry == nil or #entry.Idle >= getWarmIdleCount(id) or totalIdle() >= POOL_MAX_IDLE_TOTAL then continue end
 			debug.profilebegin("Combat.SpawnPoolRefill")
 			local ok, err = pcall(function()
 				local model = entry.Template:Clone()
@@ -537,6 +630,7 @@ requestPoolRefill = function(unitId: number)
 				model:SetAttribute("InstanceId", 0)
 				model.Parent = getUnitTypeFolder(getPoolIdleRoot(), id)
 				table.insert(entry.Idle, model)
+				Diagnostics.notePoolRefill()
 			end)
 			debug.profileend()
 			if not ok then
@@ -569,6 +663,14 @@ local function publishClientPreloadClone(unitId: number, template: Model)
 	preloadModel.Name = name
 	preloadModel:SetAttribute("InstanceId", 0)
 	preloadModel:SetAttribute(PRELOAD_TEMPLATE_ATTRIBUTE, true)
+	-- 클라이언트는 템플릿이 보인 직후 파트가 아직 다 도착하지 않았을 수 있습니다. 이 수만큼 도착한 뒤에 복제합니다.
+	local partCount = 0
+	for _, descendant in preloadModel:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			partCount += 1
+		end
+	end
+	preloadModel:SetAttribute(PRELOAD_PART_COUNT_ATTRIBUTE, partCount)
 	preloadModel.Parent = folder
 end
 
@@ -664,29 +766,39 @@ end
 
 function UnitModelService.createUnitModel(unitId: number, instanceId: number): Model?
 	-- 준비 중에 만들어 둔 템플릿을 먼저 씁니다. 첫 소환에서 리그 생성·ApplyDescription 이 돌지 않습니다.
+	local started = os.clock()
+	local function finish(model: Model?): Model?
+		if model ~= nil then
+			local record = touchBuild(model)
+			record.Prepare = os.clock() - started
+			record.Descendants = descendantCount(model)
+		end
+		return model
+	end
+
 	if unitModelPools[unitId] == nil and not warmFailedUnitIds[unitId] then
 		warmUnitTemplate(unitId)
 	end
 
 	local pooled = acquirePooledModel(unitId, instanceId)
 	if pooled ~= nil then
-		return pooled
+		return finish(pooled)
 	end
 
 	if isUserUnitAsset(unitId) then
 		local appearance = createUserAppearanceModel(unitId, instanceId)
 		if appearance ~= nil then
-			return appearance
+			return finish(appearance)
 		end
-		return UnitModelBuilder.createUnitModel(unitId, instanceId)
+		return finish(UnitModelBuilder.createUnitModel(unitId, instanceId))
 	end
 
 	local imported = createImportedUnitModel(unitId, instanceId)
 	if imported ~= nil then
-		return imported
+		return finish(imported)
 	end
 
-	return UnitModelBuilder.createUnitModel(unitId, instanceId)
+	return finish(UnitModelBuilder.createUnitModel(unitId, instanceId))
 end
 
 function UnitModelService.isPoolReady(unitId: number): boolean
@@ -769,6 +881,9 @@ function UnitModelService.prepareMatchUnitPreload(unitIds: { number }): number
 	return #folder:GetChildren()
 end
 
+-- 높이 진단: 유닛 종류마다 첫 배치만 출력합니다. 원인을 확인하면 지웁니다.
+local heightProbed: { [number]: boolean } = {}
+
 function UnitModelService.publishUnitModel(
 	model: Model,
 	standX: number?,
@@ -796,7 +911,13 @@ function UnitModelService.publishUnitModel(
 
 	CollisionService.assignUnitCollision(model)
 
-	UnitModelBuilder.presentModel(model, getUnitsFolder(), {
+	local units = getUnitsFolder()
+	local parent: Instance = units
+	if UnitModelService.clientVisualsActive() and not UnitModelService.replicatesModel(model) then
+		parent = getAuthorityRoot()
+	end
+	local parentStarted = os.clock()
+	UnitModelBuilder.presentModel(model, parent, {
 		surfaceY = resolvedSurfaceY,
 		yawDegrees = yawDegrees,
 		standX = standX,
@@ -804,6 +925,35 @@ function UnitModelService.publishUnitModel(
 		hoverY = hoverY,
 		pitchDegrees = pitchDegrees,
 	})
+	local probeType = model:GetAttribute("UnitType")
+	if typeof(probeType) == "number" and not heightProbed[probeType] and hoverY == nil then
+		heightProbed[probeType] = true
+		local lowest: number? = nil
+		for _, name in { "LeftFoot", "RightFoot" } do
+			local foot = model:FindFirstChild(name)
+			if foot ~= nil and foot:IsA("BasePart") then
+				local frame = foot.CFrame
+				local bottom = frame.Position.Y
+					- (math.abs(frame.RightVector.Y) * foot.Size.X + math.abs(frame.UpVector.Y) * foot.Size.Y + math.abs(frame.LookVector.Y) * foot.Size.Z) * 0.5
+				if lowest == nil or bottom < lowest then
+					lowest = bottom
+				end
+			end
+		end
+		print(string.format(
+			"[HeightProbe/Server] type=%d scale=%.2f surfaceY=%s pivotY=%.2f footBottom=%s parent=%s",
+			probeType,
+			model:GetScale(),
+			if resolvedSurfaceY ~= nil then string.format("%.2f", resolvedSurfaceY) else "nil",
+			model:GetPivot().Position.Y,
+			if lowest ~= nil then string.format("%.2f", lowest) else "nil",
+			parent:GetFullName()
+		))
+	end
+	local record = touchBuild(model)
+	record.Parent = os.clock() - parentStarted
+	record.Replicated = parent == units
+	record.Descendants = descendantCount(model)
 end
 
 function UnitModelService.placeUnitInAir(model: Model, standX: number, standZ: number, yawDegrees: number)
@@ -859,6 +1009,10 @@ function UnitModelService.kickHandToolRecoil(model: Model)
 	end
 
 	motor.C0 = UnitModelBuilder.getRestGripC0(motor) * CFrame.Angles(RECOIL_PITCH, 0, 0)
+	if UnitModelService.clientVisualsActive() and not UnitModelService.replicatesModel(model) then
+		local serial = model:GetAttribute("HandRecoilSerial")
+		model:SetAttribute("HandRecoilSerial", (if typeof(serial) == "number" then serial else 0) + 1)
+	end
 	recoilUntilClock[model] = os.clock() + RECOIL_DURATION
 	task.delay(RECOIL_DURATION, function()
 		if motor.Parent == nil then
@@ -919,6 +1073,7 @@ function UnitModelService.destroyUnitModel(model: Model?)
 	if model == nil then
 		return
 	end
+	buildRecords[model] = nil
 
 	if model:GetAttribute(PRELOAD_TEMPLATE_ATTRIBUTE) == true then
 		return

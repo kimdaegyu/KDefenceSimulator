@@ -1,6 +1,6 @@
 ﻿# NameKey / DescKey / TitleKey / Localization CSV 키를 동기화합니다.
 # - Table 데이터시트(생성된 *Sheet.txt)의 *Key 컬럼을 수집
-# - KDefenceSimulator.csv에 없는 키는 Source, ko-kr = Key 로 추가 (기존 번역은 유지)
+# - KDefenceSimulator.csv에 없는 키는 Source, ko = Key 로 추가 (기존 번역은 유지)
 # - LocalizationKeys.luau 를 CSV 키 기준으로 재생성
 # - KDefenceSimulator.csv 는 UTF-8 BOM (Excel 한글 호환)
 # - KDefenceSimulator.rojo.csv 는 UTF-8 no BOM (Rojo LocalizationTable — BOM 이 Key 헤더를 깨뜨림)
@@ -164,7 +164,7 @@ function New-PlaceholderRow($header, $key) {
 		switch ($column) {
 			"Key" { $row[$column] = $key }
 			"Source" { $row[$column] = $key }
-			"ko-kr" { $row[$column] = $key }
+			"ko" { $row[$column] = $key }
 			default { $row[$column] = "" }
 		}
 	}
@@ -330,7 +330,7 @@ $header = $existing.Header
 $rowsByKey = $existing.RowsByKey
 
 # Ensure required columns exist
-foreach ($required in @("Key", "Source", "ko-kr")) {
+foreach ($required in @("Key", "Source", "ko")) {
 	if ($header -notcontains $required) {
 		throw "Localization CSV missing required column: $required"
 	}
@@ -383,7 +383,7 @@ Write-Host "  CSV (Rojo UTF-8): $localizationRojoCsvPath"
 Write-Host "  Keys module: $localizationKeysPath"
 Write-Host "  Total keys: $($rowsByKey.Count)"
 if ($addedKeys.Count -gt 0) {
-	Write-Host "  Added placeholders (Source/ko-kr = Key):"
+	Write-Host "  Added placeholders (Source/ko = Key):"
 	foreach ($key in $addedKeys) {
 		Write-Host "    + $key"
 	}

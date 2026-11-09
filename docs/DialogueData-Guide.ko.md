@@ -68,7 +68,7 @@
 
 ## 번역 및 동기화
 
-- `src/localization/KDefenceSimulator.csv`의 Source(영문), ko-kr(한글)이 실제 대사의 원본이다. UTF-8 BOM을 유지한다.
+- `src/localization/KDefenceSimulator.csv`의 Source(영문), ko(한글)이 실제 대사의 원본이다. UTF-8 BOM을 유지한다.
 - `scripts/sync-localization.ps1`은 SpeakerNameKey, TextKey를 인식한다. 새 키의 누락을 감지해 기존 절차로 placeholder를 추가할 수 있다.
 - Rojo용 CSV와 LocalizationKeys.luau는 같은 스크립트로 갱신한다.
 - XLSX 편집 후에는 기존 `scripts/sync-data.ps1` 절차로 TXT를 갱신한다. TXT의 미리보기 열은 런타임 대사가 아니다.

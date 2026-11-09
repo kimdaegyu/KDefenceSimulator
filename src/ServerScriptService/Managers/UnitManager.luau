@@ -6,6 +6,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
@@ -24,6 +25,7 @@ local Services = ServerScriptService:WaitForChild("Services")
 local MovementService = require(Services:WaitForChild("MovementService"))
 local UnitModelService = require(Services:WaitForChild("UnitModelService"))
 local UnitMotionService = require(Services:WaitForChild("UnitMotionService"))
+local UnitPresentationService = require(Services:WaitForChild("UnitPresentationService"))
 
 export type SpawnUnitParams = {
 	InstanceId: number,
@@ -112,6 +114,7 @@ local pendingMoveZ: { [number]: number } = {}
 
 function UnitManager.init()
 	UnitMotionService.reset(true)
+	UnitPresentationService.reset()
 	table.clear(UnitManager.AliveUnits)
 	table.clear(unitsById)
 	table.clear(pendingMoveX)
@@ -231,6 +234,8 @@ function UnitManager.replayAttackAnimation(unit: SpawnedUnit)
 	local nextSwing = if typeof(swing) == "number" then swing + 1 else 1
 	local targetId = unit.AttackTargetId
 	model:SetAttribute("AttackTargetId", if typeof(targetId) == "number" then targetId else 0)
+	-- 스윙 번호보다 먼저 둡니다. 클라이언트가 클립을 받을 때 서버 경과 시각으로 맞춥니다.
+	model:SetAttribute("AttackSwingAt", Workspace:GetServerTimeNow())
 	model:SetAttribute("AttackSwing", nextSwing)
 end
 
@@ -504,7 +509,7 @@ end
 
 function UnitManager.syncModelAnimation(unit: SpawnedUnit)
 	local model = unit.Model
-	if model == nil then
+	if model == nil or not UnitModelService.replicatesModel(model) then
 		return
 	end
 
@@ -679,8 +684,13 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		)
 	end
 
-	if model ~= nil then
+	if model ~= nil and model:GetAttribute("AreaThemeAppearance") == true and UnitModelService.clientVisualsActive() then
+		model.Parent = UnitModelService.getUnitsFolder()
+	end
+
+	if model ~= nil and UnitModelService.replicatesModel(model) then
 		-- 전투 틱 전에도 포즈가 비지 않게, 타워는 Idle, 그 외는 Walk 를 바로 재생합니다.
+		-- 클라이언트 표시 모델은 복제되지 않으므로 여기서 트랙을 재생하지 않습니다.
 		UnitAnimationUtil.ensureStateAnimation(model, spawnState)
 		UnitAnimationUtil.warmStateAnimation(model, Enums.UnitState.Attacking)
 	end
@@ -694,6 +704,7 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 		end, function()
 			return spawnedUnit.IsLanded and spawnedUnit.Health > 0
 		end)
+		UnitPresentationService.track(model, spawnedUnit.Id, spawnedUnit.UnitType)
 	end
 	return spawnedUnit
 end
@@ -758,6 +769,7 @@ function UnitManager.RemoveUnit(instanceId: number): boolean
 			end
 
 			UnitMotionService.remove(unit.Id)
+			UnitPresentationService.untrack(unit.Id, unit.Model)
 			MovementService.clearUnitPath(unit.Id)
 			pendingMoveX[unit.Id] = nil
 			pendingMoveZ[unit.Id] = nil

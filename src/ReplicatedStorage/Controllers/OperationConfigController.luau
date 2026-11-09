@@ -17,7 +17,7 @@ local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
 local OperationConfigRules = require(Shared:WaitForChild("OperationConfigRules"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 
-local Keys = LocalizationKeys.Operation
+local Keys = LocalizationKeys.UI.Operation
 
 local NOTICE_SECONDS = 10
 

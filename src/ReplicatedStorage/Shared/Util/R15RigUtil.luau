@@ -138,6 +138,30 @@ local function ensureMotor6D(model: Model, joint: JointDefinition): boolean
 		return false
 	end
 
+	-- R15 생성기와 Avatar Setup 은 뿌리 관절을 "Root" 로 만듭니다. 이름이 달라도 같은 두 파트를 잇는 모터가 있으면 그대로 씁니다.
+	-- 같은 두 파트에 모터를 하나 더 만들면 LowerTorso 를 서로 다른 높이로 당겨 유닛이 뜨거나 가라앉습니다.
+	local pair: { Motor6D } = {}
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("Motor6D") and descendant.Part0 == part0 and descendant.Part1 == part1 then
+			table.insert(pair, descendant)
+		end
+	end
+	local keep: Motor6D? = nil
+	for _, candidate in pair do
+		if candidate.Name ~= joint.Name and candidate:GetAttribute("FallbackJoint") ~= true then
+			keep = candidate
+			break
+		end
+	end
+	if keep ~= nil then
+		for _, other in pair do
+			if other ~= keep then
+				other:Destroy()
+			end
+		end
+		return true
+	end
+
 	local motor = part1:FindFirstChild(joint.Name)
 	if motor ~= nil and motor:IsA("Motor6D") then
 		local motor6D = motor :: Motor6D
@@ -161,6 +185,7 @@ local function ensureMotor6D(model: Model, joint: JointDefinition): boolean
 	created.Part1 = part1
 	created.C0 = joint.C0
 	created.C1 = joint.C1
+	created:SetAttribute("FallbackJoint", true)
 	created.Parent = part1
 
 	return true

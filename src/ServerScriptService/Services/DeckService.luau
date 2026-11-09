@@ -347,15 +347,24 @@ local function tryAssignDeckUnit(player: Player, unitIdValue: unknown, slotIndex
 	return updated ~= nil and assigned
 end
 
--- 레이드 덱에 일반 덱을 불러옵니다. 막힌 유닛도 칸에 남겨 '덱 수정 필요'로 보여 줍니다.
-local function tryLoadRaidPreset(player: Player): boolean
+-- 레이드 덱 또는 속성 던전 덱에 일반 덱을 불러옵니다. 다른 덱은 바꾸지 않습니다.
+local function tryLoadRaidPreset(player: Player, areaIdValue: unknown): boolean
+	local areaOk, areaId = readAreaTarget(areaIdValue)
+	if not areaOk then
+		return false
+	end
+	local elementArea = areaId ~= nil and ElementDungeonDecks.isElementArea(areaId)
 	local loaded = false
 	local updated = PlayerDataService.update(player, function(draft)
-		RaidDeck.copyFrom(draft, draft.Deck)
+		if elementArea and areaId ~= nil then
+			ElementDungeonDecks.copyFrom(draft, areaId, draft.Deck)
+		else
+			RaidDeck.copyFrom(draft, draft.Deck)
+		end
 		loaded = true
 	end)
 	if updated ~= nil and loaded then
-		notifyDeckChanged(player, RaidDeck.firstRaidAreaId())
+		notifyDeckChanged(player, if elementArea then areaId else RaidDeck.firstRaidAreaId())
 	end
 	return updated ~= nil and loaded
 end
@@ -451,11 +460,11 @@ local function initRequestHandling()
 		end)
 	end)
 
-	ensureRemoteEvent(LOAD_RAID_PRESET_REMOTE_NAME).OnServerEvent:Connect(function(player: Player)
+	ensureRemoteEvent(LOAD_RAID_PRESET_REMOTE_NAME).OnServerEvent:Connect(function(player: Player, areaIdValue: unknown)
 		if not shouldAcceptRequest(player) then
 			return
 		end
-		tryLoadRaidPreset(player)
+		tryLoadRaidPreset(player, areaIdValue)
 	end)
 
 	ensureRemoteEvent(ACK_CARD_CYCLE_REMOTE_NAME).OnServerEvent:Connect(function(player: Player)

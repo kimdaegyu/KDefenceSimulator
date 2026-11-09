@@ -1,0 +1,6 @@
+﻿AchievementId,TitleKey,KoreanTitle,StageSheetId,AreaId,AreaName,StageNumber,EnglishName,EnglishDescription,ImageFile,RobloxBadgeId
+1,Achievement.Title1,첫걸음을 내디딘 자,103,1,Desert of Shame,3,The First Step,Clear Stage 3 of the Desert of Shame for the first time.,01-the-first-step.png,542010215703988
+2,Achievement.Title2,오만을 넘어선 자,803,8,Mausoleum of Pride,3,Beyond Pride,Clear Stage 3 of the Mausoleum of Pride for the first time.,02-beyond-pride.png,162737912743649
+3,Achievement.Title3,세상을 품은 자,1203,12,Sanctuary of Acceptance,3,Embracer of the World,Clear Stage 3 of the Sanctuary of Acceptance for the first time.,03-embracer-of-the-world.png,4392057825953377
+4,Achievement.Title4,저승의 문턱을 넘은 자,1000101,10001,Gate of the Underworld,1,Beyond the Veil,Clear Stage 1 of the Gate of the Underworld raid for the first time.,04-beyond-the-veil.png,2551824851486515
+5,Achievement.Title5,저승을 거니는 자,1000102,10001,Gate of the Underworld,2,Underworld Wanderer,Clear Stage 2 of the Gate of the Underworld raid for the first time.,05-underworld-wanderer.png,193143459012767
