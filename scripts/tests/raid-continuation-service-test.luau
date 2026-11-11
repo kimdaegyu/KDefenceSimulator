@@ -14,7 +14,8 @@ do
 	advance(10)
 	check(holders[4] == nil and #lobbyExits == 2, "timeout leaves without consent")
 	check(#teleports == 2, "only accepted players travel")
-	check(teleports[1].Options.ReservedServerAccessCode == teleports[2].Options.ReservedServerAccessCode, "one destination")
+	check(teleports[1].Options.ReservedServerId == teleports[2].Options.ReservedServerId, "one destination")
+	check(teleports[1].Options.ReservedServerAccessCode == nil, "new transfer does not keep a legacy access code")
 	local nextId = teleports[1].Options:GetTeleportData().RaidMatchId
 	check(nextId ~= "M" and storage.Party.MatchId == nextId, "retry creates fresh match")
 	check(holders[1] == "P" and holders[3] == "P", "accepted players retain party")
@@ -58,5 +59,18 @@ do
 	check(#teleports == 0 and storage.Party.Phase == "Result", "maintenance blocks a new raid fight")
 	request(members[1], "Lobby")
 	check(#teleports == 1 and teleports[1].Place == 1, "lobby return stays available during maintenance")
+end
+do
+	local match = reset(3)
+	local service = makeService(); service.init(match); finished = true; advance(1)
+	mock.PlayerDataService.saveNowAwait = function() return false end
+	mock.RaidSettlementService.awaitPending = function() return false end
+	request(members[1], "Lobby")
+	local vote = storage.Party.Vote.Id
+	request(members[2], "Answer", {Id=vote, Accept=true})
+	request(members[3], "Answer", {Id=vote, Accept=false})
+	check(#teleports == 1 and teleports[1].Place == 1 and #teleports[1].Players == 2, "late save still sends agreed members to the lobby together")
+	check(teleports[1].Options.ReservedServerId ~= nil, "agreed members share one lobby")
+	check(holders[3] == nil and lobbyExits[1] == 3, "decline still leaves for a personal lobby")
 end
 print(`raid-continuation-service: {checkCount} passed`)

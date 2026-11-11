@@ -13,6 +13,8 @@ function Stats.new()
 		Histogram = {} :: { [string]: { number } },
 		Windows = {} :: { any },
 		Buckets = {} :: { any },
+		-- 최대값을 만든 표본. 없으면 그 최대는 사건에 연결하지 않습니다.
+		Peak = {} :: { [string]: any },
 	}
 end
 

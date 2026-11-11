@@ -87,6 +87,9 @@ export type AccountData = {
 	ReceiptOutbox: { any },
 	-- TotalData 를 보낸 UTC 날짜(YYYYMMDD). 0 이면 아직 보내지 않았습니다. 성장 수치를 바꾸지 않습니다.
 	AnalyticsTotalDate: number,
+	-- 자동 팝업으로 내용을 보여 준 공지 Id. 키는 tostring(Id), 값은 true.
+	-- 수동으로 연 공지는 넣지 않습니다. 없는 옛 계정은 빈 맵입니다.
+	AutoShownNotificationIds: FlagMap,
 }
 
 export type ItemsData = {
@@ -701,6 +704,7 @@ function PlayerDataSchema.createDefault(): PlayerData
 			SweepReceipts = {},
 			ReceiptOutbox = {},
 			AnalyticsTotalDate = 0,
+			AutoShownNotificationIds = {},
 		},
 		Items = {
 			Gold = 0,
@@ -859,6 +863,37 @@ local function toFlagMap(value: any): FlagMap
 		result[tostring(key)] = true
 	end
 
+	return result
+end
+
+local MAX_AUTO_SHOWN_NOTIFICATIONS = 128
+
+-- 공지 Id 집합만 남깁니다. true 가 아닌 값과 정수가 아닌 키는 버립니다.
+local function toAutoShownNotificationIds(value: any): FlagMap
+	local result: FlagMap = {}
+	local count = 0
+	for key, flag in toTable(value) do
+		if flag ~= true then
+			continue
+		end
+		local keyType = typeof(key)
+		if keyType ~= "string" and keyType ~= "number" then
+			continue
+		end
+		local id = tonumber(key)
+		if id == nil or id ~= math.floor(id) or id < 1 then
+			continue
+		end
+		local idKey = tostring(id)
+		if result[idKey] == true then
+			continue
+		end
+		result[idKey] = true
+		count += 1
+		if count >= MAX_AUTO_SHOWN_NOTIFICATIONS then
+			break
+		end
+	end
 	return result
 end
 
@@ -1526,6 +1561,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 			SweepReceipts = toSweepReceipts(account.SweepReceipts),
 			ReceiptOutbox = ReceiptAuditRules.reconcileOutbox(account.ReceiptOutbox),
 			AnalyticsTotalDate = math.max(toInteger(account.AnalyticsTotalDate, defaults.Account.AnalyticsTotalDate), 0),
+			AutoShownNotificationIds = toAutoShownNotificationIds(account.AutoShownNotificationIds),
 		},
 		Items = {
 			Gold = math.max(toInteger(items.Gold, defaults.Items.Gold), 0),

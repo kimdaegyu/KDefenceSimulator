@@ -17,6 +17,7 @@ local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabe
 export type SliderRefs = {
 	Key: string,
 	Hit: TextButton,
+	Track: Frame,
 	Fill: Frame,
 	Knob: Frame,
 	Percent: TextLabel,
@@ -32,7 +33,7 @@ export type ToggleRefs = {
 
 export type OptionsRefs = {
 	Blocker: TextButton,
-	Scroll: ScrollingFrame,
+	Host: Frame,
 	Panel: Frame,
 	PanelScale: UIScale,
 	Gear: TextButton,
@@ -58,6 +59,14 @@ export type OptionsRefs = {
 	ConfirmText: TextLabel,
 	ConfirmCancel: TextButton,
 	ConfirmAccept: TextButton,
+	UserIdRow: Frame,
+	UserIdLabel: TextLabel,
+	UserIdBox: TextBox,
+	CopyButton: TextButton,
+	CopyHint: TextLabel,
+	CopySheet: Frame,
+	CopySheetScale: UIScale,
+	CopyDone: TextButton,
 }
 
 local COLOR = ColorConstants.Options
@@ -198,6 +207,7 @@ local function slider(parent: Frame, name: string, key: string, rowY: number, ic
 	return {
 		Key = key,
 		Hit = hit,
+		Track = track,
 		Fill = fill,
 		Knob = knob,
 		Percent = percent,
@@ -332,19 +342,16 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 	blocker.Selectable = false
 	blocker.ZIndex = 1
 
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Name = "OptionsScroll"
-	scroll.BackgroundTransparency = 1
-	scroll.BorderSizePixel = 0
-	scroll.Size = UDim2.fromScale(1, 1)
-	scroll.CanvasSize = UDim2.fromScale(1, 1)
-	scroll.ScrollBarThickness = 0
-	scroll.ScrollingEnabled = false
-	scroll.Visible = false
-	scroll.Active = true
-	scroll.Selectable = false
-	scroll.ZIndex = 2
-	scroll.Parent = safeRoot
+	local host = Instance.new("Frame")
+	host.Name = "OptionsHost"
+	host.BackgroundTransparency = 1
+	host.BorderSizePixel = 0
+	host.Size = UDim2.fromScale(1, 1)
+	host.Visible = false
+	host.Active = false
+	host.ClipsDescendants = false
+	host.ZIndex = 2
+	host.Parent = safeRoot
 
 	local panel = Instance.new("Frame")
 	panel.Name = "OptionsPanel"
@@ -355,7 +362,7 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 	panel.Size = UDim2.fromOffset(SettingsRules.PANEL_WIDTH, SettingsRules.PANEL_HEIGHT)
 	panel.Visible = false
 	panel.ZIndex = 3
-	panel.Parent = scroll
+	panel.Parent = host
 	corner(panel, 16)
 	local panelStroke = Instance.new("UIStroke")
 	panelStroke.Color = COLOR.TextMuted
@@ -530,6 +537,97 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 	confirmAccept.ZIndex = 10
 	corner(confirmAccept, 10)
 
+	local userRow = Instance.new("Frame")
+	userRow.Name = "UserIdRow"
+	userRow.BackgroundTransparency = 1
+	userRow.BorderSizePixel = 0
+	userRow.Position = UDim2.fromOffset(SettingsRules.CONTENT_X, SettingsRules.USER_ID_Y)
+	userRow.Size = UDim2.fromOffset(SettingsRules.CONTENT_WIDTH, SettingsRules.USER_ID_HEIGHT)
+	userRow.Active = false
+	userRow.ZIndex = 4
+	userRow.Parent = panel
+
+	local userIdLabel = label(userRow, "UserIdLabel", UDim2.fromOffset(0, 0), UDim2.fromOffset(72, 46), 16, COLOR.TextMuted, Enum.TextXAlignment.Left)
+	userIdLabel.Font = Enum.Font.GothamBold
+	userIdLabel.TextWrapped = false
+	userIdLabel.TextTruncate = Enum.TextTruncate.None
+	userIdLabel.Text = "UserId:"
+
+	local userIdBox = Instance.new("TextBox")
+	userIdBox.Name = "UserId"
+	userIdBox.BackgroundColor3 = COLOR.PanelInner
+	userIdBox.BorderSizePixel = 0
+	userIdBox.Position = UDim2.fromOffset(80, 0)
+	userIdBox.Size = UDim2.fromOffset(140, 46)
+	userIdBox.Font = Enum.Font.GothamMedium
+	userIdBox.TextSize = 18
+	userIdBox.TextScaled = false
+	userIdBox.TextWrapped = false
+	userIdBox.TextTruncate = Enum.TextTruncate.None
+	userIdBox.TextXAlignment = Enum.TextXAlignment.Left
+	userIdBox.TextYAlignment = Enum.TextYAlignment.Center
+	userIdBox.TextColor3 = COLOR.Text
+	userIdBox.PlaceholderText = ""
+	userIdBox.Text = ""
+	userIdBox.ClearTextOnFocus = false
+	userIdBox.MultiLine = false
+	userIdBox.TextEditable = false
+	userIdBox.Selectable = true
+	userIdBox.ZIndex = 5
+	userIdBox.Parent = userRow
+	corner(userIdBox, 8)
+	local userIdPadding = Instance.new("UIPadding")
+	userIdPadding.PaddingLeft = UDim.new(0, 8)
+	userIdPadding.PaddingRight = UDim.new(0, 4)
+	userIdPadding.Parent = userIdBox
+
+	local copyButton = button(userRow, "Copy", UDim2.fromOffset(228, 0), UDim2.fromOffset(100, 46), COLOR.PanelInner)
+	copyButton.Font = Enum.Font.GothamBold
+	copyButton.TextSize = 16
+	copyButton.ZIndex = 5
+	corner(copyButton, 10)
+
+	local copyHint = label(
+		userRow,
+		"CopyHint",
+		UDim2.fromOffset(0, 46),
+		UDim2.fromOffset(SettingsRules.CONTENT_WIDTH, SettingsRules.USER_ID_HINT_HEIGHT),
+		13,
+		COLOR.TextMuted,
+		Enum.TextXAlignment.Left
+	)
+	copyHint.TextSize = 13
+	copyHint.TextYAlignment = Enum.TextYAlignment.Top
+	copyHint.Visible = false
+
+	local copySheet = Instance.new("Frame")
+	copySheet.Name = "CopySheet"
+	copySheet.BackgroundColor3 = COLOR.Panel
+	copySheet.BorderSizePixel = 0
+	copySheet.AnchorPoint = Vector2.new(0.5, 0)
+	copySheet.Position = UDim2.new(0.5, 0, 0, 8)
+	copySheet.Size = UDim2.fromOffset(352, 140)
+	copySheet.Visible = false
+	copySheet.Active = true
+	copySheet.ZIndex = 20
+	copySheet.Parent = host
+	corner(copySheet, 16)
+	local copyStroke = Instance.new("UIStroke")
+	copyStroke.Color = COLOR.TextMuted
+	copyStroke.Transparency = 0.65
+	copyStroke.Thickness = 1
+	copyStroke.Parent = copySheet
+	local copySheetScale = Instance.new("UIScale")
+	copySheetScale.Name = "CopySheetScale"
+	copySheetScale.Scale = 1
+	copySheetScale.Parent = copySheet
+
+	local copyDone = button(copySheet, "Done", UDim2.fromOffset(12, 86), UDim2.fromOffset(328, 44), COLOR.PanelInner)
+	copyDone.Font = Enum.Font.GothamBold
+	copyDone.TextSize = 16
+	copyDone.ZIndex = 21
+	corner(copyDone, 10)
+
 	local gear = button(safeRoot, "OptionsButton", UDim2.fromOffset(0, 0), UDim2.fromOffset(48, 48), Color3.fromRGB(48, 38, 63))
 	gear.AnchorPoint = Vector2.new(1, 0)
 	gear.AutoButtonColor = true
@@ -560,7 +658,7 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 
 	return {
 		Blocker = blocker,
-		Scroll = scroll,
+		Host = host,
 		Panel = panel,
 		PanelScale = panelScale,
 		Gear = gear,
@@ -586,6 +684,14 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 		ConfirmText = confirmText,
 		ConfirmCancel = confirmCancel,
 		ConfirmAccept = confirmAccept,
+		UserIdRow = userRow,
+		UserIdLabel = userIdLabel,
+		UserIdBox = userIdBox,
+		CopyButton = copyButton,
+		CopyHint = copyHint,
+		CopySheet = copySheet,
+		CopySheetScale = copySheetScale,
+		CopyDone = copyDone,
 	}
 end
 

@@ -648,6 +648,10 @@ function TitlePopupController._ack(titleId: number)
 	request("Ack", titleId)
 end
 
+function TitlePopupController.isOpen(): boolean
+	return opened
+end
+
 function TitlePopupController.close()
 	if not opened then
 		return

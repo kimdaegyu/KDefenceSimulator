@@ -8,6 +8,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
@@ -206,11 +207,12 @@ function VFXController.playAtPosition(effectId: string, position: Vector3, scale
 end
 
 local function onWorldVfxEvent(payload: any)
+	local callbackAt = if Diagnostics.Enabled then Workspace:GetServerTimeNow() else nil
 	local started = if Diagnostics.Enabled then os.clock() else 0
 	local items = 0
 	if typeof(payload) ~= "table" then
 		if Diagnostics.Enabled then
-			Diagnostics.noteReceive("Combat", nil, 0, os.clock() - started)
+			Diagnostics.noteReceive("Combat", nil, 0, os.clock() - started, callbackAt, nil)
 		end
 		return
 	end
@@ -235,7 +237,8 @@ local function onWorldVfxEvent(payload: any)
 		end
 	end
 	if Diagnostics.Enabled then
-		Diagnostics.noteReceive("Combat", nil, items, os.clock() - started)
+		local stamp = payload.Diagnostic
+		Diagnostics.noteReceive("Combat", if typeof(stamp) == "table" then stamp else nil, items, os.clock() - started, callbackAt, nil)
 	end
 end
 

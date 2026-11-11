@@ -299,6 +299,15 @@ check(not revokedNonFriend and revokedNonFriendReason == Reason.InviteRevoked, "
 local becameFriend = R.validateInvite(profileParty, profileInvite, 200, 8, 5, now + 1, true, true)
 check(becameFriend, "invite-only accept still allows a friend")
 
+local LOBBY_PLACE = 98623438739756
+local GAME_PLACE = 71376658886423
+check(R.onlineFriendInLobby({ VisitorId = 42, PlaceId = LOBBY_PLACE }, LOBBY_PLACE, LOBBY_PLACE) == 42, "online friend in the configured lobby")
+check(R.onlineFriendInLobby({ VisitorId = 42, PlaceId = 111 }, LOBBY_PLACE, 111) == 42, "online friend in this place when the constant differs")
+check(R.onlineFriendInLobby({ UserId = 7, PlaceId = LOBBY_PLACE }, LOBBY_PLACE, LOBBY_PLACE) == 7, "UserId is used when VisitorId is absent")
+check(R.onlineFriendInLobby({ VisitorId = 42, PlaceId = 0 }, LOBBY_PLACE, LOBBY_PLACE) == nil, "blank place id is not a lobby friend")
+check(R.onlineFriendInLobby({ VisitorId = 42, PlaceId = GAME_PLACE }, LOBBY_PLACE, LOBBY_PLACE) == nil, "game place friend is not a lobby candidate")
+check(R.onlineFriendInLobby({ VisitorId = 0, PlaceId = LOBBY_PLACE }, LOBBY_PLACE, LOBBY_PLACE) == nil, "invalid friend user id is dropped")
+
 print(`raid-party-rules: {passed} passed, {failures} failed`)
 if failures > 0 then
 	error("raid-party-rules test failed")

@@ -1,0 +1,2 @@
+Id,Version,Date,TitleKey,BodyKey,Enabled,SortOrder,AutoPopup,MinTowerTier
+1,1.0.0,2026-11-10,Notification.Launch.Title,Notification.Launch.Body,1,100,1,3

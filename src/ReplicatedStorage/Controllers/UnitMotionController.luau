@@ -513,12 +513,21 @@ function UnitMotionController.init()
 		local folder = ReplicatedStorage:WaitForChild("CombatRemotes")
 		local control = folder:WaitForChild(Config.ControlRemoteName) :: RemoteEvent
 		control.OnClientEvent:Connect(function(action, generation, a, b, c, d, e)
-			if not acceptEpoch(generation) then return end
+			if not acceptEpoch(generation) then
+				return
+			end
 			if action == "Remove" then
+				local callbackAt = if Diagnostics.Enabled then Workspace:GetServerTimeNow() else nil
+				local started = if Diagnostics.Enabled then os.clock() else 0
 				for _, id in a do
 					removed[id] = true
 					histories[id], displayed[id], corrections[id] = nil, nil, nil
 					rotationCorrections[id] = nil
+				end
+				if Diagnostics.Enabled then
+					local items = if typeof(a) == "table" then #a else 0
+					-- 위치 제거는 표시 제거와 다른 채널입니다. 스탬프가 없으면 나이를 만들지 않습니다.
+					Diagnostics.noteReceive("Remove", if typeof(b) == "table" then b else nil, items, os.clock() - started, callbackAt, nil)
 				end
 			elseif action == "Teleport" then
 				receive(a, b, c, d, e)
@@ -526,10 +535,17 @@ function UnitMotionController.init()
 		end)
 		local motion = folder:WaitForChild(Config.RemoteName) :: UnreliableRemoteEvent
 		motion.OnClientEvent:Connect(function(packet, metadata)
+			if Diagnostics.Enabled then Diagnostics.markCallback() end
 			local diagnosticStart = if Diagnostics.Enabled then os.clock() else 0
-			if typeof(packet) ~= "buffer" then return end
+			if typeof(packet) ~= "buffer" then
+				if Diagnostics.Enabled then Diagnostics.cancelCallback() end
+				return
+			end
 			local generation, time, entries = Codec.decode(packet)
-			if generation == nil or time == nil or entries == nil or not acceptEpoch(generation) then return end
+			if generation == nil or time == nil or entries == nil or not acceptEpoch(generation) then
+				if Diagnostics.Enabled then Diagnostics.cancelCallback() end
+				return
+			end
 			if Diagnostics.Enabled then Diagnostics.packetReceived(metadata) end
 			Diagnostics.motion(time)
 			for _, entry in entries do receive(entry.Id, entry.Revision, time, entry.Pose, entry.Scale) end

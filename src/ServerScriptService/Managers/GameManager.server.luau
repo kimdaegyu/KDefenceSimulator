@@ -19,6 +19,7 @@ local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
+local GamePlaceSessionRules = require(Shared:WaitForChild("GamePlaceSessionRules"))
 
 local Managers = ServerScriptService:WaitForChild("Managers")
 local Services = ServerScriptService:WaitForChild("Services")
@@ -44,6 +45,7 @@ local FreeOrbService = require(Services:WaitForChild("FreeOrbService"))
 local RaidMatchService = require(Services:WaitForChild("RaidMatchService"))
 local RaidSettlementService = require(Services:WaitForChild("RaidSettlementService"))
 local OperationConfigService = require(Services:WaitForChild("OperationConfigService"))
+local GamePlaceAdmissionService = require(Services:WaitForChild("GamePlaceAdmissionService"))
 
 local GameManager = {}
 
@@ -95,6 +97,32 @@ local function runRaidPartyEntry(match: RaidMatchService.Match)
 	end
 	if not LoadingGateService.confirmEntry(entryToken, starter, match.AreaId, match.Stage) then
 		RaidMatchService.markEnded("LoadFailed")
+		return
+	end
+	local allowedIds = {}
+	for _, entry in match.Roster do
+		table.insert(allowedIds, entry.UserId)
+	end
+	local decision = GamePlaceSessionRules.evaluate({
+		Record = {
+			Kind = "Raid",
+			PrivateServerId = match.PrivateServerId,
+			PlaceId = game.PlaceId,
+			AllowedUserIds = allowedIds,
+			State = "Departing",
+			CreatedAt = match.CreatedAt,
+			ArrivalDeadline = match.ArrivalDeadline,
+		},
+		UserId = starter.UserId,
+		PlaceId = game.PlaceId,
+		PrivateServerId = game.PrivateServerId,
+		PrivateServerOwnerId = game.PrivateServerOwnerId,
+		Now = workspace:GetServerTimeNow(),
+		AlreadyArrived = RaidMatchService.hasArrived(starter.UserId),
+		CombatStarted = false,
+	})
+	if not decision.Admit or not decision.StartCombat then
+		LoadingGateService.fail(entryToken, "LD-ENTRY", "이 전투에 입장할 수 없습니다.")
 		return
 	end
 	if InGameService.init(match.AreaId, match.Stage, starter, entryToken) == true then
@@ -156,10 +184,10 @@ function GameManager.init()
 		local raidJoin = owner:GetJoinData().TeleportData
 		if typeof(raidJoin) == "table" and raidJoin.RaidMatchId ~= nil then
 			for _, stranded in Players:GetPlayers() do
-				task.spawn(LobbyTeleportService.returnToLobby, stranded)
+				GamePlaceAdmissionService.reject(stranded, "Missing", "Raid")
 			end
 			Players.PlayerAdded:Connect(function(stranded)
-				task.spawn(LobbyTeleportService.returnToLobby, stranded)
+				GamePlaceAdmissionService.reject(stranded, "Missing", "Raid")
 			end)
 			return
 		end
@@ -167,43 +195,51 @@ function GameManager.init()
 			return
 		end
 
-		local function readPositiveInt(value: unknown): number?
-			if typeof(value) ~= "number" or value <= 0 then
-				return nil
-			end
-
-			return math.floor(value)
-		end
-
 		local requestedAreaId = 1
 		local requestedStage = 1
 		local usedStudioTest = false
 
-		if RunService:IsStudio() and IngameConstants.StudioTest.Enabled then
+		if GamePlaceSessionRules.allowStudioBypass(
+			RunService:IsStudio(),
+			IngameConstants.StudioTest.Enabled,
+			game.PrivateServerId
+		) then
 			requestedAreaId = math.max(1, math.floor(IngameConstants.StudioTest.AreaId))
 			requestedStage = math.max(1, math.floor(IngameConstants.StudioTest.Stage))
 			usedStudioTest = true
+			owner:SetAttribute("EntryAdmitted", true)
 		else
-			local joinData = owner:GetJoinData()
-			local teleportData = joinData.TeleportData
-			if typeof(teleportData) == "table" then
-				local incoming = teleportData :: { [string]: unknown }
-				local incomingAreaId = readPositiveInt(incoming.AreaId) or readPositiveInt(incoming.StageId)
-				local incomingStage = readPositiveInt(incoming.Stage) or readPositiveInt(incoming.Step)
-				if incomingAreaId ~= nil then
-					requestedAreaId = incomingAreaId
-				end
-				if incomingStage ~= nil then
-					requestedStage = incomingStage
-				end
+			local admitted = GamePlaceAdmissionService.waitForPersonal(120)
+			local admittedOwner = admitted.Owner
+			if not admitted.Ok or admittedOwner == nil or typeof(admitted.Record) ~= "table" then
+				GamePlaceAdmissionService.rejectPresent(admitted.Reason)
+				return
 			end
+			owner = admittedOwner
+			owner:SetAttribute("EntryAdmitted", true)
+			requestedAreaId = math.max(1, math.floor(tonumber(admitted.Record.AreaId) or 1))
+			requestedStage = math.max(1, math.floor(tonumber(admitted.Record.Stage) or 1))
+			local sessionId = admitted.Record.SessionId
+			if typeof(sessionId) == "string" then
+				GamePlaceAdmissionService.markPersonalArrived(sessionId, owner.UserId)
+			end
+			local sessionUserId = owner.UserId
+			Players.PlayerAdded:Connect(function(joining)
+				if joining.UserId == sessionUserId then
+					GamePlaceAdmissionService.reject(joining, "Reconnect")
+					return
+				end
+				GamePlaceAdmissionService.reject(joining, "NotAllowed")
+			end)
 		end
 
 		local entryToken = LoadingGateService.openEntry(owner, requestedAreaId, requestedStage)
 		local requestedArea = AreaData.getArea(requestedAreaId)
 		if not usedStudioTest and requestedArea ~= nil and requestedArea.AreaType == Enums.AreaType.Raid then
 			-- 레이드는 파티 출발로 열린 예약 서버에서만 시작합니다. 개인 입장 TeleportData 는 받지 않습니다.
+			owner:SetAttribute("EntryAdmitted", false)
 			LoadingGateService.fail(entryToken, "LD-PARTY", "레이드는 파티 대기실에서 출발해야 합니다.")
+			GamePlaceAdmissionService.reject(owner, "NotAllowed")
 			return
 		end
 		LoadingGateService.onApproved(function(approvedEntryId, approvedOwner, areaId, stage, token)

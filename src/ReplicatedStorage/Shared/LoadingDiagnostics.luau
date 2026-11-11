@@ -15,6 +15,8 @@ local REDACTED_KEYS: { [string]: boolean } = {
 	Document = true,
 	Payload = true,
 	Draft = true,
+	AccessCode = true,
+	ReservedServerAccessCode = true,
 }
 
 local function appendField(parts: { string }, key: string, value: string)

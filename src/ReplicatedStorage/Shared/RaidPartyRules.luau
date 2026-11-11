@@ -972,6 +972,30 @@ function RaidPartyRules.validateInvite(
 	return true, nil, changed
 end
 
+-- GetFriendsOnline 항목이 로비 Place 에 있는지입니다.
+-- 설정된 로비 ID 와, 지금 서 있는 Place ID 가 달라도 둘 중 하나와 같으면 같은 로비입니다.
+-- PlaceId 가 비어 있으면 여기 넣지 않습니다. 같은 서버 친구는 Players 로 따로 확인합니다.
+function RaidPartyRules.onlineFriendInLobby(info: { [string]: any }, lobbyPlaceId: number, herePlaceId: number): number?
+	local userId = info.VisitorId
+	if typeof(userId) ~= "number" then
+		userId = info.UserId
+	end
+	if typeof(userId) ~= "number" or userId <= 0 or userId ~= math.floor(userId) then
+		return nil
+	end
+	local placeId = info.PlaceId
+	if typeof(placeId) ~= "number" then
+		placeId = tonumber(placeId)
+	end
+	if typeof(placeId) ~= "number" or placeId <= 0 then
+		return nil
+	end
+	if placeId ~= lobbyPlaceId and placeId ~= herePlaceId then
+		return nil
+	end
+	return userId
+end
+
 -- 직접 참가(목록·빠른 참가)는 공개 방만 허용합니다. 초대 전용 방은 유효한 초대가 있어야 합니다.
 function RaidPartyRules.canDirectJoin(party: Party): (boolean, string?)
 	if party.Visibility ~= Visibility.Public then

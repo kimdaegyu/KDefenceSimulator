@@ -1558,11 +1558,12 @@ local function populateButtons(isVictory: boolean, player: Player)
 			and player:GetAttribute("RaidPartyLeader") == player.UserId
 			and player:GetAttribute("RaidPartyBusy") == false
 		createResultButton(refs, "Leave", "나가기", COLOR_PURPLE, 1, function()
-			if ReplicatedStorage:FindFirstChild("RaidContinuation") then continuation.request("Leave")
-			else teleportToLobby() end
+			teleportToLobby()
 		end, true)
 		createResultButton(refs, "Retry", "재도전", COLOR_MINT, 2, function() continuation.request("Retry") end, canChoose)
-		createResultButton(refs, "Lobby", "로비로", COLOR_PURPLE, 3, function() continuation.request("Lobby") end, canChoose)
+		createResultButton(refs, "Lobby", "로비로", COLOR_PURPLE, 3, function()
+			continuation.request("Lobby")
+		end, canChoose)
 		layoutResult(refs)
 		return
 	end

@@ -30,6 +30,7 @@ type Participant = {
 	Player: Player?,
 	UserId: number,
 	Slot: number,
+	Name: string,
 }
 
 local RaidFocusService = {}
@@ -67,9 +68,20 @@ end
 
 local function focusLabel(userId: number): string
 	for _, person in participants do
-		if person.UserId == userId then
-			return `User{person.Slot}`
+		if person.UserId ~= userId then
+			continue
 		end
+		local player = person.Player
+		if player == nil or player.Parent == nil then
+			player = Players:GetPlayerByUserId(userId)
+		end
+		if player ~= nil and player.Name ~= "" then
+			return player.Name
+		end
+		if person.Name ~= "" then
+			return person.Name
+		end
+		return `User{person.Slot}`
 	end
 	return tostring(userId)
 end
@@ -279,6 +291,7 @@ function RaidFocusService.start(
 				Player = player,
 				UserId = player.UserId,
 				Slot = slotValue,
+				Name = player.Name,
 			})
 		end
 	end
@@ -293,6 +306,7 @@ function RaidFocusService.start(
 				Player = nil,
 				UserId = bot.UserId,
 				Slot = bot.Slot,
+				Name = "",
 			})
 		end
 	end
@@ -425,6 +439,7 @@ function RaidFocusService.addParticipant(player: Player, slot: number)
 		Player = player,
 		UserId = player.UserId,
 		Slot = slot,
+		Name = player.Name,
 	})
 end
 

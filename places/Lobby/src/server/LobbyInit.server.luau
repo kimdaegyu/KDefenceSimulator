@@ -57,6 +57,7 @@ require(Services:WaitForChild("RaidPartyService")).init()
 require(Services:WaitForChild("RewardFlyService")).init()
 require(Services:WaitForChild("RewardRevealService")).init()
 require(Services:WaitForChild("TowerTierNoticeService")).init()
+require(Services:WaitForChild("NotificationService")).init()
 
 local currentTime = TimeUtil.getCurrentTimeKst()
 print(`[Lobby]^_^ Server started at {currentTime.iso} (unix: {currentTime.unix})`)

@@ -775,6 +775,54 @@ local function bindMatchState()
 	end
 end
 
+local raidTransparencyConnections: { [Model]: RBXScriptConnection } = {}
+
+local function ensureRaidOutline(character: Model)
+	if character:FindFirstChild("PlayerPlasmaHighlight", true) ~= nil then
+		return
+	end
+	createPlasmaHighlight(character)
+end
+
+local function bindRaidTransparency(character: Model)
+	applyCharacterTransparency(character)
+	ensureRaidOutline(character)
+	if raidTransparencyConnections[character] ~= nil then
+		return
+	end
+	raidTransparencyConnections[character] = character.DescendantAdded:Connect(function(descendant)
+		if descendant:IsA("BasePart") then
+			applyPartTransparency(descendant)
+		end
+	end)
+	character.Destroying:Connect(function()
+		local connection = raidTransparencyConnections[character]
+		if connection ~= nil then
+			connection:Disconnect()
+			raidTransparencyConnections[character] = nil
+		end
+	end)
+end
+
+-- 레이드에서는 로컬 유저만이 아니라 같은 서버의 다른 유저와 Studio 봇도 숨깁니다.
+local function enforceShownCharacters()
+	enforceCharacterTransparency()
+	if not isRaidDungeon() then
+		return
+	end
+	for _, other in Players:GetPlayers() do
+		local character = other.Character
+		if character ~= nil then
+			bindRaidTransparency(character)
+		end
+	end
+	for _, child in workspace:GetChildren() do
+		if child:IsA("Model") and child:GetAttribute("RaidBot") == true then
+			bindRaidTransparency(child)
+		end
+	end
+end
+
 function PlayerCharacterController.init()
 	if isInitialized then
 		return
@@ -791,7 +839,7 @@ function PlayerCharacterController.init()
 	RunService:BindToRenderStep(
 		TRANSPARENCY_RENDER_STEP,
 		Enum.RenderPriority.Last.Value,
-		enforceCharacterTransparency
+		enforceShownCharacters
 	)
 
 	task.defer(bindMatchState)

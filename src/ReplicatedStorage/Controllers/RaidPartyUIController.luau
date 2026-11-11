@@ -18,6 +18,7 @@ local Util = Shared:WaitForChild("Util")
 local Controllers = script.Parent
 
 local Constants = require(Shared:WaitForChild("Constants"))
+local RaidPartyRules = require(Shared:WaitForChild("RaidPartyRules"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local Localization = require(Shared:WaitForChild("Localization"))
@@ -67,6 +68,7 @@ local MAX_MEMBERS = 4
 local UPCOMING_RAID_AREA_IDS = { 10002, 10003, 10004, 10005 }
 local LIST_REFRESH_SECONDS = 6
 local INVITE_RESEND_SECONDS = 15
+local INVITE_CANDIDATE_LIMIT = 24
 local TOAST_SECONDS = 6
 
 local COLOR_DIM = Color3.fromRGB(10, 6, 20)
@@ -1128,6 +1130,8 @@ local function renderRoom(ui: Refs)
 		return
 	end
 	local entry = stageEntry(party.AreaId, party.Stage)
+	ui.CostNote.Text = ""
+	ui.CostNote.Visible = false
 	ui.ChangeButton.Visible = isLeader()
 	ui.ChangeButton.Text = t(Keys.Change)
 	ui.BossLabel.Size = UDim2.new(1, if ui.ChangeButton.Visible then -96 else -24, 0, 18)
@@ -1159,7 +1163,6 @@ local function renderRoom(ui: Refs)
 		ui.CondPass.TextTruncate = Enum.TextTruncate.None
 		ui.CondPass.TextWrapped = false
 		ui.CondPass.Text = t(Keys.CondPassValue, { xp = PassProgress.getRaidClearXp() })
-		ui.CostNote.Text = t(Keys.ClearCostNote, { orb = entry.ReqOrb })
 		local data = PlayerDataController.get()
 		local have = if data ~= nil then Orb.getAvailable(data) else 0
 		ui.OrbNote.Visible = have < entry.ReqOrb
@@ -1436,16 +1439,71 @@ openInviteSend = function()
 
 	task.spawn(function()
 		local player = localPlayer()
-		local ok, friends = pcall(function()
-			return player:GetFriendsOnline(200)
-		end)
 		local names: { [number]: string } = {}
 		local ids: { number } = {}
-		if ok and typeof(friends) == "table" then
-			for _, friend in friends :: any do
-				if friend.PlaceId == Constants.PlaceId.Lobby and typeof(friend.VisitorId) == "number" then
-					table.insert(ids, friend.VisitorId)
-					names[friend.VisitorId] = friend.DisplayName or friend.UserName or tostring(friend.VisitorId)
+		local seen: { [number]: boolean } = {}
+		local function addCandidate(userId: number, name: string?)
+			if userId <= 0 or userId == player.UserId or seen[userId] or #ids >= INVITE_CANDIDATE_LIMIT then
+				return
+			end
+			if party ~= nil then
+				for _, member in party.Members do
+					if member.UserId == userId then
+						return
+					end
+				end
+			end
+			seen[userId] = true
+			table.insert(ids, userId)
+			names[userId] = if typeof(name) == "string" and name ~= "" then name else tostring(userId)
+		end
+
+		-- GetFriendsOnline 은 같은 서버 친구를 빼거나 PlaceId 를 비우는 경우가 있어, 이 서버 친구는 직접 확인합니다.
+		local others: { Player } = {}
+		for _, other in Players:GetPlayers() do
+			if other ~= player and other.UserId > 0 then
+				table.insert(others, other)
+			end
+		end
+		local sameServerFriends: { Player } = {}
+		local remaining = #others
+		for _, other in others do
+			task.spawn(function()
+				local friendOk, isFriendNow = pcall(function()
+					return player:IsFriendsWith(other.UserId)
+				end)
+				if friendOk and isFriendNow == true then
+					table.insert(sameServerFriends, other)
+				end
+				remaining -= 1
+			end)
+		end
+		local onlineOk, onlineFriends = pcall(function()
+			return player:GetFriendsOnline(200)
+		end)
+		local deadline = os.clock() + 5
+		while remaining > 0 and os.clock() < deadline do
+			if card.Parent == nil then
+				return
+			end
+			task.wait()
+		end
+		if card.Parent == nil then
+			return
+		end
+		for _, other in table.clone(sameServerFriends) do
+			addCandidate(other.UserId, other.DisplayName)
+		end
+		if onlineOk and typeof(onlineFriends) == "table" then
+			for _, friend in onlineFriends :: { any } do
+				if typeof(friend) ~= "table" then
+					continue
+				end
+				local info = friend :: { [string]: any }
+				local userId = RaidPartyRules.onlineFriendInLobby(info, Constants.PlaceId.Lobby, game.PlaceId)
+				if userId ~= nil then
+					local label = info.DisplayName or info.UserName
+					addCandidate(userId, if typeof(label) == "string" then label else nil)
 				end
 			end
 		end
@@ -1583,7 +1641,6 @@ showNextInvite = function()
 	stage.FontFace = FONT_BLACK
 	local info = invite.Info or {}
 	dialogText(stack, t(Keys.InviteInfo, { count = invite.Occupied or 0, max = MAX_MEMBERS, tier = info.TowerTier or 0 }), 14, COLOR_MINT, 4)
-	dialogText(stack, t(Keys.ClearCostLine, { orb = info.ReqOrb or 0 }), 13, COLOR_MUTED, 5)
 	if invite.TierBlocked then
 		dialogText(stack, t(Keys.InviteTierBlocked), 14, COLOR_CORAL, 6)
 	end

@@ -429,8 +429,8 @@ IngameConstants.TowerCollapse = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 5,
-	Stage = 3,
+	AreaId = 10001,
+	Stage = 1,
 	RaidMember = true,
 	RaidBotCount = 3,
 } :: StudioTestConstants

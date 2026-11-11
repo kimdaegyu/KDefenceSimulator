@@ -56,3 +56,5 @@ foreach ($suite in $suites) {
 if ($failed -gt 0) { exit 1 }
 & (Join-Path $PSScriptRoot 'run-raid-continuation-service-tests.ps1') -Luau $Luau
 if ($LASTEXITCODE -ne 0) { exit 1 }
+& (Join-Path $PSScriptRoot 'run-game-place-session-tests.ps1') -Luau $Luau
+if ($LASTEXITCODE -ne 0) { exit 1 }

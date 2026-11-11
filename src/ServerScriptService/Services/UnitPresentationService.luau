@@ -67,20 +67,21 @@ local function generation(): number
 end
 
 local function send(player: Player?, action: string, items: { any })
+	local channel = if action == "Spawn" then "Spawn" elseif action == "Despawn" then "Despawn" else "State"
+	local stamp = if Diagnostics.Enabled then Diagnostics.noteSend(channel, #items) else nil
 	local message = {
 		Action = action,
 		Generation = generation(),
-		SentAt = Workspace:GetServerTimeNow(),
+		SentAt = if stamp ~= nil then stamp.SentAt else Workspace:GetServerTimeNow(),
 		Items = items,
 	}
+	if stamp ~= nil then
+		message.Diagnostic = stamp
+	end
 	if player ~= nil then
 		remote:FireClient(player, message)
 	else
 		remote:FireAllClients(message)
-	end
-	if Diagnostics.Enabled then
-		local channel = if action == "Spawn" then "Spawn" elseif action == "Despawn" then "Despawn" else "State"
-		Diagnostics.noteSend(channel, #items)
 	end
 end
 

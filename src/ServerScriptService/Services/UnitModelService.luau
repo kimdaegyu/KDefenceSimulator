@@ -756,6 +756,10 @@ local function warmUnitTemplate(unitId: number): boolean
 	return built
 end
 
+function UnitModelService.getPlayerAppearanceDescription(player: Player): HumanoidDescription?
+	return waitForAppearanceDescription(player)
+end
+
 function UnitModelService.createPlayerAppearanceUnitModel(
 	description: HumanoidDescription,
 	unitId: number,

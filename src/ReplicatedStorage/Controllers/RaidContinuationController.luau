@@ -107,7 +107,8 @@ function Controller.init()
 			local expires = player:GetAttribute("RaidPartyExpiresAt")
 			if not vote and os.clock() >= errorUntil then
 				local active = player:GetAttribute("RaidPartyActive") == true
-				notice.Text = if not active then "파티가 종료되었습니다. 나가기를 눌러 로비로 이동해 주세요."
+				-- notice.Text = "파티가 종료되었습니다. 나가기를 눌러 로비로 이동해 주세요."
+				notice.Text = if not active then ""
 					elseif player:GetAttribute("RaidPartyLeader") ~= player.UserId then "파티장이 다음 진행을 선택합니다."
 					else "파티 유지 중 · 다음 진행을 선택해 주세요."
 				if active and typeof(expires) == "number" and expires > 0 then

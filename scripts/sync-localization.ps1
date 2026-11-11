@@ -1,5 +1,5 @@
-﻿# NameKey / DescKey / TitleKey / Localization CSV 키를 동기화합니다.
-# - Table 데이터시트(생성된 *Sheet.txt)의 *Key 컬럼을 수집
+﻿# NameKey / DescKey / TitleKey / BodyKey / Localization CSV 키를 동기화합니다.
+# - Table 데이터시트(*Sheet.txt)와 Notification.txt 의 *Key 컬럼을 수집
 # - KDefenceSimulator.csv에 없는 키는 Source, ko = Key 로 추가 (기존 번역은 유지)
 # - LocalizationKeys.luau 를 CSV 키 기준으로 재생성
 # - KDefenceSimulator.csv 는 UTF-8 BOM (Excel 한글 호환)
@@ -42,27 +42,97 @@ function Get-TextLines($text) {
 	return @($normalized -split "`n")
 }
 
-function Get-CsvRows($path) {
-	$lines = @(Get-TextLines (Read-Utf8TextFile $path) | Where-Object {
-		$_ -and ($_ -notmatch '^\s*#')
-	})
+function Parse-CsvTable([string]$text) {
+	$records = New-Object System.Collections.Generic.List[object]
+	$row = New-Object System.Collections.Generic.List[string]
+	$field = New-Object System.Text.StringBuilder
+	$inQuotes = $false
+	$length = $text.Length
+	for ($i = 0; $i -lt $length; $i++) {
+		$c = $text[$i]
+		if ($inQuotes) {
+			if ($c -eq '"') {
+				if (($i + 1) -lt $length -and $text[$i + 1] -eq '"') {
+					[void]$field.Append('"')
+					$i++
+					continue
+				}
+				$inQuotes = $false
+				continue
+			}
+			[void]$field.Append($c)
+			continue
+		}
+		if ($c -eq '"') {
+			$inQuotes = $true
+			continue
+		}
+		if ($c -eq ',') {
+			[void]$row.Add($field.ToString())
+			[void]$field.Clear()
+			continue
+		}
+		if ($c -eq "`r") {
+			continue
+		}
+		if ($c -eq "`n") {
+			[void]$row.Add($field.ToString())
+			[void]$field.Clear()
+			$records.Add(@($row.ToArray()))
+			$row = New-Object System.Collections.Generic.List[string]
+			continue
+		}
+		[void]$field.Append($c)
+	}
+	if ($field.Length -gt 0 -or $row.Count -gt 0) {
+		[void]$row.Add($field.ToString())
+		$records.Add(@($row.ToArray()))
+	}
+	return $records
+}
 
-	if ($lines.Count -lt 2) {
+function Get-CsvRecords($path) {
+	$records = Parse-CsvTable (Read-Utf8TextFile $path)
+	$parsed = @()
+	foreach ($record in $records) {
+		$fields = @($record)
+		$hasValue = $false
+		foreach ($field in $fields) {
+			if (-not [string]::IsNullOrWhiteSpace([string]$field)) {
+				$hasValue = $true
+				break
+			}
+		}
+		if (-not $hasValue) {
+			continue
+		}
+		$first = ([string]$fields[0]).Trim().TrimStart([char]0xFEFF)
+		if ($first.StartsWith("#")) {
+			continue
+		}
+		$parsed += ,$fields
+	}
+	return $parsed
+}
+
+function Get-CsvRows($path) {
+	$parsed = @(Get-CsvRecords $path)
+	if ($parsed.Count -lt 2) {
 		return @()
 	}
 
-	$header = @(($lines[0] -split ',') | ForEach-Object { $_.Trim().TrimStart([char]0xFEFF) })
+	$header = @($parsed[0] | ForEach-Object { ([string]$_).Trim().TrimStart([char]0xFEFF) })
 	$rows = @()
 
-	for ($i = 1; $i -lt $lines.Count; $i++) {
-		$values = @($lines[$i] -split ',', 0)
+	for ($i = 1; $i -lt $parsed.Count; $i++) {
+		$values = @($parsed[$i])
 		$props = [ordered]@{}
 		for ($c = 0; $c -lt $header.Count; $c++) {
 			$name = [string]$header[$c]
 			if ([string]::IsNullOrWhiteSpace($name)) {
 				continue
 			}
-			$value = if ($c -lt $values.Count) { $values[$c].Trim() } else { "" }
+			$value = if ($c -lt $values.Count) { [string]$values[$c] } else { "" }
 			$props[$name] = $value
 		}
 
@@ -79,8 +149,12 @@ function Get-CsvRows($path) {
 function Get-LocalizationKeysFromSheets {
 	$keys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 	$sheetFiles = @(Get-ChildItem -Path $tableDir -Filter "*Sheet.txt")
+	$notificationTxt = Join-Path $tableDir "Notification.txt"
+	if (Test-Path -LiteralPath $notificationTxt) {
+		$sheetFiles += Get-Item -LiteralPath $notificationTxt
+	}
 	$localizationColumns = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-	foreach ($columnName in @("NameKey", "DescKey", "TitleKey", "SpeakerNameKey", "TextKey", "KeyboardHintKey")) {
+	foreach ($columnName in @("NameKey", "DescKey", "TitleKey", "BodyKey", "SpeakerNameKey", "TextKey", "KeyboardHintKey")) {
 		[void]$localizationColumns.Add($columnName)
 	}
 
@@ -108,46 +182,29 @@ function Get-ExistingLocalizationRows {
 		throw "Localization CSV not found: $localizationCsvPath"
 	}
 
-	$lines = Get-TextLines (Read-Utf8TextFile $localizationCsvPath)
-	$headerLine = $null
-	$dataLines = @()
-
-	foreach ($line in $lines) {
-		if ([string]::IsNullOrWhiteSpace($line)) {
-			continue
-		}
-		if ($line -match '^\s*#') {
-			continue
-		}
-		if ($null -eq $headerLine) {
-			$headerLine = $line.TrimStart([char]0xFEFF)
-			continue
-		}
-		$dataLines += $line
-	}
-
-	if ($null -eq $headerLine) {
+	$parsed = @(Get-CsvRecords $localizationCsvPath)
+	if ($parsed.Count -lt 2) {
 		throw "Localization CSV header is missing."
 	}
 
-	$header = ($headerLine -split ',') | ForEach-Object { $_.Trim().TrimStart([char]0xFEFF) }
+	$header = @($parsed[0] | ForEach-Object { ([string]$_).Trim().TrimStart([char]0xFEFF) })
 	$keyIndex = [array]::IndexOf($header, "Key")
 	if ($keyIndex -lt 0) {
 		throw "Localization CSV must have a Key column."
 	}
 
 	$rowsByKey = [ordered]@{}
-	# CSV 대사에는 쉼표와 따옴표가 포함될 수 있으므로 단순 split을 사용하지 않습니다.
-	$records = @(ConvertFrom-Csv -InputObject (($dataLines -join "`r`n")) -Header $header)
-	foreach ($record in $records) {
-		$key = ([string]$record.Key).Trim()
+	for ($i = 1; $i -lt $parsed.Count; $i++) {
+		$values = @($parsed[$i])
+		$key = if ($keyIndex -lt $values.Count) { ([string]$values[$keyIndex]).Trim() } else { "" }
 		if ([string]::IsNullOrWhiteSpace($key)) {
 			continue
 		}
 
 		$row = [ordered]@{}
 		for ($c = 0; $c -lt $header.Count; $c++) {
-			$row[$header[$c]] = [string]$record.($header[$c])
+			$value = if ($c -lt $values.Count) { [string]$values[$c] } else { "" }
+			$row[$header[$c]] = $value
 		}
 		$rowsByKey[$key] = $row
 	}
@@ -217,11 +274,10 @@ function Write-TextFileWithRetry {
 }
 
 function Get-LocalizationCsvText($header, $rowsByKey) {
-	$sortedKeys = @($rowsByKey.Keys | Sort-Object)
 	$lines = New-Object System.Collections.Generic.List[string]
 	$lines.Add(($header -join ","))
 
-	foreach ($key in $sortedKeys) {
+	foreach ($key in @($rowsByKey.Keys)) {
 		$row = $rowsByKey[$key]
 		$values = foreach ($column in $header) {
 			$value = if ($row.Contains($column)) { [string]$row[$column] } else { "" }
@@ -329,6 +385,25 @@ $existing = Get-ExistingLocalizationRows
 $header = $existing.Header
 $rowsByKey = $existing.RowsByKey
 
+$imported = @(Import-Csv -LiteralPath $localizationCsvPath)
+if ($imported.Count -ne $rowsByKey.Count) {
+	throw "Localization parser row count $($rowsByKey.Count) does not match Import-Csv $($imported.Count)."
+}
+foreach ($importedRow in $imported) {
+	$key = ([string]$importedRow.Key).Trim()
+	if (-not $rowsByKey.Contains($key)) {
+		throw "Localization parser dropped key: $key"
+	}
+	$parsedRow = $rowsByKey[$key]
+	foreach ($column in $header) {
+		$before = [string]$importedRow.$column
+		$after = [string]$parsedRow[$column]
+		if ($before -cne $after) {
+			throw "Localization parser changed '$key' column '$column'."
+		}
+	}
+}
+
 # Ensure required columns exist
 foreach ($required in @("Key", "Source", "ko")) {
 	if ($header -notcontains $required) {
@@ -362,6 +437,59 @@ foreach ($key in ($nameKeys | Sort-Object)) {
 		$rowsByKey[$key] = New-PlaceholderRow $header $key
 		$addedKeys += $key
 	}
+}
+
+$noticeUi = @(
+	@{
+		Key = "UI.Notification.Title"
+		Source = "Notices"
+		Context = "Lobby notice window title."
+		ko = "공지"
+		ja = "お知らせ"
+		id = "Pengumuman"
+		vi = "Thông báo"
+		th = "ประกาศ"
+		hi = "सूचना"
+		es = "Avisos"
+	},
+	@{
+		Key = "UI.Notification.History"
+		Source = "Update history"
+		Context = "Lobby notice window subtitle."
+		ko = "업데이트 기록"
+		ja = "アップデート履歴"
+		id = "Riwayat pembaruan"
+		vi = "Lịch sử cập nhật"
+		th = "ประวัติการอัปเดต"
+		hi = "अपडेट इतिहास"
+		es = "Historial de actualizaciones"
+	},
+	@{
+		Key = "UI.Notification.Empty"
+		Source = "No notices yet."
+		Context = "Shown when the lobby notice list is empty."
+		ko = "등록된 공지가 없습니다."
+		ja = "登録されたお知らせはありません。"
+		id = "Belum ada pengumuman."
+		vi = "Chưa có thông báo."
+		th = "ยังไม่มีประกาศ"
+		hi = "कोई सूचना दर्ज नहीं है."
+		es = "No hay avisos."
+	}
+)
+foreach ($entry in $noticeUi) {
+	$key = [string]$entry.Key
+	if ($rowsByKey.Contains($key)) {
+		continue
+	}
+	$row = New-PlaceholderRow $header $key
+	foreach ($column in @("Source", "Context", "ko", "ja", "id", "vi", "th", "hi", "es")) {
+		if ($row.Contains($column)) {
+			$row[$column] = [string]$entry[$column]
+		}
+	}
+	$rowsByKey[$key] = $row
+	$addedKeys += $key
 }
 
 $csvWriteError = $null

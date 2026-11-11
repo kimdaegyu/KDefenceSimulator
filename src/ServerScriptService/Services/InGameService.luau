@@ -756,7 +756,7 @@ endMatch = function(winner: TeamType?, reason: string)
 			-- 전투 중 월요일이 지나도, 이 승리 확정 시각의 주차로 한 번만 귀속합니다.
 			local victoryUnix = TimeUtil.getCurrentUnixTime()
 			for _, player in Players:GetPlayers() do
-				if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
+				if player:GetAttribute("EntryAdmitted") == true and player:GetAttribute("TeamType") == Enums.TeamType.Blue then
 					player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, AreaStageStars.formatEarnedStarsAttribute({ 1 }))
 					ElementDungeonRewardService.grantAfterVictory(player, areaId, stage, matchId, victoryUnix)
 				end
@@ -771,7 +771,7 @@ endMatch = function(winner: TeamType?, reason: string)
 				RaidSettlementService.recordVictory(matchId, areaId, stage, victoryUnix, eligible)
 			end
 			for _, player in Players:GetPlayers() do
-				if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
+				if player:GetAttribute("EntryAdmitted") == true and player:GetAttribute("TeamType") == Enums.TeamType.Blue then
 					player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, AreaStageStars.formatEarnedStarsAttribute({ 1 }))
 					local damage = eligible[player.UserId]
 					if damage ~= nil then
@@ -790,7 +790,7 @@ endMatch = function(winner: TeamType?, reason: string)
 				TowerUndamaged = not blueTowerDamaged,
 			})
 			for _, player in Players:GetPlayers() do
-				if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
+				if player:GetAttribute("EntryAdmitted") == true and player:GetAttribute("TeamType") == Enums.TeamType.Blue then
 					player:SetAttribute(MATCH_EARNED_STARS_ATTRIBUTE, AreaStageStars.formatEarnedStarsAttribute(stars))
 					DialogueCueService.noteStageClear(player, areaId, stage)
 					AreaRewardService.grantAfterStageClear(player, areaId, stage, stars)
@@ -809,7 +809,7 @@ endMatch = function(winner: TeamType?, reason: string)
 			return
 		end
 		for _, player in Players:GetPlayers() do
-			if player:GetAttribute("TeamType") == Enums.TeamType.Blue then
+			if player:GetAttribute("EntryAdmitted") == true and player:GetAttribute("TeamType") == Enums.TeamType.Blue then
 				AnalyticsEventService.noteStageResult(player, matchId, resultName)
 			end
 		end
@@ -1167,6 +1167,61 @@ local function onUnitRemoved(unit: UnitManager.SpawnedUnit)
 	CombatService.playWorldEffect(IngameConstants.VFX.TowerDestroy, destroyPosition, 1, destroyUnitType)
 end
 
+local function raidBotApi(): {
+	getTowerSetup: (number) -> (HumanoidDescription?, number?),
+}?
+	local botModule = script.Parent:FindFirstChild("RaidBotService")
+	if botModule == nil or not botModule:IsA("ModuleScript") then
+		return nil
+	end
+	return require(botModule) :: {
+		getTowerSetup: (number) -> (HumanoidDescription?, number?),
+	}
+end
+
+local function raidOwnerTowerLevel(ownerUserId: number): number
+	local player = Players:GetPlayerByUserId(ownerUserId)
+	if player ~= nil then
+		local data = PlayerDataService.get(player)
+		if data == nil then
+			data = PlayerDataService.waitFor(player, 2)
+		end
+		if data ~= nil then
+			return TowerTierUtil.getTowerTier(data)
+		end
+	end
+	local bots = raidBotApi()
+	if bots ~= nil then
+		local _, tier = bots.getTowerSetup(ownerUserId)
+		if typeof(tier) == "number" then
+			return tier
+		end
+	end
+	return Constants.Unit.DefaultLevel
+end
+
+local function createRaidOwnerTowerModel(unitId: number, instanceId: number, ownerUserId: number): Model?
+	local description: HumanoidDescription? = nil
+	local player = Players:GetPlayerByUserId(ownerUserId)
+	if player ~= nil then
+		description = UnitModelService.getPlayerAppearanceDescription(player)
+	else
+		local bots = raidBotApi()
+		if bots ~= nil then
+			description = bots.getTowerSetup(ownerUserId)
+		end
+	end
+	if description == nil then
+		return UnitModelService.createUnitModel(unitId, instanceId)
+	end
+	local model = UnitModelService.createPlayerAppearanceUnitModel(description, unitId, instanceId)
+	description:Destroy()
+	if model ~= nil then
+		return model
+	end
+	return UnitModelService.createUnitModel(unitId, instanceId)
+end
+
 local function spawnMainTower(
 	unitId: number,
 	teamType: TeamType,
@@ -1185,9 +1240,12 @@ local function spawnMainTower(
 		return false
 	end
 	local id = UnitManager.allocateInstanceId()
-	local level = getTowerLevel(teamType)
+	local ownedRaidTower = raidMatch and teamType == Enums.TeamType.Blue and ownerUserId ~= nil
+	local level = if ownedRaidTower then raidOwnerTowerLevel(ownerUserId :: number) else getTowerLevel(teamType)
 	local modelUnitId = if teamType == Enums.TeamType.Blue then Constants.Unit.BluePlayerTowerUnitId else unitId
-	local model = UnitModelService.createUnitModel(modelUnitId, id)
+	local model = if ownedRaidTower
+		then createRaidOwnerTowerModel(modelUnitId, id, ownerUserId :: number)
+		else UnitModelService.createUnitModel(modelUnitId, id)
 	if teamType == Enums.TeamType.Blue then
 		unitId = Constants.Unit.BluePlayerTowerUnitId
 	end
@@ -1745,20 +1803,69 @@ local function spawnRaidSlotTower(userId: number, slot: number, token: number): 
 	return spawned
 end
 
--- 스튜디오 봇이 맡아 둔 슬롯에 명단 유저가 도착하면 그 타워의 주인을 바꿉니다.
+-- 슬롯 주인의 외형과 타워 티어로 기존 타워를 다시 맞춥니다. 파괴 처리로 보지 않습니다.
+local function dressRaidTower(record: TowerRecord, unit: UnitManager.SpawnedUnit, ownerUserId: number)
+	local level = raidOwnerTowerLevel(ownerUserId)
+	local combat = StatUtil.resolveCombatStats(unit.UnitType, level)
+	if combat ~= nil then
+		local ratio = if unit.MaxHealth > 0 then math.clamp(unit.Health / unit.MaxHealth, 0, 1) else 1
+		unit.MaxHealth = combat.Hp
+		unit.Health = math.clamp(math.floor(combat.Hp * ratio + 0.5), 0, unit.MaxHealth)
+		unit.BaseDamage = combat.Damage
+		unit.Damage = combat.Damage
+	end
+	unit.Level = level
+	unit.OwnerUserId = ownerUserId
+	record.OwnerUserId = ownerUserId
+	local model = createRaidOwnerTowerModel(unit.UnitType, unit.Id, ownerUserId)
+	if model == nil then
+		local current = unit.Model
+		if current ~= nil then
+			current:SetAttribute("OwnerUserId", ownerUserId)
+			current:SetAttribute("UnitLevel", level)
+		end
+		return
+	end
+	local yaw = RaidLayout.yawDegreesTowardOrigin(getTowerPosition(record.TowerObject))
+	placeTowerUnit(model, record.TowerObject, yaw)
+	local old = unit.Model
+	unit.Model = model
+	model:SetAttribute("UnitLevel", level)
+	model:SetAttribute("Health", unit.Health)
+	model:SetAttribute("MaxHealth", unit.MaxHealth)
+	model:SetAttribute("Damage", unit.Damage)
+	model:SetAttribute("FireRate", unit.FireRate)
+	model:SetAttribute("OwnerUserId", ownerUserId)
+	if unit.TeamType ~= nil then
+		model:SetAttribute("TeamType", unit.TeamType)
+	end
+	model:SetAttribute("UnitState", unit.State)
+	local presentation = require(Services:WaitForChild("UnitPresentationService")) :: {
+		untrack: (number, Model?) -> (),
+		track: (Model, number, number, boolean?) -> (),
+	}
+	if old ~= nil then
+		presentation.untrack(unit.Id, old)
+	end
+	presentation.track(model, unit.Id, unit.UnitType, true)
+	local UnitAnimationUtil = require(Util:WaitForChild("UnitAnimationUtil"))
+	UnitAnimationUtil.ensureStateAnimation(model, unit.State)
+	if old ~= nil and old ~= model then
+		UnitModelService.destroyUnitModel(old)
+	end
+end
+
+-- 스튜디오 봇이 맡아 둔 슬롯에 명단 유저가 도착하면 그 유저의 외형과 타워 티어로 바꿉니다.
 local function adoptRaidSlotTower(slot: number, userId: number)
 	for unitId, record in towerRecords do
 		if record.RaidSlot ~= slot or record.TeamType ~= Enums.TeamType.Blue then
 			continue
 		end
-		record.OwnerUserId = userId
 		local unit = UnitManager.getUnit(unitId)
 		if unit ~= nil then
-			unit.OwnerUserId = userId
-			local model = unit.Model
-			if model ~= nil then
-				model:SetAttribute("OwnerUserId", userId)
-			end
+			dressRaidTower(record, unit, userId)
+		else
+			record.OwnerUserId = userId
 		end
 	end
 end

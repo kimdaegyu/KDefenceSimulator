@@ -20,12 +20,15 @@ local AreaData = require(Data:WaitForChild("AreaData"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local AreaProgress = require(Shared:WaitForChild("AreaProgress"))
 local DeckRules = require(Shared:WaitForChild("Util"):WaitForChild("DeckRules"))
+local GamePlaceSessionRules = require(Shared:WaitForChild("GamePlaceSessionRules"))
+local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local DialogueCueService = require(Services:WaitForChild("DialogueCueService"))
 local PlaceTeleportUtil = require(Services:WaitForChild("PlaceTeleportUtil"))
 local OperationConfigService = require(Services:WaitForChild("OperationConfigService"))
+local GamePlaceSessionStore = require(Services:WaitForChild("GamePlaceSessionStore"))
 
 local REMOTE_FOLDER_NAME = "AreaTeleportRemotes"
 local REQUEST_REMOTE_NAME = "RequestTeleport"
@@ -33,10 +36,23 @@ local REQUEST_COOLDOWN_SECONDS = 1
 
 local AreaTeleportService = {}
 
+type Travel = {
+	SessionId: string,
+	Options: TeleportOptions,
+	Attempts: number,
+	Pending: boolean,
+	AreaId: number,
+	Stage: number,
+	AreaType: string,
+	ServerId: string,
+	TestNonce: string?,
+}
+
 local isInitialized = false
 local lastRequestAt: { [Player]: number } = {}
 local teleportingPlayers: { [Player]: boolean } = {}
 local initFailedAttempts: { [Player]: number } = {}
+local travels: { [Player]: Travel } = {}
 local requestRemote: RemoteEvent? = nil
 -- 로비에서 RaidPartyService 가 등록합니다. 오류 토큰을 돌려주면 개인 입장을 막습니다.
 local entryGuard: ((Player, number) -> string?)? = nil
@@ -127,6 +143,7 @@ end
 
 local function notifyTeleportFailure(player: Player, err: string?)
 	teleportingPlayers[player] = nil
+	travels[player] = nil
 	if PlayerDataService.isTestProfile(player) then
 		require(script.Parent.AdminTestSessionService).restoreTeleport(player)
 	end
@@ -141,9 +158,91 @@ local function notifyTeleportFailure(player: Player, err: string?)
 	end
 end
 
+local function applyRoute(options: TeleportOptions, record: { [string]: any }): boolean
+	local route = GamePlaceSessionRules.routeOf(record)
+	if route == nil then
+		return false
+	end
+	if route.Field == "ReservedServerId" then
+		options.ReservedServerId = route.Value
+		return true
+	end
+	options.ReservedServerAccessCode = route.Value
+	return true
+end
+
+local function endUnusedSession(sessionId: string)
+	task.spawn(function()
+		GamePlaceSessionStore.updateSession(sessionId, function(old: any)
+			if not GamePlaceSessionRules.mayRetire(old) then
+				return nil
+			end
+			local nextValue = table.clone(old)
+			nextValue.State = "Ended"
+			return nextValue
+		end)
+	end)
+end
+
+local function queueRetry(player: Player, travel: Travel, delaySeconds: number)
+	local action, nextState = GamePlaceSessionRules.failTravel({
+		Attempts = travel.Attempts,
+		Pending = travel.Pending,
+	}, GamePlaceSessionRules.MaxTravelAttempts)
+	travel.Attempts = nextState.Attempts
+	travel.Pending = nextState.Pending
+	if action == "ignore" then
+		return
+	end
+	if action == "giveup" then
+		logTeleport(player, "TeleportFailed", {
+			Result = "LD-TELEPORT",
+			SessionId = travel.SessionId,
+			ServerId = travel.ServerId,
+			Mode = travel.AreaType,
+			TeleportAttempts = travel.Attempts,
+		})
+		if player.Parent ~= nil then
+			endUnusedSession(travel.SessionId)
+			notifyTeleportFailure(player, LoadingPolicy.formatError("LD-TELEPORT", "이동에 실패했습니다."))
+		end
+		return
+	end
+	logTeleport(player, "TeleportRetry", {
+		SessionId = travel.SessionId,
+		ServerId = travel.ServerId,
+		Mode = travel.AreaType,
+		TeleportAttempts = travel.Attempts,
+		TargetPlaceId = Constants.PlaceId.Game,
+	})
+	task.delay(delaySeconds, function()
+		if travels[player] ~= travel or player.Parent == nil then
+			return
+		end
+		local ok, err = PlaceTeleportUtil.teleportAsync(Constants.PlaceId.Game, { player }, travel.Options, 1)
+		travel.Pending = false
+		if ok then
+			logTeleport(player, "TeleportRetryResult", {
+				Result = "ok",
+				SessionId = travel.SessionId,
+				ServerId = travel.ServerId,
+				TeleportAttempts = travel.Attempts,
+			})
+			return
+		end
+		warn(`[AreaTeleportService] {player.Name} 같은 목적지 재시도 실패: {err}`)
+		queueRetry(player, travel, PlaceTeleportUtil.getRetryDelaySeconds())
+	end)
+end
+
 local function teleportPlayer(player: Player, areaId: number, stage: number): (boolean, string?)
 	if not LoadingPolicy.allowNewTravelRequest(teleportingPlayers[player] == true) then
-		logTeleport(player, "TeleportRejected", { Result = "in-progress" })
+		local current = travels[player]
+		logTeleport(player, "TeleportRejected", {
+			Result = "in-progress",
+			SessionId = if current ~= nil then current.SessionId else "",
+			ServerId = if current ~= nil then current.ServerId else "",
+		})
 		return true, nil
 	end
 
@@ -237,35 +336,96 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 			teleportOptions:SetTeleportData(data)
 		end
 	end
-	-- 인게임에서 다시 인게임으로 갈 때는 지금 서버에 남기지 않고 빈 서버를 엽니다.
-	-- 그 서버에서 타워와 유닛을 처음부터 다시 만듭니다.
-	if game.PlaceId == targetPlaceId then
-		local reservedOk, accessCode = pcall(function()
-			return TeleportService:ReserveServer(targetPlaceId)
-		end)
-		if not reservedOk or typeof(accessCode) ~= "string" or accessCode == "" then
-			teleportingPlayers[player] = nil
-			return false, LoadingPolicy.formatError("LD-TELEPORT", "새 Game Place 서버를 만들지 못했습니다.")
-		end
-		teleportOptions.ReservedServerAccessCode = accessCode
-	end
-	operationReason = OperationConfigService.combatBlockReason(player, areaId, stage)
-	if operationReason ~= nil then
-		teleportingPlayers[player] = nil
-		return false, OperationConfigService.travelMessage(operationReason)
-	end
-	logTeleport(player, "Teleporting", { TargetPlaceId = targetPlaceId, AreaId = areaId, Stage = stage })
-	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, teleportOptions)
-	if not success then
+	-- 로비와 Game Place 모두 이 플레이만의 예약 서버로 보냅니다. 공개 서버로는 보내지 않습니다.
+	local sessionId = HttpService:GenerateGUID(false)
+	local serverId = HttpService:GenerateGUID(false)
+	local session = GamePlaceSessionRules.createPersonal({
+		SessionId = sessionId,
+		ServerId = serverId,
+		UserId = player.UserId,
+		AreaId = areaId,
+		Stage = stage,
+		AreaType = area.AreaType,
+		PlaceId = targetPlaceId,
+		Now = TimeUtil.getCurrentUnixTime(),
+	})
+	if session == nil or not applyRoute(teleportOptions, session) then
 		teleportingPlayers[player] = nil
 		if testNonce ~= nil then
 			require(script.Parent.AdminTestSessionService).restoreTeleport(player)
 		end
+		return false, LoadingPolicy.formatError("LD-TELEPORT", "새 Game Place 서버를 만들지 못했습니다.")
+	end
+	local stamped = teleportOptions:GetTeleportData()
+	if typeof(stamped) == "table" then
+		(stamped :: any).GameSessionId = sessionId
+		teleportOptions:SetTeleportData(stamped)
+	end
+	local saved = GamePlaceSessionStore.putSession(session)
+	local indexed = saved and GamePlaceSessionStore.setServerSession(serverId, sessionId)
+	if not saved or not indexed then
+		if saved then
+			endUnusedSession(sessionId)
+		end
+		teleportingPlayers[player] = nil
+		if testNonce ~= nil then
+			require(script.Parent.AdminTestSessionService).restoreTeleport(player)
+		end
+		logTeleport(player, "TeleportFailed", {
+			Result = "LD-ENTRY",
+			SessionId = sessionId,
+			Mode = area.AreaType,
+		})
+		return false, LoadingPolicy.formatError("LD-ENTRY", "입장 기록을 저장하지 못했습니다.")
+	end
+	operationReason = OperationConfigService.combatBlockReason(player, areaId, stage)
+	if operationReason ~= nil then
+		endUnusedSession(sessionId)
+		teleportingPlayers[player] = nil
+		if testNonce ~= nil then
+			require(script.Parent.AdminTestSessionService).restoreTeleport(player)
+		end
+		return false, OperationConfigService.travelMessage(operationReason)
+	end
+	local travel: Travel = {
+		SessionId = sessionId,
+		Options = teleportOptions,
+		Attempts = 1,
+		Pending = true,
+		AreaId = areaId,
+		Stage = stage,
+		AreaType = area.AreaType,
+		ServerId = serverId,
+		TestNonce = testNonce,
+	}
+	travels[player] = travel
+	logTeleport(player, "Teleporting", {
+		TargetPlaceId = targetPlaceId,
+		AreaId = areaId,
+		Stage = stage,
+		SessionId = sessionId,
+		ServerId = serverId,
+		Mode = area.AreaType,
+		TeleportAttempts = 1,
+	})
+	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, teleportOptions, 1)
+	if travels[player] ~= travel then
+		return true, nil
+	end
+	travel.Pending = false
+	if not success then
 		warn(
 			`[AreaTeleportService] Teleport 실패 (from={game.PlaceId}, to={targetPlaceId}, area={areaId}, stage={stage}): {err}`
 		)
-		logTeleport(player, "TeleportFailed", { Result = "LD-TELEPORT", Detail = tostring(err) })
-		return false, LoadingPolicy.formatError("LD-TELEPORT", PlaceTeleportUtil.formatError(err))
+		logTeleport(player, "TeleportFailed", {
+			Result = "LD-TELEPORT",
+			Detail = tostring(err),
+			SessionId = sessionId,
+			ServerId = serverId,
+			Mode = area.AreaType,
+			TeleportAttempts = travel.Attempts,
+		})
+		queueRetry(player, travel, PlaceTeleportUtil.getRetryDelaySeconds())
 	end
 
 	return true, nil
@@ -283,6 +443,8 @@ function AreaTeleportService.init()
 		lastRequestAt[player] = nil
 		teleportingPlayers[player] = nil
 		initFailedAttempts[player] = nil
+		-- 세션 기록은 지우지 않습니다. 이동이 이미 시작된 유저의 도착을 막지 않기 위해서입니다.
+		travels[player] = nil
 	end)
 
 	TeleportService.TeleportInitFailed:Connect(function(
@@ -290,56 +452,46 @@ function AreaTeleportService.init()
 		teleportResult: Enum.TeleportResult,
 		errorMessage: string,
 		placeId: number,
-		teleportOptions: Instance
+		_teleportOptions: Instance
 	)
 		if placeId ~= Constants.PlaceId.Game then
 			return
 		end
 		-- 레이드 파티 출발 이동은 RaidPartyService 가 같은 매치로 재시도합니다.
-		local partyTeleport = false
-		pcall(function()
-			local data = (teleportOptions :: TeleportOptions):GetTeleportData()
-			partyTeleport = typeof(data) == "table" and typeof((data :: any).RaidMatchId) == "string"
-		end)
-		if partyTeleport then
+		local travel = travels[player]
+		if travel == nil then
+			return
+		end
+		local data = travel.Options:GetTeleportData()
+		if typeof(data) == "table" and typeof((data :: any).RaidMatchId) == "string" then
 			return
 		end
 
-		initFailedAttempts[player] = (initFailedAttempts[player] or 0) + 1
+		initFailedAttempts[player] = travel.Attempts
 		logTeleport(player, "TeleportInitFailed", {
 			Result = teleportResult.Name,
 			Detail = errorMessage,
-			TeleportAttempts = initFailedAttempts[player],
+			SessionId = travel.SessionId,
+			ServerId = travel.ServerId,
+			Mode = travel.AreaType,
+			TeleportAttempts = travel.Attempts,
 		})
 
 		if teleportResult == Enum.TeleportResult.Flooded then
-			task.wait(PlaceTeleportUtil.getFloodDelaySeconds())
-			local ok, err = PlaceTeleportUtil.teleportAsync(placeId, { player }, teleportOptions :: TeleportOptions)
-			if ok then
-				return
-			end
-
-			warn(`[AreaTeleportService] {player.Name} TeleportInitFailed 재시도 실패: {err}`)
-			notifyTeleportFailure(player, PlaceTeleportUtil.formatError(err))
+			queueRetry(player, travel, PlaceTeleportUtil.getFloodDelaySeconds())
 			return
 		end
-
 		if teleportResult == Enum.TeleportResult.Failure then
-			task.wait(PlaceTeleportUtil.getRetryDelaySeconds())
-			local ok, err = PlaceTeleportUtil.teleportAsync(placeId, { player }, teleportOptions :: TeleportOptions)
-			if ok then
-				return
-			end
-
-			warn(`[AreaTeleportService] {player.Name} TeleportInitFailed 재시도 실패: {err}`)
-			notifyTeleportFailure(player, PlaceTeleportUtil.formatError(err))
+			queueRetry(player, travel, PlaceTeleportUtil.getRetryDelaySeconds())
 			return
 		end
 
 		warn(
 			`[AreaTeleportService] {player.Name} TeleportInitFailed ({teleportResult.Name}): {errorMessage}`
 		)
-		notifyTeleportFailure(player, PlaceTeleportUtil.formatError(errorMessage))
+		travel.Attempts = GamePlaceSessionRules.MaxTravelAttempts
+		travel.Pending = false
+		queueRetry(player, travel, 0)
 	end)
 
 	local remote = requestRemote

@@ -55,7 +55,10 @@ function transport:ReserveServer(place)
 end
 local replicated = {WaitForChild = function() return {} end}
 local services = {Players = playerService, ReplicatedStorage = replicated, TeleportService = transport,
-	HttpService = {GenerateGUID = function() guid += 1; return "guid" .. guid end}}
+	HttpService = {GenerateGUID = function()
+		if reservationHook then local hook = reservationHook; reservationHook = nil; hook() end
+		guid += 1; return "guid" .. guid
+	end}}
 local game = { JobId = "job", GetService = function(_, key) return services[key] end,
 	BindToClose = function(_, fn) table.insert(callbacks, fn) end }
 local Instance = {}
@@ -101,6 +104,8 @@ local function reset(count)
 	clock = 1000; tasks = {}; callbacks = {}; teleports = {}; lobbyExits = {}; holders = {}; members = {}
 	finished = false; reservationHook = nil
 	mock.OperationConfigService.combatBlockForUserIds = function() return nil end
+	mock.PlayerDataService.saveNowAwait = function() return true end
+	mock.RaidSettlementService.awaitPending = function() return true end
 	playerService.PlayerAdded = event(); playerService.PlayerRemoving = event(); transport.TeleportInitFailed = event()
 	local p = RaidPartyRules.newParty("P", {UserId=1, Name="one", DisplayName="one", TowerTier=10, DeckReady=true}, 10001, 1, "Public", clock)
 	for id = 1, count do

@@ -3,6 +3,7 @@
 	LobbyHudController (Client)
 	역할: Lobby MainDeckScreenGui 의 배치, 구슬 총량/상세, 재화 + , 설정 버튼을 맞춥니다.
 	      요소의 디자인 크기는 rbxmx 가 갖고, 이 컨트롤러는 공통 배율과 그룹 위치만 갱신합니다.
+	      우상단은 구슬, 골드, 공지, 설정 순서로 두고 골드 + 와 겹치지 않게 합니다.
 	      안전 영역은 ScreenGui.ScreenInsets = DeviceSafeInsets 한 번만 적용합니다.
 	      재화는 그 상단에서 12px, 하단 그룹은 그 하단에 두고 인셋을 다시 더하지 않습니다.
 	      스마트폰 좌측 메뉴는 같은 크기로 Roblox 상단 메뉴 바로 아래에 둡니다.
@@ -29,6 +30,7 @@ local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local SettingsUIController = require(Controllers:WaitForChild("SettingsUIController"))
+local NotificationUIController = require(Controllers:WaitForChild("NotificationUIController"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local SafeHudPlacement = require(Util:WaitForChild("SafeHudPlacement"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
@@ -715,6 +717,26 @@ local function applyIcon(image: Instance, itemId: number, contextName: string, t
 	end
 end
 
+local function ensureNoticeButton(settings: ImageButton): ImageButton
+	local parent = settings.Parent
+	local existing = if parent ~= nil then parent:FindFirstChild("NoticeButton") else nil
+	if existing ~= nil and existing:IsA("ImageButton") then
+		return existing
+	end
+
+	local button = settings:Clone()
+	button.Name = "NoticeButton"
+	button.LayoutOrder = settings.LayoutOrder
+	settings.LayoutOrder += 1
+	button.AutoButtonColor = true
+	button.Parent = parent
+	if parent ~= nil and parent:IsA("GuiObject") then
+		local gap = 8
+		parent.Size = UDim2.fromOffset(parent.Size.X.Offset + button.Size.X.Offset + gap, parent.Size.Y.Offset)
+	end
+	return button
+end
+
 local function openShop(focus: "Gold" | "Orb")
 	setDetailOpen(false)
 	GuiController.showShop(focus)
@@ -814,6 +836,11 @@ local function bindHud(screen: ScreenGui)
 	if settingsIcon ~= nil then
 		applyIcon(settingsIcon, UIIconIds.Settings, "Settings")
 	end
+	local notice = ensureNoticeButton(settings)
+	local noticeIcon = notice:FindFirstChild("Icon")
+	if noticeIcon ~= nil then
+		applyIcon(noticeIcon, UIIconIds.Notice, "Notice")
+	end
 	local closeButton = detail:FindFirstChild("CloseButton")
 	if closeButton ~= nil then
 		if closeButton:IsA("GuiObject") then
@@ -850,7 +877,13 @@ local function bindHud(screen: ScreenGui)
 	end
 	settings.Activated:Connect(function()
 		setDetailOpen(false)
+		NotificationUIController.close()
 		SettingsUIController.toggle()
+	end)
+	notice.Activated:Connect(function()
+		setDetailOpen(false)
+		SettingsUIController.close()
+		NotificationUIController.openManual()
 	end)
 
 	GuiController.onChanged(function(current)

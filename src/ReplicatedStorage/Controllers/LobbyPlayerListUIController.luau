@@ -10,6 +10,7 @@
 	배치: SettingsButton·TopBar 의 실제 위치 아래, 하단 HUD·터치 버튼 위까지.
 	      MainDeckScreenGui 가 이미 DeviceSafeInsets 안이라 인셋을 다시 더하지 않습니다.
 	      프로필 둘 자리가 왼쪽에 없으면 프로필이 목록 자리를 대신하고, 닫으면 목록과 스크롤이 돌아옵니다.
+	      모바일에서는 왼쪽 메뉴와 목록 사이, 그 열의 하단 HUD 위까지 프로필을 늘려 레이드 덱과 초대 버튼이 스크롤 없이 들어갑니다.
 	스크롤: 스크롤바 두께 0. 휠·터치는 ScrollingFrame 기본 스크롤, 마우스 드래그만 직접 움직여 두 번 적용되지 않습니다.
 	        누른 곳에서 6px 를 넘게 움직인 입력은 놓아도 선택하지 않습니다.
 	        드래그 중 정렬 변경은 놓은 뒤 반영하고, 퇴장 행 제거는 즉시 반영합니다.
@@ -105,6 +106,9 @@ local PARTY_H = 36
 
 local SLOT_COUNT = Constants.Deck.SlotCount
 local SLOT_COLUMNS = 4
+-- 모바일 프로필 덱 칸. 남는 높이에 맞추면 점이 되거나 초대 버튼에 가려집니다.
+local DECK_CELL_MAX = 72
+local DECK_CELL_MIN = 28
 -- 패널 UICorner 와 헤더·푸터 바깥 모서리가 같은 값이어야 칠이 외곽선 밖으로 나가지 않습니다.
 local PANEL_CORNER = 10
 
@@ -210,6 +214,11 @@ local press: Press? = nil
 local pendingOrder = false
 local blocked = true
 local replaceMode = false
+local mobileProfileLayout = false
+local mobileProfileTop = 0
+local mobileProfileRight = 0
+local mobileProfileWidth = 0
+local mobileDeckCell = 0
 local windowHeight = 0
 -- 재부착은 이 값을 유지합니다. destroy 와 새 init 에서만 접힘으로 돌아갑니다.
 local chrome = LobbyPlayerListChrome.create()
@@ -939,6 +948,7 @@ local function inviteReasonCopy(reason: string?): string
 end
 
 local layoutProfileContent: (current: Ui, designW: number) -> ()
+local fitMobileProfile: (current: Ui) -> ()
 local renderInviteRow: () -> ()
 local refreshInviteStatus: (number, boolean?) -> ()
 
@@ -993,6 +1003,7 @@ renderInviteRow = function()
 		current.Party.Visible = false
 		current.Party.Active = false
 		current.Party.Selectable = false
+		fitMobileProfile(current)
 		layoutProfileContent(current, current.Profile.Size.X.Offset)
 		return
 	end
@@ -1031,6 +1042,7 @@ renderInviteRow = function()
 		current.Party.BackgroundTransparency = 0.35
 		current.Party.TextColor3 = HUD.TextMuted
 	end
+	fitMobileProfile(current)
 	layoutProfileContent(current, current.Profile.Size.X.Offset)
 end
 
@@ -1321,6 +1333,47 @@ local function leftLimit(screen: ScreenGui, top: number, bottom: number): number
 	return limit
 end
 
+local function deckCellForWidth(width: number): number
+	local innerW = width - PROFILE_PAD * 2
+	if innerW <= 0 then
+		return DECK_CELL_MIN
+	end
+	local cellW = math.floor((innerW - SLOT_GAP * (SLOT_COLUMNS - 1)) / SLOT_COLUMNS)
+	return math.clamp(cellW, 1, DECK_CELL_MAX)
+end
+
+local function profileHeightForCell(cell: number, showParty: boolean, showStatus: boolean): number
+	local rowsCount = math.ceil(SLOT_COUNT / SLOT_COLUMNS)
+	local gridH = rowsCount * cell + math.max(0, rowsCount - 1) * SLOT_GAP
+	local partyInset = if showParty then PARTY_H + PROFILE_PAD * 2 else 0
+	local fixed = PROFILE_PAD * 2 + FACE_SIZE + STATS_H + 18
+	local blocks = 4
+	if showStatus then
+		blocks += 1
+		fixed += 28
+	end
+	local gaps = math.max(0, blocks - 1) * 10
+	return PROFILE_TITLE_H + 1 + partyInset + fixed + gaps + gridH
+end
+
+fitMobileProfile = function(current: Ui)
+	if not mobileProfileLayout or mobileProfileWidth <= 0 then
+		return
+	end
+	local maxH = math.max(220, current.Screen.AbsoluteSize.Y - mobileProfileTop - SafeHudPlacement.Edge)
+	local cell = deckCellForWidth(mobileProfileWidth)
+	local showParty = current.Party.Visible
+	local showStatus = current.ProfileStatus.Visible
+	while cell > DECK_CELL_MIN and profileHeightForCell(cell, showParty, showStatus) > maxH do
+		cell -= 2
+	end
+	mobileDeckCell = cell
+	local height = math.min(maxH, profileHeightForCell(cell, showParty, showStatus))
+	current.ProfileScale.Scale = 1
+	current.Profile.Position = UDim2.fromOffset(mobileProfileRight, mobileProfileTop)
+	current.Profile.Size = UDim2.fromOffset(mobileProfileWidth, height)
+end
+
 layoutProfileContent = function(current: Ui, designW: number)
 	local innerW = designW - PROFILE_PAD * 2
 	if innerW <= 0 then
@@ -1328,7 +1381,12 @@ layoutProfileContent = function(current: Ui, designW: number)
 	end
 	local cellW = math.floor((innerW - SLOT_GAP * (SLOT_COLUMNS - 1)) / SLOT_COLUMNS)
 	local rowsCount = math.ceil(SLOT_COUNT / SLOT_COLUMNS)
-	local bodyH = math.max(0, current.Profile.Size.Y.Offset - (PROFILE_TITLE_H + 1))
+	local partyInset = if current.Party.Visible then PARTY_H + PROFILE_PAD * 2 else 0
+	local body = current.Profile:FindFirstChild("Body")
+	if body ~= nil and body:IsA("GuiObject") then
+		body.Size = UDim2.new(1, 0, 1, -(PROFILE_TITLE_H + 1 + partyInset))
+	end
+	local bodyH = math.max(0, current.Profile.Size.Y.Offset - (PROFILE_TITLE_H + 1 + partyInset))
 	local blocks = 3
 	local fixed = PROFILE_PAD * 2 + FACE_SIZE + STATS_H + 18
 	if current.DeckEmpty.Visible then
@@ -1341,17 +1399,18 @@ layoutProfileContent = function(current: Ui, designW: number)
 		blocks += 1
 		fixed += 28
 	end
-	if current.Party.Visible then
-		blocks += 1
-		fixed += PARTY_H
-	end
 	local gaps = math.max(0, blocks - 1) * 10
 	local cell = cellW
 	if current.DeckGrid.Visible then
 		local gridBudget = bodyH - fixed - gaps
 		local cellH = math.floor((gridBudget - SLOT_GAP * (rowsCount - 1)) / rowsCount)
-		cell = math.max(28, math.min(cellW, cellH))
-		current.DeckGrid.Size = UDim2.new(1, 0, 0, rowsCount * cell + (rowsCount - 1) * SLOT_GAP)
+		if mobileProfileLayout and mobileDeckCell > 0 then
+			cell = mobileDeckCell
+		else
+			cell = math.max(1, math.min(cellW, cellH))
+		end
+		local gridW = SLOT_COLUMNS * cell + (SLOT_COLUMNS - 1) * SLOT_GAP
+		current.DeckGrid.Size = UDim2.fromOffset(gridW, rowsCount * cell + (rowsCount - 1) * SLOT_GAP)
 		for index, slot in current.Slots do
 			local column = (index - 1) % SLOT_COLUMNS
 			local row = math.floor((index - 1) / SLOT_COLUMNS)
@@ -1476,19 +1535,47 @@ local function applyLayout()
 	end
 
 	local profile = current.Profile
-	local profileScale = scale
-	current.ProfileScale.Scale = profileScale
 	profile.AnchorPoint = Vector2.new(1, 0)
-	local designW: number
-	if replaceMode then
-		designW = listW / profileScale
-		profile.Position = UDim2.fromOffset(right, top)
+	-- 폰·작은 터치는 목록 높이(360)에 덱이 잘립니다. 메뉴와 목록 사이 빈칸을 카드로 채웁니다.
+	local mobileProfile = UserInputService.TouchEnabled and (size.X < 1200 or size.Y < 820)
+	if mobileProfile then
+		local menuEdge = leftLimit(screen, top, size.Y)
+		local slotRight = listLeft - gap
+		local slotW = slotRight - menuEdge
+		local slotH = bottomLimit(screen, menuEdge, slotRight) - top
+		local designW: number
+		local designRight: number
+		if slotW >= 200 and slotH >= 220 then
+			replaceMode = false
+			designW = slotW
+			designRight = slotRight
+		else
+			replaceMode = true
+			designW = listW
+			designRight = right
+		end
+		mobileProfileLayout = true
+		mobileProfileTop = top
+		mobileProfileRight = designRight
+		mobileProfileWidth = designW
+		fitMobileProfile(current)
+		layoutProfileContent(current, designW)
 	else
-		designW = PROFILE_W
-		profile.Position = UDim2.fromOffset(listLeft - gap, top)
+		mobileProfileLayout = false
+		mobileDeckCell = 0
+		local profileScale = scale
+		current.ProfileScale.Scale = profileScale
+		local designW: number
+		if replaceMode then
+			designW = listW / profileScale
+			profile.Position = UDim2.fromOffset(right, top)
+		else
+			designW = PROFILE_W
+			profile.Position = UDim2.fromOffset(listLeft - gap, top)
+		end
+		profile.Size = UDim2.fromOffset(designW, height / profileScale)
+		layoutProfileContent(current, designW)
 	end
-	profile.Size = UDim2.fromOffset(designW, height / profileScale)
-	layoutProfileContent(current, designW)
 
 	if press ~= nil and (press :: Press).Dragging then
 		pendingOrder = true
@@ -1603,9 +1690,10 @@ local function buildProfile(screen: ScreenGui): (Frame, UIScale, { [string]: Ins
 	body.Position = UDim2.fromOffset(0, PROFILE_TITLE_H + 1)
 	body.Size = UDim2.new(1, 0, 1, -(PROFILE_TITLE_H + 1))
 	body.ScrollBarThickness = 0
+	body.ScrollingEnabled = false
 	body.ScrollingDirection = Enum.ScrollingDirection.Y
-	body.CanvasSize = UDim2.new()
-	body.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	body.CanvasSize = UDim2.fromScale(1, 1)
+	body.AutomaticCanvasSize = Enum.AutomaticSize.None
 	body.Selectable = false
 	body.Parent = profile
 	refs.Body = body
@@ -1617,6 +1705,7 @@ local function buildProfile(screen: ScreenGui): (Frame, UIScale, { [string]: Ins
 	bodyPadding.Parent = body
 	local layout = Instance.new("UIListLayout")
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	layout.Padding = UDim.new(0, 10)
 	layout.Parent = body
 
@@ -1624,7 +1713,7 @@ local function buildProfile(screen: ScreenGui): (Frame, UIScale, { [string]: Ins
 	local identity = newFrame("Identity", body)
 	identity.LayoutOrder = 1
 	identity.Size = UDim2.new(1, 0, 0, FACE_SIZE)
-	identity.AutomaticSize = Enum.AutomaticSize.Y
+	identity.AutomaticSize = Enum.AutomaticSize.None
 	local face = newFrame("Face", identity)
 	face.BackgroundTransparency = 0
 	face.BackgroundColor3 = HUD.Card
@@ -1645,7 +1734,7 @@ local function buildProfile(screen: ScreenGui): (Frame, UIScale, { [string]: Ins
 	local nameBlock = newFrame("NameBlock", identity)
 	nameBlock.Position = UDim2.fromOffset(FACE_SIZE + 10, 0)
 	nameBlock.Size = UDim2.new(1, -(FACE_SIZE + 10), 0, FACE_SIZE)
-	nameBlock.AutomaticSize = Enum.AutomaticSize.Y
+	nameBlock.AutomaticSize = Enum.AutomaticSize.None
 	local nameLayout = Instance.new("UIListLayout")
 	nameLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	nameLayout.VerticalAlignment = Enum.VerticalAlignment.Center
@@ -1790,7 +1879,9 @@ local function buildProfile(screen: ScreenGui): (Frame, UIScale, { [string]: Ins
 	-- 초대할 수 있을 때만 Active 입니다. 마우스와 터치 모두 Activated 로 받습니다.
 	local party = Instance.new("TextButton")
 	party.Name = "PartyInvite"
-	party.LayoutOrder = 6
+	party.AnchorPoint = Vector2.new(0, 1)
+	party.Position = UDim2.new(0, PROFILE_PAD, 1, -PROFILE_PAD)
+	party.ZIndex = 6
 	party.AutoLocalize = false
 	party.AutoButtonColor = false
 	party.Font = Enum.Font.GothamBold
@@ -1800,10 +1891,10 @@ local function buildProfile(screen: ScreenGui): (Frame, UIScale, { [string]: Ins
 	party.BackgroundColor3 = HUD.Card
 	party.BackgroundTransparency = 0.35
 	party.BorderSizePixel = 0
-	party.Size = UDim2.new(1, 0, 0, PARTY_H)
+	party.Size = UDim2.new(1, -PROFILE_PAD * 2, 0, PARTY_H)
 	party.Active = false
 	party.Selectable = false
-	party.Parent = body
+	party.Parent = profile
 	addCorner(party, 8)
 	addStroke(party, HUD.TrayStroke, 1, 0.5)
 	party.Activated:Connect(onPartyInvite)

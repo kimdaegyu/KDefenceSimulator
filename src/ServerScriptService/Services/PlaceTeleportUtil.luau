@@ -36,11 +36,13 @@ end
 function PlaceTeleportUtil.teleportAsync(
 	placeId: number,
 	players: { Player },
-	teleportOptions: TeleportOptions?
+	teleportOptions: TeleportOptions?,
+	attemptLimit: number?
 ): (boolean, string?)
 	local lastErr: string? = nil
+	local limit = if typeof(attemptLimit) == "number" then math.max(1, math.floor(attemptLimit)) else ATTEMPT_LIMIT
 
-	for attempt = 1, ATTEMPT_LIMIT do
+	for attempt = 1, limit do
 		local ok, err = pcall(function()
 			TeleportService:TeleportAsync(placeId, players, teleportOptions)
 		end)
@@ -49,7 +51,7 @@ function PlaceTeleportUtil.teleportAsync(
 		end
 
 		lastErr = tostring(err)
-		if attempt < ATTEMPT_LIMIT then
+		if attempt < limit then
 			task.wait(RETRY_DELAY_SECONDS)
 		end
 	end

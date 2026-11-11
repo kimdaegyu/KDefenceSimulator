@@ -286,6 +286,12 @@ local LocalizationKeys = {
 				Name = "Item.SpecialSummonTicket.Name",
 			},
 		},
+		Notification = {
+			Launch = {
+				Body = "Notification.Launch.Body",
+				Title = "Notification.Launch.Title",
+			},
+		},
 		Tower = {
 			Basic = {
 				Name = "Tower.Basic.Name",
@@ -668,6 +674,11 @@ local LocalizationKeys = {
 				UserId = "UI.LobbyPlayers.UserId",
 				You = "UI.LobbyPlayers.You",
 			},
+			Notification = {
+				Empty = "UI.Notification.Empty",
+				History = "UI.Notification.History",
+				Title = "UI.Notification.Title",
+			},
 			Operation = {
 				AdminTitle = "UI.Operation.AdminTitle",
 				AuraOff = "UI.Operation.AuraOff",
@@ -690,6 +701,10 @@ local LocalizationKeys = {
 				Close = "UI.Options.Close",
 				CombatHint = "UI.Options.CombatHint",
 				ConfirmReset = "UI.Options.ConfirmReset",
+				Copy = "UI.Options.Copy",
+				CopyHintMac = "UI.Options.CopyHintMac",
+				CopyHintTouch = "UI.Options.CopyHintTouch",
+				CopyHintWindows = "UI.Options.CopyHintWindows",
 				DailyReset = "UI.Options.DailyReset",
 				DailyResetIn = "UI.Options.DailyResetIn",
 				DamageText = "UI.Options.DamageText",
@@ -704,6 +719,7 @@ local LocalizationKeys = {
 				TabDisplay = "UI.Options.TabDisplay",
 				TabSound = "UI.Options.TabSound",
 				Title = "UI.Options.Title",
+				UserId = "UI.Options.UserId",
 			},
 			OrbDetail = {
 				ChargeDisabled = "UI.OrbDetail.ChargeDisabled",

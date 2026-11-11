@@ -122,10 +122,14 @@ function CombatService.playCombatVFX(event: { [string]: any })
 		for first = 1, #events, 64 do
 			local batch = {}
 			for index = first, math.min(first + 63, #events) do table.insert(batch, events[index]) end
+			local message = { Action = "Batch", Events = batch }
 			if CombatDiagnostics.Enabled then
-				CombatDiagnostics.noteSend("Combat", #batch)
+				local stamp = CombatDiagnostics.noteSend("Combat", #batch)
+				if stamp ~= nil then
+					message.Diagnostic = stamp
+				end
 			end
-			remote:FireAllClients({ Action = "Batch", Events = batch })
+			remote:FireAllClients(message)
 		end
 	end)
 end
@@ -158,16 +162,20 @@ function CombatService.playWorldEffect(effectId: string, position: Vector3, scal
 		return
 	end
 
-	if CombatDiagnostics.Enabled then
-		CombatDiagnostics.noteSend("Combat", 1)
-	end
-	remote:FireAllClients({
+	local message = {
 		Action = "Play",
 		EffectId = effectId,
 		Position = position,
 		Scale = scale,
 		UnitType = unitType,
-	})
+	}
+	if CombatDiagnostics.Enabled then
+		local stamp = CombatDiagnostics.noteSend("Combat", 1)
+		if stamp ~= nil then
+			message.Diagnostic = stamp
+		end
+	end
+	remote:FireAllClients(message)
 end
 
 local function distanceSquaredXZ(a: Vector3, b: Vector3): number

@@ -1323,6 +1323,10 @@ local function bind(screen: ScreenGui)
 	end)
 end
 
+function TowerTierHudController.isNoticeShowing(): boolean
+	return phase ~= "idle"
+end
+
 function TowerTierHudController.init()
 	if isInitialized then
 		return

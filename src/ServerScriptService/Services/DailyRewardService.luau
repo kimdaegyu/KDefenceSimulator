@@ -61,6 +61,9 @@ function DailyRewardService.grantOnStageClear()
 		if teamType ~= nil and teamType ~= Enums.TeamType.Blue then
 			continue
 		end
+		if player:GetAttribute("EntryAdmitted") ~= true then
+			continue
+		end
 
 		grantToPlayer(player)
 	end

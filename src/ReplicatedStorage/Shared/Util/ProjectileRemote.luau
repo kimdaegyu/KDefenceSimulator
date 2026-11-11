@@ -7,6 +7,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
@@ -40,10 +41,14 @@ local function flushReliable(remote: RemoteEvent)
 	if #pending == 0 then return end
 	local events = pending
 	pending = {}
+	local message = { Action = "Batch", Events = events }
 	if Diagnostics.Enabled then
-		Diagnostics.noteSend("Projectile", #events)
+		local stamp = Diagnostics.noteSend("Projectile", #events)
+		if stamp ~= nil then
+			message.Diagnostic = stamp
+		end
 	end
-	remote:FireAllClients({ Action = "Batch", Events = events })
+	remote:FireAllClients(message)
 end
 
 local function getFolder(): Folder
@@ -102,7 +107,10 @@ function ProjectileRemote.fireAllClients(payload: { [string]: any })
 			-- 이전 스테이지의 발사 알림도 폐기합니다.
 			table.clear(pending)
 			if Diagnostics.Enabled then
-				Diagnostics.noteSend("Projectile", 1)
+				local stamp = Diagnostics.noteSend("Projectile", 1)
+				if stamp ~= nil then
+					payload.Diagnostic = stamp
+				end
 			end
 			remote:FireAllClients(payload)
 			return
@@ -119,7 +127,10 @@ function ProjectileRemote.fireAllClients(payload: { [string]: any })
 	elseif remote:IsA("UnreliableRemoteEvent") then
 		-- 유실 채널의 크기 제한에 맞지 않는 테이블 배치는 사용하지 않습니다.
 		if Diagnostics.Enabled then
-			Diagnostics.noteSend("Projectile", 1)
+			local stamp = Diagnostics.noteSend("Projectile", 1)
+			if stamp ~= nil then
+				payload.Diagnostic = stamp
+			end
 		end
 		remote:FireAllClients(payload)
 	end
@@ -143,6 +154,7 @@ function ProjectileRemote.connectClient(callback: (payload: any) -> ()): RBXScri
 	end
 
 	local function receive(payload: any)
+		local callbackAt = if Diagnostics.Enabled then Workspace:GetServerTimeNow() else nil
 		local started = if Diagnostics.Enabled then os.clock() else 0
 		local items = 1
 		if typeof(payload) == "table" and payload.Action == "Batch" and typeof(payload.Events) == "table" then
@@ -153,7 +165,8 @@ function ProjectileRemote.connectClient(callback: (payload: any) -> ()): RBXScri
 		end
 		-- 발사 시각은 비행 보간용이라 패킷 나이로 쓰지 않습니다.
 		if Diagnostics.Enabled then
-			Diagnostics.noteReceive("Projectile", nil, items, os.clock() - started)
+			local stamp = if typeof(payload) == "table" then payload.Diagnostic else nil
+			Diagnostics.noteReceive("Projectile", if typeof(stamp) == "table" then stamp else nil, items, os.clock() - started, callbackAt, nil)
 		end
 	end
 	if remote:IsA("RemoteEvent") then

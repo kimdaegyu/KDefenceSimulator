@@ -427,7 +427,38 @@ function LoadingSessionController.beginGame()
 	generation += 1
 	local token = generation
 	travelInProgress = false
-	clientSystemsReady = Players.LocalPlayer:GetAttribute("ClientSystemsReady") == true
+	local player = Players.LocalPlayer
+	local rejectCode = player:GetAttribute("EntryRejectCode")
+	if typeof(rejectCode) == "string" and rejectCode ~= "" then
+		local rejectMessage = player:GetAttribute("EntryRejectMessage")
+		showFailure(
+			token,
+			rejectCode,
+			if typeof(rejectMessage) == "string" then rejectMessage else "이 전투에 입장할 수 없습니다.",
+			nil,
+			false
+		)
+		return
+	end
+	player:GetAttributeChangedSignal("EntryRejectCode"):Connect(function()
+		local code = player:GetAttribute("EntryRejectCode")
+		if typeof(code) ~= "string" or code == "" then
+			return
+		end
+		local message = player:GetAttribute("EntryRejectMessage")
+		local active = generation
+		showFailure(
+			active,
+			code,
+			if typeof(message) == "string" then message else "이 전투에 입장할 수 없습니다.",
+			nil,
+			false
+		)
+		if generation == active then
+			generation += 1
+		end
+	end)
+	clientSystemsReady = player:GetAttribute("ClientSystemsReady") == true
 	LoadingContentController.cancel()
 	LoadingPresenter.show(LoadingPolicy.Phase.PreparingArea)
 	task.spawn(function()

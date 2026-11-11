@@ -53,6 +53,7 @@ require(Controllers:WaitForChild("DialoguePresenterController")).init({
 require(Controllers:WaitForChild("LobbyArrowController")).init()
 require(Controllers:WaitForChild("RewardFlyController")).init()
 require(Controllers:WaitForChild("TowerTierHudController")).init()
+require(Controllers:WaitForChild("NotificationUIController")).init()
 require(Controllers:WaitForChild("UnitDeckScreenController")).init()
 require(Controllers:WaitForChild("ElementInfoPopupController")).init()
 require(Controllers:WaitForChild("AuraUIController")).init()

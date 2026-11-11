@@ -786,15 +786,20 @@ local function applyMessage(message: any)
 		return
 	end
 	local sentAt = if typeof(message.SentAt) == "number" then message.SentAt else Workspace:GetServerTimeNow()
+	local callbackAt = if Diagnostics.Enabled then Workspace:GetServerTimeNow() else nil
 	local started = if Diagnostics.Enabled then os.clock() else 0
 	local function finishReceive()
 		if not Diagnostics.Enabled then
 			return
 		end
 		local items = if typeof(message.Items) == "table" then #message.Items else 0
+		local channel = if message.Action == "Spawn" then "Spawn"
+			elseif message.Action == "Despawn" then "Despawn"
+			elseif message.Action == "State" then "State"
+			else "Clear"
 		-- 소환 알림 나이는 noteVisual 한 곳에서만 기록합니다.
-		local ageAt = if message.Action == "Spawn" then nil elseif typeof(message.SentAt) == "number" then message.SentAt else nil
-		Diagnostics.noteReceive("Presentation", ageAt, items, os.clock() - started)
+		local stamp = if channel == "Spawn" then nil elseif typeof(message.Diagnostic) == "table" then message.Diagnostic else nil
+		Diagnostics.noteReceive(channel, stamp, items, os.clock() - started, callbackAt, nil)
 	end
 	if message.Action == "Clear" then
 		releaseAll()
@@ -847,10 +852,16 @@ local function applyMessage(message: any)
 		return
 	end
 	if message.Action == "Spawn" and typeof(message.Items) == "table" then
-		Diagnostics.noteVisual({
-			NoticeAge = math.max(0, Workspace:GetServerTimeNow() - sentAt),
-			Queue = #jobs,
-		})
+		if Diagnostics.Enabled then
+			local stamp = message.Diagnostic
+			local ageAt = if typeof(callbackAt) == "number" then callbackAt else Workspace:GetServerTimeNow()
+			Diagnostics.noteVisual({
+				NoticeAge = math.max(0, ageAt - sentAt),
+				Queue = #jobs,
+				Sequence = if typeof(stamp) == "table" then stamp.Sequence else nil,
+				Generation = if typeof(stamp) == "table" then stamp.Generation else message.Generation,
+			})
+		end
 		for _, record in message.Items do
 			if typeof(record) == "table" then
 				enqueueSpawn(record, sentAt)

@@ -239,6 +239,26 @@ function RaidBotService.getParticipants(): { { UserId: number, Slot: number } }
 	return listed
 end
 
+function RaidBotService.getTowerSetup(userId: number): (HumanoidDescription?, number?)
+	for _, bot in bots do
+		if bot.UserId ~= userId then
+			continue
+		end
+		local tier = TowerTierUtil.getTowerTier(bot.SourceData)
+		local humanoid = bot.Model:FindFirstChildOfClass("Humanoid")
+		if humanoid ~= nil then
+			local appliedOk, applied = pcall(function()
+				return humanoid:GetAppliedDescription()
+			end)
+			if appliedOk and typeof(applied) == "Instance" and applied:IsA("HumanoidDescription") then
+				return applied:Clone(), tier
+			end
+		end
+		return nil, tier
+	end
+	return nil, nil
+end
+
 function RaidBotService.getActiveAuras(): { { Position: Vector3, Radius: number, AuraType: Enums.AuraType, AuraPower: number, TeamType: Enums.TeamType } }
 	local auras = {}
 	for _, bot in bots do

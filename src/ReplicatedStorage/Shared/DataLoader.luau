@@ -39,6 +39,7 @@ local DATA_INSTANCES = {
 	Const = "Const",
 	DialogueGroup = "DialogueGroupDataSheet",
 	DialogueLine = "DialogueLineDataSheet",
+	Notification = "Notification",
 }
 
 local LOAD_TIMEOUT = 10
@@ -2023,5 +2024,66 @@ function DataLoader.loadDialogueLineRows(): { DialogueLineRow }
 	return lines
 end
 
+export type NotificationRow = {
+	Id: number,
+	Version: string,
+	Date: string,
+	TitleKey: string,
+	BodyKey: string,
+	Enabled: boolean,
+	SortOrder: number,
+	AutoPopup: boolean,
+	MinTowerTier: number,
+}
+
+function DataLoader.loadNotificationRows(): { NotificationRow }
+	local csvContent = getCsvContent(DATA_INSTANCES.Notification)
+	local parsedRows = CsvParser.parse(csvContent)
+	local notices: { NotificationRow } = {}
+	local seenIds: { [number]: boolean } = {}
+
+	for _, row in parsedRows do
+		local id = parsePositiveInteger(requireField(row, "Id", "unknown"), "Id", "unknown")
+		local rowId = tostring(id)
+		if seenIds[id] == true then
+			error(`[DataLoader] Duplicate Notification Id '{rowId}'.`)
+		end
+		seenIds[id] = true
+
+		-- Version 은 화면에 그대로 쓰는 문자열입니다. 숫자로 바꾸지 않습니다.
+		local version = trimField(requireField(row, "Version", rowId))
+		if version == "" then
+			error(`[DataLoader] Invalid Version in row '{rowId}'.`)
+		end
+
+		local date = trimField(requireField(row, "Date", rowId))
+		if string.match(date, "^%d%d%d%d%-%d%d%-%d%d$") == nil then
+			error(`[DataLoader] Invalid Date in row '{rowId}': {date} (expected YYYY-MM-DD)`)
+		end
+
+		local sortOrder = parseFiniteNumber(requireField(row, "SortOrder", rowId), "SortOrder", rowId)
+		if sortOrder ~= math.floor(sortOrder) then
+			error(`[DataLoader] Invalid SortOrder in row '{rowId}': {sortOrder} (expected an integer)`)
+		end
+		local minTowerTier = parseNonNegative(requireField(row, "MinTowerTier", rowId), "MinTowerTier", rowId)
+		if minTowerTier ~= math.floor(minTowerTier) then
+			error(`[DataLoader] Invalid MinTowerTier in row '{rowId}': {minTowerTier} (expected an integer)`)
+		end
+
+		table.insert(notices, {
+			Id = id,
+			Version = version,
+			Date = date,
+			TitleKey = requireField(row, "TitleKey", rowId),
+			BodyKey = requireField(row, "BodyKey", rowId),
+			Enabled = parseZeroOneFlag(requireField(row, "Enabled", rowId), "Enabled", rowId),
+			SortOrder = sortOrder,
+			AutoPopup = parseZeroOneFlag(requireField(row, "AutoPopup", rowId), "AutoPopup", rowId),
+			MinTowerTier = minTowerTier,
+		})
+	end
+
+	return notices
+end
 
 return DataLoader

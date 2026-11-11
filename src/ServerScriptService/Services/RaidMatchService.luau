@@ -14,6 +14,8 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
+local GamePlaceSessionRules = require(Shared:WaitForChild("GamePlaceSessionRules"))
+local LoadingDiagnostics = require(Shared:WaitForChild("LoadingDiagnostics"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
@@ -35,6 +37,7 @@ export type Match = {
 	PrivateServerId: string,
 	State: string,
 	CreatedAt: number,
+	ArrivalDeadline: number,
 }
 
 local RaidMatchService = {}
@@ -80,6 +83,7 @@ local function readMatch(value: any): Match?
 		PrivateServerId = if typeof(value.PrivateServerId) == "string" then value.PrivateServerId else "",
 		State = if typeof(value.State) == "string" then value.State else "Departing",
 		CreatedAt = tonumber(value.CreatedAt) or 0,
+		ArrivalDeadline = tonumber(value.ArrivalDeadline) or ((tonumber(value.CreatedAt) or 0) + 60),
 	}
 end
 
@@ -92,19 +96,67 @@ local function teleportDataMatchId(player: Player): string?
 	return nil
 end
 
+local returnAttempts: { [number]: number } = {}
+local returning: { [Player]: boolean } = {}
+
+local function logAdmission(userId: number, reason: string)
+	local match = currentMatch
+	LoadingDiagnostics.record("server", {
+		Phase = "EntryRejected",
+		PlayerUserId = userId,
+		Mode = "Raid",
+		Result = reason,
+		SessionId = if match ~= nil then match.MatchId else "",
+		ServerId = game.PrivateServerId,
+		Admit = false,
+	})
+end
+
 local function sendToLobby(player: Player, reason: string)
+	if returning[player] then
+		return
+	end
+	returning[player] = true
+	player:SetAttribute("EntryAdmitted", false)
+	pcall(function()
+		local TeamService = require(script.Parent.TeamService)
+		TeamService.removePlayer(player)
+	end)
+	local code, message = GamePlaceSessionRules.playerMessage(reason)
+	logAdmission(player.UserId, reason)
 	task.spawn(function()
-		local options = Instance.new("TeleportOptions")
-		local payload: { [string]: any } = { RaidNotice = reason }
-		local match = currentMatch
-		if match ~= nil and match.AreaId > 0 then
-			payload.RaidSpawnAreaId = match.AreaId
-		end
-		options:SetTeleportData(payload)
-		local ok, err = PlaceTeleportUtil.teleportAsync(Constants.PlaceId.Lobby, { player }, options)
-		if not ok and player.Parent ~= nil then
-			player:Kick("레이드 매치에 들어갈 수 없습니다. 로비로 다시 접속해 주세요.")
+		pcall(function()
+			player:SetAttribute("EntryRejectCode", code)
+			player:SetAttribute("EntryRejectMessage", message)
+		end)
+		while player.Parent ~= nil do
+			local attempts = returnAttempts[player.UserId] or 0
+			local action = GamePlaceSessionRules.returnAction(attempts, GamePlaceSessionRules.MaxReturnAttempts)
+			if action == "Kick" then
+				LoadingDiagnostics.record("server", {
+					Phase = "EntryRejectKick",
+					PlayerUserId = player.UserId,
+					Mode = "Raid",
+					Result = reason,
+					TeleportAttempts = attempts,
+				})
+				player:Kick(message)
+				return
+			end
+			returnAttempts[player.UserId] = attempts + 1
+			local options = Instance.new("TeleportOptions")
+			local payload: { [string]: any } = { RaidNotice = reason, EntryNotice = code }
+			local match = currentMatch
+			if match ~= nil and match.AreaId > 0 then
+				payload.RaidSpawnAreaId = match.AreaId
+			end
+			options:SetTeleportData(payload)
+			local ok, err = PlaceTeleportUtil.teleportAsync(Constants.PlaceId.Lobby, { player }, options, 1)
+			if ok or player.Parent == nil then
+				return
+			end
 			warn(`[RaidMatchService] {player.Name} 로비 이동 실패: {err}`)
+			task.wait(1)
 		end
 	end)
 end
@@ -333,21 +385,31 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 	local slot = slotByUserId[player.UserId]
-	if slot == nil then
+	if slot == nil or #match.Roster > GamePlaceSessionRules.RaidCapacity then
 		warn(`[RaidMatchService] {player.Name} 은 매치 {match.MatchId} 명단에 없습니다.`)
-		sendToLobby(player, "NotRoster")
+		sendToLobby(player, if slot == nil then "NotRoster" else "Capacity")
 		return
 	end
 	if ended then
 		sendToLobby(player, "MatchEnded")
 		return
 	end
-	if now() >= match.CreatedAt + 60 and arrivedOnce[player.UserId] ~= true then
+	if now() >= match.ArrivalDeadline and arrivedOnce[player.UserId] ~= true then
 		sendToLobby(player, "MatchEnded")
 		return
 	end
 	local firstTime = arrivedOnce[player.UserId] ~= true
 	arrivedOnce[player.UserId] = true
+	player:SetAttribute("EntryAdmitted", true)
+	LoadingDiagnostics.record("server", {
+		Phase = "EntryChecked",
+		PlayerUserId = player.UserId,
+		Mode = "Raid",
+		SessionId = match.MatchId,
+		ServerId = game.PrivateServerId,
+		Result = "Ok",
+		Admit = true,
+	})
 	updateTicket(player.UserId, "Active")
 	for _, listener in arrivalListeners do
 		task.spawn(listener, player, firstTime)

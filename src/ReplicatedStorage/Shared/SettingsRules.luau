@@ -20,7 +20,7 @@ export type SettingsPatch = {
 local SettingsRules = {}
 
 SettingsRules.PANEL_WIDTH = 360
-SettingsRules.PANEL_HEIGHT = 376
+SettingsRules.PANEL_HEIGHT = 468
 SettingsRules.CONTENT_X = 16
 SettingsRules.CONTENT_WIDTH = 328
 SettingsRules.TITLE_HEIGHT = 48
@@ -38,7 +38,11 @@ SettingsRules.TAB_Y = 104
 SettingsRules.PAGE_Y = 156
 SettingsRules.PAGE_HEIGHT = 160
 SettingsRules.FOOTER_Y = 328
-SettingsRules.FOOTER_HEIGHT = 36
+SettingsRules.FOOTER_HEIGHT = 46
+SettingsRules.USER_ID_GAP = 8
+SettingsRules.USER_ID_Y = 382
+SettingsRules.USER_ID_HEIGHT = 74
+SettingsRules.USER_ID_HINT_HEIGHT = 28
 SettingsRules.PANEL_BOTTOM = 12
 SettingsRules.BUTTON_SIZE = 52
 SettingsRules.CLOSE_HIT = 48
@@ -46,7 +50,7 @@ SettingsRules.TAB_HIT = 52
 SettingsRules.ROW_HIT = 48
 SettingsRules.SLIDER_HIT = 48
 SettingsRules.MAX_SCALE = 1.6
-SettingsRules.SCROLL_SCALE = 0.82
+-- SafeRoot 는 이미 ScreenInsets 가 빠진 영역입니다. 이 값은 좌우(또는 상하) 여백의 합이며, 인셋을 한 번 더 빼지 않습니다.
 SettingsRules.SAFE_GUTTER = 24
 SettingsRules.DEBOUNCE_SECONDS = 0.3
 SettingsRules.ACK_TIMEOUT_SECONDS = 5
@@ -57,6 +61,35 @@ SettingsRules.DECORATIVE_FACTOR = 0.5
 SettingsRules.MIN_TOUCH_PIXELS = 44
 SettingsRules.RATE_WINDOW_SECONDS = 2
 SettingsRules.RATE_MAX_REQUESTS = 8
+
+export type OptionsLayout = {
+	Name: string,
+	Columns: number,
+	PanelWidth: number,
+	PanelHeight: number,
+	ContentX: number,
+	ContentWidth: number,
+	TitleHeight: number,
+	DailyY: number,
+	DailyHeight: number,
+	DailyTitleX: number,
+	DailyTitleWidth: number,
+	DailyValueX: number,
+	DailyValueWidth: number,
+	TabY: number,
+	TabHeight: number,
+	PageY: number,
+	PageHeight: number,
+	FooterY: number,
+	FooterHeight: number,
+	UserY: number,
+	UserHeight: number,
+	HintHeight: number,
+	SliderRowHeight: number,
+	ToggleRowHeight: number,
+	RowGap: number,
+	KnobSize: number,
+}
 
 local VOLUME_KEYS = {
 	BGMVolume = true,
@@ -218,23 +251,139 @@ function SettingsRules.validatePatch(payload: any): (boolean, SettingsPatch?, st
 	return true, patch, nil
 end
 
-function SettingsRules.computeScale(safeWidth: number, safeHeight: number): (number, boolean)
-	if not SettingsRules.isFiniteNumber(safeWidth) or not SettingsRules.isFiniteNumber(safeHeight) then
-		return 1, false
-	end
-	if safeWidth <= SettingsRules.SAFE_GUTTER or safeHeight <= SettingsRules.SAFE_GUTTER then
-		return SettingsRules.SCROLL_SCALE, true
-	end
+function SettingsRules.regularLayout(): OptionsLayout
+	return {
+		Name = "regular",
+		Columns = 1,
+		PanelWidth = SettingsRules.PANEL_WIDTH,
+		PanelHeight = SettingsRules.PANEL_HEIGHT,
+		ContentX = SettingsRules.CONTENT_X,
+		ContentWidth = SettingsRules.CONTENT_WIDTH,
+		TitleHeight = SettingsRules.TITLE_HEIGHT,
+		DailyY = SettingsRules.DAILY_RESET_Y,
+		DailyHeight = SettingsRules.DAILY_RESET_HEIGHT,
+		DailyTitleX = SettingsRules.DAILY_RESET_TITLE_X,
+		DailyTitleWidth = SettingsRules.DAILY_RESET_TITLE_WIDTH,
+		DailyValueX = SettingsRules.DAILY_RESET_VALUE_X,
+		DailyValueWidth = SettingsRules.DAILY_RESET_VALUE_WIDTH,
+		TabY = SettingsRules.TAB_Y,
+		TabHeight = SettingsRules.TAB_HIT,
+		PageY = SettingsRules.PAGE_Y,
+		PageHeight = SettingsRules.PAGE_HEIGHT,
+		FooterY = SettingsRules.FOOTER_Y,
+		FooterHeight = SettingsRules.FOOTER_HEIGHT,
+		UserY = SettingsRules.USER_ID_Y,
+		UserHeight = SettingsRules.USER_ID_HEIGHT,
+		HintHeight = SettingsRules.USER_ID_HINT_HEIGHT,
+		SliderRowHeight = 76,
+		ToggleRowHeight = SettingsRules.ROW_HIT,
+		RowGap = 8,
+		KnobSize = 24,
+	}
+end
 
-	local raw = math.min(
-		SettingsRules.MAX_SCALE,
-		(safeWidth - SettingsRules.SAFE_GUTTER) / SettingsRules.PANEL_WIDTH,
-		(safeHeight - SettingsRules.SAFE_GUTTER) / SettingsRules.PANEL_HEIGHT
-	)
-	if raw < SettingsRules.SCROLL_SCALE then
-		return SettingsRules.SCROLL_SCALE, true
+-- 높이가 낮고 가로가 넉넉하면 같은 내용을 두 열로 눌러 담습니다. 스크롤로 넘기지 않습니다.
+function SettingsRules.compactLayout(): OptionsLayout
+	local width = 620
+	local contentX = 12
+	local contentWidth = width - contentX * 2
+	local titleHeight = 44
+	local dailyY = 44
+	local dailyHeight = 32
+	local tabY = 80
+	local tabHeight = 44
+	local pageY = 128
+	local pageHeight = 96
+	local footerY = 228
+	local footerHeight = 44
+	local userY = 276
+	local userHeight = 63
+	local valueWidth = 160
+	local valueX = contentWidth - valueWidth - 8
+	return {
+		Name = "compact",
+		Columns = 2,
+		PanelWidth = width,
+		PanelHeight = userY + userHeight + SettingsRules.PANEL_BOTTOM,
+		ContentX = contentX,
+		ContentWidth = contentWidth,
+		TitleHeight = titleHeight,
+		DailyY = dailyY,
+		DailyHeight = dailyHeight,
+		DailyTitleX = 12,
+		DailyTitleWidth = valueX - 22,
+		DailyValueX = valueX,
+		DailyValueWidth = valueWidth,
+		TabY = tabY,
+		TabHeight = tabHeight,
+		PageY = pageY,
+		PageHeight = pageHeight,
+		FooterY = footerY,
+		FooterHeight = footerHeight,
+		UserY = userY,
+		UserHeight = userHeight,
+		HintHeight = 19,
+		SliderRowHeight = 76,
+		ToggleRowHeight = 44,
+		RowGap = 8,
+		KnobSize = 24,
+	}
+end
+
+function SettingsRules.fitScale(safeWidth: number, safeHeight: number, designWidth: number, designHeight: number): number
+	if not SettingsRules.isFiniteNumber(safeWidth) or not SettingsRules.isFiniteNumber(safeHeight) then
+		return 1
 	end
-	return raw, false
+	if not SettingsRules.isFiniteNumber(designWidth) or not SettingsRules.isFiniteNumber(designHeight) then
+		return 1
+	end
+	if designWidth <= 0 or designHeight <= 0 or safeWidth < 1 or safeHeight < 1 then
+		return 1
+	end
+	local innerWidth = safeWidth - SettingsRules.SAFE_GUTTER
+	local innerHeight = safeHeight - SettingsRules.SAFE_GUTTER
+	if innerWidth <= 0 or innerHeight <= 0 then
+		return math.min(SettingsRules.MAX_SCALE, safeWidth / designWidth, safeHeight / designHeight)
+	end
+	return math.min(SettingsRules.MAX_SCALE, innerWidth / designWidth, innerHeight / designHeight)
+end
+
+function SettingsRules.optionsLayout(safeWidth: number, safeHeight: number): OptionsLayout
+	local regular = SettingsRules.regularLayout()
+	if not SettingsRules.isFiniteNumber(safeWidth) or not SettingsRules.isFiniteNumber(safeHeight) then
+		return regular
+	end
+	if safeWidth < 1 or safeHeight < 1 then
+		return regular
+	end
+	local shortWide = safeHeight <= 520 and safeWidth >= safeHeight * 1.35
+	if not shortWide then
+		return regular
+	end
+	local compact = SettingsRules.compactLayout()
+	local regularScale = SettingsRules.fitScale(safeWidth, safeHeight, regular.PanelWidth, regular.PanelHeight)
+	local compactScale = SettingsRules.fitScale(safeWidth, safeHeight, compact.PanelWidth, compact.PanelHeight)
+	if compactScale > regularScale then
+		return compact
+	end
+	return regular
+end
+
+-- 배율이 안전 영역보다 커지는 하한을 두지 않습니다. 예전 0.82 하한이 창을 왼쪽 위로 밀고 스크롤을 켰습니다.
+function SettingsRules.computeScale(safeWidth: number, safeHeight: number): (number, boolean)
+	local layout = SettingsRules.optionsLayout(safeWidth, safeHeight)
+	return SettingsRules.fitScale(safeWidth, safeHeight, layout.PanelWidth, layout.PanelHeight), false
+end
+
+-- 0 은 손잡이 왼쪽이 트랙 시작, 1 은 손잡이 오른쪽이 트랙 끝, 0.5 는 손잡이 중심이 트랙 중심입니다.
+function SettingsRules.knobOffset(ratio: number, trackWidth: number, knobSize: number): number
+	if not SettingsRules.isFiniteNumber(trackWidth) or trackWidth <= 0 then
+		return 0
+	end
+	local knob = if SettingsRules.isFiniteNumber(knobSize) then math.max(knobSize, 0) else 0
+	local travel = math.max(trackWidth - knob, 0)
+	local clamped = if SettingsRules.isFiniteNumber(ratio) then math.clamp(ratio, 0, 1) else 0
+	return clamped * travel
 end
 
 function SettingsRules.buttonMargin(scale: number): number

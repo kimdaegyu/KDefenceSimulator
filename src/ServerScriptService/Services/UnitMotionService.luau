@@ -81,7 +81,14 @@ function UnitMotionService.remove(id: number)
 	removalPending = true
 	task.defer(function()
 		removalPending = false
-		if #removals > 0 then control:FireAllClients("Remove", epoch, removals) end
+		if #removals > 0 then
+			local stamp = if Diagnostics.Enabled then Diagnostics.noteSend("Remove", #removals) else nil
+			if stamp ~= nil then
+				control:FireAllClients("Remove", epoch, removals, stamp)
+			else
+				control:FireAllClients("Remove", epoch, removals)
+			end
+		end
 		removals = {}
 	end)
 end
