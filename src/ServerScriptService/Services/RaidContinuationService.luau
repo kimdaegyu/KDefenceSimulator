@@ -25,8 +25,10 @@ local busy = false
 local moving = {}
 local disconnected = {}
 local nextPoll = 0
-local gate = Gate.new({ Actions = { GetState = 0.5, Leave = 0.5, Retry = 0.5, Lobby = 0.5, Answer = 0.3 },
+local gate = Gate.new({ Actions = { GetState = 0.5, Leave = 0.5, Retry = 0.5, Lobby = 0.5, Answer = 0.3, TeleportGuiReady = 0 },
 	Capacity = 12, RefillPerSecond = 3, MaxActionLength = 24, Clock = os.clock })
+local guiReady = {}
+local waitForTeleportGuis
 local function now() return TimeUtil.getCurrentUnixTime() end
 
 local function retryBlocked(party)
@@ -95,7 +97,10 @@ end
 
 local function personalLobby(player)
 	if player.Parent then
-		Lobby.returnToLobby(player)
+		waitForTeleportGuis({ player }, "Lobby")
+		if player.Parent then
+			Lobby.returnToLobby(player)
+		end
 	end
 end
 
@@ -164,6 +169,29 @@ local function finishMoving(player, record)
 	end
 end
 
+waitForTeleportGuis = function(players, actionName)
+	for _, player in players do
+		if player.Parent and remote ~= nil then
+			guiReady[player] = false
+			remote:FireClient(player, { Travel = actionName })
+		end
+	end
+	local deadline = os.clock() + Constants.Loading.TeleportGuiAckSeconds
+	while os.clock() < deadline do
+		local waiting = false
+		for _, player in players do
+			if player.Parent and guiReady[player] ~= true then
+				waiting = true
+				break
+			end
+		end
+		if not waiting then
+			break
+		end
+		task.wait(0.05)
+	end
+end
+
 -- 동의한 멤버를 한 번의 TeleportAsync 로 같은 예약 로비에 보냅니다.
 -- 멤버마다 동시에 호출하면 텔레포트가 거절되고 '이동에 실패했습니다' 가 납니다.
 local function sendTogether(players, transfer)
@@ -185,28 +213,65 @@ local function sendTogether(players, transfer)
 	task.spawn(function()
 		Settlement.awaitPending(15)
 		local saving = #targets
+		local saved: { [Player]: boolean } = {}
 		for _, player in targets do
 			task.spawn(function()
 				if player.Parent then
-					PlayerData.saveNowAwait(player, 15)
+					saved[player] = PlayerData.saveNowAwaitStatus(player, 20) == "Saved"
 				end
 				saving -= 1
 			end)
 		end
-		local saveDeadline = os.clock() + 16
+		local saveDeadline = os.clock() + 22
 		while saving > 0 and os.clock() < saveDeadline do
 			task.wait(0.1)
 		end
 		local present = {}
+		local blocked = saving > 0
 		for _, player in targets do
 			if player.Parent and now() < transfer.Deadline then
-				table.insert(present, player)
+				if saved[player] == true then
+					table.insert(present, player)
+				else
+					blocked = true
+				end
 			end
+		end
+		-- 한 명이라도 저장이 확정되지 않으면 아무도 보내지 않습니다.
+		if blocked then
+			for _, player in targets do
+				local record = moving[player]
+				finishMoving(player, record)
+				if player.Parent and record then
+					remote:FireClient(player, { Error = "데이터 저장이 확인되지 않아 이동을 보류했습니다. 다시 연결합니다." })
+					queueTransfer(player, record)
+				end
+			end
+			return
 		end
 		local options = transferOptions(transfer)
 		local ok, err = false, nil
 		if options ~= nil and #present > 0 then
-			ok, err = Teleport.teleportAsync(transfer.PlaceId, present, options, 3)
+			waitForTeleportGuis(present, transfer.Action)
+			local stillReady = {}
+			for _, player in present do
+				if player.Parent and now() < transfer.Deadline and PlayerData.saveNowAwaitStatus(player, 0) == "Saved" then
+					table.insert(stillReady, player)
+				end
+			end
+			if #stillReady ~= #present then
+				for _, player in targets do
+					local record = moving[player]
+					finishMoving(player, record)
+					if player.Parent and record then
+						remote:FireClient(player, { Error = "데이터 저장이 확인되지 않아 이동을 보류했습니다. 다시 연결합니다." })
+						queueTransfer(player, record)
+					end
+				end
+				return
+			end
+			ok, err = Teleport.teleportAsync(transfer.PlaceId, stillReady, options, 3)
+			present = stillReady
 		end
 		for _, player in targets do
 			finishMoving(player, moving[player])
@@ -217,6 +282,9 @@ local function sendTogether(players, transfer)
 		warn(`[RaidContinuation] 로비 동시 이동 실패: {err}`)
 		for _, player in present do
 			local one = transferOptions(transfer)
+			if one ~= nil and player.Parent then
+				waitForTeleportGuis({ player }, transfer.Action)
+			end
 			local alone = one ~= nil and player.Parent and Teleport.teleportAsync(transfer.PlaceId, { player }, one, 1)
 			local record = moving[player]
 			if not alone and record then
@@ -240,9 +308,9 @@ send = function(player, transfer)
 			finishMoving(player, record)
 			return
 		end
-	-- 정산을 잠시 기다린 뒤 저장합니다. 로비 복귀는 저장이 늦어도 확정된 같은 예약 서버로 보냅니다.
+	-- 정산 뒤에 저장을 확인합니다. 미확정이면 로비로도 바로 보내지 않습니다.
 	Settlement.awaitPending(15)
-	local saved = PlayerData.saveNowAwait(player, 15)
+	local saveStatus = PlayerData.saveNowAwaitStatus(player, 20)
 	if transfer.Action == "Retry" and snapshot ~= nil and retryBlocked(snapshot) then
 		finishMoving(player, record)
 		mutate(function(party)
@@ -255,8 +323,15 @@ send = function(player, transfer)
 		return
 	end
 	local ok = false
-	local travelReady = player.Parent and now() < transfer.Deadline and (saved or transfer.Action == "Lobby")
+	local travelReady = player.Parent and now() < transfer.Deadline and saveStatus == "Saved"
+	-- 시도 한도까지 저장이 안 되면 로비에 남지 않도록 그때만 퇴장 저장에 맡기고 보냅니다.
+	if not travelReady and transfer.Action == "Lobby" and record.Attempts >= SessionRules.MaxTravelAttempts
+		and player.Parent and now() < transfer.Deadline then
+		warn(`[RaidContinuation] {player.Name} 저장이 확인되지 않았지만 로비 복귀 한도를 넘겨 이동을 진행합니다.`)
+		travelReady = true
+	end
 	if travelReady then
+			waitForTeleportGuis({ player }, transfer.Action)
 			ok = Teleport.teleportAsync(transfer.PlaceId, { player }, options, 1)
 		end
 		finishMoving(player, record)
@@ -389,6 +464,134 @@ local function finalize()
 	busy = false
 end
 
+local startFailed = false
+local abortTransfer = nil
+local abortNotified = false
+local lobbyReturnStarted = false
+
+local function presentMembers()
+	local list = {}
+	local party = snapshot
+	if party == nil then
+		return list
+	end
+	for _, member in party.Members do
+		local player = Players:GetPlayerByUserId(member.UserId)
+		if player ~= nil and player.Parent ~= nil then
+			table.insert(list, player)
+		end
+	end
+	return list
+end
+
+local function makeLobbyTransfer()
+	local serverId = HttpService:GenerateGUID(false)
+	return {
+		Id = HttpService:GenerateGUID(false),
+		Action = "Lobby",
+		PlaceId = Constants.PlaceId.Lobby,
+		ReservedServerId = serverId,
+		PrivateServerId = serverId,
+		Deadline = now() + Flow.TransferSeconds,
+		MatchId = match.MatchId,
+	}
+end
+
+local function commitLobbyTransfer(transfer): boolean
+	local committed = mutate(function(party)
+		if party.MatchId ~= match.MatchId or party.State ~= "Departed" then
+			return false
+		end
+		if party.Phase == "Moving" or party.Phase == "Preparing" or party.Phase == "Voting" then
+			return false
+		end
+		party.Phase = "Moving"
+		party.Transfer = transfer
+		party.Vote = nil
+		return true
+	end)
+	return committed == true
+end
+
+function Service.joinAbortedReturn(player)
+	if not startFailed or abortTransfer == nil or player.Parent == nil or now() >= abortTransfer.Deadline then
+		return false
+	end
+	send(player, abortTransfer)
+	return true
+end
+
+function Service.abortUnstarted(reason: string): boolean
+	if MatchService.isStarted ~= nil and MatchService.isStarted() then
+		return false
+	end
+	if startFailed then
+		return true
+	end
+	local claimed = false
+	local ok = Store.updateMatch(match.MatchId, function(old)
+		claimed = false
+		if typeof(old) ~= "table" then
+			return nil
+		end
+		if old.State == "Active" or old.StartedAt ~= nil then
+			return nil
+		end
+		if old.State == "Ended" then
+			claimed = old.StartedAt == nil
+			return nil
+		end
+		old.State = "Ended"
+		old.Result = reason
+		old.EndedAt = now()
+		claimed = true
+		return old
+	end)
+	if not ok or not claimed or (MatchService.isStarted ~= nil and MatchService.isStarted()) then
+		return false
+	end
+	startFailed = true
+	abortTransfer = makeLobbyTransfer()
+	if MatchService.setStartFailureHandler ~= nil then
+		MatchService.setStartFailureHandler(function(player)
+			return Service.joinAbortedReturn(player)
+		end)
+	end
+	local committed = commitLobbyTransfer(abortTransfer)
+	if MatchService.markEnded ~= nil then
+		MatchService.markEnded(reason)
+	end
+	if committed then
+		sendTogether(presentMembers(), abortTransfer)
+		if not abortNotified and remote ~= nil then
+			abortNotified = true
+			for _, player in Players:GetPlayers() do
+				remote:FireClient(player, { Error = "서버 업데이트로 전투를 시작하지 못했습니다. 파티와 함께 로비로 돌아갑니다." })
+			end
+		end
+	end
+	return true
+end
+
+function Service.returnTogetherToLobby(): boolean
+	if startFailed or lobbyReturnStarted then
+		return true
+	end
+	if MatchService.isEnded == nil or not MatchService.isEnded() then
+		return false
+	end
+	if snapshot ~= nil and (snapshot.Phase == "Moving" or snapshot.Phase == "Preparing" or snapshot.Phase == "Voting") then
+		return false
+	end
+	local transfer = makeLobbyTransfer()
+	if not commitLobbyTransfer(transfer) then
+		return false
+	end
+	lobbyReturnStarted = true
+	sendTogether(presentMembers(), transfer)
+	return true
+end
+
 function Service.init(resolvedMatch)
 	if started then return end
 	started = true; match = resolvedMatch
@@ -410,6 +613,10 @@ function Service.init(resolvedMatch)
 	end)
 	remote.OnServerEvent:Connect(function(player, action, payload)
 		if not gate:check(player, action) then return end
+		if action == "TeleportGuiReady" then
+			guiReady[player] = true
+			return
+		end
 		if action == "GetState" then publish(snapshot); return end
 		if action == "Leave" then
 			if not leave(player) then remote:FireClient(player, { Error = "파티 상태를 변경하지 못했습니다. 잠시 후 다시 눌러 주세요." }) end
@@ -485,6 +692,12 @@ function Service.init(resolvedMatch)
 					return true
 				end)
 				for _, id in removed do Store.releaseMember(id, match.PartyId); disconnected[id] = nil end
+			end
+			local updateOk, updateService = pcall(function()
+				return require(script.Parent.ServerUpdateService)
+			end)
+			if updateOk and updateService.wantsRestartLobby ~= nil and updateService.wantsRestartLobby() then
+				Service.returnTogetherToLobby()
 			end
 			finalize()
 			for player, record in moving do

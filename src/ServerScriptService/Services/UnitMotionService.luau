@@ -27,6 +27,17 @@ local function remote(name: string, class: string): any
 end
 local motion = remote(Config.RemoteName, "UnreliableRemoteEvent") :: UnreliableRemoteEvent
 local control = remote(Config.ControlRemoteName, "RemoteEvent") :: RemoteEvent
+local facingDot = math.cos(math.rad(Config.FacingSendDegrees))
+local positionEpsilonSq = Config.PositionSendEpsilon * Config.PositionSendEpsilon
+
+local function withinSendTolerance(previous: CFrame, nextPose: CFrame): boolean
+	local delta = nextPose.Position - previous.Position
+	if delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z > positionEpsilonSq then
+		return false
+	end
+	return previous.LookVector:Dot(nextPose.LookVector) >= facingDot
+		and previous.UpVector:Dot(nextPose.UpVector) >= facingDot
+end
 local function sendMotion(packet: buffer, entries: number)
 	if Diagnostics.Enabled then
 		motion:FireAllClients(packet, Diagnostics.packetSent(buffer.len(packet), entries))
@@ -93,6 +104,28 @@ function UnitMotionService.remove(id: number)
 	end)
 end
 
+function UnitMotionService.snapshotPlayer(player: Player)
+	local now = Workspace:GetServerTimeNow()
+	local batch: { Codec.Entry } = {}
+	local function flush()
+		if #batch == 0 then
+			return
+		end
+		control:FireClient(player, "Snapshot", epoch, Codec.encode(epoch, now, batch))
+		table.clear(batch)
+	end
+	for id, record in records do
+		if record.Model.Parent == nil or not record.IsReady() then
+			continue
+		end
+		table.insert(batch, { Id = id, Revision = record.Revision, Pose = record.ReadPose(), Scale = record.Scale })
+		if #batch >= Config.MaxUnitsPerPacket then
+			flush()
+		end
+	end
+	flush()
+end
+
 function UnitMotionService.teleport(id: number)
 	local record = records[id]
 	if record == nil then return end
@@ -110,20 +143,35 @@ RunService.Heartbeat:Connect(function(dt: number)
 	accumulator %= interval
 	local now = Workspace:GetServerTimeNow()
 	local batch: { Codec.Entry } = {}
+	local ready, moving, stationary, suppressed = 0, 0, 0, 0
 	for id, record in records do
 		if record.Model.Parent == nil or not record.IsReady() then continue end
+		ready += 1
 		if not record.Owned then
 			local root = record.Model:FindFirstChild("HumanoidRootPart") or record.Model.PrimaryPart
 			if root ~= nil and root:IsA("BasePart") then root.Anchored = true end
 			record.Owned = true
 		end
 		local pose = record.ReadPose()
-		if record.LastPose == pose and record.LastScale == record.Scale then
+		local previous = record.LastPose
+		local exact = previous == pose and record.LastScale == record.Scale
+		local micro = (not exact)
+			and previous ~= nil
+			and record.LastScale ~= nil
+			and math.abs(record.LastScale - record.Scale) <= 0.001
+			and withinSendTolerance(previous, pose)
+		-- 기준은 마지막 송신 자세입니다. 생략 중에는 기준을 옮기지 않아 오차가 허용치에 머뭅니다.
+		if exact or micro then
+			stationary += 1
 			record.StableSamples += 1
-			-- 정지 직후에는 같은 좌표를 두 번 더 보내 예측 속도를 0으로 만듭니다.
-			-- 이후 주기적인 절대값 재전송으로 유실/늦은 접속도 복구합니다.
-			if record.StableSamples > 2 and now - record.LastSent < Config.StationaryRefreshSeconds then continue end
+			if record.StableSamples > Config.StationaryConfirmSends and now - record.LastSent < Config.StationaryRefreshSeconds then
+				if micro then
+					suppressed += 1
+				end
+				continue
+			end
 		else
+			moving += 1
 			record.StableSamples = 0
 		end
 		record.LastPose, record.LastScale, record.LastSent = pose, record.Scale, now
@@ -137,6 +185,9 @@ RunService.Heartbeat:Connect(function(dt: number)
 	if #batch > 0 then
 		Diagnostics.motion(now)
 		sendMotion(Codec.encode(epoch, now, batch), #batch)
+	end
+	if Diagnostics.Enabled then
+		Diagnostics.noteMotionTick(ready, moving, stationary, suppressed)
 	end
 	debug.profileend()
 end)

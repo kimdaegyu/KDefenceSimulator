@@ -189,9 +189,11 @@ export type CombatBalanceConstants = {
 
 local IngameConstants = {}
 
--- 테스트 배포에서만 켭니다. false면 기록·진단 전송·결과창 표시를 모두 생략합니다.
+-- Studio 에서는 진단을 켭니다. 게시된 서버는 AllowLive 를 true 로 둔 내부 테스트만 켭니다.
+-- Enabled 는 이 모듈을 읽을 때 서버와 클라이언트가 같은 규칙으로 정합니다.
 IngameConstants.CombatDiagnostics = {
-	Enabled = true,
+	AllowLive = false,
+	Enabled = false,
 	ReportInterval = 0.5,
 	SpikeSeconds = 0.2,
 	MotionGapSeconds = 0.75, -- 정지 유닛의 정상 0.5초 재전송과 구분
@@ -208,6 +210,24 @@ IngameConstants.CombatDiagnostics = {
 	HitchVisualWaitSeconds = 0.25,
 	MaxHitchEvents = 8,
 }
+
+function IngameConstants.resolveCombatDiagnostics(isStudio: boolean, allowLive: boolean?): boolean
+	if allowLive == true then
+		return true
+	end
+	return isStudio == true
+end
+
+do
+	local studio = false
+	pcall(function()
+		studio = game:GetService("RunService"):IsStudio() == true
+	end)
+	IngameConstants.CombatDiagnostics.Enabled = IngameConstants.resolveCombatDiagnostics(
+		studio,
+		IngameConstants.CombatDiagnostics.AllowLive
+	)
+end
 
 -- Mode "Replicated" 는 서버 모델을 Workspace.Units 로 복제합니다.
 -- "ClientVisual" 은 권한 모델을 서버에 두고 표시 모델만 클라이언트가 만듭니다.
@@ -238,13 +258,35 @@ IngameConstants.Version = "0.0.1"
 
 -- 서버 판정 주기와 별개인 화면 위치 전송/표시 설정 (초).
 IngameConstants.UnitMotion = {
-	SendRate = 15,
-	InterpolationDelay = 0.1,
+	-- 움직이는 유닛의 위치 패킷 횟수. Heartbeat 매 틱이 아닙니다.
+	SendRate = 10,
+	-- 클라이언트 표시 시각은 서버 시각에서 이 값만큼 뒤입니다.
+	InterpolationDelay = 0.15,
+	-- 최신 샘플 이후로 직전 속도를 유지하는 상한.
 	MaxExtrapolation = 0.2,
-	CorrectionSeconds = 0.1,
-	StationaryRefreshSeconds = 0.5,
-	-- buffer 1개: 헤더 12 + 유닛당 60바이트. 이벤트 제한에 여유를 둡니다.
-	MaxUnitsPerPacket = 12,
+	-- 수신이 다시 이어질 때 위치·회전 오차를 줄이는 시간.
+	CorrectionSeconds = 0.15,
+	-- exp(-경과 * CorrectionDecay / CorrectionSeconds). 4면 위 시간 동안 약 e^-4까지 줄어듭니다.
+	CorrectionDecay = 4,
+	-- 정지 유닛의 절대 좌표 재전송 간격.
+	StationaryRefreshSeconds = 2,
+	-- 정지 직후 같은 좌표를 이 횟수만큼 더 보낸 다음 재전송 간격으로 줄입니다.
+	StationaryConfirmSends = 2,
+	-- 클라이언트 보간 이력. 넘치면 가장 오래된 샘플을 버립니다.
+	MaxHistorySamples = 8,
+	-- 이 간격보다 긴 두 샘플의 속도는 예측에 쓰지 않습니다.
+	MaxVelocitySampleGap = 0.3,
+	-- 마지막 송신 자세와의 차이가 이 값 이하면 위치 변화로 보지 않습니다.
+	-- 비교 기준은 마지막 송신값이라 오차는 이 거리를 넘어 쌓이지 않습니다.
+	PositionSendEpsilon = 0.08,
+	-- Look/Up 모두 이 각도 이하면 미세 회전으로 보고 생략합니다. 넉백·타깃 전환처럼 더 큰 회전은 보냅니다.
+	FacingSendDegrees = 2.5,
+	-- "Compact" 는 위치 3실수 + 오일러 0.01도. "CFrame" 은 이전 12성분 포맷으로 되돌립니다.
+	-- 좌표는 전장 범위를 정수로 자르지 않습니다. CFrame 성분과 같은 f32 입니다.
+	PacketFormat = "Compact",
+	-- 압축 배치 1개: 헤더 16 + 유닛당 32바이트. 12유닛은 400바이트로 비신뢰 1000바이트 안에 있습니다.
+	-- 호출 횟수를 줄이려고 이 개수를 늘리지 않습니다.
+	MaxUnitsPerPacket = 20,
 	RemoteName = "UnitMotion",
 	ControlRemoteName = "UnitMotionControl",
 }
@@ -429,7 +471,7 @@ IngameConstants.TowerCollapse = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 10001,
+	AreaId = 1,
 	Stage = 1,
 	RaidMember = true,
 	RaidBotCount = 3,
@@ -454,7 +496,7 @@ IngameConstants.Combat = {
 IngameConstants.Projectile = {
 	ReliableBatchSize = 32,
 	FallbackSpeed = 20,
-	UseUnreliableRemote = false,
+	UseUnreliableRemote = true,
 	RemoteName = "ProjectileVisualEvent",
 	MinFlightTime = 0.05,
 	TargetHeightOffset = 2,

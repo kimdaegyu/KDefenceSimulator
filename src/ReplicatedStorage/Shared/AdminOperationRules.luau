@@ -149,6 +149,10 @@ AdminOperationRules.APPLIED_LIMIT = 64
 AdminOperationRules.NOTICE_LIMIT = 8
 AdminOperationRules.RETENTION_SECONDS = 30 * 86400
 AdminOperationRules.LEASE_SECONDS = 90
+-- MessagingService 가 빠졌을 때 로비에서 다시 확인하는 간격입니다.
+AdminOperationRules.RECONCILE_SECONDS = 300
+-- 같은 유저의 Wake 가 이 간격 안에 겹치면 바로 처리하지 않고, 간격이 끝난 뒤 한 번만 다시 확인합니다.
+AdminOperationRules.WAKE_DEBOUNCE_SECONDS = 2
 AdminOperationRules.MAX_REASON = 200
 AdminOperationRules.MAX_DISPLAY_REASON = 400
 AdminOperationRules.MAX_PRIVATE_API = 1000
@@ -1153,10 +1157,13 @@ function AdminOperationRules.newQueue(backend: QueueBackend, nowFn: () -> number
 end
 
 -- DataStore UpdateAsync 한 키는 유저 한 명입니다. 요청 ID 는 등록자 키에 먼저 예약합니다.
+-- read 가 있으면 조회는 그 함수만 사용하고, 없는 키를 만들지 않습니다.
+-- 상태 변경은 항상 update 입니다.
 function AdminOperationRules.newPersistent(
 	update: (string, (any?) -> any) -> (boolean, any),
 	nowFn: () -> number,
-	idFn: () -> string
+	idFn: () -> string,
+	read: ((string) -> (boolean, any))?
 )
 	local function key(userId: number): string
 		return "u:" .. tostring(userId)
@@ -1167,7 +1174,18 @@ function AdminOperationRules.newPersistent(
 	end
 
 	local function load(userId: number): (boolean, any)
-		return update(key(userId), function(old)
+		local storageKey = key(userId)
+		if read ~= nil then
+			local ok, value = read(storageKey)
+			if not ok then
+				return false, nil
+			end
+			if typeof(value) ~= "table" then
+				return true, blank()
+			end
+			return true, value
+		end
+		return update(storageKey, function(old)
 			return if typeof(old) == "table" then old else blank()
 		end)
 	end

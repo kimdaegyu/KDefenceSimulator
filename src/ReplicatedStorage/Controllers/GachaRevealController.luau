@@ -1119,23 +1119,6 @@ function GachaRevealController.bind(panel: Frame)
 			callback()
 		end
 	end)
-	task.spawn(function()
-		local ids = {}
-		for _, key in { "summon-glow-neutral", "summon-sparkle", "summon-sparkle-neutral", "ornament-ghost", "summon-burst-neutral", "summon-portal-ring", "summon-card-back" } do
-			local info = UIImageUtil.get(key)
-			if info ~= nil and info.HasAtlas and info.Image ~= "" then
-				table.insert(ids, info.Image)
-			end
-		end
-		if #ids == 0 then
-			effectsReady = false
-			return
-		end
-		local ok = pcall(function()
-			ContentProvider:PreloadAsync(ids)
-		end)
-		effectsReady = ok
-	end)
 end
 
 function GachaRevealController.isPlaying(): boolean

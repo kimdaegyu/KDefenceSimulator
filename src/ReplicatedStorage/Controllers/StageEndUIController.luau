@@ -54,6 +54,8 @@ local STAR_COUNT = AreaStageStars.StarCount
 local ITEM_ID_STAR_EARNED = 10011
 local ITEM_ID_STAR_UNEARNED = 10012
 
+local PERSONAL_RESTART_FOLDER_NAME = "PersonalMatchRemotes"
+local PERSONAL_RESTART_REMOTE_NAME = "RequestRestart"
 local TELEPORT_REMOTE_FOLDER_NAME = "AreaTeleportRemotes"
 local TELEPORT_REQUEST_REMOTE_NAME = "RequestTeleport"
 local LOBBY_TELEPORT_REMOTE_FOLDER_NAME = "LobbyTeleportRemotes"
@@ -120,6 +122,8 @@ local titleRewardRows = 0
 local isTeleportingToGame = false
 local isReturningToLobby = false
 local gameTeleportRemote: RemoteEvent? = nil
+local personalRestartRemote: RemoteEvent? = nil
+local personalRestartPending = false
 local lobbyTeleportRemote: RemoteEvent? = nil
 
 local function disconnectButtonConnections()
@@ -1470,6 +1474,19 @@ local function teleportToGame(areaId: number, stage: number)
 	end)
 end
 
+local function requestPersonalRestart(action: string)
+	if personalRestartPending or isTeleportingToGame or isReturningToLobby then
+		return
+	end
+	if personalRestartRemote == nil then
+		SoundManager.playSfx("UIError")
+		return
+	end
+	personalRestartPending = true
+	setResultButtonsLocked(true)
+	personalRestartRemote:FireServer(action)
+end
+
 teleportToLobby = function()
 	if not beginResultTravel("Lobby") then
 		return
@@ -1571,7 +1588,7 @@ local function populateButtons(isVictory: boolean, player: Player)
 	local layoutOrder = 1
 
 	createResultButton(refs, "PlayAgain", playAgainText, COLOR_PURPLE, layoutOrder, function()
-		teleportToGame(areaId, stage)
+		requestPersonalRestart("Retry")
 	end, not lobbyOnly)
 	layoutOrder += 1
 
@@ -1581,7 +1598,7 @@ local function populateButtons(isVictory: boolean, player: Player)
 		local hasNext = nextAreaId ~= nil and nextStage ~= nil and not lobbyOnly
 		createResultButton(refs, "PlayNext", playNextText, COLOR_PURPLE, layoutOrder, function()
 			if nextAreaId ~= nil and nextStage ~= nil then
-				teleportToGame(nextAreaId, nextStage)
+				requestPersonalRestart("Next")
 			end
 		end, hasNext)
 		layoutOrder += 1
@@ -1613,6 +1630,7 @@ function StageEndUIController.hide()
 end
 
 function StageEndUIController.show(isVictory: boolean, player: Player)
+	personalRestartPending = false
 	local refs: StageEndUIRefs
 	if uiRefs ~= nil then
 		refs = uiRefs
@@ -1724,6 +1742,44 @@ function StageEndUIController.init()
 	isInitialized = true
 
 	task.spawn(function()
+		local restartFolder = ReplicatedStorage:WaitForChild(PERSONAL_RESTART_FOLDER_NAME, 30)
+		if restartFolder ~= nil then
+			local restartRemote = restartFolder:WaitForChild(PERSONAL_RESTART_REMOTE_NAME, 30)
+			if restartRemote ~= nil and restartRemote:IsA("RemoteEvent") then
+				personalRestartRemote = restartRemote
+				restartRemote.OnClientEvent:Connect(function(payload: unknown)
+					personalRestartPending = false
+					local body: { Ok: boolean?, Message: string?, Epoch: number?, EntryId: string? }? = nil
+					if typeof(payload) == "table" then
+						body = payload :: { Ok: boolean?, Message: string?, Epoch: number?, EntryId: string? }
+					end
+					if body == nil or body.Ok ~= true then
+						setResultButtonsLocked(false)
+						local message = if body ~= nil and typeof(body.Message) == "string" then body.Message else ""
+						local DeckEntryPrompt = require(Controllers:WaitForChild("DeckEntryPrompt"))
+						if message ~= "" and DeckEntryPrompt.showFromMessage(message, function()
+							teleportToLobby()
+						end) then
+							return
+						end
+						if message ~= "" then
+							SoundManager.playSfx("UIError")
+						end
+						return
+					end
+					local epoch = body.Epoch
+					local entryId = body.EntryId
+					if typeof(epoch) ~= "number" or typeof(entryId) ~= "string" or entryId == "" then
+						setResultButtonsLocked(false)
+						SoundManager.playSfx("UIError")
+						return
+					end
+					StageEndUIController.hide()
+					require(Controllers:WaitForChild("LoadingSessionController")).beginRematch(epoch, entryId)
+				end)
+			end
+		end
+
 		local remotesFolder = ReplicatedStorage:WaitForChild(TELEPORT_REMOTE_FOLDER_NAME, 30)
 		if remotesFolder ~= nil then
 			local requestRemote = remotesFolder:WaitForChild(TELEPORT_REQUEST_REMOTE_NAME, 30)

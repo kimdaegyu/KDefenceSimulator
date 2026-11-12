@@ -415,6 +415,10 @@ function ProjectileService.init()
 	end
 end
 
+function ProjectileService.hasHeartbeat(): boolean
+	return heartbeatConnection ~= nil
+end
+
 function ProjectileService.start()
 	isEnabled = true
 	if heartbeatConnection == nil then

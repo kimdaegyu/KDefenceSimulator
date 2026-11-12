@@ -347,6 +347,10 @@ function RaidSettlementService.awaitPending(timeout: number): boolean
 	return true
 end
 
+function RaidSettlementService.isClaimInProgress(player: Player): boolean
+	return claimingPlayers[player] == true
+end
+
 function RaidSettlementService.requestClaim(userId: number)
 	if placeKind ~= "Lobby" then
 		return

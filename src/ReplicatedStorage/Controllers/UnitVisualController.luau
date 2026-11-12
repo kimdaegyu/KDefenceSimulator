@@ -441,12 +441,11 @@ local function place(model: Model, id: number, position: Vector3, look: Vector3,
 	if resolved > 0 then
 		UnitMotionController.rememberScale(model, resolved)
 	end
-	if pose ~= nil then
-		UnitMotionController.moveModelTo(model, pose)
-	else
+	if pose == nil then
 		local flat = if look.Magnitude > 1e-4 then look.Unit else Vector3.new(0, 0, -1)
-		UnitMotionController.moveModelTo(model, CFrame.lookAt(position, position + flat))
+		pose = CFrame.lookAt(position, position + flat)
 	end
+	UnitMotionController.moveModelTo(model, UnitMotionController.faceRaidDeparture(model, id, pose))
 end
 
 -- 높이 진단: 유닛 종류마다 새 모델·재사용 모델 각각 처음 두 번만 출력합니다. 원인을 확인하면 지웁니다.

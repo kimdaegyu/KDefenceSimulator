@@ -401,6 +401,37 @@ local cancelPersistent, cancelPersistentOk = persistent.mutate(42, first.Id, fun
 	return AdminOperationRules.cancel(current, 5_010)
 end)
 check(claimedPersistent.Status == "Processing" and cancelPersistentOk == false and cancelPersistent.Status == "Processing", "stored claim beats a later cancel")
+check(AdminOperationRules.RECONCILE_SECONDS == 300, "reconcile poll is five minutes")
+
+local disk = {}
+local reads = 0
+local writes = 0
+local function readStore(key: string)
+	reads += 1
+	return true, disk[key]
+end
+local function writeStore(key: string, transform)
+	writes += 1
+	local nextValue = transform(disk[key])
+	disk[key] = nextValue
+	return true, nextValue
+end
+local watched = AdminOperationRules.newPersistent(writeStore, function()
+	return 9_000
+end, function()
+	persistentIds += 1
+	return "w-" .. tostring(persistentIds)
+end, readStore)
+local writesBefore = writes
+local missing = watched.actionable(99, 9_000)
+check(#missing == 0 and reads >= 1 and writes == writesBefore, "a player with no admin record is read without a write")
+check(disk["u:99"] == nil, "a missing admin key is not created")
+local storedInput = dataInput("Item", "Grant", 1, 1)
+storedInput.RequestId = "req-watch"
+local createdOp = watched.begin(storedInput, catalogs)
+check(createdOp ~= nil and writes > writesBefore, "creating an operation still uses the atomic write")
+local visible = watched.actionable(42, 9_000)
+check(#visible == 1 and visible[1].Id == createdOp.Id, "a later read sees the stored operation without claiming it")
 
 print(string.format("admin-operation-rules: %d passed, %d failed", passed, failed))
 if failed > 0 then

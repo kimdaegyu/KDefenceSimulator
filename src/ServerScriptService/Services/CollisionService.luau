@@ -14,6 +14,7 @@ local PLAYER_GROUP = "Player"
 local UNIT_GROUP = "Unit"
 
 local isInitialized = false
+local unitCollisionConnections: { [Model]: RBXScriptConnection } = {}
 
 local function ensureCollisionGroup(groupName: string)
 	if not PhysicsService:IsCollisionGroupRegistered(groupName) then
@@ -70,13 +71,46 @@ function CollisionService.assignUnitCollision(model: Model)
 		end
 	end
 
-	model.DescendantAdded:Connect(function(descendant)
+	local existing = unitCollisionConnections[model]
+	if existing ~= nil then
+		return
+	end
+
+	local connection = model.DescendantAdded:Connect(function(descendant)
 		if descendant:IsA("BasePart") then
 			descendant.CanCollide = false
 			descendant.CanTouch = false
 			assignPartCollisionGroup(descendant, UNIT_GROUP)
 		end
 	end)
+	unitCollisionConnections[model] = connection
+	model.Destroying:Connect(function()
+		local current = unitCollisionConnections[model]
+		if current ~= nil then
+			current:Disconnect()
+			unitCollisionConnections[model] = nil
+		end
+	end)
+end
+
+function CollisionService.connectionCount(): number
+	local stale: { Model } = {}
+	local count = 0
+	for model, connection in unitCollisionConnections do
+		if model.Parent == nil or not connection.Connected then
+			table.insert(stale, model)
+		else
+			count += 1
+		end
+	end
+	for _, model in stale do
+		local connection = unitCollisionConnections[model]
+		if connection ~= nil then
+			connection:Disconnect()
+		end
+		unitCollisionConnections[model] = nil
+	end
+	return count
 end
 
 function CollisionService.init()

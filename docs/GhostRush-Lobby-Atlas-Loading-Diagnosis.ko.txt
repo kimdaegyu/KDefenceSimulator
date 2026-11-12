@@ -1,0 +1,547 @@
+Ghost Rush Lobby 로딩 및 아틀라스 캐시 사전 진단
+이 파일은 구현 전의 진단이다. 소스코드는 수정하지 않았다.
+작성 기준: Lobby Place, Game Place, ReplicatedFirst, 아틀라스 모듈, Teleport 코드.
+로딩 시간, 메모리, 캐시 적중은 측정하지 않았다. 숫자는 코드에 적힌 제한 시간이다.
+Studio가 아닌 게시된 Roblox Player에서만 텔레포트와 캐시를 확인할 수 있다.
+
+
+결론
+로비 로딩 화면은 플레이어 데이터와 HUD 바인딩까지만 기다린다.
+아틀라스 다운로드 완료는 로비와 게임 어디에서도 로딩 종료 조건이 아니다.
+공통 아틀라스 6장은 Lobby와 Game이 같은 AssetId를 쓴다. ID가 장소마다 갈라져 있지는 않다.
+Place 이동 시 ImageLabel과 Lua 상태는 사라진다. 엔진 캐시 재사용은 코드로 보장되지 않으며 측정이 필요하다.
+솔로 Lobby ↔ Game 이동은 SetTeleportGui로 로딩 화면이 이어진다.
+레이드 이어하기의 로비 복귀는 TeleportGui를 올리지 않는다.
+
+
+Part 1. 현재 구조 요약
+
+Lobby 로딩 구조
+ReplicatedFirst의 LoadingScreenBootstrap이 커스텀 LoadingScreen을 만든 뒤 RemoveDefaultLoadingScreen()을 호출한다.
+도착한 TeleportGui가 있으면 그 화면을 이어서 쓴다.
+파일: src/ReplicatedFirst/LoadingScreenBootstrap.client.luau
+
+이후 places/Lobby/src/client/LobbyInit.client.luau 가 UI 컨트롤러를 초기화하고, 마지막에 LoadingSessionController.beginLobby()를 호출한다.
+로비 완료 조건은 두 가지다.
+- PlayerDataController.waitFor 로 플레이어 데이터 수신. 제한 30초. 실패 코드 LD-DATA.
+- LobbyHudController가 LobbyHudReady를 세움. 제한 20초. 실패 코드 LD-HUD.
+둘 다 되면 LoadingPresenter.fadeOut()으로 0.3초 페이드 후 화면을 끈다.
+아틀라스 PreloadAsync는 이 경로에 없다.
+LoadingSessionController 주석에도 Game Place 리소스는 로비 최초 접속에서 받지 않는다고 적혀 있다.
+
+로딩 화면 제거 시점과 이미지가 준비된 HUD는 일치하지 않는다.
+LobbyHudReady는 bindHud()가 끝난 직후이며, 그 함수는 ItemIconUtil.apply로 Image만 넣고 다운로드 완료는 보지 않는다.
+파일: src/ReplicatedStorage/Controllers/LoadingSessionController.luau runLobby
+파일: src/ReplicatedStorage/Controllers/LobbyHudController.luau init, bindHud
+
+Game 로딩 구조
+ClientBootstrap이 시작 직후 beginGame()을 호출하고, 컨트롤러 초기화가 끝나면 markClientSystemsReady()를 호출한다.
+파일: src/StarterPlayer/StarterPlayerScripts/Client/ClientBootstrap.client.luau
+
+완료 조건은 다음이다.
+- 서버 LoadingState의 데이터, 지역, 유닛 복제
+- 지역 씬 존재
+- LoadingContentController.load 의 필수 콘텐츠 Success
+- 카메라와 클라이언트 시스템
+- 서버 Approved
+
+LoadingContentController가 받는 대상은 이번 판의 지역 씬, 유닛 모델, 전투 애니메이션, 투사체다.
+UI 아틀라스는 여기에 들어가지 않는다.
+ImageLabel은 지역 씬(mode == "area")일 때만 수집된다.
+파일: src/ReplicatedStorage/Controllers/LoadingContentController.luau
+파일: src/ServerScriptService/Services/LoadingGateService.luau
+
+Teleport 구조
+솔로 입장과 결과창 복귀는 클라이언트가 로딩 화면을 띄우고 SetTeleportGui를 호출한 뒤 서버에 이동을 요청한다.
+서버 TeleportAsync는 그 요청을 받은 뒤에 실행되므로, 이 경로에서는 GUI 설정이 이동보다 앞선다.
+도착 측 ReplicatedFirst가 GetArrivingTeleportGui()로 같은 화면을 유지한다.
+실패 시 로비에서는 cancelTravel / failTravel로 화면을 닫고 버튼을 복구한다.
+게임에서는 TeleportInitFailed 재시도와 로비 복귀 버튼이 있다.
+
+관련 파일:
+- src/ReplicatedStorage/Controllers/LoadingPresenter.luau prepareTeleportGui
+- src/ReplicatedStorage/Controllers/AreaEntryUIController.luau teleportToGame
+- src/ReplicatedStorage/Controllers/ElementDungeonEntryUIController.luau
+- src/ReplicatedStorage/Controllers/StageEndUIController.luau teleportToLobby
+- src/ServerScriptService/Services/AreaTeleportService.luau
+- src/ServerScriptService/Services/LobbyTeleportService.luau
+- src/ServerScriptService/Services/PlaceTeleportUtil.luau
+
+레이드 출발은 서버가 Depart를 보낸 뒤 저장을 기다리고 TeleportAsync를 호출한다.
+클라이언트는 Depart를 받은 뒤에야 SetTeleportGui를 호출한다.
+저장이 길면 보통 맞물리지만, 순서를 잠그는 대기는 없다.
+파일: src/ServerScriptService/Services/RaidPartyService.luau teleportToMatch
+파일: src/ReplicatedStorage/Controllers/RaidPartyUIController.luau beginTravel, onPush Depart
+
+레이드 이어하기의 로비 복귀(RaidContinuationService.sendTogether)는 서버가 곧바로 TeleportAsync를 호출한다.
+클라이언트 RaidContinuationController는 SetTeleportGui를 호출하지 않는다.
+
+아틀라스 관리 구조
+아틀라스는 모듈 상수로 AssetId를 두고, Image + ImageRectOffset + ImageRectSize로 셀을 자른다.
+setAtlasImageId는 정의만 있고 런타임 호출이 없다.
+AssetId를 문자열로 조립해 바꾸는 경로는 없다.
+
+
+Part 2. 아틀라스 현황
+
+정의된 아틀라스는 17장이다. AssetId가 서로 같은 항목은 없다.
+UnitModelDataSheet 47개 모델은 16슬롯 기준으로 아이콘과 초상 각 3장이 모두 범위에 들어간다.
+ItemDataSheet 92개는 256슬롯 한 장 안에 들어간다.
+
+ItemIconAtlas_1
+AssetId: 104782290724623
+정의: src/ReplicatedStorage/Shared/Util/ItemIconUtil.luau
+사용: HUD, 좌측 메뉴, 입장, 파티, 소환, 상점, 패스, 설정, 전투 HUD, 체력바, 결과창
+Lobby: Yes
+Game: Yes
+중복 AssetId: No
+
+UnitIconAtlas_1
+AssetId: 139608152136144
+정의: src/ReplicatedStorage/Shared/Util/UnitIconUtil.luau
+사용: 덱, 입장, 파티, 소환, 결과, 전투 카드
+Lobby: Yes
+Game: Yes
+중복 AssetId: No
+
+UnitIconAtlas_2
+AssetId: 70501230588359
+정의: UnitIconUtil.luau
+사용: 정렬 슬롯 16-31 유닛이 열릴 때
+Lobby: Yes
+Game: Yes
+중복 AssetId: No
+
+UnitIconAtlas_3
+AssetId: 91281939746505
+정의: UnitIconUtil.luau
+사용: 정렬 슬롯 32-46 유닛이 열릴 때
+Lobby: Yes
+Game: Yes
+중복 AssetId: No
+
+UnitPortraitAtlas_1
+AssetId: 108948810698812
+정의: src/ReplicatedStorage/Shared/Util/UnitPortraitUtil.luau
+사용: 유닛 덱, 레이드 보스, 소환 연출
+Lobby: Yes
+Game: No
+중복 AssetId: No
+
+UnitPortraitAtlas_2
+AssetId: 113665894654727
+정의: UnitPortraitUtil.luau
+사용: 유닛 덱, 레이드 보스, 소환 연출. 해당 슬롯 유닛
+Lobby: Yes
+Game: No
+중복 AssetId: No
+
+UnitPortraitAtlas_3
+AssetId: 98526511304314
+정의: UnitPortraitUtil.luau
+사용: 유닛 덱, 레이드 보스, 소환 연출
+Lobby: Yes
+Game: No
+중복 AssetId: No
+
+ShopProducts_1
+AssetId: 125587210867149
+정의: src/ReplicatedStorage/Shared/Util/UIImageAssetIds.luau
+매핑: src/ReplicatedStorage/Shared/Util/UIImageAtlasData.luau
+사용: 재화 상점 골드 상품 10042-10045
+Lobby: Yes
+Game: No
+중복 AssetId: No
+
+ShopProducts_2
+AssetId: 75086019064255
+정의: UIImageAssetIds.luau
+사용: 구슬 상품 10046-10049
+Lobby: Yes
+Game: No
+중복 AssetId: No
+
+UIArt_1
+AssetId: 114274443930456
+정의: UIImageAssetIds.luau
+사용: 소환 구름, 유령, 카드 뒷면, 포탈 링, 여러 장식
+Lobby: Yes
+Game: No
+중복 AssetId: No
+
+UIArt_2
+AssetId: 107238284572179
+정의: UIImageAssetIds.luau
+사용: 소환 스파클, 중립 글로우
+Lobby: Yes
+Game: No
+중복 AssetId: No
+비고: summon-glow 칸은 적용 코드가 없다. 같은 장의 다른 칸은 소환에서 쓴다.
+
+UIArt_3
+AssetId: 108884628727141
+정의: UIImageAssetIds.luau
+사용: 소환 버스트
+Lobby: Yes
+Game: No
+중복 AssetId: No
+
+SummonHero
+AssetId: 131110508322706
+정의: UIImageAssetIds.luau
+사용: 소환 히어로
+Lobby: Yes
+Game: No
+중복 AssetId: No
+
+UIPanel
+AssetId: 70844992145978
+정의: UIImageAssetIds.luau
+사용: 코드에서 panel-9slice 적용 없음
+Lobby: No
+Game: No
+중복 AssetId: No
+
+JinPortraits
+AssetId: 136302151320722
+정의: UIImageAssetIds.luau
+사용: 대화 표정. 대화가 열릴 때
+Lobby: Yes
+Game: Yes
+중복 AssetId: No
+
+DialoguePanel
+AssetId: 109736324017038
+정의: UIImageAssetIds.luau
+사용: 대화 패널. 대화가 열릴 때
+Lobby: Yes
+Game: Yes
+중복 AssetId: No
+
+ElementStatusRibbonAtlas
+AssetId: 71776537005214
+정의: src/ReplicatedStorage/Shared/Data/ElementStatusVisualData.luau
+사용: 속성 상태 리본
+Lobby: No
+Game: Yes
+중복 AssetId: No
+
+통계 (코드와 시트로 확정)
+- 전체 17
+- Lobby에서만 참조 9 (초상 3, 상점 2, UIArt 3, SummonHero)
+- Game 전용 1
+- 공통 6 (아이템 1, 유닛 아이콘 3, 진 초상, 대화 패널)
+- 중복 AssetId 0
+- 적용 코드가 없는 아틀라스 1 (UIPanel)
+- 로딩 완료 판정에 포함된 아틀라스 0
+
+첫 화면에서 2번, 3번 유닛 아틀라스와 상점, 소환 아틀라스가 즉시 필요한지는 추정이다.
+덱이나 상점을 열기 전에는 Image가 대입되지 않을 수 있다.
+시트상 해당 슬롯 유닛은 존재한다.
+
+같은 그림이 다른 AssetId로 한 번 더 있는 경우:
+상품 10042-10049는 아이템 아틀라스 셀이면서 ShopProducts의 고해상도 칸이기도 하다.
+상점은 UIImageUtil 쪽만 그린다.
+아이템 아틀라스를 받으면 저해상도 칸도 같이 내려온다.
+
+아틀라스가 아닌 이미지
+- 로비 로딩 배경이 두 개다.
+  Bootstrap은 76601661743551.
+  LoadingArt는 138683463612608.
+  파일: src/ReplicatedFirst/LoadingScreenBootstrap.client.luau
+  파일: src/ReplicatedStorage/Shared/LoadingArt.luau
+  LoadingArt 주석의 로비 ID는 코드 값과 다르다.
+- 게임 배경 123233057519101 과 로고 117667257392870 은 Bootstrap과 LoadingArt가 같은 값을 쓴다. 로고는 Presenter만 붙인다.
+- 초상과 아이콘은 아틀라스 ID가 0일 때만 rbxthumb로 떨어진다. 현재 ID는 채워져 있어 그 분기는 타지 않는다.
+- 조각 마스크는 FragmentIconMask가 Base64로 EditableImage를 만들며, 원격 아틀라스가 아니다.
+  파일: src/ReplicatedStorage/Shared/Util/FragmentIconMask.luau
+
+
+Part 3. 현재 로딩 과정
+
+최초 Lobby 진입
+1. 플레이어 접속, ReplicatedFirst 실행
+2. 커스텀 로딩 화면 생성. 로비 PlaceId면 Bootstrap 배경 ID를 넣음
+3. 기본 로딩 화면 제거
+4. LobbyInit이 Gui, 데이터, 입장, 소환, HUD 등을 초기화. 상당수가 task.spawn으로 GUI를 기다림
+5. beginLobby가 기존 화면을 Presenter가 인수하고, 배경을 LoadingArt의 다른 로비 ID로 바꿈
+6. 플레이어 데이터 대기
+7. HUD bindHud 완료 대기. 이 시점에 재화, 설정, 공지 아이콘 Image가 대입됨
+8. 페이드 후 로딩 화면 비활성화
+9. 좌측 메뉴, 소환, 상점, 덱은 각자 GUI가 준비되면 아이콘을 넣음. 로딩 게이트와 무관
+
+이미지 디코드가 끝나기 전에 8번이 끝날 수 있다.
+소환 GUI의 GachaRevealController.bind는 일부 UIArt URL을 PreloadAsync하지만, 콜백 상태를 보지 않고 로비 게이트와도 연결되지 않는다.
+같은 아틀라스 URL이 배열에 여러 번 들어가고, pcall 성공만 effectsReady로 본다.
+파일: src/ReplicatedStorage/Controllers/GachaRevealController.luau bind
+
+Lobby에서 Game
+1. 입장 UI가 beginTravel로 로딩 화면과 SetTeleportGui
+2. 설정 저장 후 markTraveling에서 GUI를 다시 지정하고 서버에 요청
+3. 서버가 저장 후 TeleportAsync
+4. 도착 후 Bootstrap이 TeleportGui를 유지하고 게임 배경으로 맞춤
+5. beginGame이 데이터, 지역, 유닛 복제, 메시와 애니메이션 Preload, 시스템 준비, 서버 승인을 순서대로 대기
+6. 승인 후 페이드
+
+전투 HUD의 유닛 아이콘은 이 Preload 목록에 없다.
+로비에서 같은 AssetId를 이미 받은 상태라면 엔진 캐시 적중은 가능하지만, 코드가 그 상태를 확인하지는 않는다.
+
+Game에서 Lobby
+솔로 결과창은 로비와 같은 순서로 SetTeleportGui 후 RequestReturnToLobby다.
+도착하면 다시 beginLobby라서 데이터와 HUD를 다시 기다린다.
+아틀라스 재사용 여부는 확인하지 않는다.
+Bootstrap이 먼저 옛 로비 배경 ID를 그리고, Presenter가 새 ID로 바꾼다.
+복귀 직후 로딩 이미지가 두 번 요청될 수 있다.
+
+레이드 이어하기 복귀는 로딩 화면 인수 없이 서버 텔레포트만 한다.
+기본 로딩 화면이 잠깐 보이거나, 도착 후 Bootstrap이 새로 만든 화면으로 이어질 수 있다.
+
+로딩 완료 판단
+Lobby
+- 플레이어 데이터: 대기함. 30초
+- HUD: 로비 HUD 바인딩. 20초
+- 아틀라스 Success: 없음
+- 콘텐츠 Preload: 없음
+- 실패 시: 재시도. 화면 유지
+
+Game
+- 플레이어 데이터: ServerDataReady
+- 시스템: clientSystemsReady와 카메라. 20초
+- 아틀라스 Success: 없음
+- 콘텐츠 Preload: 지역, 유닛, 애니메이션. 최대 2회, 20초
+- 지역 40초, 복제 30초, 스트리밍 15초, 승인 50초
+- 페이드 0.3초
+- 실패 시: 재시도 또는 로비 복귀
+
+시간 초과는 성공으로 처리하지 않는다.
+아틀라스 실패 분기는 없다.
+제한 시간 정의: src/ReplicatedStorage/Shared/Constants.luau Loading
+판정 규칙: src/ReplicatedStorage/Shared/LoadingPolicy.luau
+
+
+Part 4. 캐시 재사용 가능성
+
+엔진에서 보장되는 것
+Place 이동은 DataModel과 Lua 상태를 새로 만든다.
+ImageLabel과 모듈 캐시는 넘어가지 않는다.
+같은 숫자를 rbxassetid:// 로 다시 요청하는 것만 동일 에셋 요청이다.
+
+AssetFetchStatus.Success는 그 시점의 페치 성공이다.
+GPU에 텍스처가 계속 남아 있다는 뜻은 아니다.
+개발자 API로 특정 이미지의 RAM 상주를 고정할 수 없다.
+TeleportData에 이미지 바이트나 Instance를 넣는 방식은 이 프로젝트 설계와도 맞지 않고, 엔진도 Instance 전달을 보장하지 않는다.
+
+SetTeleportGui는 클라이언트에서 이동 전에 호출해야 하며, 전달되는 것은 그 ScreenGui의 자식이다.
+솔로 경로는 이 조건을 만족한다.
+
+코드가 이미 맞춰 둔 것
+공통 아틀라스 6장은 Lobby와 Game이 같은 상수를 사용한다.
+ID가 장소마다 갈라져 있지 않다.
+반복 텔레포트로 Lua 테이블이 쌓이는 구조는 없다. 새 Place가 모듈을 다시 읽는다.
+
+디스크와 HTTP 캐시에 같은 AssetId가 남아 있으면 재요청이 짧아질 수는 있다.
+이 저장소는 그 적중을 측정한 기록이 없다.
+모바일 메모리 압박에서 텍스처가 빠지는지는 기기에서만 확인할 수 있다.
+
+시나리오 (측정값 아님)
+A. 최초 로비
+캐시가 비어 있다고 가정하면, 화면에 붙은 아틀라스는 엔진 자동 요청에 의존한다.
+로딩 화면은 그 완료를 기다리지 않는다.
+
+B. 로비에서 게임
+게임은 메시와 애니메이션을 새로 받는다.
+공통 UI 아틀라스는 게임 Preload 목록에 없다.
+캐시에 남아 있으면 전투 HUD 아이콘이 빨리 뜰 가능성은 있으나 미검증이다.
+
+C. 게임에서 로비
+로비 스크립트는 처음부터 다시 실행되고, 데이터와 HUD를 다시 기다린다.
+이미 받은 아틀라스를 건너뛰는 분기는 없다.
+최초보다 짧아지는지는 미검증이다.
+
+D. 반복 이동
+Lua 힙은 Place가 바뀌며 리셋된다.
+메모리 누수의 코드상 후보는 Place를 넘나들며 같은 테이블이 커지는 구조가 아니다.
+한 Place 안의 EditableImage 마스크와 엔진 텍스처 캐시가 후보다.
+엔진 텍스처 캐시는 코드로 단정할 수 없다.
+
+
+Part 5. 발견된 문제
+
+P0. 로비 로딩 종료가 아틀라스 완료보다 앞선다
+위치: LoadingSessionController.luau runLobby. 데이터 대기 후 HUD 대기, 이어서 fadeOut.
+위치: LobbyHudController.luau init의 markLobbyHudReady.
+조건: 데이터와 HUD 인스턴스가 제한 시간 안에 준비되고, 아이콘 바이트는 아직인 경우.
+영향: 재화와 메뉴 아이콘이 빈 칸이었다가 나타난다. 로비에서 이미지 선표시와 로딩 완료 확인이 코드상 미충족이다.
+개선 필요성: 로비 게이트에 아틀라스 조건을 넣기 전에는 체감이 바뀌지 않는다.
+
+P0. 로비 UI 아틀라스를 완료 판정하는 Preload가 없다
+위치: LoadingContentController.luau 는 게임 콘텐츠 전용.
+로비 쪽 PreloadAsync는 GachaRevealController.bind의 일부 키뿐이다.
+조건: 모든 로비 입장.
+영향: 자동 로딩 순서에 맡긴다. 동적 리스트(덱, 상점 카드, 소환 결과)는 생성 시점에야 Image가 들어간다.
+GachaReveal은 같은 아틀라스 URL을 배열에 여러 번 넣고, pcall 성공만 effectsReady로 본다.
+
+P1. 로비 로딩 배경 AssetId가 두 개다
+위치: LoadingScreenBootstrap.client.luau 의 76601661743551.
+위치: LoadingArt.luau 의 138683463612608.
+주석의 로비 ID는 코드 값과 다르다.
+조건: 로비 최초 입장, 그리고 게임에서 로비로 돌아온 직후 Bootstrap이 먼저 옛 ID를 칠하는 구간.
+영향: 로딩 이미지가 바뀌며 둘 다 받을 수 있다. 화면 연결이 한 장으로 이어지지 않는다.
+
+P1. 레이드 이어하기 복귀에 TeleportGui가 없다
+위치: RaidContinuationService.luau sendTogether.
+RaidContinuationController.luau 는 투표 UI만 생성한다.
+조건: 파티가 로비 또는 재도전으로 함께 이동.
+영향: 솔로 복귀와 로딩 화면이 다르다.
+파티 출발(Depart)은 클라이언트가 GUI를 올리지만, 서버 저장이 즉시 끝나면 SetTeleportGui보다 TeleportAsync가 앞설 수 있다.
+
+P1. 속성 리본 Preload가 성공 확인 없이 게임 시작과 분리된다
+위치: ElementStatusVisualController.luau start의 PreloadAsync({ atlasUrl }).
+조건: 게임 시작 후 상태 이상이 붙는 시점.
+영향: 리본이 늦게 나타날 수 있다. 실패해도 전투 로딩은 통과한다.
+
+P2. UIPanel은 업로드 ID만 있고 적용이 없다
+전체 Preload 목록에 넣으면 쓰지 않는 텍스처를 받게 된다.
+
+P2. 상품 10042-10049가 아이템 아틀라스와 상점 아틀라스에 같이 존재한다
+상점이 고해상도 장을 따로 받는다.
+아이템 장 전체 수신 시 저해상도 칸도 포함된다.
+
+P2. 성능 수치가 코드에 없다
+LoadingDiagnostics는 로비와 게임 단계의 경과 시간만 남긴다.
+아틀라스별 시간, HttpCache, GraphicsTexture는 없다.
+이 진단도 플레이어를 실행하지 않았다.
+파일: src/ReplicatedStorage/Shared/LoadingDiagnostics.luau
+
+
+Part 6. 권장 개선 설계
+
+로딩 화면
+지금처럼 Bootstrap이 먼저 만들고 Presenter가 같은 LoadingScreen을 인수하는 구조를 유지한다.
+배경 ID는 LoadingArt 한 곳으로 모은다.
+Bootstrap의 로비 ID 상수는 제거한다.
+
+아틀라스 Preload
+새 레지스트리 하나가 ItemIconUtil, UnitIconUtil, UnitPortraitUtil, UIImageAssetIds, ElementStatusVisualData의 ID를 읽게 한다.
+UIPanel은 사용처가 생기기 전에는 제외한다.
+PreloadAsync 콜백으로 항목별 Success를 보고, 실패분만 제한 횟수만큼 다시 요청한다.
+같은 URL은 한 번만 넣는다.
+
+캐시
+이미 Success인 ID는 대기 목록에서 빼는 수준만 한다.
+Success를 RAM 상주로 해석하지 않는다.
+이동 사이에 상태를 실어 보내지 않는다.
+도착 후 GetAssetFetchStatus로 다시 본다.
+
+Ready
+지금 함수 위에 세 플래그를 올린다.
+- PlayerDataReady: PlayerDataController.waitFor 가 이미 이 역할이다.
+- UIReady: LobbyHudReady를 재사용한다. 첫 화면에 필요한 좌측 메뉴 바인딩을 같은 방식으로 추가할지는 구현 때 범위를 정한다. 소환, 상점, 덱은 열릴 때 받아도 로비 첫 화면 조건과 별개다.
+- AtlasReady: 신규다.
+세 조건이 모이면 지금 fadeOut 자리에서 한 번만 닫는다.
+
+Teleport
+솔로 Teleport 연동은 유지한다.
+레이드 복귀만 이동 전에 클라이언트가 prepareTeleportGui를 호출하도록 맞춘다.
+서버 TeleportAsync는 그 다음이다.
+
+예외
+기존 LD-* 패턴을 따른다.
+필수 아틀라스 실패는 로딩 화면을 유지하고 재시도한다.
+시간 초과를 성공으로 바꾸지 않는다.
+로딩 이미지 자체가 실패해도 단색 배경은 이미 Presenter가 보장한다.
+
+
+Part 7. 구현 작업 순서
+
+1. 로딩 배경 ID를 LoadingArt로 통일하고, 아틀라스 ID 목록을 한 모듈에서 읽게 정리한다. UIPanel은 목록에서 뺀다.
+2. 중복 제거와 상태 확인이 있는 Preload를 로비 runLobby에 넣는다. 게임의 공통 6장과 리본은 기존 게임 콘텐츠 로딩과 겹치지 않게 한 번만 요청한다.
+3. AtlasReady, PlayerDataReady, UIReady가 모두 참일 때만 로비 페이드를 실행한다.
+4. 솔로 TeleportGui 경로는 유지하고, 레이드 이어하기 복귀에만 같은 호출을 붙인다. Depart는 서버 이동 전에 클라이언트 GUI 준비가 끝났는지 확인한다.
+5. 도착 시 GetAssetFetchStatus가 Success가 아닌 ID만 기다리게 바꾼다. 효과는 게시된 플레이어에서 측정한 뒤에만 판단한다.
+6. Windows 플레이어와 Android에서 최초 입장, 재입장, 로비와 게임 반복을 측정한다. Studio 텔레포트 결과는 제외한다.
+
+
+Part 8. 예상 효과와 위험
+
+방식 비교
+
+A. 전체 대기
+최초 로비에서 로비 전용 9장과 공통 6장까지 기다린다. 첫 진입이 길어질 수 있다.
+복귀 때마다 전체를 기다린다. 캐시가 따뜻하면 짧아질 가능성은 있으나 보장되지 않는다.
+쓰지 않는 초상, 상점, 소환까지 GPU에 올라갈 수 있다.
+구현 난도는 낮다.
+
+B. 첫 화면만
+최초 진입이 가장 짧다.
+상점, 소환, 초상은 열 때 늦게 나타난다.
+메모리 사용은 가장 작다.
+로비에서 쓰는 아틀라스의 로딩 완료라는 목표와 어긋난다.
+구현은 필수 목록 기준이 필요해 중간이다.
+
+C. 상태 보고 필요한 것만
+A와 같은 대상을 받되, 이미 Success면 기다림이 짧아질 수 있다. 미검증이다.
+실패와 미적재만 재시도한다.
+실제로 요청한 장만 다룬다.
+상태 해석을 잘못하면 빈 칸이 다시 나온다.
+구현 난도는 중간이다.
+
+A+C
+필수 목록은 끝까지 기다리고, 복귀 때는 Success가 아닌 항목만 기다린다.
+목표인 전체 준비와 캐시 재확인에 가장 가깝다.
+빨라진다고 단정하지 않는다. 측정으로 확인한다.
+모바일에서는 A의 메모리 위험이 남는다.
+구현 난도는 중간이다.
+
+권장안은 A+C다.
+필수 목록은 사용 중인 16장 중에서 로비 첫 화면과 곧 열리는 주요 UI를 구현 단계에서 확정한다.
+UIPanel은 넣지 않는다.
+복귀 시에는 Success가 아닌 항목만 기다린다.
+
+위험
+기존 솔로 이동, 실패 재시도, 서버 승인 흐름은 로비 게이트에 조건을 더하는 수준이라 전투 시작 조건과 분리할 수 있다.
+저사양 모바일에서 로비 아틀라스를 한 번에 디코드하면 로딩 중 메모리 피크가 커질 수 있다.
+게임 맵 메시와 겹치는 구간은 텔레포트 전후라 상주가 이어진다고 보면 안 된다.
+PreloadAsync 실패를 무시하고 화면을 열면 지금과 같은 빈 아이콘이 남는다.
+Studio에서는 Place 이동이 실패할 수 있다. PlaceTeleportUtil도 게시된 플레이어 검증을 안내한다.
+
+검증 방법
+Developer Console 메모리에서 클라이언트 합계, HttpCache, GraphicsTexture, LuaHeap, UI를 본다.
+MicroProfiler로 로딩 구간의 프레임을 본다.
+
+같은 AssetId에 대해 Preload 전에 GetAssetFetchStatus를 남긴다.
+최초는 None에서 Success로 가고, 복귀에서 이미 Success인지는 캐시 후보의 증거다.
+그 상태만으로 GPU 상주는 판단하지 않는다.
+복귀 후 GraphicsTexture가 다시 오르면 텍스처가 다시 올라온 것으로 해석한다.
+
+비교 구간은 최초 로비, 직후 재접속, 로비에서 게임으로 갔다가 로비로 1회, 같은 왕복 반복이다.
+환경은 Windows Roblox Player와 Android다.
+이번 진단에서는 그 측정을 하지 않았다.
+
+
+부록. 주요 파일
+
+src/ReplicatedFirst/LoadingScreenBootstrap.client.luau
+src/ReplicatedStorage/Controllers/LoadingSessionController.luau
+src/ReplicatedStorage/Controllers/LoadingPresenter.luau
+src/ReplicatedStorage/Controllers/LoadingContentController.luau
+src/ReplicatedStorage/Controllers/LobbyHudController.luau
+src/ReplicatedStorage/Shared/LoadingArt.luau
+src/ReplicatedStorage/Shared/LoadingPolicy.luau
+src/ReplicatedStorage/Shared/Constants.luau
+src/ReplicatedStorage/Shared/Util/ItemIconUtil.luau
+src/ReplicatedStorage/Shared/Util/UnitIconUtil.luau
+src/ReplicatedStorage/Shared/Util/UnitPortraitUtil.luau
+src/ReplicatedStorage/Shared/Util/UIImageAssetIds.luau
+src/ReplicatedStorage/Shared/Util/UIImageAtlasData.luau
+src/ReplicatedStorage/Shared/Util/UIImageUtil.luau
+src/ReplicatedStorage/Shared/Data/ElementStatusVisualData.luau
+src/ReplicatedStorage/Controllers/ElementStatusVisualController.luau
+src/ReplicatedStorage/Controllers/GachaRevealController.luau
+src/ServerScriptService/Services/AreaTeleportService.luau
+src/ServerScriptService/Services/LobbyTeleportService.luau
+src/ServerScriptService/Services/RaidPartyService.luau
+src/ServerScriptService/Services/RaidContinuationService.luau
+src/ServerScriptService/Services/PlaceTeleportUtil.luau
+places/Lobby/src/client/LobbyInit.client.luau
+src/StarterPlayer/StarterPlayerScripts/Client/ClientBootstrap.client.luau

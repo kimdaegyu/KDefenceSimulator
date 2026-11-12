@@ -161,6 +161,22 @@ firstEntry.PlayerPresent = true
 firstEntry.EntryId = "entry-old"
 check(not LoadingPolicy.shouldRecordFirstStageEntry(firstEntry), "a late entry id does not record")
 
+check(not LoadingPolicy.assetNeedsFetch("Success"), "success does not need another fetch")
+check(LoadingPolicy.assetNeedsFetch("None"), "none still needs a fetch")
+check(LoadingPolicy.assetNeedsFetch("Failure"), "failure needs a retry fetch")
+local urls = LoadingPolicy.dedupeAssetUrls({ "rbxassetid://1", "", "rbxassetid://1", "rbxassetid://2" })
+check(#urls == 2 and urls[1] == "rbxassetid://1" and urls[2] == "rbxassetid://2", "asset urls are deduped")
+check(LoadingPolicy.backgroundDecision("") == "skip", "an empty area background is not required")
+check(LoadingPolicy.backgroundDecision("rbxassetid://121617017382856") == "load", "a numeric area background is loaded")
+check(LoadingPolicy.backgroundDecision("rbxassetid://0") == "invalid", "a zero background is not a loadable asset")
+check(LoadingPolicy.backgroundDecision("folder/name") == "invalid", "a non-asset background is invalid")
+check(LoadingPolicy.imageLoadStatus("Failure", "", false) == "None", "string fetch failure alone is not a final image failure")
+check(LoadingPolicy.imageLoadStatus("Failure", "Failure", false) == "Failure", "callback failure rejects the image")
+check(LoadingPolicy.imageLoadStatus("Failure", "Failure", true) == "Success", "a loaded image label counts as success")
+check(LoadingPolicy.imageLoadStatus("None", "Success", false) == "Success", "callback success counts as success")
+check(LoadingPolicy.imageLoadStatus("Success", "", false) == "Success", "fetch success counts as success")
+check(LoadingPolicy.imageLoadStatus("Loading", "", false) == "Loading", "an in-progress image stays loading")
+
 if failures > 0 then
 	print(`LoadingPolicy tests failed: {failures} failed, {passed} passed`)
 	return

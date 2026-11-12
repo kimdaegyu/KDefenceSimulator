@@ -12,10 +12,13 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Constants = require(Shared:WaitForChild("Constants"))
+local AtlasLoadRegistry = require(Shared:WaitForChild("AtlasLoadRegistry"))
 local LoadingArt = require(Shared:WaitForChild("LoadingArt"))
 local LoadingDiagnostics = require(Shared:WaitForChild("LoadingDiagnostics"))
 local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
+local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
 local DeckRules = require(Shared:WaitForChild("Util"):WaitForChild("DeckRules"))
+local AssetPreload = require(Controllers:WaitForChild("AssetPreload"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local LoadingContentController = require(Controllers:WaitForChild("LoadingContentController"))
 local LoadingPresenter = require(Controllers:WaitForChild("LoadingPresenter"))
@@ -27,6 +30,9 @@ local UNIT_PRELOAD_FOLDER = "UnitModelPreload"
 local LoadingSessionController = {}
 
 local generation = 0
+local rematchEpoch: number? = nil
+local rematchEntryId: string? = nil
+local entryRejectBound = false
 local travelInProgress = false
 local clientSystemsReady = false
 local lobbyHudReady = false
@@ -50,6 +56,94 @@ local function log(phase: string, extra: { [string]: any }?)
 	local fields = context(extra)
 	fields.Phase = phase
 	LoadingDiagnostics.record("client", fields)
+end
+
+-- TeleportData가 있으면 이번 접속은 Place 이동입니다. 캐시 적중의 증거는 아닙니다.
+local function arrivalKind(): string
+	local ok, joinData = pcall(function()
+		return Players.LocalPlayer:GetJoinData()
+	end)
+	if ok and typeof(joinData) == "table" and typeof((joinData :: any).TeleportData) == "table" then
+		return "Teleport"
+	end
+	return "Join"
+end
+
+local function logPreload(phase: string, report: AssetPreload.Report, extra: { [string]: any }?)
+	local fields: { [string]: any } = {
+		Arrival = arrivalKind(),
+		ContentRequested = report.Requested,
+		AlreadySuccess = report.AlreadySuccess,
+		PreloadRequested = report.PreloadRequested,
+		ContentSucceeded = report.Succeeded,
+		ContentFailed = report.Failed,
+		FailedAssetIds = report.FailedIds,
+		Attempt = report.Attempts,
+		Elapsed = report.Elapsed,
+		Result = if report.Ok then "ok" else report.Reason,
+	}
+	if report.Failed > 0 then
+		local counts: { [string]: number } = {}
+		for _, assetUrl in report.FailedIds do
+			local statusName = report.Statuses[assetUrl]
+			local label = if typeof(statusName) == "string" and statusName ~= "" then statusName else "?"
+			counts[label] = (counts[label] or 0) + 1
+		end
+		local names: { string } = {}
+		for statusName in counts do
+			table.insert(names, statusName)
+		end
+		table.sort(names)
+		local summary: { string } = {}
+		for _, statusName in names do
+			table.insert(summary, `{statusName}:{counts[statusName]}`)
+		end
+		fields.FetchStatus = table.concat(summary, ",")
+	end
+	if extra ~= nil then
+		for key, value in extra do
+			fields[key] = value
+		end
+	end
+	log(phase, fields)
+end
+
+local function preloadCurrent(token: number): () -> boolean
+	return function()
+		return generation == token
+	end
+end
+
+local function failedReport(reason: string): AssetPreload.Report
+	return {
+		Ok = false,
+		Reason = reason,
+		Requested = 0,
+		AlreadySuccess = 0,
+		PreloadRequested = 0,
+		Succeeded = 0,
+		Failed = 0,
+		FailedIds = {},
+		Attempts = 0,
+		Elapsed = 0,
+		Statuses = {},
+	}
+end
+
+local function loadAssets(token: number, urls: { string }, failureReason: string): AssetPreload.Report
+	local ok, result = pcall(function()
+		return AssetPreload.load(
+			urls,
+			preloadCurrent(token),
+			Constants.Loading.ContentTimeoutSeconds,
+			Constants.Loading.MaxContentAttempts
+		)
+	end)
+	if ok and typeof(result) == "table" then
+		return result
+	end
+	warn(`[LoadingSession] 이미지 로딩 오류: {result}`)
+	return failedReport(failureReason)
 end
 
 local function loadingState(): Folder?
@@ -150,7 +244,12 @@ end
 
 local function runLobby(token: number)
 	local started = os.clock()
-	log("LobbyPreparing", { Elapsed = 0 })
+	log("LobbyPreparing", { Elapsed = 0, Arrival = arrivalKind() })
+	local atlasReport: AssetPreload.Report? = nil
+	task.spawn(function()
+		atlasReport = loadAssets(token, AtlasLoadRegistry.getUrls("Lobby"), "LD-CONTENT")
+	end)
+
 	local dataDeadline = os.clock() + Constants.Loading.LobbyDataTimeoutSeconds
 	PlayerDataController.refetch()
 	local data = PlayerDataController.waitFor(math.max(0.1, dataDeadline - os.clock()))
@@ -178,7 +277,23 @@ local function runLobby(token: number)
 		end, false)
 		return
 	end
-	log("LobbyReady", { Elapsed = os.clock() - started, Result = "ok" })
+	log("UIReady", { Elapsed = os.clock() - started, Result = "ok" })
+
+	while generation == token and atlasReport == nil do
+		task.wait(0.05)
+	end
+	if generation ~= token or atlasReport == nil then
+		return
+	end
+	logPreload("AtlasReady", atlasReport, { Place = "Lobby" })
+	if not atlasReport.Ok then
+		local reason = if atlasReport.Reason == "cancelled" then "LD-CONTENT" else atlasReport.Reason
+		showFailure(token, reason, "로비 이미지를 불러오지 못했습니다.", function()
+			LoadingSessionController.beginLobby()
+		end, false)
+		return
+	end
+	log("LobbyReady", { Elapsed = os.clock() - started, Result = "ok", Arrival = arrivalKind() })
 	LoadingPresenter.fadeOut()
 end
 
@@ -198,10 +313,22 @@ local function fireReady(state: Folder, attempt: number)
 	return true
 end
 
+local function confirmedAreaId(state: Folder): number?
+	local areaId = state:GetAttribute("ConfirmedAreaId")
+	if typeof(areaId) ~= "number" or areaId <= 0 or areaId ~= math.floor(areaId) then
+		return nil
+	end
+	return areaId
+end
+
 local function runGame(token: number)
 	local started = os.clock()
 	LoadingPresenter.setPhase(LoadingPolicy.Phase.PreparingArea)
-	log("PreparingArea", { Elapsed = 0 })
+	log("PreparingArea", { Elapsed = 0, Arrival = arrivalKind() })
+	local atlasReport: AssetPreload.Report? = nil
+	task.spawn(function()
+		atlasReport = loadAssets(token, AtlasLoadRegistry.getUrls("Game"), "LD-CONTENT")
+	end)
 
 	local dataBudget = Constants.Loading.ServerDataTimeoutSeconds
 	local state = ReplicatedStorage:WaitForChild(LOADING_STATE_NAME, dataBudget)
@@ -211,6 +338,29 @@ local function runGame(token: number)
 	if state == nil or not state:IsA("Folder") then
 		showFailure(token, "LD-DATA", "유저 데이터를 불러오지 못했습니다.", nil, true)
 		return
+	end
+
+	local expectedEpoch = rematchEpoch
+	local expectedEntryId = rematchEntryId
+	rematchEpoch = nil
+	rematchEntryId = nil
+	if expectedEpoch ~= nil and expectedEntryId ~= nil then
+		local matched = false
+		local epochDeadline = os.clock() + dataBudget
+		while generation == token and os.clock() < epochDeadline do
+			if state:GetAttribute("LoadingEpoch") == expectedEpoch and state:GetAttribute("EntryId") == expectedEntryId then
+				matched = true
+				break
+			end
+			task.wait(0.05)
+		end
+		if generation ~= token then
+			return
+		end
+		if not matched then
+			showFailure(token, "LD-TIMEOUT", "다음 전투 준비를 확인하지 못했습니다.", nil, true)
+			return
+		end
 	end
 
 	local entryId = state:GetAttribute("EntryId")
@@ -246,6 +396,71 @@ local function runGame(token: number)
 		return
 	end
 	log("ServerAreaReady", { Elapsed = os.clock() - started, Result = "ok" })
+
+	-- 배경은 유닛 복제·지역 씬과 겹쳐 받습니다. 확정된 지역 한 장만 대상입니다.
+	local playAreaId = confirmedAreaId(state)
+	if playAreaId == nil then
+		showFailure(token, "LD-AREA", "지역 정보를 확인하지 못했습니다.", function()
+			LoadingSessionController.beginGame()
+		end, true)
+		return
+	end
+	local playArea = AreaData.getArea(playAreaId)
+	if playArea == nil then
+		showFailure(token, "LD-AREA", "지역 정보를 확인하지 못했습니다.", function()
+			LoadingSessionController.beginGame()
+		end, true)
+		return
+	end
+	local backgroundDecision = LoadingPolicy.backgroundDecision(playArea.Background)
+	if backgroundDecision == "invalid" then
+		log("AreaBackground", {
+			AreaId = playAreaId,
+			Background = playArea.Background,
+			Result = "LD-BACKGROUND",
+			Elapsed = os.clock() - started,
+		})
+		showFailure(token, "LD-BACKGROUND", "지역 배경을 불러오지 못했습니다.", function()
+			LoadingSessionController.beginGame()
+		end, true)
+		return
+	end
+	local backgroundUrl = if backgroundDecision == "load" then playArea.Background else ""
+	local skipImages: { [string]: boolean } = {}
+	if backgroundUrl ~= "" then
+		skipImages[backgroundUrl] = true
+	end
+	local backgroundReport: AssetPreload.Report? = nil
+	local backgroundStarted = os.clock()
+	task.spawn(function()
+		if backgroundUrl == "" then
+			backgroundReport = {
+				Ok = true,
+				Reason = "",
+				Requested = 0,
+				AlreadySuccess = 0,
+				PreloadRequested = 0,
+				Succeeded = 0,
+				Failed = 0,
+				FailedIds = {},
+				Attempts = 0,
+				Elapsed = 0,
+				Statuses = {},
+			}
+			return
+		end
+		local before = ""
+		pcall(function()
+			before = game:GetService("ContentProvider"):GetAssetFetchStatus(backgroundUrl).Name
+		end)
+		log("AreaBackgroundStart", {
+			AreaId = playAreaId,
+			Background = playArea.Background,
+			ContentId = backgroundUrl,
+			FetchStatus = before,
+		})
+		backgroundReport = loadAssets(token, { backgroundUrl }, "LD-BACKGROUND")
+	end)
 
 	LoadingPresenter.setPhase(LoadingPolicy.Phase.PreparingUnits)
 	local unitDeadline = os.clock() + Constants.Loading.ReplicationTimeoutSeconds
@@ -325,7 +540,7 @@ local function runGame(token: number)
 			break
 		end
 		log("ContentAttempt", { Attempt = attempt, Elapsed = os.clock() - started })
-		local loaded = LoadingContentController.load(requiredUnitIds, areaName, token)
+		local loaded = LoadingContentController.load(requiredUnitIds, areaName, token, skipImages)
 		contentResult = loaded.Preload
 		streamReady = loaded.StreamReady
 		streamingEnabled = loaded.StreamingEnabled
@@ -348,7 +563,43 @@ local function runGame(token: number)
 	end
 	if contentResult == nil or not contentResult.Ok then
 		local reason = if contentResult ~= nil then contentResult.Reason else "LD-CONTENT"
-		showFailure(token, reason, "전투에 필요한 리소스를 불러오지 못했습니다.", nil, true)
+		showFailure(token, reason, "전투에 필요한 리소스를 불러오지 못했습니다.", function()
+			LoadingSessionController.beginGame()
+		end, true)
+		return
+	end
+
+	while generation == token and (atlasReport == nil or backgroundReport == nil) do
+		task.wait(0.05)
+	end
+	if generation ~= token or atlasReport == nil or backgroundReport == nil then
+		return
+	end
+	logPreload("AtlasReady", atlasReport, { Place = "Game" })
+	if not atlasReport.Ok then
+		local reason = if atlasReport.Reason == "cancelled" then "LD-CONTENT" else atlasReport.Reason
+		showFailure(token, reason, "전투에 필요한 이미지를 불러오지 못했습니다.", function()
+			LoadingSessionController.beginGame()
+		end, true)
+		return
+	end
+	local backgroundStatus = if backgroundUrl == "" then "skip" else (backgroundReport.Statuses[backgroundUrl] or "")
+	log("AreaBackgroundReady", {
+		AreaId = playAreaId,
+		Background = playArea.Background,
+		ContentId = backgroundUrl,
+		FetchStatus = backgroundStatus,
+		Elapsed = os.clock() - backgroundStarted,
+		Result = if backgroundReport.Ok then "ok" else backgroundReport.Reason,
+		AlreadySuccess = backgroundReport.AlreadySuccess,
+		PreloadRequested = backgroundReport.PreloadRequested,
+		Attempt = backgroundReport.Attempts,
+	})
+	if not backgroundReport.Ok then
+		local reason = if backgroundReport.Reason == "LD-TIMEOUT" then "LD-TIMEOUT" else "LD-BACKGROUND"
+		showFailure(token, reason, "지역 배경을 불러오지 못했습니다.", function()
+			LoadingSessionController.beginGame()
+		end, true)
 		return
 	end
 
@@ -430,6 +681,8 @@ function LoadingSessionController.beginGame()
 	local player = Players.LocalPlayer
 	local rejectCode = player:GetAttribute("EntryRejectCode")
 	if typeof(rejectCode) == "string" and rejectCode ~= "" then
+		rematchEpoch = nil
+		rematchEntryId = nil
 		local rejectMessage = player:GetAttribute("EntryRejectMessage")
 		showFailure(
 			token,
@@ -440,7 +693,9 @@ function LoadingSessionController.beginGame()
 		)
 		return
 	end
-	player:GetAttributeChangedSignal("EntryRejectCode"):Connect(function()
+	if not entryRejectBound then
+		entryRejectBound = true
+		player:GetAttributeChangedSignal("EntryRejectCode"):Connect(function()
 		local code = player:GetAttribute("EntryRejectCode")
 		if typeof(code) ~= "string" or code == "" then
 			return
@@ -457,13 +712,20 @@ function LoadingSessionController.beginGame()
 		if generation == active then
 			generation += 1
 		end
-	end)
+		end)
+	end
 	clientSystemsReady = player:GetAttribute("ClientSystemsReady") == true
 	LoadingContentController.cancel()
 	LoadingPresenter.show(LoadingPolicy.Phase.PreparingArea)
 	task.spawn(function()
 		runGame(token)
 	end)
+end
+
+function LoadingSessionController.beginRematch(epoch: number, entryId: string)
+	rematchEpoch = epoch
+	rematchEntryId = entryId
+	LoadingSessionController.beginGame()
 end
 
 function LoadingSessionController.markClientSystemsReady()

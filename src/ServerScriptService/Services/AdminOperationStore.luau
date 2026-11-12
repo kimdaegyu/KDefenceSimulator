@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AdminOperationRules = require(Shared:WaitForChild("AdminOperationRules"))
 local Constants = require(Shared:WaitForChild("Constants"))
+local ApiUsageMeter = require(script.Parent:WaitForChild("ApiUsageMeter"))
 
 local AdminOperationStore = {}
 
@@ -28,13 +29,28 @@ local function getQueue()
 			end)
 		end)
 		if not ok then
+			ApiUsageMeter.add("AdminUpdateFail")
 			return false, nil
 		end
+		ApiUsageMeter.add("AdminUpdateOk")
 		return true, value
 	end, function()
 		return os.time()
 	end, function()
 		return HttpService:GenerateGUID(false)
+	end, function(key: string)
+		local ok, value = pcall(function()
+			-- 이 서버의 4초 캐시는 다른 서버가 방금 쓴 작업을 가립니다. 조회는 항상 백엔드를 읽습니다.
+			local options = Instance.new("DataStoreGetOptions")
+			options.UseCache = false
+			return store:GetAsync(key, options)
+		end)
+		if not ok then
+			ApiUsageMeter.add("AdminGetFail")
+			return false, nil
+		end
+		ApiUsageMeter.add("AdminGetOk")
+		return true, value
 	end)
 	return queue
 end

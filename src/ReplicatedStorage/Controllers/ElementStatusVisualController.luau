@@ -6,7 +6,6 @@
 	      아틀라스 셀을 8px 행에 비율 유지로 넣습니다. 모바일 가독성과 성능은 확인하지 않았습니다.
 ]]
 
-local ContentProvider = game:GetService("ContentProvider")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -211,14 +210,6 @@ function ElementStatusVisualController.start()
 	end
 	started = true
 	cleared = false
-	local atlasUrl = ElementStatusVisualData.atlasUrl()
-	if atlasUrl ~= nil then
-		task.spawn(function()
-			pcall(function()
-				ContentProvider:PreloadAsync({ atlasUrl })
-			end)
-		end)
-	end
 	local configuredFire = ConstData.getNumber("ElementFireMaxStack")
 	local configuredDark = ConstData.getNumber("ElementDarkMaxStack")
 	fireMax = if configuredFire ~= nil then configuredFire else 5

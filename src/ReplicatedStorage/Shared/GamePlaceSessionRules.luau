@@ -202,9 +202,26 @@ function GamePlaceSessionRules.failTravel(state: TravelState, maxAttempts: numbe
 	return "retry", { Attempts = state.Attempts + 1, Pending = true }
 end
 
-function GamePlaceSessionRules.returnAction(attempts: number, maxAttempts: number): string
+-- 서버가 바뀌어 세션이 맞지 않는 정상 복구는 로비 이동이 실패해도 Kick 하지 않습니다.
+-- 권한 없는 입장(NotAllowed, Tampered, Capacity)은 기존처럼 재시도 후 Kick 합니다.
+function GamePlaceSessionRules.keepsPlayerOnReturnFailure(reason: string?): boolean
+	return reason == "ServerMismatch"
+		or reason == "NotReserved"
+		or reason == "PlaceMismatch"
+		or reason == "Missing"
+		or reason == "Expired"
+		or reason == "Reconnect"
+		or reason == "Store"
+		or reason == "Ended"
+		or reason == "MatchEnded"
+end
+
+function GamePlaceSessionRules.returnAction(attempts: number, maxAttempts: number, reason: string?): string
 	if attempts < maxAttempts then
 		return "Teleport"
+	end
+	if GamePlaceSessionRules.keepsPlayerOnReturnFailure(reason) then
+		return "Stop"
 	end
 	return "Kick"
 end

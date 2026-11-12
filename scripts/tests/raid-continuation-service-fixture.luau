@@ -1,4 +1,7 @@
 -- Mock Roblox transport/storage and exercise the real service, not a duplicate implementation.
+if warn == nil then
+	function warn() end
+end
 local clock = 1000
 local tasks = {}
 local callbacks = {}
@@ -8,6 +11,7 @@ local storage = {}
 local holders = {}
 local members = {}
 local finished = false
+local combatStarted = false
 local guid = 0
 local reservationHook = nil
 local function copy(value)
@@ -71,7 +75,7 @@ function Instance.new(kind)
 	return {SetTeleportData = function(_, value) data = value end, GetTeleportData = function() return data end}
 end
 local mock = {}
-mock.Constants = {PlaceId = {Game = 2, Lobby = 1}}
+mock.Constants = { PlaceId = { Game = 2, Lobby = 1 }, Loading = { TeleportGuiAckSeconds = 0 } }
 mock.TimeUtil = {getCurrentUnixTime = function() return clock end}
 mock.RaidPartyStore = {
 	getParty = function() return true, copy(storage.Party) end,
@@ -84,10 +88,34 @@ mock.RaidPartyStore = {
 	indexRemove = function() end, retainParty = function() end,
 	setMatch = function(value) storage[value.MatchId] = copy(value); return true end,
 	setServerMatch = function() return true end,
-	updateMatch = function(id, fn) storage[id] = fn(copy(storage[id])); return true end,
+	updateMatch = function(id, fn)
+		local nextValue = fn(copy(storage[id]))
+		if nextValue ~= nil then storage[id] = nextValue end
+		return true
+	end,
 }
-mock.RaidMatchService = {isEnded = function() return finished end}
-mock.PlayerDataService = {saveNowAwait = function() return true end}
+mock.RaidMatchService = {
+	isEnded = function() return finished end,
+	isStarted = function() return combatStarted end,
+	markEnded = function(result)
+		finished = true
+		if storage.M ~= nil then
+			storage.M.State = "Ended"
+			storage.M.Result = result
+		end
+	end,
+	setStartFailureHandler = function(fn) mock.FailureHandler = fn end,
+}
+mock.ServerUpdateService = { wantsRestartLobby = function() return false end }
+mock.PlayerDataService = {
+	saveNowAwait = function() return true end,
+	saveNowAwaitStatus = function()
+		if mock.PlayerDataService.saveNowAwait() == false then
+			return "Pending"
+		end
+		return "Saved"
+	end,
+}
 mock.RaidSettlementService = {awaitPending = function() return true end}
 mock.PlaceTeleportUtil = {teleportAsync = function(place, players, options)
 	table.insert(teleports, {Place = place, Players = players, Options = options}); return true
@@ -102,9 +130,13 @@ local checkCount = 0
 local function check(value, message) assert(value, message); checkCount += 1 end
 local function reset(count)
 	clock = 1000; tasks = {}; callbacks = {}; teleports = {}; lobbyExits = {}; holders = {}; members = {}
-	finished = false; reservationHook = nil
+	finished = false; combatStarted = false; reservationHook = nil
+	mock.FailureHandler = nil
 	mock.OperationConfigService.combatBlockForUserIds = function() return nil end
 	mock.PlayerDataService.saveNowAwait = function() return true end
+	mock.PlaceTeleportUtil.teleportAsync = function(place, players, options)
+		table.insert(teleports, {Place = place, Players = players, Options = options}); return true
+	end
 	mock.RaidSettlementService.awaitPending = function() return true end
 	playerService.PlayerAdded = event(); playerService.PlayerRemoving = event(); transport.TeleportInitFailed = event()
 	local p = RaidPartyRules.newParty("P", {UserId=1, Name="one", DisplayName="one", TowerTier=10, DeckReady=true}, 10001, 1, "Public", clock)

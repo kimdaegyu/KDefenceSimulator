@@ -122,7 +122,11 @@ function GamePlaceAdmissionService.reject(player: Player, reason: string, mode: 
 		showRejection(player, reason)
 		while player.Parent ~= nil do
 			local attempts = returnAttempts[player.UserId] or 0
-			local action = GamePlaceSessionRules.returnAction(attempts, GamePlaceSessionRules.MaxReturnAttempts)
+			local action = GamePlaceSessionRules.returnAction(attempts, GamePlaceSessionRules.MaxReturnAttempts, reason)
+			if action == "Stop" then
+				logAdmission(player.UserId, "EntryRejectStop", { Result = reason, TeleportAttempts = attempts })
+				return
+			end
 			if action == "Kick" then
 				player:Kick(message)
 				logAdmission(player.UserId, "EntryRejectKick", { Result = reason, TeleportAttempts = attempts })

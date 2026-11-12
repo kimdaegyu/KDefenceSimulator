@@ -29,6 +29,7 @@ function cfMeta.__index(a,k)
 	if k == 'LookVector' then return Vector3.new(-a.Components[6],-a.Components[9],-a.Components[12]) end
 	if k == 'UpVector' then return Vector3.new(a.Components[5],a.Components[8],a.Components[11]) end
 	if k == 'ToAxisAngle' then return function() return Vector3.new(1,0,0),0 end end
+	if k == 'ToEulerAnglesYXZ' then return function() return 0, 0, 0 end end
 	if k == 'Inverse' then return function() return CFrame.identity end end
 end
 function cfMeta.__add(a,v)
@@ -41,6 +42,7 @@ function cfMeta.__eq(a,b)
 	return true
 end
 CFrame.identity = CFrame.new()
+function CFrame.fromEulerAnglesYXZ() return CFrame.identity end
 local function signal()
 	local listeners = {}
 	return {Connect=function(_,fn) table.insert(listeners,fn); return {Disconnect=function() end} end,
@@ -78,6 +80,7 @@ function Workspace:GetServerTimeNow() return clock end
 local RunService = {Heartbeat=signal(),PreRender=signal()}
 local serverMode = true
 function RunService:IsServer() return serverMode end
+function RunService:IsStudio() return true end
 local game = {GetService=function(_,name) return ({Workspace=Workspace,ReplicatedStorage=ReplicatedStorage,RunService=RunService})[name] end}
 local function child(parent,name,class) local item=Instance.new(class or 'Folder'); item.Name=name; item.Parent=parent; return item end
 local shared=child(ReplicatedStorage,'Shared'); local util=child(shared,'Util')
@@ -85,6 +88,7 @@ child(shared,'IngameConstants','ModuleScript')
 child(shared,'Enums','ModuleScript'); child(util,'MapLayoutUtil','ModuleScript')
 child(util,'UnitMotionCodec','ModuleScript'); child(util,'UnitMotionBuffer','ModuleScript')
 child(util,'CombatDiagnostics','ModuleScript')
+child(util,'RaidSpawnFacing','ModuleScript')
 child(util,'CollisionRules','ModuleScript')
 modules.CombatDiagnostics = {init=function() end,motion=function() end}
 local units=child(Workspace,'Units')

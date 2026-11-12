@@ -189,6 +189,21 @@ function UnitPortraitUtil.apply(image: ImageGui, unitModelId: number?): boolean
 	return true
 end
 
+function UnitPortraitUtil.getAtlasAssetIds(): { number }
+	local indexes: { number } = {}
+	for index, assetId in ATLAS_IMAGE_IDS do
+		if typeof(assetId) == "number" and assetId > 0 then
+			table.insert(indexes, index)
+		end
+	end
+	table.sort(indexes)
+	local assetIds: { number } = {}
+	for _, index in indexes do
+		table.insert(assetIds, ATLAS_IMAGE_IDS[index])
+	end
+	return assetIds
+end
+
 function UnitPortraitUtil.setAtlasImageId(atlasIndex: number, assetId: number)
 	ATLAS_IMAGE_IDS[atlasIndex] = assetId
 end

@@ -254,6 +254,11 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 	lastRequestAt[player] = now
 	teleportingPlayers[player] = true
 	initFailedAttempts[player] = 0
+	local ServerUpdateService = require(script.Parent.ServerUpdateService)
+	if ServerUpdateService.isDraining() then
+		teleportingPlayers[player] = nil
+		return false, LoadingPolicy.formatError("LD-TELEPORT", "서버를 최신 버전으로 옮기는 중이라 지금은 입장할 수 없습니다.")
+	end
 	logTeleport(player, "TeleportRequested", { AreaId = areaId, Stage = stage })
 
 	local area = AreaData.getArea(areaId)
@@ -429,6 +434,77 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 	end
 
 	return true, nil
+end
+
+export type PersonalReservation = {
+	SessionId: string,
+	ServerId: string,
+	Options: TeleportOptions,
+}
+
+-- 업데이트 이동 전용. 클라이언트가 호출하는 RequestTeleport 와는 연결하지 않습니다.
+-- TeleportAsync 는 호출하지 않습니다. 실패하면 retireUnusedSession 으로 기록을 닫습니다.
+function AreaTeleportService.reservePersonalMove(
+	player: Player,
+	areaId: number,
+	stage: number,
+	extra: { [string]: any }?
+): (boolean, string?, PersonalReservation?)
+	local area = AreaData.getArea(areaId)
+	if area == nil or not GamePlaceSessionRules.isPersonalAreaType(area.AreaType) then
+		return false, LoadingPolicy.formatError("LD-AREA", "개인전 지역을 확인하지 못했습니다."), nil
+	end
+	local teleportOptions = buildTeleportOptions(player, areaId, stage)
+	local sessionId = HttpService:GenerateGUID(false)
+	local serverId = HttpService:GenerateGUID(false)
+	local session = GamePlaceSessionRules.createPersonal({
+		SessionId = sessionId,
+		ServerId = serverId,
+		UserId = player.UserId,
+		AreaId = areaId,
+		Stage = stage,
+		AreaType = area.AreaType,
+		PlaceId = Constants.PlaceId.Game,
+		Now = TimeUtil.getCurrentUnixTime(),
+	})
+	if session == nil or not applyRoute(teleportOptions, session) then
+		return false, LoadingPolicy.formatError("LD-TELEPORT", "새 Game Place 서버를 만들지 못했습니다."), nil
+	end
+	local stamped = teleportOptions:GetTeleportData()
+	if typeof(stamped) == "table" then
+		local payload = stamped :: any
+		payload.GameSessionId = sessionId
+		if extra ~= nil then
+			for key, value in extra do
+				payload[key] = value
+			end
+		end
+		teleportOptions:SetTeleportData(payload)
+	end
+	local saved = GamePlaceSessionStore.putSession(session)
+	local indexed = saved and GamePlaceSessionStore.setServerSession(serverId, sessionId)
+	if not saved or not indexed then
+		if saved then
+			endUnusedSession(sessionId)
+		end
+		return false, LoadingPolicy.formatError("LD-ENTRY", "입장 기록을 저장하지 못했습니다."), nil
+	end
+	logTeleport(player, "UpdateReserved", {
+		AreaId = areaId,
+		Stage = stage,
+		SessionId = sessionId,
+		ServerId = serverId,
+		Mode = area.AreaType,
+	})
+	return true, nil, {
+		SessionId = sessionId,
+		ServerId = serverId,
+		Options = teleportOptions,
+	}
+end
+
+function AreaTeleportService.retireUnusedSession(sessionId: string)
+	endUnusedSession(sessionId)
 end
 
 function AreaTeleportService.init()

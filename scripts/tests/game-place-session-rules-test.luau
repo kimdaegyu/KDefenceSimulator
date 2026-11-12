@@ -157,6 +157,12 @@ check(not again.Admit and again.Reason == "Reconnect" and not again.StartCombat,
 check(GamePlaceSessionRules.returnAction(0, 3) == "Teleport", "the first lobby return is a teleport")
 check(GamePlaceSessionRules.returnAction(2, 3) == "Teleport", "lobby return stays inside the retry cap")
 check(GamePlaceSessionRules.returnAction(3, 3) == "Kick", "a failed lobby return stops instead of looping")
+check(GamePlaceSessionRules.returnAction(3, 3, "NotAllowed") == "Kick", "an unauthorized player can still be kicked")
+check(GamePlaceSessionRules.returnAction(3, 3, "ServerMismatch") == "Stop", "a platform server mismatch does not kick")
+check(GamePlaceSessionRules.returnAction(3, 3, "NotReserved") == "Stop", "a public replacement server does not kick")
+check(GamePlaceSessionRules.returnAction(1, 3, "ServerMismatch") == "Teleport", "mismatch still tries a bounded lobby return")
+check(GamePlaceSessionRules.returnAction(3, 3, "Missing") == "Stop", "a missing session returns without a kick")
+check(GamePlaceSessionRules.returnAction(3, 3, "Reconnect") == "Stop", "personal reconnect denial does not kick")
 
 local legacy = {
 	Kind = "Raid",

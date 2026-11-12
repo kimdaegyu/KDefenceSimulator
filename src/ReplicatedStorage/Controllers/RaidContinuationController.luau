@@ -91,7 +91,19 @@ function Controller.init()
 		remote = ReplicatedStorage:WaitForChild("RaidContinuation", 30)
 		if not remote then return end
 		remote.OnClientEvent:Connect(function(payload)
+			if payload.Travel == "Lobby" or payload.Travel == "Retry" then
+				local destination = if payload.Travel == "Retry" then "Game" else "Lobby"
+				local LoadingSessionController = require(ReplicatedStorage:WaitForChild("Controllers"):WaitForChild("LoadingSessionController"))
+				LoadingSessionController.beginTravel(function() end, destination)
+				remote:FireServer("TeleportGuiReady")
+				return
+			end
 			if payload.Error then
+				local session = ReplicatedStorage:FindFirstChild("Controllers")
+				local moduleScript = if session then session:FindFirstChild("LoadingSessionController") else nil
+				if moduleScript and moduleScript:IsA("ModuleScript") then
+					require(moduleScript).failTravel(payload.Error)
+				end
 				errorUntil = os.clock() + 6
 				notice.Text = payload.Error
 				task.delay(6, function() if notice.Text == payload.Error then notice.Text = "" end end)

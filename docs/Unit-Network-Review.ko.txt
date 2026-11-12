@@ -1,0 +1,180 @@
+Ghost Rush 유닛 네트워크 점검
+이 파일은 최적화 적용 전의 진단이다. 적용 후 상수는 SendRate 10, 보간 0.15초, 정지 재전송 2초이고, 위치 패킷은 Compact(유닛 32바이트)이다.
+작성 기준: Game Place 코드. 이번 문서의 바이트 수는 실측이 아니라 코드 공식이다.
+트래픽, FPS, 동시 이동 유닛 수는 측정하지 않았다.
+
+결론
+Ghost Rush는 서버 권한 전투와 클라이언트 표시 보간을 이미 쓰고 있다.
+다수 유닛 최적화의 뼈대는 갖춰져 있고, 아직 없는 것은 클라이언트의 이동 재계산과 이벤트 기반 이동이다.
+지금 전면 교체보다 먼저 줄일 곳은 15Hz 절대 자세 패킷과, 표시 전용인 투사체가 신뢰 채널을 타는 점이다.
+
+
+A. 현재 네트워크 구조
+
+전투 유닛의 논리 좌표와 화면 모델은 분리되어 있다.
+IngameConstants.UnitPresentation.Mode 는 "ClientVisual" 이다.
+
+1. 서버 CombatService.onHeartbeat 가 매 Heartbeat 에 SpawnedUnit.Position 을 갱신한다.
+   이동은 MovementService.stepToward 의 speed * deltaTime 이고, 물리 엔진이나 Humanoid:MoveTo 를 쓰지 않는다.
+2. 전투 모델은 ServerStorage.UnitAuthorityModels 에 있다.
+   UnitModelService.publishUnitModel 이 클라이언트 표시 모드에서 Workspace 로 올리지 않는다.
+   서버는 이동 틱마다 PivotTo 하지 않는다.
+3. UnitMotionService 가 약 67ms 마다 최대 12유닛의 절대 자세를 buffer 로 만들어
+   비신뢰 UnitMotion 으로 FireAllClients 한다.
+4. 제거, 순간이동, 세대 변경만 신뢰 UnitMotionControl 이다.
+5. 클라이언트 UnitMotionController 의 PreRender 가 서버 시각보다 0.1초 뒤를 보간하고, 로컬 모델을 PivotTo 한다.
+   Humanoid 는 애니 재생용이고 PlatformStand 이며 이동 계산을 하지 않는다.
+6. 소환, 체력, 상태, 애니메이션 속성은 신뢰 UnitPresentation 이다.
+   공격 연출은 신뢰 WorldVFX, 투사체 표시는 신뢰 ProjectileVisualEvent 이다.
+   맞음과 피해는 서버 ImpactTime 큐이다.
+
+SetNetworkOwner 호출은 없다. 전투 파츠는 서버와 클라이언트 모두 Anchored 이다.
+Humanoid:MoveTo 는 PlayerCharacterController 의 플레이어 캐릭터에만 있다.
+
+플레이어 외형과 지역 테마 모델만 Workspace 에 복제된다.
+전투 유닛은 모델 복제와 위치 패킷이 겹치지 않는다.
+타워처럼 복제되는 모델도 서버가 매 틱 옮기지 않으므로, 엔진 복제는 초기 배치이고 이후 자세는 위치 패킷이다.
+
+
+B. 적용 현황
+
+기술                         상태         한계
+Server Authoritative         적용 완료    위치 패킷에 서버로 들어오는 핸들러가 없다.
+Client-side Simulation       미적용       클라가 경로, 밀침, 슬롯을 다시 풀지 않는다.
+Event-driven Movement        미적용       이동이 유지되는 동안에도 절대 자세를 보낸다.
+Dead Reckoning               부분 적용    직전 두 샘플의 속도로 최대 0.2초만 앞당긴다. 속도 명령은 보내지 않는다.
+Interpolation                적용 완료    샘플 사이를 선형 보간한다.
+Delta Compression            부분 적용    체력과 상태는 바뀐 속성만. 위치는 CFrame 전체이다.
+Packet Batching              적용 완료    위치 12, 소환 8, 상태 24, 전투 연출 64, 투사체 32.
+Network LOD                  부분 적용    정지 유닛만 0.5초로 줄인다. 거리와 중요도 분기는 없다.
+Binary Serialization         부분 적용    위치만 buffer 이다.
+
+UnitMotion 에 있는 값은 모두 송신 또는 보간에 연결되어 있다.
+SendRate, InterpolationDelay, MaxExtrapolation, CorrectionSeconds, CorrectionDecay,
+StationaryRefreshSeconds, StationaryConfirmSends, MaxHistorySamples,
+MaxVelocitySampleGap, MaxUnitsPerPacket 가 해당한다.
+선언만 된 항목은 없다.
+결과 로그 문구는 SendRate, InterpolationDelay, MaxExtrapolation, StationaryRefreshSeconds,
+MaxUnitsPerPacket 만 찍고, CorrectionDecay, StationaryConfirmSends, MaxHistorySamples,
+MaxVelocitySampleGap 은 빠진다.
+패킷 헤더 12바이트와 유닛당 60바이트는 UnitMotionCodec 안에 있다.
+
+
+C. 문제점
+
+[High] UnitMotionCodec.encode
+유닛마다 CFrame 12성분, 식별자, revision, 크기를 넣어 60바이트를 쓴다.
+이동 중인 100유닛이면 스냅샷당 약 6.1KB, 초당 약 92KB 가 클라이언트 한 명 기준의 위치 페이로드이다.
+이 수는 15 * (12 * ceil(N/12) + 60 * N) 이고 실측이 아니다.
+Roblox 헤더와 신뢰 채널은 빠진다.
+이동 중 유닛 25 / 50 / 200 / 500 의 같은 공식은 초당 약 23 / 46 / 183 / 458KB 이고,
+비신뢰 호출은 45 / 75 / 255 / 630회이다.
+
+[High] UnitMotionService Heartbeat 송신부
+LastPose == pose 일 때만 생략한다.
+UnitManager.smoothFacing 이 착지 유닛의 방향을 매 틱 바꾸므로,
+제자리 공격 중 몸을 돌리는 동안에도 15Hz 가 유지된다.
+
+[High] MovementService.stepToward
+점유, 우회, 공격 슬롯, 접촉 밀침으로 목표를 바꾼다.
+밀집전에서는 방향 변경이 잦다.
+이벤트 방식으로 바꿔도 명령 횟수가 스냅샷 횟수에 가까워질 수 있다.
+
+[Medium] ProjectileRemote
+UseUnreliableRemote = false 라 표시 패킷이 신뢰 채널이다.
+명중은 이미 서버 큐이다. 소환과 체력과 같은 대기열을 같이 탄다.
+
+[Medium] StatusEffectService.sync
+효과 목록을 HttpService:JSONEncode 로 DebuffVFX 에 넣고,
+UnitPresentationService.queueState 가 그 문자열을 신뢰 채널로 보낸다.
+
+[Medium] FireAllClients
+위치, 표시, 연출, 투사체에 관심 영역이 없다.
+Team.MAX_PLAYERS_PER_TEAM 과 RaidPartyRules.MaxMembers 는 4이다.
+2인이어도 양쪽이 전 유닛을 받는다.
+
+[Low] 정지 재전송
+정지 유닛은 같은 좌표를 두 번 더 보낸 뒤 0.5초마다 다시 보낸다.
+유실 복구용이라 없애면 늦게 들어온 클라가 자리를 못 맞춘다.
+
+보안 결함으로 볼 Critical 항목은 없다. 클라가 전투 좌표를 서버에 쓰지 않는다.
+
+
+D. 권장 사항
+
+구조를 유지하고 바로 할 수 있는 것
+- 자세 비교에 위치와 방향 허용 오차를 둔다. 미세 회전은 15Hz 에서 뺀다.
+- 절대 좌표는 유지한 채 위치, 요, 크기만 실어 60바이트를 줄인다.
+  유실돼도 다음 패킷으로 복구되는 현재 성질은 남긴다.
+- 투사체 표시만 비신뢰로 바꾼다. ImpactTime 판정은 그대로 둔다.
+- 15Hz, 보간 0.1초, 예측 0.2초는 측정 전에 올리지 않는다.
+  예측을 늘리면 빈 구간 동안 잘못된 방향으로 달리다 보정된다.
+
+구조 변경이 필요한 것
+- 이벤트 이동은 고정 틱과 주기적 절대 키프레임이 생긴 뒤에, 우회가 없는 직선 행군과 비행만 후보이다.
+- 서버 모델 제거는 조준점과 발사 부착물의 로컬 오프셋을 데이터로 옮긴 다음이다.
+  이동 수학 자체는 unit.Position 과 맵에서 한 번 읽어 둔 걸음 영역으로 돌아간다.
+- 거리 LOD 는 고정 카메라와 전원 시야에서는 이득이 작다.
+
+
+E. Event-driven Movement
+
+전면 적용은 이 전투에 맞지 않는다. 부분 적용만 가능하다.
+
+클라가 같은 이동을 다시 만들려면 stepToward, 점유 스냅샷, 공격 슬롯, 접촉 밀침, 넉백, 감속, 스턴,
+방향 보간, 가변 Heartbeat deltaTime 을 같이 맞춰야 한다.
+서버와 클라의 deltaTime 이 다르면 같은 명령이라도 좌표가 갈라진다.
+경로 노드를 서버가 고르고 클라가 직선만 재생하는 방식은 비행과 막히지 않은 행군에는 된다.
+다리, 벽, 슬롯 재배치가 끼면 서버 상태를 거의 그대로 보내야 한다.
+
+오차는 우회와 밀침이 있는 동안 쌓인다.
+유실된 이동 명령은 다음 절대 스냅샷이 오기 전까지 복구되지 않는다.
+지금 보간기는 키프레임 사이를 그대로 재생할 수 있다.
+이벤트 사이가 0.2초를 넘으면 현재 예측 상한에서 멈춘다.
+
+기대되는 절감은 직선으로 오래 가는 구간에 몰려 있다.
+위험은 밀집전에서 명령이 줄지 않는데 결정성 버그만 늘어나는 것이다.
+서버 판정은 유지할 수 있으나, 클라 재계산 결과를 맞음에 쓰면 권한이 깨진다.
+
+
+F. 단계
+
+1. 회전 허용 오차, 투사체 비신뢰, 진단 문구에 빠진 상수 표시. 전투 규칙은 유지한다.
+2. 위치 패킷을 위치, 방향, 크기로 줄인다. 배치 크기와 주기는 측정 뒤에 조정한다.
+3. 고정 틱을 넣은 뒤, 직선 구간만 이벤트 이동을 시험한다. 밀집 전투는 스냅샷을 남긴다.
+4. 25, 50, 100, 200, 500유닛 부하는 자동 시나리오가 없다.
+   기존 CombatDiagnostics 의 서버 틱 시간, 위치 buffer 길이, 송신 배치 수, 클라 프레임, 보간 시간, 보정 거리로 재야 한다.
+   엔진 전체 대역폭과 FPS 곡선은 이 로그에 없다.
+
+
+G. 권장 아키텍처
+
+서버가 이동과 전투를 계속 판정하고, 클라이언트는 표시만 한다.
+위치는 짧은 주기의 절대 스냅샷, 비신뢰, 배치, 이진 포맷을 유지한다.
+페이로드는 전체 CFrame 보다 작게 간다.
+정지와 미세 회전은 보내지 않고, 0.5초 절대 재전송은 복구용으로 남긴다.
+투사체와 피격 연출은 신뢰 대기열 밖으로 둔다.
+체력, 사망, 소환, 제거, 순간이동만 신뢰 채널에 둔다.
+이벤트 이동은 직선 구간의 추가 모드로만 두고, 어긋나면 기존 스냅샷 보정이 덮어쓴다.
+
+
+H. 근거와 미확인
+
+논리 좌표: CombatService.onHeartbeat, UnitManager.getModelCFrame. Base/Fix 만 모델 피벗을 읽는다.
+모델 위치: UnitModelService.publishUnitModel 의 getAuthorityRoot.
+송신 조건: UnitMotionService Heartbeat, IngameConstants.UnitMotion.
+보간, 예측, 보정: UnitMotionBuffer.sample, UnitMotionController 의 PreRender.
+표시 위치는 서버 시각 기준이라 클라 FPS 가 떨어져도 샘플 시각을 따라간다.
+보정 감쇠만 deltaTime 을 쓴다. 서버 이동량은 Heartbeat deltaTime 에 비례한다.
+유실, 역전: 같은 revision 에서 더 이전 시각은 버리고, 다음 절대 자세로 복구한다.
+buffer 안에 손실 감지용 순번 필드는 없다.
+전투의 모델 의존: collisionAimPoint, ProjectileService.resolveStartPosition, raycastOnce.
+사거리, 타깃, 스플래시, 넉백, 사망은 unit.Position 과 유닛 목록이다.
+넉백은 ElementService 가 unit.Position 을 쓰고, 별도 이동 이벤트를 보내지 않는다.
+클라 풀과 애니: UnitVisualController 풀, AnimationController 가 UnitState 를 재생한다.
+서버 syncModelAnimation 은 복제되는 모델만 재생한다.
+상태 문자열: StatusEffectService.sync.
+
+확인이 더 필요한 것
+실제 매치의 동시 이동 유닛 수, Roblox 가 집계하는 송신 바이트, 폰에서의 FPS.
+코드 공식의 개선율은 낼 수 없다.

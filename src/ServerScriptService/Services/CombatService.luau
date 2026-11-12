@@ -1783,6 +1783,10 @@ local function onHeartbeat(deltaTime: number)
 	end
 end
 
+function CombatService.hasHeartbeat(): boolean
+	return heartbeatConnection ~= nil
+end
+
 function CombatService.start()
 	CombatDiagnostics.init()
 	if heartbeatConnection ~= nil then

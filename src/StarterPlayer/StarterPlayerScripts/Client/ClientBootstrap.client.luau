@@ -22,6 +22,7 @@ require(Controllers:WaitForChild("AdminUIController")).init({
 require(Controllers:WaitForChild("OperationConfigController")).init({
 	Place = "Game",
 })
+require(Controllers:WaitForChild("ServerUpdateController")).init()
 require(Controllers:WaitForChild("SettingsController")).init()
 local settingsUi = require(Controllers:WaitForChild("SettingsUIController"))
 settingsUi.init()

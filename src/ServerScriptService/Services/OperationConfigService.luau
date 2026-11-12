@@ -42,6 +42,7 @@ local MESSAGES: { [string]: string } = {
 	LevelUpOff = "지금은 유닛을 레벨업할 수 없습니다.",
 	AuraOff = "지금은 오오라를 강화할 수 없습니다.",
 	SweepOff = "점검 중에는 소탕할 수 없습니다.",
+	ServerUpdate = "서버를 최신 버전으로 옮기는 중이라 지금은 시작할 수 없습니다.",
 }
 
 local OperationConfigService = {}
@@ -55,6 +56,8 @@ local retryToken = 0
 local stateRemote: RemoteEvent? = nil
 local noticeRemote: RemoteEvent? = nil
 local runtime: OperationConfigRules.Runtime? = nil
+local appliedListeners: { (OperationConfigRules.State) -> () } = {}
+local activityBlock: ((Player) -> boolean)? = nil
 
 local requestGate = RequestGate.new({
 	Actions = {
@@ -175,8 +178,29 @@ local function stageSheetId(areaId: number, stage: number): number?
 	return entry.Id
 end
 
+function OperationConfigService.getState(): State
+	return currentState()
+end
+
+function OperationConfigService.bindApplied(listener: (State) -> ())
+	table.insert(appliedListeners, listener)
+end
+
+-- Lobby 가 Draining 일 때만 새 소비를 막습니다. 영수증 지급 경로는 이 함수를 타지 않습니다.
+function OperationConfigService.setActivityBlock(block: ((Player) -> boolean)?)
+	activityBlock = block
+end
+
 function OperationConfigService.spendBlock(player: Player, kind: string): string?
-	return OperationConfigRules.spendBlock(currentState(), player.UserId, kind)
+	local reason = OperationConfigRules.spendBlock(currentState(), player.UserId, kind)
+	if reason ~= nil then
+		return reason
+	end
+	local block = activityBlock
+	if block ~= nil and block(player) then
+		return "ServerUpdate"
+	end
+	return nil
 end
 
 function OperationConfigService.combatBlockReason(player: Player, areaId: number, stage: number): string?
@@ -310,6 +334,11 @@ local function onPurchase(player: Player, payload: unknown): { [string]: any }
 		return { Ok = false, Reason = "BadValue" }
 	end
 	OperationConfigService.awaitSettled()
+	local block = activityBlock
+	if block ~= nil and block(player) then
+		logEvent(player.UserId, "Purchase", `{kind}:{id}`, "ServerUpdate")
+		return { Ok = false, Reason = "ServerUpdate" }
+	end
 	if PlayerDataService.isTestProfile(player) then
 		logEvent(player.UserId, "Purchase", `{kind}:{id}`, "TestMode")
 		return { Ok = false, Reason = "TestMode" }
@@ -519,6 +548,10 @@ function OperationConfigService.init(place: string)
 		markFirst()
 		broadcast()
 		scheduleRetry()
+		local snapshot = OperationConfigRules.cloneState(_state)
+		for _, listener in appliedListeners do
+			task.defer(listener, snapshot)
+		end
 	end, os.clock)
 
 	Players.PlayerAdded:Connect(function(player: Player)

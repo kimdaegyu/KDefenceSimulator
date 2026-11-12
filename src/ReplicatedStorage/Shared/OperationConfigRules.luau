@@ -40,10 +40,19 @@ OperationConfigRules.Keys = {
 	GachaOff = "gacha_off",
 	UnitLevelUpOff = "unit_levelup_off",
 	AuraPowerUpOff = "aura_powerup_off",
+	LobbyMinPlaceVersion = "LobbyMinPlaceVersion",
+	GameMinPlaceVersion = "GameMinPlaceVersion",
+	LobbyUpdateMode = "LobbyUpdateMode",
+	GameUpdateMode = "GameUpdateMode",
 }
 
 export type Flag = { Value: boolean, Held: boolean }
 export type IdList = { Ids: { [number]: boolean }, Held: boolean }
+export type PlaceUpdate = {
+	MinPlaceVersion: number,
+	Mode: string,
+	Valid: boolean,
+}
 export type State = {
 	Ready: boolean,
 	RobuxShopCloseAll: Flag,
@@ -58,6 +67,8 @@ export type State = {
 	GachaOff: Flag,
 	UnitLevelUpOff: Flag,
 	AuraPowerUpOff: Flag,
+	LobbyUpdate: PlaceUpdate,
+	GameUpdate: PlaceUpdate,
 	Generation: number,
 }
 
@@ -99,6 +110,10 @@ local KEY_ORDER = {
 	OperationConfigRules.Keys.GachaOff,
 	OperationConfigRules.Keys.UnitLevelUpOff,
 	OperationConfigRules.Keys.AuraPowerUpOff,
+	OperationConfigRules.Keys.LobbyMinPlaceVersion,
+	OperationConfigRules.Keys.GameMinPlaceVersion,
+	OperationConfigRules.Keys.LobbyUpdateMode,
+	OperationConfigRules.Keys.GameUpdateMode,
 }
 
 function OperationConfigRules.keyOrder(): { string }
@@ -107,6 +122,18 @@ end
 
 local function flag(value: boolean, held: boolean): Flag
 	return { Value = value, Held = held }
+end
+
+local function placeUpdate(minVersion: number, mode: string, valid: boolean): PlaceUpdate
+	return {
+		MinPlaceVersion = minVersion,
+		Mode = mode,
+		Valid = valid,
+	}
+end
+
+function OperationConfigRules.inactivePlaceUpdate(): PlaceUpdate
+	return placeUpdate(0, "Normal", false)
 end
 
 local function idList(ids: { [number]: boolean }?, held: boolean): IdList
@@ -144,6 +171,8 @@ function OperationConfigRules.initialState(): State
 		GachaOff = flag(false, false),
 		UnitLevelUpOff = flag(false, false),
 		AuraPowerUpOff = flag(false, false),
+		LobbyUpdate = OperationConfigRules.inactivePlaceUpdate(),
+		GameUpdate = OperationConfigRules.inactivePlaceUpdate(),
 		Generation = 0,
 	}
 end
@@ -163,6 +192,8 @@ function OperationConfigRules.cloneState(state: State): State
 		GachaOff = flag(state.GachaOff.Value, state.GachaOff.Held),
 		UnitLevelUpOff = flag(state.UnitLevelUpOff.Value, state.UnitLevelUpOff.Held),
 		AuraPowerUpOff = flag(state.AuraPowerUpOff.Value, state.AuraPowerUpOff.Held),
+		LobbyUpdate = placeUpdate(state.LobbyUpdate.MinPlaceVersion, state.LobbyUpdate.Mode, state.LobbyUpdate.Valid),
+		GameUpdate = placeUpdate(state.GameUpdate.MinPlaceVersion, state.GameUpdate.Mode, state.GameUpdate.Valid),
 		Generation = state.Generation,
 	}
 end
@@ -196,6 +227,15 @@ function OperationConfigRules.sameState(left: State, right: State): boolean
 		return false
 	end
 	if not sameFlag(left.UnitLevelUpOff, right.UnitLevelUpOff) or not sameFlag(left.AuraPowerUpOff, right.AuraPowerUpOff) then
+		return false
+	end
+	if left.LobbyUpdate.Valid ~= right.LobbyUpdate.Valid or left.GameUpdate.Valid ~= right.GameUpdate.Valid then
+		return false
+	end
+	if left.LobbyUpdate.MinPlaceVersion ~= right.LobbyUpdate.MinPlaceVersion or left.GameUpdate.MinPlaceVersion ~= right.GameUpdate.MinPlaceVersion then
+		return false
+	end
+	if left.LobbyUpdate.Mode ~= right.LobbyUpdate.Mode or left.GameUpdate.Mode ~= right.GameUpdate.Mode then
 		return false
 	end
 	if left.ClosedShopIds.Held ~= right.ClosedShopIds.Held or left.ClosedStageIds.Held ~= right.ClosedStageIds.Held then
@@ -378,6 +418,63 @@ local function takeIds(
 	end
 end
 
+-- 0 이상의 정수만 최소 버전이다. 없거나 nil 이면 0. 그 외는 적용하지 않는다.
+local function parseMinPlaceVersion(present: boolean, value: any): (boolean, number)
+	if not present or value == nil then
+		return true, 0
+	end
+	if typeof(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then
+		return false, 0
+	end
+	if value < 0 or value ~= math.floor(value) or value > OperationConfigRules.SAFE_INT_MAX then
+		return false, 0
+	end
+	return true, value
+end
+
+-- Normal 과 Drain 만 적용한다. Immediate 를 포함한 다른 문자열은 거절한다.
+local function parseUpdateMode(present: boolean, value: any): (boolean, string)
+	if not present or value == nil then
+		return true, "Normal"
+	end
+	if value == "Normal" or value == "Drain" then
+		return true, value
+	end
+	return false, "Normal"
+end
+
+local function takePlaceUpdate(
+	previous: State,
+	next: State,
+	field: string,
+	minKey: string,
+	modeKey: string,
+	read: RawRead,
+	errors: { string }
+)
+	local prior = (previous :: any)[field] :: PlaceUpdate
+	local minPresent, minValue = presentValue(read, minKey)
+	local modePresent, modeValue = presentValue(read, modeKey)
+	local minOk, minVersion = parseMinPlaceVersion(minPresent, minValue)
+	local modeOk, mode = parseUpdateMode(modePresent, modeValue)
+	if minOk and modeOk then
+		(next :: any)[field] = placeUpdate(minVersion, mode, true)
+		return
+	end
+	if not minOk then
+		table.insert(errors, `{minKey}:type`)
+	end
+	if not modeOk then
+		table.insert(errors, `{modeKey}:mode`)
+	end
+	-- 잘못된 값은 강제 이동으로 바꾸지 않는다. 이전에 읽은 정상값만 유지한다.
+	if previous.Ready and prior.Valid then
+		(next :: any)[field] = placeUpdate(prior.MinPlaceVersion, prior.Mode, true)
+	else
+		(next :: any)[field] = placeUpdate(0, "Normal", false)
+	end
+end
+
 function OperationConfigRules.apply(previous: State, read: RawRead, catalogs: Catalogs): (State, { string })
 	local errors: { string } = {}
 	if read.Ok ~= true then
@@ -445,6 +542,8 @@ function OperationConfigRules.apply(previous: State, read: RawRead, catalogs: Ca
 			next.AdminValid = false
 		end
 	end
+	takePlaceUpdate(previous, next, "LobbyUpdate", keys.LobbyMinPlaceVersion, keys.LobbyUpdateMode, read, errors)
+	takePlaceUpdate(previous, next, "GameUpdate", keys.GameMinPlaceVersion, keys.GameUpdateMode, read, errors)
 	return next, errors
 end
 

@@ -37,6 +37,7 @@ local MATCH_STATE_NAME = "MatchState"
 local LoadingGateService = {}
 
 local currentToken = 0
+local loadingEpoch = 0
 local entryId = ""
 local ownerUserId = 0
 local ownerPlayer: Player? = nil
@@ -309,10 +310,15 @@ end
 
 -- 지역을 확정하기 전에 입장 식별자와 준비 중 상태만 만듭니다.
 -- 요청 지역은 올리되, 확정 지역은 1지역 1스테이지로 채우지 않습니다.
-function LoadingGateService.openEntry(owner: Player, areaId: number, stage: number): number
+function LoadingGateService.getEpoch(): number
+	return loadingEpoch
+end
+
+function LoadingGateService.openEntry(owner: Player, areaId: number, stage: number, freshEntryId: boolean?): number
 	currentToken += 1
+	loadingEpoch += 1
 	local token = currentToken
-	entryId = readEntryId(owner)
+	entryId = if freshEntryId == true then HttpService:GenerateGUID(false) else readEntryId(owner)
 	ownerUserId = owner.UserId
 	ownerPlayer = owner
 	requestedAreaId = areaId
@@ -333,6 +339,7 @@ function LoadingGateService.openEntry(owner: Player, areaId: number, stage: numb
 
 	local state = folder()
 	state:SetAttribute("EntryId", entryId)
+	state:SetAttribute("LoadingEpoch", loadingEpoch)
 	state:SetAttribute("PlaceId", game.PlaceId)
 	state:SetAttribute("JobId", game.JobId)
 	state:SetAttribute("Build", game.PlaceVersion)

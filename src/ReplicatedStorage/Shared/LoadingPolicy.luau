@@ -340,6 +340,53 @@ function LoadingPolicy.resolveConfirmedEntry(
 	return defaultAreaId, defaultStage
 end
 
+-- Success가 아닌 페치 상태만 다시 요청합니다. Success는 이 시점의 수신 완료이고 GPU 상주가 아닙니다.
+function LoadingPolicy.assetNeedsFetch(statusName: string): boolean
+	return statusName ~= "Success"
+end
+
+-- 이미지 문자열은 실제 이미지 요청 전에 GetAssetFetchStatus가 Failure로 남을 수 있습니다.
+-- ImageLabel 로드, 콜백 Success, 페치 Success 중 하나면 성공입니다.
+-- 콜백이 없는 Failure는 아직 거절로 확정하지 않습니다.
+function LoadingPolicy.imageLoadStatus(fetchStatus: string, callbackStatus: string, imageLoaded: boolean): string
+	if imageLoaded or callbackStatus == "Success" or fetchStatus == "Success" then
+		return "Success"
+	end
+	if callbackStatus == "Failure" then
+		return "Failure"
+	end
+	if callbackStatus ~= "" then
+		return callbackStatus
+	end
+	if fetchStatus == "Failure" or fetchStatus == "" then
+		return "None"
+	end
+	return fetchStatus
+end
+
+function LoadingPolicy.dedupeAssetUrls(urls: { string }): { string }
+	local order: { string } = {}
+	local seen: { [string]: boolean } = {}
+	for _, url in urls do
+		if url ~= "" and not seen[url] then
+			seen[url] = true
+			table.insert(order, url)
+		end
+	end
+	return order
+end
+
+-- AreaData.Background. 빈 값은 배경을 바꾸지 않는 정상 상태입니다.
+function LoadingPolicy.backgroundDecision(background: string): string
+	if background == "" then
+		return "skip"
+	end
+	if string.match(background, "^rbxassetid://[1-9]%d*$") ~= nil then
+		return "load"
+	end
+	return "invalid"
+end
+
 function LoadingPolicy.shouldRecordFirstStageEntry(claim: FirstEntryClaim): boolean
 	return claim.Approved
 		and not claim.Failed

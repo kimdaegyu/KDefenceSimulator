@@ -75,6 +75,9 @@ local function reasonText(reason: string): string
 	if reason == "ConfigPending" then
 		return text(Keys.ConfigPending, "운영 설정을 확인하는 중이라 잠시 후 다시 시도해 주세요.")
 	end
+	if reason == "ServerUpdate" then
+		return text(LocalizationKeys.UI.ServerUpdate.Prepare, "새로운 버전으로 업데이트 중입니다.")
+	end
 	return text(Keys.Rejected, "요청을 처리하지 못했습니다.")
 end
 

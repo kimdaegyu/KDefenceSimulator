@@ -9,9 +9,12 @@
 	     DataStore 접근이 없으므로 보상 지급 같은 빈번한 갱신에 그대로 써도 됩니다.
 	  2. 주기적 자동 저장 - DocumentService 가 열린 문서를 150초마다 백그라운드에서 씁니다.
 	     문서를 열 때 자동으로 시작되므로 이 모듈에서 따로 주기를 돌리지 않습니다.
+	     이 주기는 세션 잠금 갱신과 연결되어 있으므로 여기서 바꾸지 않습니다.
 	  3. 확정 저장 - PlayerRemoving 과 BindToClose 에서 최종 데이터를 쓰고 세션 잠금을 풉니다.
+	  4. 저장이 겹치면 진행 중 저장이 끝난 뒤 최신 캐시를 한 번 더 씁니다.
+	     saveNow() 가 false 를 돌려주면 그 호출이 디스크 완료를 확인하지 못한 것입니다.
 
-	주기를 기다릴 수 없는 갱신(예: Robux 결제 처리 직후)은 saveNow() 로 즉시 쓰세요.
+	주기를 기다릴 수 없는 갱신(예: Robux 결제 처리 직후)은 saveNowAwait() 로 완료를 기다리세요.
 ]]
 
 local DataStoreService = game:GetService("DataStoreService")
@@ -26,6 +29,7 @@ local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local ElementDungeonProgress = require(Shared:WaitForChild("ElementDungeonProgress"))
 local Orb = require(Shared:WaitForChild("Orb"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local PlayerDataStorageCodec = require(Shared:WaitForChild("PlayerDataStorageCodec"))
 local ReceiptLedger = require(Shared:WaitForChild("ReceiptLedger"))
 local TowerTierUtil = require(Shared:WaitForChild("Util"):WaitForChild("TowerTierUtil"))
 local TimeUtil = require(Shared:WaitForChild("Util"):WaitForChild("TimeUtil"))
@@ -45,6 +49,9 @@ assert(DocumentServiceModule, "[PlayerDataService] ServerStorage.Packages.Docume
 
 local DocumentService = require(DocumentServiceModule)
 local OpenRecordTracker = require(script.Parent:WaitForChild("OpenRecordTracker"))
+local PlayerDataStoreProxy = require(script.Parent:WaitForChild("PlayerDataStoreProxy"))
+local PlayerDataSaveGate = require(script.Parent:WaitForChild("PlayerDataSaveGate"))
+local ApiUsageMeter = require(script.Parent:WaitForChild("ApiUsageMeter"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
 
@@ -64,8 +71,15 @@ type Document = DocumentService.Document<PlayerData>
 type Session = {
 	Player: Player,
 	Document: Document,
-	-- Save 가 진행 중인 동안 중복 호출이 겹치지 않도록 막는 플래그
-	Saving: boolean,
+	Gate: PlayerDataSaveGate.Gate,
+	-- 메모리 캐시 세대. 저장 형식에는 넣지 않습니다.
+	Revision: number,
+	-- 성공한 Save 가 포함했다고 확인한 마지막 세대. 콜백 실행만으로는 올리지 않습니다.
+	CommittedRevision: number,
+	-- 문서를 바꾸면 이전 저장 결과를 새 문서의 성공으로 세지 않습니다.
+	DocumentGeneration: number,
+	-- 퇴장 저장을 시작한 세션은 다시 닫지 않습니다.
+	CloseStarted: boolean,
 	-- 옵션 갱신마다 증가합니다. 골드 갱신만으로는 올리지 않습니다.
 	SettingsRevision: number,
 	-- 운영 테스트 프로필을 보고 있을 때만 true 입니다. 본계정 키와는 다른 문서입니다.
@@ -108,8 +122,9 @@ local function getDocumentStore(): DocumentService.DocumentStore<PlayerData>
 		return existing
 	end
 
+	PlayerDataStorageCodec.setWriteCompressed(Constants.PlayerData.WriteCompressed)
 	local created = DocumentService.DocumentStore.new({
-		dataStore = DataStoreService:GetDataStore(Constants.PlayerData.DataStoreName) :: any,
+		dataStore = PlayerDataStoreProxy.wrap(DataStoreService:GetDataStore(Constants.PlayerData.DataStoreName), "PlayerData") :: any,
 		check = PlayerDataSchema.check,
 		default = PlayerDataSchema.createDefault(),
 		-- 필드 추가는 PlayerDataSchema.reconcile 이 흡수합니다. 기존 필드의 의미를
@@ -121,6 +136,9 @@ local function getDocumentStore(): DocumentService.DocumentStore<PlayerData>
 	})
 
 	documentStore = created
+	print(
+		`[PlayerDataStorage] PlayerData 저장 포맷 {PlayerDataStorageCodec.getStorageFormatVersion()} writeCompressed={tostring(PlayerDataStorageCodec.isWriteCompressed())}`
+	)
 
 	return created
 end
@@ -387,6 +405,8 @@ function PlayerDataService.update(player: Player, mutate: (PlayerData) -> ()): P
 	local updated = PlayerDataSchema.reconcile(draft)
 
 	session.Document:SetCache(updated)
+	session.Revision += 1
+	PlayerDataSaveGate.note(session.Gate)
 
 	pushToClient(player, updated)
 
@@ -404,28 +424,72 @@ end
 
 local function saveSession(session: Session): boolean
 	local document = session.Document
-
-	if session.Saving or not document:IsOpen() or document:IsClosing() then
+	local gate = session.Gate
+	local decision = PlayerDataSaveGate.begin(gate)
+	if decision == "merge" then
+		ApiUsageMeter.add("SaveCoalesced")
+		return false
+	end
+	if decision == "closed" then
+		return false
+	end
+	if not document:IsOpen() or document:IsClosing() then
+		gate.Saving = false
 		return false
 	end
 
-	session.Saving = true
-
-	local result = document:Save()
-
-	session.Saving = false
-
-	if not result.success then
-		warn(`[PlayerDataService] {session.Player.Name} 저장 실패: {result.reason}`)
-		return false
+	local success = false
+	local generation = session.DocumentGeneration
+	while true do
+		local revisionAtStart = session.Revision
+		local result = document:Save()
+		if session.DocumentGeneration == generation then
+			session.CommittedRevision = PlayerDataSaveGate.committedFloor(
+				session.CommittedRevision,
+				revisionAtStart,
+				result.success
+			)
+		end
+		local step = PlayerDataSaveGate.afterWrite(gate, result.success)
+		if step == "fail" then
+			warn(`[PlayerDataService] {session.Player.Name} 저장 실패: {result.reason}`)
+			break
+		end
+		if step == "again" then
+			ApiUsageMeter.add("SaveFollowUp")
+			if not document:IsOpen() or document:IsClosing() then
+				gate.Saving = false
+				break
+			end
+			continue
+		end
+		if step == "defer" then
+			-- 지금까지의 쓰기는 성공했지만 최신 변경은 아직 디스크에 없습니다.
+			ApiUsageMeter.add("SaveFollowUp")
+			break
+		end
+		success = true
+		break
 	end
 
-	return true
+	if PlayerDataSaveGate.armDeferred(gate) then
+		task.defer(function()
+			PlayerDataSaveGate.clearDeferred(gate)
+			if gate.Blocked or not document:IsOpen() or document:IsClosing() then
+				return
+			end
+			saveSession(session)
+		end)
+	end
+
+	return success
 end
 
 --[[
 	DocumentService 의 자동 저장 주기(150초)를 기다리지 않고 지금 바로 DataStore 에 씁니다.
-	유실되면 안 되는 갱신 직후에만 쓰세요. 잦은 호출은 DataStore 요청 예산을 소모합니다.
+	true 는 이 호출이 디스크 쓰기를 마쳤다는 뜻입니다.
+	이미 저장 중이면 false 를 돌려주고, 그 저장이 끝난 뒤 최신 캐시를 한 번 더 씁니다.
+	false 를 저장 완료로 처리하지 마세요. 완료가 필요하면 saveNowAwait 를 쓰세요.
 ]]
 function PlayerDataService.saveNow(player: Player): boolean
 	local session = sessions[player]
@@ -437,29 +501,77 @@ function PlayerDataService.saveNow(player: Player): boolean
 end
 
 --[[
-	저장이 이미 진행 중이면 그 저장이 끝날 때까지 기다린 뒤 최신 캐시를 다시 씁니다.
-	false 는 성공이 아닙니다. 시간 안에 끝나지 않은 진행 중 저장과 실제 쓰기 실패가
+	저장이 이미 진행 중이면 그 저장과 후속 저장이 끝날 때까지 기다린 뒤,
+	아직 디스크에 반영되지 않은 변경이 있으면 한 번 더 씁니다.
+	false 는 성공이 아닙니다. 시간 초과로 아직 저장 중인 상태와 실제 쓰기 실패가
 	모두 false 이며, 이동 코드는 이 값을 무시하고 진행하면 안 됩니다.
 ]]
-function PlayerDataService.saveNowAwait(player: Player, timeoutSeconds: number?): boolean
+export type SaveAwaitStatus = "Saved" | "Failed" | "Pending"
+
+-- Saved 만 요청 시점의 캐시가 디스크에 반영된 상태입니다.
+-- Failed 는 저장이 끝났고 그 개정은 커밋되지 않은 상태입니다.
+-- Pending 은 제한 시간 안이나 퇴장 중에 결과를 확정하지 못한 상태이며, 저장이 계속될 수 있습니다.
+function PlayerDataService.saveNowAwaitStatus(player: Player, timeoutSeconds: number?): SaveAwaitStatus
 	local session = sessions[player]
 	if session == nil then
-		return false
+		return "Failed"
 	end
 
 	local timeout = if timeoutSeconds ~= nil then timeoutSeconds else 8
 	local deadline = os.clock() + timeout
-	while session.Saving do
-		if player.Parent == nil or sessions[player] ~= session or os.clock() >= deadline then
-			return false
+	local target = session.Revision
+	while true do
+		local gate = session.Gate
+		local timedOut = os.clock() >= deadline
+		local left = player.Parent == nil or sessions[player] ~= session
+		local status = PlayerDataSaveGate.waitStatus(
+			session.CommittedRevision,
+			target,
+			session.Revision,
+			gate.Saving,
+			gate.Deferred,
+			gate.Pending,
+			timedOut,
+			left
+		)
+		if status == "Saved" then
+			return "Saved"
+		end
+		if left then
+			return "Pending"
+		end
+		if timedOut then
+			return status
+		end
+		if status == "Failed" then
+			local saved = saveSession(session)
+			local after = PlayerDataSaveGate.waitStatus(
+				session.CommittedRevision,
+				target,
+				session.Revision,
+				gate.Saving,
+				gate.Deferred,
+				gate.Pending,
+				false,
+				player.Parent == nil or sessions[player] ~= session
+			)
+			if after == "Saved" then
+				return "Saved"
+			end
+			if player.Parent == nil or sessions[player] ~= session then
+				return "Pending"
+			end
+			if not gate.Saving and not gate.Deferred and session.CommittedRevision < target then
+				return "Failed"
+			end
 		end
 		task.wait()
 	end
-	if sessions[player] ~= session then
-		return false
-	end
+end
 
-	return saveSession(session)
+-- true 는 Saved 뿐입니다. 실패와 미확정은 모두 false 이며, if saved then 이 미확정을 성공으로 보지 않습니다.
+function PlayerDataService.saveNowAwait(player: Player, timeoutSeconds: number?): boolean
+	return PlayerDataService.saveNowAwaitStatus(player, timeoutSeconds) == "Saved"
 end
 
 function PlayerDataService.getSettingsRevision(player: Player): number
@@ -478,8 +590,18 @@ function PlayerDataService.bumpSettingsRevision(player: Player): number?
 end
 
 local function closeSession(session: Session)
-	local document = session.Document
+	if session.CloseStarted then
+		return
+	end
+	session.CloseStarted = true
+	PlayerDataSaveGate.block(session.Gate)
 
+	local deadline = os.clock() + 20
+	while (session.Gate.Saving or session.Gate.Deferred) and os.clock() < deadline do
+		task.wait()
+	end
+
+	local document = session.Document
 	if not document:IsOpen() or document:IsClosing() then
 		return
 	end
@@ -639,6 +761,9 @@ function PlayerDataService.reopenRealProfile(player: Player): (boolean, string)
 		end
 	end
 	session.Document = real
+	session.DocumentGeneration += 1
+	session.CommittedRevision = -1
+	session.Revision += 1
 	session.TestProfile = false
 	session.Frozen = false
 	local cache = real:GetCache()
@@ -679,7 +804,11 @@ local function onPlayerAdded(player: Player)
 	sessions[player] = {
 		Player = player,
 		Document = document,
-		Saving = false,
+		Gate = PlayerDataSaveGate.new(),
+		Revision = 0,
+		CommittedRevision = -1,
+		DocumentGeneration = 1,
+		CloseStarted = false,
 		SettingsRevision = 0,
 		TestProfile = isTest == true,
 		Frozen = false,
@@ -719,10 +848,17 @@ end
 local function onGameClose()
 	isRunning = false
 
+	local pending: { Session } = {}
+	for _, session in sessions do
+		table.insert(pending, session)
+	end
 	table.clear(sessions)
 
-	-- 열려 있는 모든 문서를 저장하고 세션 잠금을 해제할 때까지 기다립니다.
-	-- 퇴장 저장이 실패해 남아 있던 문서도 여기서 함께 처리됩니다.
+	-- 진행 중 저장이 끝나면 세션마다 한 번만 닫습니다. Close 가 최신 캐시를 쓰고 잠금을 풉니다.
+	for _, session in pending do
+		closeSession(session)
+	end
+	-- 열리다 만 문서처럼 세션에 없던 것도 잠금을 풉니다. 이미 닫힌 문서는 다시 쓰지 않습니다.
 	getDocumentStore():CloseAllDocuments()
 end
 

@@ -749,6 +749,39 @@ function RaidPartyRules.canDepart(party: Party, requester: number, reqTier: numb
 	return true, nil, roster
 end
 
+function RaidPartyRules.isUnstartedFailure(record: any): boolean
+	if typeof(record) ~= "table" then
+		return false
+	end
+	if record.State ~= "Ended" or record.StartedAt ~= nil then
+		return false
+	end
+	local result = record.Result
+	return result == "Update" or result == "Operation" or result == "Restart"
+end
+
+-- Remove: 이 접속은 파티에 남기지 않습니다.
+-- Restore: Departed 파티를 대기 상태로 되돌린 뒤 이 유저를 연결합니다.
+-- Connect: 이미 대기 중인 파티에 연결합니다.
+function RaidPartyRules.arrivalDecision(partyState: string, isMember: boolean, validReturn: boolean, unstartedFailure: boolean): string
+	if not isMember then
+		return "Remove"
+	end
+	if partyState == State.Departed then
+		if validReturn or unstartedFailure then
+			return "Restore"
+		end
+		return "Remove"
+	end
+	if partyState ~= State.Waiting then
+		return "Remove"
+	end
+	if not validReturn and not unstartedFailure then
+		return "RejectTransfer"
+	end
+	return "Connect"
+end
+
 function RaidPartyRules.markDeparted(party: Party, matchId: string, roster: { RosterEntry }, now: number)
 	party.State = State.Departed
 	party.MatchId = matchId

@@ -114,10 +114,8 @@ end
 function DeckManager.clearMatch()
 	table.clear(playerStates)
 	table.clear(retainedStates)
-
-	for _, player in Players:GetPlayers() do
-		clearPublishedState(player)
-	end
+	-- 손패 속성은 그대로 둡니다. 승패 결과 뒤에도 하단 슬롯에 마지막 유닛이 남습니다.
+	-- 서버 런타임은 비우므로 결과 화면에서 추가 소환은 되지 않습니다.
 end
 
 function DeckManager.setRetainAcrossRejoin(enabled: boolean)

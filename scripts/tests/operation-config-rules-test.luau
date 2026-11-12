@@ -262,6 +262,38 @@ pendingRuntime:signalUpdate()
 check(pendingRuntime:getState().RobuxShopCloseAll.Value == false, "an outdated snapshot is not the one that is kept")
 check(beforeOutdated == true or pendingRuntime:getState().Ready, "outdated refresh still finishes on the next stable read")
 
+check(missing.LobbyUpdate.Valid and missing.LobbyUpdate.MinPlaceVersion == 0 and missing.LobbyUpdate.Mode == "Normal", "missing lobby update keys stay idle")
+check(missing.GameUpdate.Valid and missing.GameUpdate.Mode == "Normal" and missing.GameUpdate.MinPlaceVersion == 0, "missing game update keys stay idle")
+local drained = Rules.apply(missing, values({
+	LobbyMinPlaceVersion = 101,
+	LobbyUpdateMode = "Drain",
+	GameMinPlaceVersion = 201,
+	GameUpdateMode = "Normal",
+}), catalogs)
+check(drained.LobbyUpdate.Valid and drained.LobbyUpdate.MinPlaceVersion == 101 and drained.LobbyUpdate.Mode == "Drain", "lobby drain parses")
+check(drained.GameUpdate.Valid and drained.GameUpdate.MinPlaceVersion == 201 and drained.GameUpdate.Mode == "Normal", "game version does not change the lobby mode")
+local badUpdate, badUpdateErrors = Rules.apply(initial, values({
+	LobbyMinPlaceVersion = 1.5,
+	LobbyUpdateMode = "Immediate",
+	GameMinPlaceVersion = -3,
+	GameUpdateMode = "Soon",
+}), catalogs)
+check(badUpdate.LobbyUpdate.Valid == false and badUpdate.LobbyUpdate.Mode == "Normal" and badUpdate.LobbyUpdate.MinPlaceVersion == 0, "bad lobby update does not become a teleport")
+check(badUpdate.GameUpdate.Valid == false and badUpdate.GameUpdate.Mode == "Normal", "unknown game mode is not applied")
+check(#badUpdateErrors >= 4, "each bad update field is logged")
+local keptDrain = Rules.apply(drained, values({
+	LobbyMinPlaceVersion = "101",
+	LobbyUpdateMode = "Immediate",
+}), catalogs)
+check(keptDrain.LobbyUpdate.Valid and keptDrain.LobbyUpdate.Mode == "Drain" and keptDrain.LobbyUpdate.MinPlaceVersion == 101, "a later bad update keeps the last good lobby policy")
+local outageKeepsDrain = Rules.apply(drained, failedRead("LoadFailed"), catalogs)
+check(outageKeepsDrain.LobbyUpdate.Mode == "Drain" and outageKeepsDrain.LobbyUpdate.MinPlaceVersion == 101, "config outage keeps the last good update policy")
+local backToNormal = Rules.apply(drained, values({
+	LobbyUpdateMode = "Normal",
+	LobbyMinPlaceVersion = 101,
+}), catalogs)
+check(backToNormal.LobbyUpdate.Mode == "Normal" and backToNormal.LobbyUpdate.Valid, "normal can replace drain")
+
 print(`operation-config-rules: {passed} passed, {failures} failed`)
 if failures > 0 then
 	error(`{failures} failure(s)`)

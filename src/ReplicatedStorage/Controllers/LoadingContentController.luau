@@ -41,6 +41,19 @@ type ContentBatch = {
 	SavedAssets: { SavedAsset },
 }
 
+type Flight = {
+	generation: number,
+	done: boolean,
+	items: { LoadingPolicy.ContentItem },
+	statuses: { [string]: string },
+	knownIds: { [string]: boolean },
+	batch: ContentBatch,
+}
+
+-- 같은 입장에서 PreloadAsync가 끝나기 전에 다시 부르면 요청을 겹치지 않습니다.
+-- 겹치면 MeshContentProvider가 간헐적으로 could not fetch 를 냅니다.
+local currentFlight: Flight? = nil
+
 local function hasAssetId(assetId: string): boolean
 	return assetId ~= "" and assetId ~= "rbxassetid://0"
 end
@@ -132,7 +145,8 @@ local function collectInstance(
 	instance: Instance,
 	mode: string,
 	combatClips: { [number]: boolean }?,
-	queuedClips: { [number]: boolean }?
+	queuedClips: { [number]: boolean }?,
+	skipImages: { [string]: boolean }?
 )
 	local meshRequired = mode ~= "optional"
 	local effectRequired = mode == "unit" or mode == "projectile"
@@ -168,6 +182,9 @@ local function collectInstance(
 	elseif instance:IsA("Sound") then
 		queueIfHasAsset(batch, seen, instance, false, { "SoundId" })
 	elseif instance:IsA("ImageLabel") or instance:IsA("ImageButton") then
+		if skipImages ~= nil and skipImages[instance.Image] == true then
+			return
+		end
 		queueIfHasAsset(batch, seen, instance, mode == "area", { "Image" })
 	end
 end
@@ -178,11 +195,12 @@ local function collectTree(
 	root: Instance,
 	mode: string,
 	combatClips: { [number]: boolean }?,
-	queuedClips: { [number]: boolean }?
+	queuedClips: { [number]: boolean }?,
+	skipImages: { [string]: boolean }?
 )
-	collectInstance(batch, seen, root, mode, combatClips, queuedClips)
+	collectInstance(batch, seen, root, mode, combatClips, queuedClips, skipImages)
 	for _, descendant in root:GetDescendants() do
-		collectInstance(batch, seen, descendant, mode, combatClips, queuedClips)
+		collectInstance(batch, seen, descendant, mode, combatClips, queuedClips, skipImages)
 	end
 end
 
@@ -198,7 +216,11 @@ local function findAreaRoot(areaFolderName: string): Instance?
 	return placed:FindFirstChild(areaFolderName)
 end
 
-local function collectPlayContent(requiredUnitIds: { number }, areaFolderName: string): ContentBatch
+local function collectPlayContent(
+	requiredUnitIds: { number },
+	areaFolderName: string,
+	skipImages: { [string]: boolean }
+): ContentBatch
 	local batch: ContentBatch = {
 		Required = {},
 		Optional = {},
@@ -213,14 +235,14 @@ local function collectPlayContent(requiredUnitIds: { number }, areaFolderName: s
 
 	local areaRoot = findAreaRoot(areaFolderName)
 	if areaRoot ~= nil then
-		collectTree(batch, seen, areaRoot, "area")
+		collectTree(batch, seen, areaRoot, "area", nil, nil, skipImages)
 	end
 	local placed = Workspace:FindFirstChild("Map")
 	local visuals = if placed ~= nil then placed:FindFirstChild("AreaVisuals") else nil
 	if visuals ~= nil then
 		for _, child in visuals:GetChildren() do
 			if child.Name == "RedTeam_Tower" or child.Name == "BlueTeam_Tower" then
-				collectTree(batch, seen, child, "area")
+				collectTree(batch, seen, child, "area", nil, nil, skipImages)
 			end
 		end
 	end
@@ -238,14 +260,14 @@ local function collectPlayContent(requiredUnitIds: { number }, areaFolderName: s
 						end
 					end
 				end
-				collectTree(batch, seen, child, "unit", combatClips, queuedClips)
+				collectTree(batch, seen, child, "unit", combatClips, queuedClips, skipImages)
 			end
 		end
 	end
 
 	local projectiles = ReplicatedStorage:FindFirstChild("ProjectileAssets")
 	if projectiles ~= nil then
-		collectTree(batch, seen, projectiles, "projectile")
+		collectTree(batch, seen, projectiles, "projectile", nil, nil, skipImages)
 	end
 
 	for animationId, needed in combatClips do
@@ -266,6 +288,179 @@ local function destroyTemporary(batch: ContentBatch)
 		instance:Destroy()
 	end
 	table.clear(batch.Temporary)
+end
+
+local CONTENT_PROPERTIES = {
+	"MeshId",
+	"TextureID",
+	"TextureId",
+	"Texture",
+	"AnimationId",
+	"SoundId",
+	"Image",
+	"ShirtTemplate",
+	"PantsTemplate",
+	"Graphic",
+	"ColorMap",
+	"MetalnessMap",
+	"NormalMap",
+	"RoughnessMap",
+}
+
+local function assetKey(value: string): string
+	return string.match(value, "(%d+)%s*$") or value
+end
+
+local function fetchStatusName(contentId: string): string
+	local ok, status = pcall(function()
+		return ContentProvider:GetAssetFetchStatus(contentId)
+	end)
+	if not ok or typeof(status) ~= "EnumItem" then
+		return "None"
+	end
+	return status.Name
+end
+
+local function rememberStatus(created: Flight, contentId: string, statusName: string)
+	if created.statuses[contentId] ~= "Success" then
+		created.statuses[contentId] = statusName
+	end
+	local key = assetKey(contentId)
+	if key ~= contentId and created.statuses[key] ~= "Success" then
+		created.statuses[key] = statusName
+	end
+end
+
+local function contentReady(contentId: string, statuses: { [string]: string }): boolean
+	if statuses[contentId] == "Success" or statuses[assetKey(contentId)] == "Success" then
+		return true
+	end
+	return fetchStatusName(contentId) == "Success"
+end
+
+local function instanceContentIds(instance: Instance): { string }
+	local ids: { string } = {}
+	local seen: { [string]: boolean } = {}
+	for _, propertyName in CONTENT_PROPERTIES do
+		local ok, value = pcall(function()
+			return (instance :: any)[propertyName]
+		end)
+		if ok and type(value) == "string" and hasAssetId(value) and not isLegacyFaceAsset(value) then
+			local key = assetKey(value)
+			if not seen[key] then
+				seen[key] = true
+				table.insert(ids, value)
+			end
+		end
+	end
+	return ids
+end
+
+local function instanceReady(instance: Instance, statuses: { [string]: string }): boolean
+	local ids = instanceContentIds(instance)
+	if #ids == 0 then
+		return false
+	end
+	for _, contentId in ids do
+		if not contentReady(contentId, statuses) then
+			return false
+		end
+	end
+	return true
+end
+
+local function pendingInstances(instances: { Instance }, statuses: { [string]: string }): { Instance }
+	local pending: { Instance } = {}
+	for _, instance in instances do
+		if not instanceReady(instance, statuses) then
+			table.insert(pending, instance)
+		end
+	end
+	return pending
+end
+
+local function promoteFetchedSuccess(created: Flight)
+	for _, item in created.items do
+		if created.statuses[item.Id] ~= "Success" and fetchStatusName(item.Id) == "Success" then
+			rememberStatus(created, item.Id, "Success")
+		end
+	end
+end
+
+local function evaluationOf(created: Flight, timedOut: boolean): LoadingPolicy.PreloadEvaluation
+	if created.done then
+		promoteFetchedSuccess(created)
+	end
+	return LoadingPolicy.evaluatePreload(
+		LoadingPolicy.dedupeContent(created.items),
+		created.statuses,
+		timedOut and not created.done
+	)
+end
+
+local function finishFlight(created: Flight)
+	restoreSavedAssets(created.batch)
+	destroyTemporary(created.batch)
+	created.done = true
+end
+
+local function beginFlight(batch: ContentBatch, generation: number): Flight
+	local created: Flight = {
+		generation = generation,
+		done = false,
+		items = {},
+		statuses = {},
+		knownIds = {},
+		batch = batch,
+	}
+	currentFlight = created
+
+	local function record(contentId: string, statusName: string, required: boolean, kind: LoadingPolicy.ContentKind)
+		if created.generation ~= activeGeneration then
+			return
+		end
+		rememberStatus(created, contentId, statusName)
+		if created.knownIds[contentId] then
+			return
+		end
+		created.knownIds[contentId] = true
+		table.insert(created.items, {
+			Id = contentId,
+			Required = required,
+			Kind = kind,
+		})
+	end
+
+	local function preloadList(instances: { Instance }, required: boolean, kind: LoadingPolicy.ContentKind): boolean
+		if #instances == 0 then
+			return true
+		end
+		local invokeOk = pcall(function()
+			ContentProvider:PreloadAsync(instances, function(contentId: string, status: Enum.AssetFetchStatus)
+				record(contentId, status.Name, required, kind)
+			end)
+		end)
+		if not invokeOk and required then
+			record("content-instance", "Failure", true, "Mesh")
+		end
+		return invokeOk
+	end
+
+	task.spawn(function()
+		local requiredOk = preloadList(batch.Required, true, "Mesh")
+		if requiredOk and created.generation == activeGeneration then
+			preloadList(batch.Optional, false, "Sound")
+		end
+		finishFlight(created)
+	end)
+
+	return created
+end
+
+local function waitFlight(created: Flight, generation: number, deadline: number)
+	while not created.done and os.clock() < deadline and generation == activeGeneration do
+		task.wait(0.05)
+	end
 end
 
 local function waitForStream(areaFolderName: string): (boolean, boolean)
@@ -313,7 +508,8 @@ end
 function LoadingContentController.load(
 	requiredUnitIds: { number },
 	areaFolderName: string,
-	generation: number
+	generation: number,
+	skipImages: { [string]: boolean }?
 ): LoadResult
 	activeGeneration = generation
 	local streamReady, streamingEnabled = waitForStream(areaFolderName)
@@ -339,88 +535,68 @@ function LoadingContentController.load(
 		}
 	end
 
-	local batch = collectPlayContent(requiredUnitIds, areaFolderName)
-	local items: { LoadingPolicy.ContentItem } = {}
-	local statuses: { [string]: string } = {}
-	local knownIds: { [string]: boolean } = {}
-
-	local function preloadInstances(instances: { Instance }, required: boolean, kind: LoadingPolicy.ContentKind, deadline: number): boolean
-		if #instances == 0 then
-			if required then
-				destroyTemporary(batch)
-			end
-			return true
-		end
-		if generation ~= activeGeneration or os.clock() >= deadline then
-			if required then
-				destroyTemporary(batch)
-			end
-			return false
-		end
-
-		local invokeOk = true
-		local finished = false
-		task.spawn(function()
-			local ok = pcall(function()
-				ContentProvider:PreloadAsync(instances, function(contentId: string, status: Enum.AssetFetchStatus)
-					if generation ~= activeGeneration then
-						return
-					end
-					statuses[contentId] = status.Name
-					if knownIds[contentId] then
-						return
-					end
-					knownIds[contentId] = true
-					table.insert(items, {
-						Id = contentId,
-						Required = required,
-						Kind = kind,
-					})
-				end)
-			end)
-			invokeOk = ok
-			finished = true
-			if required then
-				destroyTemporary(batch)
-			end
-		end)
-
-		while not finished and os.clock() < deadline do
-			if generation ~= activeGeneration then
-				break
-			end
-			task.wait(0.05)
-		end
-
-		if not invokeOk then
-			local failureId = if required then "content-instance" else "optional-content"
-			if not knownIds[failureId] then
-				knownIds[failureId] = true
-				table.insert(items, {
-					Id = failureId,
-					Required = required,
-					Kind = kind,
-				})
-				statuses[failureId] = "Failure"
-			end
-		end
-
-		return finished and generation == activeGeneration
+	local function resultOf(preload: LoadingPolicy.PreloadEvaluation): LoadResult
+		return {
+			Preload = preload,
+			StreamReady = streamReady,
+			StreamingEnabled = streamingEnabled,
+		}
 	end
 
 	local deadline = os.clock() + Constants.Loading.ContentTimeoutSeconds
-	local requiredFinished = preloadInstances(batch.Required, true, "Mesh", deadline)
-	if requiredFinished and generation == activeGeneration then
-		preloadInstances(batch.Optional, false, "Sound", deadline)
+	local created = currentFlight
+	if created ~= nil and created.generation ~= generation then
+		created = nil
+	end
+	if created ~= nil and not created.done then
+		-- 이미 받는 중이면 새 PreloadAsync를 만들지 않고 그 요청이 끝나기를 기다립니다.
+		waitFlight(created, generation, deadline)
+	end
+	if generation ~= activeGeneration then
+		return resultOf(LoadingPolicy.evaluatePreload({}, {}, true))
+	end
+	if created ~= nil and created.done then
+		local evaluation = evaluationOf(created, false)
+		if evaluation.Ok or os.clock() >= deadline then
+			return resultOf(evaluation)
+		end
+	elseif created ~= nil then
+		return resultOf(evaluationOf(created, true))
 	end
 
-	local timedOut = generation == activeGeneration and not requiredFinished
-	restoreSavedAssets(batch)
-	return {
-		Preload = LoadingPolicy.evaluatePreload(LoadingPolicy.dedupeContent(items), statuses, timedOut),
-		StreamReady = streamReady,
-		StreamingEnabled = streamingEnabled,
-	}
+	local batch = collectPlayContent(requiredUnitIds, areaFolderName, skipImages or {})
+	if created ~= nil then
+		batch.Required = pendingInstances(batch.Required, created.statuses)
+		batch.Optional = pendingInstances(batch.Optional, created.statuses)
+		if #batch.Required == 0 then
+			local evaluation = evaluationOf(created, false)
+			local unresolved = false
+			for _, failedId in evaluation.FailedIds do
+				if not contentReady(failedId, created.statuses) then
+					unresolved = true
+					break
+				end
+			end
+			if not unresolved then
+				evaluation.Ok = true
+				evaluation.Reason = ""
+				evaluation.Failed = 0
+				evaluation.FailedIds = {}
+			end
+			return resultOf(evaluation)
+		end
+	end
+	if os.clock() >= deadline or generation ~= activeGeneration then
+		local emptyTimedOut = LoadingPolicy.evaluatePreload({}, {}, true)
+		return resultOf(if created ~= nil then evaluationOf(created, true) else emptyTimedOut)
+	end
+
+	local flight = beginFlight(batch, generation)
+	waitFlight(flight, generation, deadline)
+	if generation ~= activeGeneration then
+		return resultOf(LoadingPolicy.evaluatePreload({}, {}, true))
+	end
+	return resultOf(evaluationOf(flight, not flight.done))
 end
 
 function LoadingContentController.cancel()

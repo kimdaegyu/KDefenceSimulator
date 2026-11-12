@@ -231,6 +231,21 @@ local function totalIdle(): number
 	return count
 end
 
+function UnitModelService.poolSnapshot(): { Idle: number, Types: number, IdleCap: number, TypeCap: number }
+	local idle = 0
+	local types = 0
+	for _, entry in unitModelPools do
+		types += 1
+		idle += #entry.Idle
+	end
+	return {
+		Idle = idle,
+		Types = types,
+		IdleCap = POOL_MAX_IDLE_TOTAL,
+		TypeCap = POOL_MAX_IDLE_PER_UNIT,
+	}
+end
+
 local function getClientPreloadFolder(): Folder
 	if clientPreloadFolder ~= nil and clientPreloadFolder.Parent ~= nil then
 		return clientPreloadFolder

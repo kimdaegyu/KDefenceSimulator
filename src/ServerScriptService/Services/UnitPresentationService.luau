@@ -347,6 +347,8 @@ local function snapshotFor(player: Player)
 	if #items > 0 then
 		send(player, "Spawn", items)
 	end
+	-- 정지 재전송을 기다리지 않고, 들어온 플레이어에게 현재 자세를 한 번 보냅니다.
+	require(script.Parent:WaitForChild("UnitMotionService")).snapshotPlayer(player)
 end
 
 remote.OnServerEvent:Connect(function(player: Player, action: any)

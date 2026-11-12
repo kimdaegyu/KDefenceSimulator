@@ -34,6 +34,7 @@ local OperationConfigService = require(Services:WaitForChild("OperationConfigSer
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
 local ReceiptAuditService = require(Services:WaitForChild("ReceiptAuditService"))
 local RequestGate = require(Services:WaitForChild("RequestGate"))
+local ApiUsageMeter = require(Services:WaitForChild("ApiUsageMeter"))
 
 local AdminService = {}
 
@@ -260,6 +261,48 @@ local function lookup(player: Player, userId: number): { [string]: any }
 	}
 end
 
+local lastWakeAt: { [number]: number } = {}
+local wakeFollowUp: { [number]: boolean } = {}
+local polling = false
+local pollBusy = false
+local subscribed = false
+
+local function publishWake(userId: number)
+	pcall(function()
+		MessagingService:PublishAsync("AdminOpWake", userId)
+	end)
+end
+
+local function processWake(userId: number)
+	lastWakeAt[userId] = os.clock()
+	local player = Players:GetPlayerByUserId(userId)
+	if player == nil then
+		return
+	end
+	ApiUsageMeter.add("AdminWakeHandled")
+	AdminOperationProcessor.process(player)
+end
+
+local function handleWake(userId: number)
+	ApiUsageMeter.add("AdminWakeReceived")
+	local now = os.clock()
+	local last = lastWakeAt[userId]
+	if last ~= nil and now - last < AdminOperationRules.WAKE_DEBOUNCE_SECONDS then
+		ApiUsageMeter.add("AdminWakeDebounced")
+		if wakeFollowUp[userId] == true then
+			return
+		end
+		wakeFollowUp[userId] = true
+		local waitFor = AdminOperationRules.WAKE_DEBOUNCE_SECONDS - (now - last)
+		task.delay(waitFor, function()
+			wakeFollowUp[userId] = nil
+			processWake(userId)
+		end)
+		return
+	end
+	processWake(userId)
+end
+
 local function sameLookup(player: Player, userId: number, token: unknown): boolean
 	local current = lookups[player]
 	return current ~= nil and current.UserId == userId and current.Token == token
@@ -292,11 +335,15 @@ local function onCommand(player: Player, payload: unknown): { [string]: any }
 			removed = AdminOperationRules.ackNotice(draft :: any, noticeId)
 		end)
 		if removed then
-			PlayerDataService.saveNowAwait(player)
-			AdminOperationStore.mutate(player.UserId, noticeId, AdminOperationRules.markAck)
+			local saved = PlayerDataService.saveNowAwait(player)
+			if saved then
+				AdminOperationStore.mutate(player.UserId, noticeId, AdminOperationRules.markAck)
+			end
+			sendState(player)
+			return { Ok = saved, Code = if saved then "Ack" else "SaveUnconfirmed" }
 		end
 		sendState(player)
-		return { Ok = removed, Code = if removed then "Ack" else "BadValue" }
+		return { Ok = false, Code = "BadValue" }
 	end
 	if action == "Lookup" then
 		local userId = AdminOperationRules.parseUserId((payload :: any).UserId)
@@ -369,6 +416,9 @@ local function onCommand(player: Player, payload: unknown): { [string]: any }
 		local op, ok, code = AdminOperationStore.mutate(userId, id, function(current)
 			return AdminOperationRules.cancel(current, os.time())
 		end)
+		if ok then
+			publishWake(userId)
+		end
 		return { Ok = ok, Code = code, Status = if op ~= nil then op.Status else nil }
 	end
 	if action == "Register" then
@@ -389,11 +439,11 @@ local function onCommand(player: Player, payload: unknown): { [string]: any }
 		}
 		local op, created, code = AdminOperationStore.begin(input, catalogs)
 		if op ~= nil then
-			pcall(function()
-				MessagingService:PublishAsync("AdminOpWake", userId)
-			end)
+			publishWake(userId)
 			local target = Players:GetPlayerByUserId(userId)
 			if target ~= nil then
+				-- 같은 서버로 되돌아오는 Wake 는 이 시각 기준으로 건너뜁니다.
+				lastWakeAt[userId] = os.clock()
 				AdminOperationProcessor.process(target)
 			end
 		end
@@ -616,29 +666,61 @@ function AdminService.init()
 		end
 		sendState(player)
 	end)
-	pcall(function()
-		MessagingService:SubscribeAsync("AdminOpWake", function(message)
-			local userId = tonumber(message.Data)
-			if userId == nil then
-				return
-			end
-			local player = Players:GetPlayerByUserId(userId)
-			if player ~= nil then
-				AdminOperationProcessor.process(player)
+	if not subscribed then
+		subscribed = true
+		pcall(function()
+			MessagingService:SubscribeAsync("AdminOpWake", function(message)
+				local userId = tonumber(message.Data)
+				if userId == nil then
+					return
+				end
+				handleWake(userId)
+			end)
+		end)
+	end
+	if not polling then
+		polling = true
+		task.spawn(function()
+			while polling do
+				local players = Players:GetPlayers()
+				if #players == 0 then
+					task.wait(AdminOperationRules.RECONCILE_SECONDS)
+					continue
+				end
+				local slot = AdminOperationRules.RECONCILE_SECONDS / #players
+				for _, player in players do
+					if not polling then
+						return
+					end
+					if player.Parent ~= nil then
+						ApiUsageMeter.add("AdminPoll")
+						pollBusy = true
+						local processed, processErr = pcall(AdminOperationProcessor.process, player)
+						pollBusy = false
+						if not processed then
+							warn(`[AdminService] 운영 작업 보정 조회 실패: {processErr}`)
+						end
+					end
+					if not polling then
+						return
+					end
+					task.wait(slot)
+				end
 			end
 		end)
-	end)
-	task.spawn(function()
-		while true do
-			task.wait(20)
-			for _, player in Players:GetPlayers() do
-				AdminOperationProcessor.process(player)
+		game:BindToClose(function()
+			polling = false
+			local deadline = os.clock() + 25
+			while pollBusy and os.clock() < deadline do
+				task.wait()
 			end
-		end
-	end)
+		end)
+	end
 	Players.PlayerRemoving:Connect(function(player)
 		lookups[player] = nil
 		requestGate:forget(player)
+		lastWakeAt[player.UserId] = nil
+		wakeFollowUp[player.UserId] = nil
 	end)
 end
 

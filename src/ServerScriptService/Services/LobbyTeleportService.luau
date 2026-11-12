@@ -236,7 +236,9 @@ function LobbyTeleportService.init()
 		local lobbyPlaceId = resolveLobbyPlaceId(player)
 		-- Party transfers own their destination, retry budget and deadline.
 		local partyData = if teleportOptions:IsA("TeleportOptions") then teleportOptions:GetTeleportData() else nil
-		if typeof(partyData) == "table" and partyData.RaidTransferId ~= nil then return end
+		if typeof(partyData) == "table" and (partyData.RaidTransferId ~= nil or partyData.UpdateHops ~= nil or partyData.RestartReturn == true) then
+			return
+		end
 		if lobbyPlaceId == nil or placeId ~= lobbyPlaceId then
 			return
 		end

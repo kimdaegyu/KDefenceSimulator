@@ -16,6 +16,7 @@ require(Controllers:WaitForChild("GuiController")).init()
 require(Controllers:WaitForChild("OperationConfigController")).init({
 	Place = "Lobby",
 })
+require(Controllers:WaitForChild("ServerUpdateController")).init()
 require(Controllers:WaitForChild("AdminUIController")).init({
 	Place = "Lobby",
 })

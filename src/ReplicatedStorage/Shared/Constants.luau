@@ -62,6 +62,11 @@ export type PlayerDataConstants = {
 	DataStoreName: string,
 	-- 다른 시스템이 PlayerDataService.waitFor 로 로드를 기다리는 최대 시간 (초)
 	LoadTimeoutSeconds: number,
+	-- 본계정 키와 분리된 원본 백업. 마이그레이션 전에만 쓰고, 게임 저장소로 쓰지 않습니다.
+	BackupStoreName: string,
+	-- false면 읽기는 압축본과 기존 형식을 모두 받고, 저장은 기존 형식만 합니다.
+	-- 모든 서버가 이 빌드를 실행한 뒤에만 true로 바꿉니다.
+	WriteCompressed: boolean,
 }
 
 export type ItemIdConstants = {
@@ -134,6 +139,9 @@ export type LoadingConstants = {
 	-- 최초 시도를 포함한 콘텐츠 로딩 횟수. 시간 초과는 성공으로 세지 않습니다.
 	MaxContentAttempts: number,
 	StatusDotIntervalSeconds: number,
+	-- 레이드 이동 전 클라이언트가 로딩 화면을 올렸다는 응답을 기다리는 시간입니다.
+	-- 이 시간이 지나도 이동은 계속합니다.
+	TeleportGuiAckSeconds: number,
 }
 
 local LoadingPolicy = require(script.Parent:WaitForChild("LoadingPolicy"))
@@ -201,6 +209,8 @@ Constants.Sound = {
 Constants.PlayerData = {
 	DataStoreName = "PlayerData",
 	LoadTimeoutSeconds = 30,
+	BackupStoreName = "PlayerDataBackup_v1",
+	WriteCompressed = true,
 } :: PlayerDataConstants
 
 -- 운영 작업과 테스트 프로필은 유저 본계정 저장소와 키를 공유하지 않습니다.
@@ -228,6 +238,7 @@ Constants.Loading = {
 	OwnerReadyTimeoutSeconds = 50,
 	MaxContentAttempts = 2,
 	StatusDotIntervalSeconds = 0.4,
+	TeleportGuiAckSeconds = 3,
 } :: LoadingConstants
 
 -- 로비 타워 티어 상승 알림. 컨트롤러에 시간·배율·개수를 다시 적지 않습니다.

@@ -1,13 +1,17 @@
 --!strict
 -- 서버 모델의 메타데이터/애니메이션은 그대로 사용하고, 착지 후 표시는 클라이언트가 소유합니다.
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
 local Config = require(Shared:WaitForChild("IngameConstants")).UnitMotion
+local Enums = require(Shared:WaitForChild("Enums"))
 local Codec = require(Util:WaitForChild("UnitMotionCodec"))
+local MapLayoutUtil = require(Util:WaitForChild("MapLayoutUtil"))
 local MotionBuffer = require(Util:WaitForChild("UnitMotionBuffer"))
+local RaidSpawnFacing = require(Util:WaitForChild("RaidSpawnFacing"))
 local Diagnostics = require(Util:WaitForChild("CombatDiagnostics"))
 local UnitMotionController = {}
 local initialized = false
@@ -20,6 +24,12 @@ local modelIds: { [Model]: number } = {}
 local corrections: { [number]: Vector3 } = {}
 local rotationCorrections: { [number]: CFrame } = {}
 local appliedScale: { [Model]: number } = {}
+local departClosed: { [number]: boolean } = {}
+local departTower: { [number]: Vector3 } = {}
+local departUntil: { [number]: number } = {}
+local raidCached: boolean? = nil
+local DEPART_ALIGN = math.cos(math.rad(18))
+local DEPART_HOLD = 0.45
 
 local function acceptEpoch(value: number): boolean
 	if value < epoch then return false end
@@ -30,6 +40,10 @@ local function acceptEpoch(value: number): boolean
 		table.clear(displayed)
 		table.clear(corrections)
 		table.clear(rotationCorrections)
+		table.clear(departClosed)
+		table.clear(departTower)
+		table.clear(departUntil)
+		raidCached = nil
 	end
 	return true
 end
@@ -384,9 +398,113 @@ local function watchFolder(folder: Instance)
 			if id ~= nil then
 				histories[id], displayed[id], corrections[id] = nil, nil, nil
 				rotationCorrections[id] = nil
+				departClosed[id] = nil
+				departTower[id] = nil
+				departUntil[id] = nil
 			end
 		end
 	end)
+end
+
+local function raidMatchActive(): boolean
+	if raidCached ~= nil then
+		return raidCached
+	end
+	local state = ReplicatedStorage:FindFirstChild("MatchState")
+	if state == nil or typeof(state:GetAttribute("AreaId")) ~= "number" then
+		return false
+	end
+	raidCached = MapLayoutUtil.isRaidMatch()
+	return raidCached
+end
+
+local function raidTowerPosition(model: Model, position: Vector3): Vector3?
+	local ownerId = model:GetAttribute("OwnerUserId")
+	if typeof(ownerId) == "number" then
+		local player = Players:GetPlayerByUserId(ownerId)
+		if player ~= nil then
+			local slot = player:GetAttribute("RaidSlot")
+			if typeof(slot) == "number" then
+				local tower = MapLayoutUtil.getRaidUserTower(slot)
+				if tower ~= nil then
+					return tower.Position
+				end
+			end
+		end
+	end
+	local best: Vector3? = nil
+	local bestDistance = math.huge
+	for slot = 1, 4 do
+		local tower = MapLayoutUtil.getRaidUserTower(slot)
+		if tower ~= nil then
+			local offsetX = position.X - tower.Position.X
+			local offsetZ = position.Z - tower.Position.Z
+			local distance = offsetX * offsetX + offsetZ * offsetZ
+			if distance < bestDistance then
+				bestDistance = distance
+				best = tower.Position
+			end
+		end
+	end
+	return best
+end
+
+-- 레이드에서 타워를 보고 나온 뒤 돌아서는 표시를 건너뜁니다. 공격이 시작되면 서버 시선을 따릅니다.
+function UnitMotionController.faceRaidDeparture(model: Model, id: number, pose: CFrame): CFrame
+	if departClosed[id] == true or not raidMatchActive() then
+		return pose
+	end
+	local moveType = model:GetAttribute("MoveType")
+	if moveType == Enums.MoveType.Base or moveType == Enums.MoveType.Fix
+		or model:GetAttribute("IsBoss") == true
+		or model:GetAttribute("IsRaidBoss") == true
+	then
+		departClosed[id] = true
+		return pose
+	end
+	local team = model:GetAttribute("TeamType")
+	if team ~= nil and team ~= Enums.TeamType.Blue then
+		departClosed[id] = true
+		return pose
+	end
+	local state = model:GetAttribute("UnitState")
+	if state == Enums.UnitState.Attacking or state == Enums.UnitState.Dead or state == Enums.UnitState.Stunned then
+		departClosed[id] = true
+		return pose
+	end
+	local tower = departTower[id]
+	if tower == nil then
+		tower = raidTowerPosition(model, pose.Position)
+		if tower == nil then
+			return pose
+		end
+		departTower[id] = tower
+	end
+	local now = os.clock()
+	local deadline = departUntil[id]
+	if deadline == nil then
+		deadline = now + DEPART_HOLD
+		departUntil[id] = deadline
+	elseif now > deadline then
+		departClosed[id] = true
+		departTower[id] = nil
+		departUntil[id] = nil
+		return pose
+	end
+	local previous = displayed[id]
+	local corrected, done = RaidSpawnFacing.correct(
+		pose,
+		if previous ~= nil then previous.Position else nil,
+		tower,
+		DEPART_ALIGN
+	)
+	if done then
+		departClosed[id] = true
+		departTower[id] = nil
+		departUntil[id] = nil
+		return pose
+	end
+	return corrected
 end
 
 function UnitMotionController.moveModelTo(model: Model, target: CFrame)
@@ -440,7 +558,7 @@ function UnitMotionController.init()
 	Workspace.ChildAdded:Connect(function(child) if child.Name == "Units" then watchFolder(child) end end)
 	RunService.PreRender:Connect(function(dt: number)
 		local diagnosticStart = if Diagnostics.Enabled then os.clock() else 0
-		local moving, starved, total = 0, 0, 0
+		local moving, starved, total, bufferShort = 0, 0, 0, 0
 		debug.profilebegin("Combat.UnitInterpolation")
 		local now = Workspace:GetServerTimeNow() - Config.InterpolationDelay
 		for model in models do
@@ -464,22 +582,27 @@ function UnitMotionController.init()
 					moving += 1
 					if now - latest.Time > Config.MaxExtrapolation then starved += 1 end
 				end
+				if latest ~= nil and now > latest.Time and (prior == nil or now - latest.Time > Config.MaxExtrapolation or latest.Time - prior.Time > Config.MaxVelocitySampleGap) then
+					bufferShort += 1
+				end
 			end
 			local pose, scale = MotionBuffer.sample(history, now, Config.MaxExtrapolation)
 			if pose == nil then continue end
+			local correctionDecay = math.exp(-dt * Config.CorrectionDecay / Config.CorrectionSeconds)
 			local offset = corrections[id]
 			if offset ~= nil then
-				offset *= math.exp(-dt * 4 / Config.CorrectionSeconds)
+				offset *= correctionDecay
 				corrections[id] = if offset.Magnitude > 0.001 then offset else nil
 				pose += offset
 			end
 			local rotationOffset = rotationCorrections[id]
 			if rotationOffset ~= nil then
-				rotationOffset = rotationOffset:Lerp(CFrame.identity, 1 - math.exp(-dt * 4 / Config.CorrectionSeconds))
+				rotationOffset = rotationOffset:Lerp(CFrame.identity, 1 - correctionDecay)
 				local _, angle = rotationOffset:ToAxisAngle()
 				rotationCorrections[id] = if math.abs(angle) > 0.0001 then rotationOffset else nil
 				pose *= rotationOffset
 			end
+			pose = UnitMotionController.faceRaidDeparture(model, id, pose)
 			local previous = displayed[id]
 			local baseline = appliedScale[model]
 			if baseline == nil then
@@ -506,13 +629,36 @@ function UnitMotionController.init()
 			holdClientRoot(model)
 		end
 		debug.profileend()
-		if Diagnostics.Enabled then Diagnostics.frame(moving, starved, total, os.clock() - diagnosticStart) end
+		if Diagnostics.Enabled then
+			Diagnostics.frame(moving, starved, total, os.clock() - diagnosticStart)
+			Diagnostics.noteBufferShort(bufferShort)
+		end
 	end)
 	-- 초기화가 모델 프리로드/UI 준비를 막지 않도록 채널 대기는 별도 실행합니다.
 	task.spawn(function()
 		local folder = ReplicatedStorage:WaitForChild("CombatRemotes")
 		local control = folder:WaitForChild(Config.ControlRemoteName) :: RemoteEvent
+		local function ingest(packet: buffer, metadata: any?)
+			local stamped = Diagnostics.Enabled and metadata ~= nil
+			if stamped then Diagnostics.markCallback() end
+			local diagnosticStart = if stamped then os.clock() else 0
+			local generation, time, entries = Codec.decode(packet)
+			if generation == nil or time == nil or entries == nil or not acceptEpoch(generation) then
+				if stamped then Diagnostics.cancelCallback() end
+				return
+			end
+			if stamped then Diagnostics.packetReceived(metadata) end
+			Diagnostics.motion(time)
+			for _, entry in entries do receive(entry.Id, entry.Revision, time, entry.Pose, entry.Scale) end
+			if stamped then Diagnostics.receiveWork(os.clock() - diagnosticStart, buffer.len(packet)) end
+		end
 		control.OnClientEvent:Connect(function(action, generation, a, b, c, d, e)
+			if action == "Snapshot" then
+				if typeof(a) == "buffer" then
+					ingest(a, nil)
+				end
+				return
+			end
 			if not acceptEpoch(generation) then
 				return
 			end
@@ -535,21 +681,11 @@ function UnitMotionController.init()
 		end)
 		local motion = folder:WaitForChild(Config.RemoteName) :: UnreliableRemoteEvent
 		motion.OnClientEvent:Connect(function(packet, metadata)
-			if Diagnostics.Enabled then Diagnostics.markCallback() end
-			local diagnosticStart = if Diagnostics.Enabled then os.clock() else 0
 			if typeof(packet) ~= "buffer" then
 				if Diagnostics.Enabled then Diagnostics.cancelCallback() end
 				return
 			end
-			local generation, time, entries = Codec.decode(packet)
-			if generation == nil or time == nil or entries == nil or not acceptEpoch(generation) then
-				if Diagnostics.Enabled then Diagnostics.cancelCallback() end
-				return
-			end
-			if Diagnostics.Enabled then Diagnostics.packetReceived(metadata) end
-			Diagnostics.motion(time)
-			for _, entry in entries do receive(entry.Id, entry.Revision, time, entry.Pose, entry.Scale) end
-			if Diagnostics.Enabled then Diagnostics.receiveWork(os.clock() - diagnosticStart, buffer.len(packet)) end
+			ingest(packet, metadata)
 		end)
 	end)
 end

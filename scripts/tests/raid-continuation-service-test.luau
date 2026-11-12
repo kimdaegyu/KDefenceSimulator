@@ -69,8 +69,107 @@ do
 	local vote = storage.Party.Vote.Id
 	request(members[2], "Answer", {Id=vote, Accept=true})
 	request(members[3], "Answer", {Id=vote, Accept=false})
-	check(#teleports == 1 and teleports[1].Place == 1 and #teleports[1].Players == 2, "late save still sends agreed members to the lobby together")
+	check(#teleports == 0, "pending save does not send the party")
+	mock.PlayerDataService.saveNowAwait = function() return true end
+	advance(4)
+	check(#teleports >= 1 and teleports[1].Place == 1, "saved members leave together after the save is confirmed")
 	check(teleports[1].Options.ReservedServerId ~= nil, "agreed members share one lobby")
 	check(holders[3] == nil and lobbyExits[1] == 3, "decline still leaves for a personal lobby")
+end
+do
+	local notices = 0
+	local match = reset(4)
+	storage.M.State = "Departing"
+	storage.M.StartedAt = nil
+	local service = makeService(); service.init(match)
+	remote.FireClient = function(_, _player, payload)
+		if typeof(payload) == "table" and payload.Error ~= nil then notices += 1 end
+	end
+	check(service.abortUnstarted("Update") == true, "drain before combat aborts the unstarted raid once")
+	advance(1)
+	check(storage.M.State == "Ended" and storage.M.Result == "Update" and storage.M.StartedAt == nil, "unstarted failure does not record a combat start")
+	check(storage.Party.Phase == "Moving" and storage.Party.Transfer.Action == "Lobby", "the party keeps one lobby transfer")
+	check(#teleports == 1 and #teleports[1].Players == 4, "all four arrived players travel together")
+	check(holders[1] == "P" and holders[4] == "P", "abort keeps every membership")
+	local destination = teleports[1].Options.ReservedServerId
+	check(service.abortUnstarted("Update") == true and #teleports == 1 and notices == 4, "a duplicate abort does not travel or notify again")
+	check(destination == storage.Party.Transfer.ReservedServerId, "the committed lobby is the one they share")
+end
+do
+	local match = reset(4)
+	storage.M.State = "Departing"
+	local service = makeService(); service.init(match)
+	members[3].Parent = nil
+	members[4].Parent = nil
+	check(service.abortUnstarted("Update") == true, "partial arrival still commits one failure")
+	advance(1)
+	check(#teleports == 1 and #teleports[1].Players == 2, "only players already on the server travel first")
+	members[3].Parent = true
+	members[4].Parent = true
+	check(mock.FailureHandler(members[3]) == true and mock.FailureHandler(members[4]) == true, "late arrivals join the same return")
+	advance(1)
+	check(teleports[#teleports].Options:GetTeleportData().RaidTransferId == storage.Party.Transfer.Id, "late arrivals reuse the committed transfer")
+	check(holders[3] == "P" and holders[4] == "P", "late arrivals stay in the party")
+end
+do
+	local match = reset(4)
+	storage.M.State = "Departing"
+	local service = makeService(); service.init(match)
+	members[4].Parent = nil
+	playerService.PlayerRemoving:Fire(members[4])
+	check(service.abortUnstarted("Update") == true, "a disconnect during departure still aborts once")
+	advance(1)
+	check(#teleports == 1 and #teleports[1].Players == 3, "the disconnected player is not required for the others")
+	check(holders[4] == "P", "a disconnect does not delete the membership immediately")
+end
+do
+	local match = reset(4)
+	storage.M.State = "Departing"
+	local service = makeService(); service.init(match)
+	members[1].Parent = nil
+	playerService.PlayerRemoving:Fire(members[1])
+	check(service.abortUnstarted("Restart") == true, "leader disconnect does not split the abort")
+	advance(1)
+	check(storage.M.Result == "Restart" and holders[1] == "P", "the leader remains recoverable")
+	check(#teleports == 1 and #teleports[1].Players == 3, "the remaining players share the lobby")
+end
+do
+	local match = reset(4)
+	local service = makeService(); service.init(match)
+	combatStarted = true
+	storage.M.State = "Active"
+	storage.M.StartedAt = clock
+	check(service.abortUnstarted("Update") == false, "a started raid is not aborted")
+	check(storage.Party.Phase == "InRaid" and storage.M.State == "Active" and #teleports == 0, "drain during combat keeps the match")
+end
+do
+	local match = reset(2)
+	storage.M.State = "Departing"
+	local service = makeService(); service.init(match)
+	mock.PlayerDataService.saveNowAwait = function() return false end
+	check(service.abortUnstarted("Update") == true, "pending save still commits the party failure")
+	advance(1)
+	check(#teleports == 0 and storage.Party.Phase == "Moving", "pending save does not teleport the party")
+	mock.PlayerDataService.saveNowAwait = function() return true end
+	advance(4)
+	check(#teleports >= 1 and holders[1] == "P" and holders[2] == "P", "the same party leaves after the save succeeds")
+end
+do
+	local match = reset(2)
+	storage.M.State = "Departing"
+	local service = makeService(); service.init(match)
+	local failed = false
+	mock.PlaceTeleportUtil.teleportAsync = function(place, players, options)
+		if not failed then
+			failed = true
+			return false, "busy"
+		end
+		table.insert(teleports, {Place = place, Players = players, Options = options})
+		return true
+	end
+	check(service.abortUnstarted("Update") == true, "a failed group teleport still keeps one transfer")
+	advance(4)
+	check(storage.Party.Transfer ~= nil and holders[1] == "P" and holders[2] == "P", "players who miss the teleport remain in the party")
+	check(#teleports >= 1, "the retry uses the committed lobby")
 end
 print(`raid-continuation-service: {checkCount} passed`)

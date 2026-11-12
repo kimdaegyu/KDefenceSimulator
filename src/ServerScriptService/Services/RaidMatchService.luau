@@ -98,6 +98,8 @@ end
 
 local returnAttempts: { [number]: number } = {}
 local returning: { [Player]: boolean } = {}
+local combatStarted = false
+local startFailureHandler: ((Player) -> boolean)? = nil
 
 local function logAdmission(userId: number, reason: string)
 	local match = currentMatch
@@ -131,7 +133,17 @@ local function sendToLobby(player: Player, reason: string)
 		end)
 		while player.Parent ~= nil do
 			local attempts = returnAttempts[player.UserId] or 0
-			local action = GamePlaceSessionRules.returnAction(attempts, GamePlaceSessionRules.MaxReturnAttempts)
+			local action = GamePlaceSessionRules.returnAction(attempts, GamePlaceSessionRules.MaxReturnAttempts, reason)
+			if action == "Stop" then
+				LoadingDiagnostics.record("server", {
+					Phase = "EntryRejectStop",
+					PlayerUserId = player.UserId,
+					Mode = "Raid",
+					Result = reason,
+					TeleportAttempts = attempts,
+				})
+				return
+			end
 			if action == "Kick" then
 				LoadingDiagnostics.record("server", {
 					Phase = "EntryRejectKick",
@@ -281,6 +293,14 @@ function RaidMatchService.isEnded(): boolean
 	return ended
 end
 
+function RaidMatchService.isStarted(): boolean
+	return combatStarted
+end
+
+function RaidMatchService.setStartFailureHandler(handler: ((Player) -> boolean)?)
+	startFailureHandler = handler
+end
+
 -- 처음 도착한 명단 유저가 생긴 뒤, 전원이 오거나 대기 시간이 끝날 때까지 기다립니다.
 function RaidMatchService.waitForArrivals(timeoutSeconds: number)
 	local match = currentMatch
@@ -339,9 +359,10 @@ end
 
 function RaidMatchService.markStarted()
 	local match = currentMatch
-	if match == nil then
+	if match == nil or combatStarted then
 		return
 	end
+	combatStarted = true
 	task.spawn(function()
 		RaidPartyStore.updateMatch(match.MatchId, function(old: any)
 			if typeof(old) ~= "table" or old.State == "Ended" then
@@ -391,6 +412,11 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 	if ended then
+		local handler = startFailureHandler
+		if handler ~= nil and handler(player) then
+			player:SetAttribute("EntryAdmitted", false)
+			return
+		end
 		sendToLobby(player, "MatchEnded")
 		return
 	end

@@ -2,6 +2,7 @@
 --[[
 	LoadingScreenBootstrap (ReplicatedFirst)
 	역할: 공통 모듈을 기다리지 않고 로딩 화면을 먼저 띄웁니다.
+	배경 이미지 ID는 LoadingArt가 복제된 뒤에만 넣습니다. 그 전에는 단색입니다.
 	커스텀 화면을 붙인 뒤 기본 로딩 화면을 제거합니다.
 	TeleportService:SetTeleportGui 로 넘어온 화면이 있으면 그것을 이어서 씁니다.
 ]]
@@ -14,11 +15,30 @@ local TeleportService = game:GetService("TeleportService")
 local SCREEN_NAME = "LoadingScreen"
 local LOBBY_PLACE_ID = 98623438739756
 local GAME_PLACE_ID = 71376658886423
-local LOBBY_BACKGROUND_IMAGE = "rbxassetid://76601661743551"
-local GAME_BACKGROUND_IMAGE = "rbxassetid://123233057519101"
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
+
+local function loadingArtImage(): string
+	local replicated = game:GetService("ReplicatedStorage")
+	local shared = replicated:FindFirstChild("Shared")
+	local moduleScript = if shared ~= nil then shared:FindFirstChild("LoadingArt") else nil
+	if moduleScript == nil or not moduleScript:IsA("ModuleScript") then
+		return ""
+	end
+	local ok, art = pcall(require, moduleScript)
+	if not ok or typeof(art) ~= "table" or typeof((art :: any).getBackgroundImage) ~= "function" then
+		return ""
+	end
+	local image = (art :: any).getBackgroundImage()
+	if typeof(image) ~= "string" or image == "" then
+		return ""
+	end
+	if string.find(image, "://", 1, true) ~= nil then
+		return image
+	end
+	return `rbxassetid://{image}`
+end
 
 local function disableAutoLocalize(instance: Instance)
 	if instance:IsA("GuiObject") then
@@ -33,27 +53,21 @@ end
 playerGui.DescendantAdded:Connect(disableAutoLocalize)
 
 local function backgroundImage(): string
-	if game.PlaceId == GAME_PLACE_ID then
-		return GAME_BACKGROUND_IMAGE
-	end
-	if game.PlaceId == LOBBY_PLACE_ID then
-		return LOBBY_BACKGROUND_IMAGE
-	end
-	local starterScripts = game:GetService("StarterPlayer"):FindFirstChild("StarterPlayerScripts")
-	if starterScripts ~= nil and starterScripts:FindFirstChild("Client") ~= nil then
-		return GAME_BACKGROUND_IMAGE
-	end
-	return LOBBY_BACKGROUND_IMAGE
+	return loadingArtImage()
 end
 
 local function applyPlaceBackground(root: Instance)
+	local image = backgroundImage()
+	if image == "" then
+		return
+	end
 	local background = root:FindFirstChild("Background")
 	if background == nil then
 		return
 	end
 	local art = background:FindFirstChild("BackgroundArt")
 	if art ~= nil and art:IsA("ImageLabel") then
-		art.Image = backgroundImage()
+		art.Image = image
 		art.ScaleType = Enum.ScaleType.Crop
 	end
 end
@@ -167,4 +181,21 @@ end)
 
 pcall(function()
 	ReplicatedFirst:RemoveDefaultLoadingScreen()
+end)
+
+task.spawn(function()
+	local replicated = game:GetService("ReplicatedStorage")
+	local shared = replicated:WaitForChild("Shared", 8)
+	if shared == nil then
+		return
+	end
+	local moduleScript = shared:WaitForChild("LoadingArt", 8)
+	if moduleScript == nil then
+		return
+	end
+	local shown = playerGui:FindFirstChild(SCREEN_NAME)
+	if shown == nil or shown:GetAttribute("PresenterOwned") == true then
+		return
+	end
+	applyPlaceBackground(shown)
 end)

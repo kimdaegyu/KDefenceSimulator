@@ -818,6 +818,18 @@ endMatch = function(winner: TeamType?, reason: string)
 		warn(`[Analytics] StageData 결과 기록을 건너뜁니다: {reportError}`)
 	end
 	print(`[InGameService] Match ended: {winner or "Draw"} ({reason})`)
+	pcall(function()
+		require(script.Parent:WaitForChild("ServerUpdateService")).onCombatEnded()
+	end)
+	pcall(function()
+		require(script.Parent:WaitForChild("ServerMatchDiagnostics")).record(
+			"MatchEnded",
+			matchId,
+			InGameService.CurrentAreaId,
+			InGameService.CurrentStage,
+			nil
+		)
+	end)
 end
 
 function noteUnitHealth(unit: UnitManager.SpawnedUnit)
@@ -1940,6 +1952,9 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 	matchToken = entryToken
 	local token = matchToken
 	matchId = HttpService:GenerateGUID(false)
+	pcall(function()
+		require(script.Parent:WaitForChild("ServerMatchDiagnostics")).record("MatchOpened", matchId, areaId, stageNumber, nil)
+	end)
 	require(script.Parent:WaitForChild("UnitMotionService")).reset()
 	registerListeners()
 	for _, thread in scheduledThreads do safeCancel(thread) end

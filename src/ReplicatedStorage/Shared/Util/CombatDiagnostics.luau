@@ -324,7 +324,13 @@ function Diagnostics.packetSent(bytes: number?, entries: number?): any
 		bucketCount("MotionBytes", bytes)
 		state.Count.MotionSends = (state.Count.MotionSends or 0) + 1
 		state.Count.MotionEntries = (state.Count.MotionEntries or 0) + (entries or 0)
+		state.Count.MotionByteSum = (state.Count.MotionByteSum or 0) + bytes
 		state.Max.MotionBytes = math.max(state.Max.MotionBytes or 0, bytes)
+		state.Max.MotionBatch = math.max(state.Max.MotionBatch or 0, entries or 0)
+		if state.Count.MotionStarted == nil then
+			state.Count.MotionStarted = now
+		end
+		state.Count.MotionSpan = now - state.Count.MotionStarted
 	end
 	return { Kind = "Motion", Generation = generation, Sequence = sentSequence, SentAt = now, SendGap = gap }
 end
@@ -399,7 +405,26 @@ end
 
 function Diagnostics.correction(distance: number, unitId: number)
 	if not Config.Enabled or not active then return end
+	state.Count.Corrections = (state.Count.Corrections or 0) + 1
 	if distance > correctionPeak then correctionPeak = distance; context.CorrectionUnit = unitId end
+end
+
+function Diagnostics.noteMotionTick(ready: number, moving: number, stationary: number, suppressed: number)
+	if not Config.Enabled or not syncState() then return end
+	state.Count.RosterTotal = ready
+	state.Count.RosterMoving = moving
+	state.Count.RosterStationary = stationary
+	state.Max.RosterTotal = math.max(state.Max.RosterTotal or 0, ready)
+	state.Max.RosterMoving = math.max(state.Max.RosterMoving or 0, moving)
+	if suppressed > 0 then
+		state.Count.MotionSuppressed = (state.Count.MotionSuppressed or 0) + suppressed
+		bucketCount("MotionSuppressed", suppressed)
+	end
+end
+
+function Diagnostics.noteBufferShort(count: number)
+	if not Config.Enabled or not syncState() or count <= 0 then return end
+	state.Count.BufferShort = (state.Count.BufferShort or 0) + count
 end
 
 function Diagnostics.frame(moving: number, starved: number, total: number, seconds: number)
@@ -420,6 +445,8 @@ function Diagnostics.receiveWork(seconds: number, bytes: number)
 	context.PacketBytes = bytes
 	measure("ReceiveWork", seconds)
 	bucketCount("MotionReceiveBytes", bytes)
+	state.Count.MotionReceives = (state.Count.MotionReceives or 0) + 1
+	state.Count.MotionReceiveByteSum = (state.Count.MotionReceiveByteSum or 0) + bytes
 	state.Max.MotionReceiveBytes = math.max(state.Max.MotionReceiveBytes or 0, bytes)
 end
 
@@ -866,84 +893,62 @@ local function peakText(stats: any, key: string, label: string): string
 	return string.format("%s %s · %s · 시각 %s · %s", label, ms(stats.Max[key]), kind, whenText, link)
 end
 
+local function perSecond(count: number?, span: number?, suffix: string): string
+	if typeof(count) ~= "number" then
+		return "미수집"
+	end
+	if typeof(span) ~= "number" or span < 0.05 then
+		return string.format("%d%s · 구간 짧음", count, suffix)
+	end
+	return string.format("%d%s · %.1f%s/s", count, suffix, count / span, suffix)
+end
+
+local function motionTrafficText(serverStats: any, clientStats: any): string
+	local count = if serverStats ~= nil then serverStats.Count else nil
+	local maxValue = if serverStats ~= nil then serverStats.Max else nil
+	local span = if count ~= nil then count.MotionSpan else nil
+	local sends = if count ~= nil then count.MotionSends else nil
+	local entries = if count ~= nil then count.MotionEntries else nil
+	local average = if typeof(sends) == "number" and sends > 0 and typeof(entries) == "number" then string.format("%.1f", entries / sends) else "미수집"
+	local fps = "미수집"
+	local frameCount = clientStats.Count
+	if frameCount.FrameSamples ~= nil and frameCount.FrameDt ~= nil and frameCount.FrameDt > 0 then
+		fps = string.format("%.0f", frameCount.FrameSamples / frameCount.FrameDt)
+	end
+	return table.concat({
+		`유닛 전체 {if count then count.RosterTotal else "미수집"} · 이동 {if count then count.RosterMoving else "미수집"} · 정지 {if count then count.RosterStationary else "미수집"} (마지막 송신 틱)`,
+		`송신 이벤트 {perSecond(sends, span, "")} · 레코드 {perSecond(entries, span, "")} · 직렬화 {perSecond(if count then count.MotionByteSum else nil, span, "B")} · 배치평균 {average} · 배치최대 {if maxValue and maxValue.MotionBatch ~= nil then maxValue.MotionBatch else "미수집"} · 미세생략 {if count then (count.MotionSuppressed or 0) else "미수집"}`,
+		`수신 이벤트 {if frameCount.MotionReceives == nil then "미수집" else frameCount.MotionReceives} · 수신 buffer {if frameCount.MotionReceiveByteSum == nil then "미수집" else frameCount.MotionReceiveByteSum}B · 보정 {frameCount.Corrections or 0}회 · 보간부족 {frameCount.BufferShort or 0}`,
+		`클라이언트 FPS {fps} (PreRender 간격) · 위 바이트는 buffer.len 이며 Roblox 송신량이 아닙니다. Developer Console 과 MicroProfiler 에서 실제 사용량을 확인합니다.`,
+	}, "\n")
+end
+
+local function serverReportedBytes(serverStats: any): string
+	if serverStats == nil or serverStats.Buckets == nil then
+		return "미수집"
+	end
+	local maxBytes = nil
+	for _, bucket in serverStats.Buckets do
+		local value = if bucket.Count ~= nil then bucket.Count.MotionBytes else nil
+		if typeof(value) == "number" then
+			maxBytes = math.max(maxBytes or 0, value)
+		end
+	end
+	return bytes(maxBytes)
+end
+
+local function ageShort(stats: any, key: string, label: string): string
+	if stats == nil or stats.Max == nil or stats.Max[key] == nil then
+		return label .. " 미수집"
+	end
+	local peak = if stats.Peak ~= nil then stats.Peak[key] else nil
+	local link = if peak ~= nil then linkText(peak.Time) else "사건 연결 불가"
+	return string.format("%s %s %s", label, ms(stats.Max[key]), link)
+end
+
 function Diagnostics.summary(): string
 	if not Config.Enabled then return "" end
 	local s = if latestServer ~= nil then latestServer.Stats else nil
-	local longest = 0
-	for _, hitch in hitches do
-		longest = math.max(longest, hitch.Duration or 0)
-	end
-	if openHitch ~= nil then
-		longest = math.max(longest, Workspace:GetServerTimeNow() - openHitch.Start)
-	end
-	local lines = {
-		`[DEV 끊김 진단] 빌드 {Constants.Version} · 표시 {Presentation.Mode}/{Presentation.VisualFidelity}`,
-		`위치전송 {MotionConfig.SendRate}/s · 보간 {ms(MotionConfig.InterpolationDelay)} · 예측 {ms(MotionConfig.MaxExtrapolation)} · 정지재전송 {ms(MotionConfig.StationaryRefreshSeconds)} · 패킷당 최대 {MotionConfig.MaxUnitsPerPacket} · 전체최대와 사건값은 별개 · 원인 확정 아님`,
-		`끊김사건 {#hitches + (if openHitch ~= nil then 1 else 0)} · 최장 {ms(if longest > 0 then longest else nil)} · 전체최대 전달 {ms(state.Max.PacketAge)} · 전체최대 동시예측소진 {sessionStarved}/{sessionMoving} · 전체최대 보정 {string.format("%.2f", state.Max.CorrectionStuds or 0)} studs`,
-		"[전체 플레이 요약] 아래 최대값은 서로 다른 시각일 수 있습니다. 전투 중만 수집 · 원인 확정 아님",
-		`서버 틱 간격 {ms(if s then s.Max.TickGap else nil)} / 계산 {ms(if s then s.Max.TickWork else nil)}`,
-		`위치 송신 간격 {ms(if s then s.Max.MotionGap else nil)} / 수신 간격 {ms(state.Max.MotionGap)}`,
-		`클라이언트 프레임 간격 {ms(state.Max.FrameGap)} / 수신 위치 나이 {ms(state.Max.MotionAge)}`,
-		`진단 수신 간격 {ms(state.Max.ReportGap)} / 서버 완료 틱 {if latestServer then latestServer.Ticks else "미수집"}`,
-		`결과창 시점 보고 나이 {ms(if latestServer and latestServer.SentAt then math.max(0, Workspace:GetServerTimeNow() - latestServer.SentAt) else nil)} / 위치 수신 틱 {motionCount}`,
-		`이상 횟수: 서버 틱 {if s then (s.Count.TickGap or 0) else "?"} / 화면 {state.Count.FrameGap or 0} / 위치 수신 {state.Count.MotionGap or 0}`,
-		`수신 처리 {ms(state.Max.ReceiveWork)} / 보간 처리 {ms(state.Max.RenderWork)} / 송신 직전→콜백 {ms(state.Max.PacketAge)}`,
-		peakText(state, "PacketAge", "위치 전달"),
-		peakText(state, "MotionAge", "수신 위치 나이"),
-		peakText(state, "SpawnNoticeAge", "소환 전달"),
-		peakText(state, "DespawnAge", "제거 전달"),
-		peakText(state, "StateAge", "상태 전달"),
-		peakText(state, "CombatAge", "전투 전달"),
-		peakText(state, "ProjectileAge", "투사체 전달"),
-		peakText(state, "ReportAge", "진단보고 전달"),
-		peakText(state, "RemoveAge", "위치제거 전달"),
-		`콜백 처리(os.clock) 위치 {ms(state.Max.ReceiveWork)} / 소환 {ms(state.Max.SpawnWork)} / 제거 {ms(state.Max.DespawnWork)} / 전투 {ms(state.Max.CombatWork)} / 투사체 {ms(state.Max.ProjectileWork)}`,
-		"별도 대기열: 위치·전투·투사체·진단보고 없음. 소환만 표시 큐가 있습니다. 없으면 미수집이며 0ms가 아닙니다.",
-		`소환 수신 후 적용 {ms(state.Max.VisualReady)} / 대기열 지연 {ms(state.Max.VisualWait)} / 대기열 길이 {if state.Max.SpawnQueue == nil then "미수집" else string.format("%.0f", state.Max.SpawnQueue)}`,
-		`오래된 세대 {state.Count.StaleGeneration or 0} / 역순·중복은 지연 최대에 넣지 않음`,
-		"송신 직전→콜백은 위치 패킷만입니다. 서버 큐·복제 대기·회선·엔진 스케줄을 나누지 않습니다.",
-		`최대 보정 {string.format("%.2f", state.Max.CorrectionStuds or 0)} studs / 역순·중복 배치 {reordered}`,
-		`위치 buffer 최대 {bytes(state.Max.MotionBytes)} / 수신 buffer {bytes(state.Max.MotionReceiveBytes)} (buffer.len, 테이블 크기 아님)`,
-		`전달 분포 <50/<100/<200/<500/<1000/<2000/+ms {histogramText(state, "PacketAge")}`,
-		`위치 수신 분포 {histogramText(state, "MotionGap")} / 화면 분포 {histogramText(state, "FrameGap")}`,
-		`소환 수 {if s then (s.Count.Spawns or 0) else "미수집"} 구간최대 {if s then (s.Max.SpawnBurst or 0) else "미수집"} / 준비 {ms(if s then s.Max.SpawnPrepare else nil)} / 부모변경 {ms(if s then s.Max.SpawnParent else nil)}`,
-		`자손수 최대 {if s then (s.Max.Descendants or 0) else "미수집"} (바이트 아님) / 풀재사용 {if s then (s.Count.PoolReuse or 0) else "미수집"} / 새Clone {if s then (s.Count.PoolClone or 0) else "미수집"} / 보충 {if s then (s.Count.PoolRefill or 0) else "미수집"}`,
-		`권한모델 {if s then (s.Count.AuthoritySpawn or 0) else "미수집"} / 복제모델 {if s then (s.Count.ReplicatedSpawn or 0) else "미수집"}`,
-		`표시준비 {ms(state.Max.VisualReady)} / 알림나이 {ms(state.Max.SpawnNoticeAge)} / 대기최대 {if state.Max.SpawnQueue == nil then "미수집" else string.format("%.0f", state.Max.SpawnQueue)}`,
-		`표시 재사용 {state.Count.VisualReuse or 0} / 표시 생성 {state.Count.VisualCreate or 0}`,
-		"부모변경·알림나이는 복제 완료 시각이 아닙니다. 이벤트 시각은 서버 시계(초).",
-	}
-	local serverWindows = windowText(if s then s else nil)
-	local clientWindows = windowText(state)
-	if serverWindows ~= "" or clientWindows ~= "" then
-		table.insert(lines, `구간 지연 S {serverWindows} / C {clientWindows}`)
-	end
-	if latestServer == nil then table.insert(lines, "서버 보고 미수신: 결과창을 잠시 유지하세요.") end
-	local events = {}
-	if s then for _, event in s.Events do table.insert(events, { Side = "S", Data = event }) end end
-	for _, event in state.Events do table.insert(events, { Side = "C", Data = event }) end
-	table.sort(events, function(a, b) return a.Data.Time < b.Data.Time end)
-	local eventIndex = math.max(1, #events - 9)
-	while eventIndex <= #events do
-		local item = events[eventIndex]
-		local value = if item.Data.Key == "CorrectionStuds" then string.format("%.2f studs", item.Data.Seconds) else ms(item.Data.Seconds)
-		table.insert(lines, string.format("%s %.2f  %s %s", item.Side, item.Data.Time, item.Data.Key, value))
-		local c = item.Data.Context
-		if item.Side == "C" and c then
-			table.insert(lines, string.format("  직전표시 이동=%d/%d 예측소진=%d 송신간격=%s 전달=%s 순번도약=%d 최근보정유닛=%d",
-				c.Moving or 0, c.Total or 0, c.Starved or 0, ms(c.SendGap), ms(c.PacketAge), c.SequenceJump or 0, c.CorrectionUnit or 0))
-		end
-		local nxt = events[eventIndex + 1]
-		local paired = nxt ~= nil and ((item.Data.Key == "PacketAge" and nxt.Data.Key == "MotionAge") or (item.Data.Key == "MotionAge" and nxt.Data.Key == "PacketAge"))
-		if nxt ~= nil and item.Side == nxt.Side and paired and math.abs(item.Data.Time - nxt.Data.Time) <= 0.25 then
-			table.insert(lines, string.format("  같은지연 %s %s", nxt.Data.Key, ms(nxt.Data.Seconds)))
-			eventIndex += 1
-		end
-		eventIndex += 1
-	end
-	if latestServer == nil then
-		table.insert(lines, "서버 기록 수신 대기")
-	end
 	local shownHitches = {}
 	for _, hitch in hitches do
 		table.insert(shownHitches, hitch)
@@ -951,27 +956,37 @@ function Diagnostics.summary(): string
 	if openHitch ~= nil then
 		table.insert(shownHitches, openHitch)
 	end
-	table.insert(lines, "[사건 요약] 지속 시간은 진단 조건이 유지된 시간이며 화면 전체의 연속 정지 시간과 다를 수 있습니다.")
-	if #shownHitches == 0 then
-		table.insert(lines, "사건 없음")
-	end
+	local reasons = {}
+	local tail = nil
+	local longest = 0
 	for _, hitch in shownHitches do
-		local ending = hitch.End or Workspace:GetServerTimeNow()
-		table.insert(lines, string.format(
-			"H%s %s %s→%s 지속 %s",
-			tostring(hitch.Id or "?"),
-			hitch.Reason,
-			string.format("%.2f", hitch.Start),
-			if hitch.End == nil then "진행중" else string.format("%.2f", hitch.End),
-			ms(hitch.Duration or (ending - hitch.Start))
-		))
-	end
-	table.insert(lines, "[사건 상세] 직전·발생·직후는 각 사건의 시간 구간입니다.")
-	for _, hitch in shownHitches do
-		for _, line in hitchLines(hitch) do
-			table.insert(lines, line)
+		table.insert(reasons, hitch.Reason)
+		longest = math.max(longest, hitch.Duration or 0)
+		if hitch.AfterMissing ~= nil then
+			tail = hitch.AfterMissing
 		end
 	end
+	local hitchText = if #reasons == 0 then "끊김 없음" else `끊김 {#reasons} 최장 {ms(if longest > 0 then longest else nil)} {table.concat(reasons, " ")}`
+	if tail ~= nil then
+		hitchText ..= " " .. tail
+	end
+	local fps = "미수집"
+	if state.Count.FrameSamples ~= nil and state.Count.FrameDt ~= nil and state.Count.FrameDt > 0 then
+		fps = string.format("%.0f", state.Count.FrameSamples / state.Count.FrameDt)
+	end
+	-- 결과창은 이 10줄만 보여 줍니다. 스크롤 없이 읽습니다.
+	local lines = {
+		`전송 {MotionConfig.SendRate}/s 보간 {ms(MotionConfig.InterpolationDelay)} 예측 {ms(MotionConfig.MaxExtrapolation)} {MotionConfig.PacketFormat} 원인 확정 아님`,
+		`서버 틱 {ms(if s then s.Max.TickGap else nil)} / 계산 {ms(if s then s.Max.TickWork else nil)} / 서버 완료 틱 {if latestServer then latestServer.Ticks else "미수집"}`,
+		`위치 간격 송신 {ms(if s then s.Max.MotionGap else nil)} / 수신 {ms(state.Max.MotionGap)} / 위치 전달 {ms(state.Max.PacketAge)} / 위치나이 {ms(state.Max.MotionAge)}`,
+		`화면 {ms(state.Max.FrameGap)} / 보간처리 {ms(state.Max.RenderWork)} / 수신처리 {ms(state.Max.ReceiveWork)} / 이동={context.Moving or 0}/{context.Total or 0} 예측소진={context.Starved or 0}`,
+		`보정 {string.format("%.2f", state.Max.CorrectionStuds or 0)} studs / 역순·중복 배치 {reordered} / 오래된 세대 {state.Count.StaleGeneration or 0}`,
+		`{ageShort(state, "CombatAge", "전투 전달")} / {ageShort(state, "ProjectileAge", "투사체 전달")} / {ageShort(state, "SpawnNoticeAge", "소환 전달")}`,
+		`직렬화 최대 {bytes(state.Max.MotionBytes)} / 수신 최대 {bytes(state.Max.MotionReceiveBytes)} / 서버구간 {serverReportedBytes(s)} buffer.len`,
+		`송신 {perSecond(if s then s.Count.MotionSends else state.Count.MotionSends, if s then s.Count.MotionSpan else state.Count.MotionSpan, "")} 미세생략 {state.Count.MotionSuppressed or 0} FPS {fps}`,
+		`유닛 이동 {state.Count.RosterMoving or "미수집"} 정지 {state.Count.RosterStationary or "미수집"} 보간부족 {state.Count.BufferShort or 0}`,
+		hitchText,
+	}
 	return table.concat(lines, "\n")
 end
 
@@ -1034,7 +1049,7 @@ function Diagnostics.placeLog(
 	local bottom = safeY + math.max(0, safeH) - margin
 	local regionW = math.max(0, right - left)
 	local regionH = math.max(0, bottom - top)
-	local width = math.min(regionW, math.max(120, math.floor(regionW * 0.46)))
+	local width = math.min(regionW, math.max(120, math.floor(regionW * 0.92)))
 	if regionW < 120 then
 		width = regionW
 	end
@@ -1044,7 +1059,8 @@ function Diagnostics.placeLog(
 		limitBottom = math.min(limitBottom, buttonY - gap)
 	end
 	local span = math.max(0, limitBottom - top)
-	local height = math.min(math.floor(regionH * 0.52), span)
+	local preferred = 10 * (LOG_TEXT_SIZE * 3 + 4) + LOG_PAD * 2
+	local height = math.min(preferred, span)
 	if span >= minHeight then
 		height = math.min(span, math.max(minHeight, height))
 	else
@@ -1057,55 +1073,15 @@ function Diagnostics.placeLog(
 	return { X = x, Y = y, W = width, H = height }
 end
 
-local function publishLog(scroll: ScrollingFrame, label: TextLabel, text: string)
-	local windowW = scroll.AbsoluteWindowSize.X
-	if windowW <= 0 then
-		windowW = math.max(40, scroll.AbsoluteSize.X - 12)
-	end
-	local windowH = scroll.AbsoluteWindowSize.Y
-	if windowH <= 0 then
-		windowH = scroll.AbsoluteSize.Y
-	end
-	local inner = math.max(40, windowW - LOG_PAD * 2)
-	local offset = scroll.CanvasPosition.Y
+local function fillLog(label: TextLabel, text: string)
 	label.TextWrapped = true
 	label.Text = text
-	local estimated = math.max(LOG_TEXT_SIZE, Diagnostics.estimateCanvas(text, inner, LOG_TEXT_SIZE) - LOG_PAD * 2)
 	label.Position = UDim2.fromOffset(LOG_PAD, LOG_PAD)
-	label.Size = UDim2.fromOffset(inner, estimated)
-	local bounds = label.TextBounds
-	local height = estimated
-	if typeof(bounds) == "Vector2" and bounds.Y > LOG_TEXT_SIZE then
-		height = bounds.Y
-		label.Size = UDim2.fromOffset(inner, height)
-	end
-	local canvas = height + LOG_PAD * 2
-	scroll.CanvasSize = UDim2.fromOffset(0, canvas)
-	scroll.CanvasPosition = Vector2.new(0, Diagnostics.keptScroll(offset, canvas, windowH))
-	if typeof(bounds) ~= "Vector2" or bounds.Y <= LOG_TEXT_SIZE then
-		task.defer(function()
-			if label.Parent == nil then
-				return
-			end
-			local refined = label.TextBounds
-			if typeof(refined) ~= "Vector2" or refined.Y <= 0 then
-				return
-			end
-			local kept = scroll.CanvasPosition.Y
-			label.Size = UDim2.fromOffset(inner, refined.Y)
-			local nextCanvas = refined.Y + LOG_PAD * 2
-			scroll.CanvasSize = UDim2.fromOffset(0, nextCanvas)
-			local nextWindow = scroll.AbsoluteWindowSize.Y
-			if nextWindow <= 0 then
-				nextWindow = scroll.AbsoluteSize.Y
-			end
-			scroll.CanvasPosition = Vector2.new(0, Diagnostics.keptScroll(kept, nextCanvas, nextWindow))
-		end)
-	end
+	label.Size = UDim2.new(1, -LOG_PAD * 2, 1, -LOG_PAD * 2)
 end
 
-local function layoutLogFrame(scroll: ScrollingFrame)
-	local gui = scroll.Parent
+local function layoutLogFrame(logPanel: GuiObject)
+	local gui = logPanel.Parent
 	if gui == nil or not gui:IsA("GuiBase2d") or gui.AbsoluteSize.X <= 0 or gui.AbsoluteSize.Y <= 0 then
 		return
 	end
@@ -1119,8 +1095,8 @@ local function layoutLogFrame(scroll: ScrollingFrame)
 	end
 	local size = gui.AbsoluteSize
 	local buttonX, buttonY, buttonW, buttonH = 0, 0, 0, 0
-	local panel = gui:FindFirstChild("MainPanel")
-	local buttons = if panel ~= nil then panel:FindFirstChild("ButtonFrame") else nil
+	local mainPanel = gui:FindFirstChild("MainPanel")
+	local buttons = if mainPanel ~= nil then mainPanel:FindFirstChild("ButtonFrame") else nil
 	if buttons ~= nil and buttons:IsA("GuiObject") and buttons.Visible and buttons.AbsoluteSize.Y > 0 then
 		local origin = gui.AbsolutePosition
 		buttonX = buttons.AbsolutePosition.X - origin.X
@@ -1129,9 +1105,9 @@ local function layoutLogFrame(scroll: ScrollingFrame)
 		buttonH = buttons.AbsoluteSize.Y
 	end
 	local place = Diagnostics.placeLog(insetX, insetY, math.max(0, size.X - insetX), math.max(0, size.Y - insetY), buttonX, buttonY, buttonW, buttonH)
-	scroll.AnchorPoint = Vector2.zero
-	scroll.Position = UDim2.fromOffset(place.X, place.Y)
-	scroll.Size = UDim2.fromOffset(math.max(1, place.W), math.max(1, place.H))
+	logPanel.AnchorPoint = Vector2.zero
+	logPanel.Position = UDim2.fromOffset(place.X, place.Y)
+	logPanel.Size = UDim2.fromOffset(math.max(1, place.W), math.max(1, place.H))
 end
 
 local function refreshResult()
@@ -1139,31 +1115,28 @@ local function refreshResult()
 		return
 	end
 	local parent = resultLabel.Parent
-	if parent:IsA("ScrollingFrame") then
+	if parent:IsA("GuiObject") then
 		layoutLogFrame(parent)
-		publishLog(parent, resultLabel, Diagnostics.summary())
+		fillLog(resultLabel, Diagnostics.summary())
 	end
 end
 
-local function bindLog(scroll: ScrollingFrame)
-	if scroll:GetAttribute("LogBound") == true then
+local function bindLog(logPanel: GuiObject)
+	if logPanel:GetAttribute("LogBound") == true then
 		return
 	end
-	scroll:SetAttribute("LogBound", true)
+	logPanel:SetAttribute("LogBound", true)
 	local function restyle()
-		layoutLogFrame(scroll)
-		if resultLabel ~= nil and resultLabel.Parent == scroll then
-			publishLog(scroll, resultLabel, resultLabel.Text)
-		end
+		layoutLogFrame(logPanel)
 	end
-	local gui = scroll.Parent
+	local gui = logPanel.Parent
 	if gui ~= nil and gui.GetPropertyChangedSignal ~= nil then
 		gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(restyle)
 	end
-	local panel = if gui ~= nil then gui:FindFirstChild("MainPanel") else nil
-	if panel ~= nil and panel.GetPropertyChangedSignal ~= nil then
-		panel:GetPropertyChangedSignal("AbsolutePosition"):Connect(restyle)
-		panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(restyle)
+	local mainPanel = if gui ~= nil then gui:FindFirstChild("MainPanel") else nil
+	if mainPanel ~= nil and mainPanel.GetPropertyChangedSignal ~= nil then
+		mainPanel:GetPropertyChangedSignal("AbsolutePosition"):Connect(restyle)
+		mainPanel:GetPropertyChangedSignal("AbsoluteSize"):Connect(restyle)
 	end
 end
 
@@ -1172,31 +1145,27 @@ function Diagnostics.attachResult(gui: ScreenGui)
 		return
 	end
 	local existing = gui:FindFirstChild("CombatDiagnostics")
-	local scroll: ScrollingFrame
 	if existing ~= nil and existing:IsA("ScrollingFrame") then
-		scroll = existing
-		resultLabel = scroll:FindFirstChild("Report") :: TextLabel?
+		existing:Destroy()
+		existing = nil
+	end
+	local panel: Frame
+	if existing ~= nil and existing:IsA("Frame") then
+		panel = existing
+		resultLabel = panel:FindFirstChild("Report") :: TextLabel?
 	else
 		if existing ~= nil then
 			existing:Destroy()
 		end
-		scroll = Instance.new("ScrollingFrame")
-		scroll.Name = "CombatDiagnostics"
-		scroll.BackgroundColor3 = Color3.fromRGB(16, 20, 24)
-		scroll.BackgroundTransparency = 0.1
-		scroll.BorderSizePixel = 0
-		scroll.ClipsDescendants = true
-		scroll.ZIndex = 20
-		scroll.Active = true
-		scroll.ScrollingEnabled = true
-		scroll.ScrollingDirection = Enum.ScrollingDirection.Y
-		scroll.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
-		scroll.AutomaticCanvasSize = Enum.AutomaticSize.None
-		scroll.CanvasSize = UDim2.fromOffset(0, 0)
-		scroll.ScrollBarThickness = 10
-		scroll.ScrollBarImageColor3 = Color3.fromRGB(186, 214, 186)
-		scroll.VerticalScrollBarInset = Enum.ScrollBarInset.Always
-		scroll.Parent = gui
+		panel = Instance.new("Frame")
+		panel.Name = "CombatDiagnostics"
+		panel.BackgroundColor3 = Color3.fromRGB(16, 20, 24)
+		panel.BackgroundTransparency = 0.1
+		panel.BorderSizePixel = 0
+		panel.ClipsDescendants = true
+		panel.ZIndex = 20
+		panel.Active = false
+		panel.Parent = gui
 		local label = Instance.new("TextLabel")
 		label.Name = "Report"
 		label.BackgroundTransparency = 1
@@ -1209,11 +1178,11 @@ function Diagnostics.attachResult(gui: ScreenGui)
 		label.Active = false
 		label.Interactable = false
 		label.ZIndex = 21
-		label.Parent = scroll
+		label.Parent = panel
 		resultLabel = label
 	end
-	layoutLogFrame(scroll)
-	bindLog(scroll)
+	layoutLogFrame(panel)
+	bindLog(panel)
 	refreshResult()
 end
 
@@ -1259,8 +1228,21 @@ function Diagnostics.init()
 				refreshResult()
 			end)
 		end)
+		local lastFrameAt: number? = nil
 		RunService.PreRender:Connect(function()
-			if syncState() then interval("FrameGap", os.clock()) end
+			if not syncState() then
+				return
+			end
+			local now = os.clock()
+			interval("FrameGap", now)
+			if lastFrameAt ~= nil then
+				local dt = now - lastFrameAt
+				if dt > 0 and dt < 1 then
+					state.Count.FrameSamples = (state.Count.FrameSamples or 0) + 1
+					state.Count.FrameDt = (state.Count.FrameDt or 0) + dt
+				end
+			end
+			lastFrameAt = now
 		end)
 	end
 	RunService.Heartbeat:Connect(function()
@@ -1272,6 +1254,18 @@ function Diagnostics.init()
 				lastReport = now
 				reportSerial += 1
 				remote:FireAllClients({ Generation = generation, Serial = reportSerial, SentAt = Workspace:GetServerTimeNow(), Stats = state, Ticks = tickCount, MotionBatches = motionCount })
+				if server then
+					local ok, service = pcall(function()
+						return game:GetService("ServerScriptService")
+					end)
+					if ok and service ~= nil and service.FindFirstChild ~= nil then
+						local services = service:FindFirstChild("Services")
+						local meterModule = if services ~= nil then services:FindFirstChild("ApiUsageMeter") else nil
+						if meterModule ~= nil and meterModule:IsA("ModuleScript") then
+							require(meterModule).add("CombatDiagnosticReport")
+						end
+					end
+				end
 			end
 		end
 	end)

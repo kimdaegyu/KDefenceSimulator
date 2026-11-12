@@ -33,12 +33,33 @@ local function findModel(targetId: number): Model?
 	return nil
 end
 
+local function encodeVisual(effects: { TimedEffect }?): string?
+	if effects == nil then
+		return nil
+	end
+	-- 표시에 쓰는 필드만 실습니다. 전투 규칙은 getActive 의 원본 기록을 봅니다.
+	local slim = table.create(#effects)
+	for index, effect in effects do
+		slim[index] = {
+			EffectInstanceId = effect.EffectInstanceId,
+			ElementType = effect.ElementType,
+			AppliedAt = effect.AppliedAt,
+			EndTime = effect.EndTime,
+		}
+	end
+	return HttpService:JSONEncode(slim)
+end
+
 local function sync(targetId: number)
 	local model = findModel(targetId)
-	if model ~= nil then
-		local effects = active[targetId]
-		model:SetAttribute("DebuffVFX", if effects ~= nil then HttpService:JSONEncode(effects) else nil)
+	if model == nil then
+		return
 	end
+	local encoded = encodeVisual(active[targetId])
+	if model:GetAttribute("DebuffVFX") == encoded then
+		return
+	end
+	model:SetAttribute("DebuffVFX", encoded)
 end
 
 -- Explicit server-owned duration only. Legacy apply() has no duration data and stays a log.

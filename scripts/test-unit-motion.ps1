@@ -4,14 +4,15 @@ $repoRoot = Split-Path $PSScriptRoot -Parent
 $chunks = [Collections.Generic.List[string]]::new()
 $chunks.Add([IO.File]::ReadAllText((Join-Path $repoRoot 'scripts/tests/unit-motion-mock.luau')))
 $modules = [ordered]@{
+    Constants = 'src/ReplicatedStorage/Shared/IngameConstants.luau'
     Codec = 'src/ReplicatedStorage/Shared/Util/UnitMotionCodec.luau'
     MotionBuffer = 'src/ReplicatedStorage/Shared/Util/UnitMotionBuffer.luau'
     MovementProgress = 'src/ReplicatedStorage/Shared/Util/MovementProgress.luau'
-    Constants = 'src/ReplicatedStorage/Shared/IngameConstants.luau'
     Enums = 'src/ReplicatedStorage/Shared/Enums.luau'
     CollisionRules = 'src/ReplicatedStorage/Shared/Util/CollisionRules.luau'
     Movement = 'src/ServerScriptService/Services/MovementService.luau'
     Service = 'src/ServerScriptService/Services/UnitMotionService.luau'
+    RaidSpawnFacing = 'src/ReplicatedStorage/Shared/Util/RaidSpawnFacing.luau'
     Controller = 'src/ReplicatedStorage/Controllers/UnitMotionController.luau'
     ProjectileRemote = 'src/ReplicatedStorage/Shared/Util/ProjectileRemote.luau'
 }
@@ -21,6 +22,12 @@ foreach ($entry in $modules.GetEnumerator()) {
     }
     $source = [IO.File]::ReadAllText((Join-Path $repoRoot $entry.Value))
     $chunks.Add("local $($entry.Key) = (function()`n$source`nend)()")
+    if ($entry.Key -eq 'Constants') {
+        $chunks.Add('modules.IngameConstants = Constants')
+    }
+    if ($entry.Key -eq 'RaidSpawnFacing') {
+        $chunks.Add('modules.RaidSpawnFacing = RaidSpawnFacing')
+    }
 }
 $chunks.Add([IO.File]::ReadAllText((Join-Path $repoRoot 'scripts/tests/unit-motion-test.luau')))
 $runnerPath = Join-Path ([IO.Path]::GetTempPath()) ('unit-motion-' + [Guid]::NewGuid().ToString('N') + '.luau')

@@ -1,4 +1,6 @@
 --!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("IngameConstants")).UnitMotion
 local UnitMotionBuffer = {}
 export type Sample = { Time: number, Pose: CFrame, Scale: number }
 export type History = { Revision: number, Samples: { Sample } }
@@ -12,7 +14,7 @@ function UnitMotionBuffer.push(history: History?, revision: number, time: number
 	if latest ~= nil and time <= latest.Time then return current, false end
 	table.insert(samples, { Time = time, Pose = pose, Scale = scale })
 	-- 수신이 밀려도 이력과 메모리는 제한합니다.
-	while #samples > 8 do table.remove(samples, 1) end
+	while #samples > Config.MaxHistorySamples do table.remove(samples, 1) end
 	return current, reset
 end
 
@@ -32,7 +34,7 @@ function UnitMotionBuffer.sample(history: History, time: number, maxExtrapolatio
 	if previous == nil then return latest.Pose, latest.Scale end
 	local dt = latest.Time - previous.Time
 	-- 긴 수신 공백을 가로지르는 속도는 새로운 예측 근거로 쓰지 않습니다.
-	if dt <= 0 or dt > 0.25 then return latest.Pose, latest.Scale end
+	if dt <= 0 or dt > Config.MaxVelocitySampleGap then return latest.Pose, latest.Scale end
 	local duration = math.clamp(time - latest.Time, 0, maxExtrapolation)
 	return latest.Pose + (latest.Pose.Position - previous.Pose.Position) * (duration / dt), latest.Scale
 end

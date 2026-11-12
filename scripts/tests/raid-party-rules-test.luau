@@ -308,6 +308,17 @@ check(R.onlineFriendInLobby({ VisitorId = 42, PlaceId = 0 }, LOBBY_PLACE, LOBBY_
 check(R.onlineFriendInLobby({ VisitorId = 42, PlaceId = GAME_PLACE }, LOBBY_PLACE, LOBBY_PLACE) == nil, "game place friend is not a lobby candidate")
 check(R.onlineFriendInLobby({ VisitorId = 0, PlaceId = LOBBY_PLACE }, LOBBY_PLACE, LOBBY_PLACE) == nil, "invalid friend user id is dropped")
 
+local endedUpdate = { State = "Ended", Result = "Update" }
+local endedVictory = { State = "Ended", Result = "Victory", StartedAt = 10 }
+check(R.isUnstartedFailure(endedUpdate), "an update abort is an unstarted failure")
+check(not R.isUnstartedFailure(endedVictory), "a finished victory is not an unstarted failure")
+check(R.arrivalDecision("Departed", true, false, true) == "Restore", "a public lobby reconnect restores an unstarted party")
+check(R.arrivalDecision("Departed", true, true, false) == "Restore", "the reserved lobby return still restores")
+check(R.arrivalDecision("Departed", true, false, false) == "Remove", "a normal departed party does not restore from a public lobby")
+check(R.arrivalDecision("Departed", false, false, true) == "Remove", "someone outside the roster is not added")
+check(R.arrivalDecision("Waiting", true, false, true) == "Connect", "a restored party reconnects the next member")
+check(R.arrivalDecision("Waiting", true, false, false) == "RejectTransfer", "a wrong lobby transfer does not join a normal return")
+
 print(`raid-party-rules: {passed} passed, {failures} failed`)
 if failures > 0 then
 	error("raid-party-rules test failed")

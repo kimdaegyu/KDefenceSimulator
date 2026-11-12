@@ -46,6 +46,7 @@ local RaidMatchService = require(Services:WaitForChild("RaidMatchService"))
 local RaidSettlementService = require(Services:WaitForChild("RaidSettlementService"))
 local OperationConfigService = require(Services:WaitForChild("OperationConfigService"))
 local GamePlaceAdmissionService = require(Services:WaitForChild("GamePlaceAdmissionService"))
+local PersonalMatchRestartService = require(Services:WaitForChild("PersonalMatchRestartService"))
 
 local GameManager = {}
 
@@ -87,11 +88,24 @@ local function runRaidPartyEntry(match: RaidMatchService.Match)
 		table.insert(rosterIds, entry.UserId)
 	end
 	OperationConfigService.awaitSettled()
-	if OperationConfigService.combatBlockForUserIds(rosterIds, match.AreaId, match.Stage) ~= nil then
+	local ServerUpdateService = require(Services:WaitForChild("ServerUpdateService"))
+	local ServerUpdateRules = require(Shared:WaitForChild("ServerUpdateRules"))
+	local operationBlocked = OperationConfigService.combatBlockForUserIds(rosterIds, match.AreaId, match.Stage) ~= nil
+	local disposition = ServerUpdateRules.raidStartDisposition({
+		CombatStarted = RaidMatchService.isStarted(),
+		Draining = ServerUpdateService.isDraining(),
+		RestartBlocks = ServerUpdateService.blocksNewMatch(Constants.getMatchDurationSeconds("Raid")),
+		OperationBlocked = operationBlocked,
+	})
+	if disposition == "Abort" then
 		LoadingGateService.fail(entryToken, "LD-OPERATION", "지금은 전투를 시작할 수 없습니다.")
-		RaidMatchService.markEnded("Operation")
-		for _, player in Players:GetPlayers() do
-			task.spawn(LobbyTeleportService.returnToLobby, player)
+		local reason = if ServerUpdateService.isDraining()
+			then "Update"
+			elseif ServerUpdateService.blocksNewMatch(Constants.getMatchDurationSeconds("Raid")) then "Restart"
+			else "Operation"
+		local continuation = require(Services:WaitForChild("RaidContinuationService"))
+		if continuation.abortUnstarted(reason) ~= true then
+			warn(`[GameManager] 레이드 {match.MatchId} 시작 실패를 파티에 반영하지 못했습니다.`)
 		end
 		return
 	end
@@ -161,6 +175,8 @@ function GameManager.init()
 	AreaTeleportService.init()
 	RaidSettlementService.init("Game")
 	RaidMatchService.init()
+	PersonalMatchRestartService.init()
+	require(Services:WaitForChild("ServerUpdateService")).init("Game")
 
 	-- 로비 Play 버튼이 넘긴 AreaId / Stage 는 요청값입니다. 확정은 열린 저장 데이터 이후입니다.
 	task.spawn(function()
@@ -269,6 +285,19 @@ function GameManager.init()
 
 		local function confirmAndStart(areaId: number, stage: number): boolean
 			OperationConfigService.awaitSettled()
+			local ServerUpdateService = require(Services:WaitForChild("ServerUpdateService"))
+			if ServerUpdateService.isDraining() then
+				-- 구버전 서버에서 새 개인전을 시작하지 않습니다. 진행 중 전투는 이 함수에 다시 들어오지 않습니다.
+				task.spawn(ServerUpdateService.redirectPersonalArrival, owner, areaId, stage)
+				return false
+			end
+			local area = AreaData.getArea(areaId)
+			local duration = Constants.getMatchDurationSeconds(if area ~= nil then area.AreaType else nil)
+			if ServerUpdateService.blocksNewMatch(duration) then
+				LoadingGateService.fail(entryToken, "LD-OPERATION", "서버 재시작이 가까워 새 전투를 시작하지 않습니다.")
+				task.spawn(ServerUpdateService.returnAfterRestart, owner)
+				return false
+			end
 			local blocked = OperationConfigService.combatBlockReason(owner, areaId, stage)
 			if blocked ~= nil then
 				LoadingGateService.fail(entryToken, "LD-OPERATION", "지금은 전투를 시작할 수 없습니다.")

@@ -981,6 +981,14 @@ local LocalizationKeys = {
 				PassGain = "UI.RewardFly.PassGain",
 				TestBanner = "UI.RewardFly.TestBanner",
 			},
+			ServerUpdate = {
+				Failed = "UI.ServerUpdate.Failed",
+				Held = "UI.ServerUpdate.Held",
+				Prepare = "UI.ServerUpdate.Prepare",
+				Saving = "UI.ServerUpdate.Saving",
+				Teleporting = "UI.ServerUpdate.Teleporting",
+				Title = "UI.ServerUpdate.Title",
+			},
 			Shop = {
 				CapReached = "UI.Shop.CapReached",
 				Footer = "UI.Shop.Footer",

@@ -788,6 +788,16 @@ function UnitManager.onUnitDefeated(unitId: number)
 	UnitManager.RemoveUnit(unitId)
 end
 
+function UnitManager.clearAll()
+	local ids = {}
+	for _, unit in UnitManager.AliveUnits do
+		table.insert(ids, unit.Id)
+	end
+	for _, id in ids do
+		UnitManager.RemoveUnit(id)
+	end
+end
+
 function UnitManager.removeUnitsByTeam(teamType: Enums.TeamType)
 	local ids = {}
 	for _, unit in UnitManager.AliveUnits do

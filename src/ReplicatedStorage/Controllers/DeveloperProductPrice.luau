@@ -13,7 +13,11 @@ export type Status = "Loading" | "Ready" | "Failed"
 export type State = {
 	Status: Status,
 	Price: number?,
+	FetchedAt: number?,
 }
+
+-- 이미 받은 가격은 이 시간 동안 다시 조회하지 않습니다. 실패는 바로 다시 시도합니다.
+local FRESH_SECONDS = 600
 
 local DeveloperProductPrice = {}
 
@@ -57,9 +61,10 @@ local function applyResult(productId: number, silent: boolean, ok: boolean, info
 		local nextPrice = math.floor(price)
 		local current = states[productId]
 		if current ~= nil and current.Status == "Ready" and current.Price == nextPrice then
+			current.FetchedAt = os.clock()
 			return
 		end
-		states[productId] = { Status = "Ready", Price = nextPrice }
+		states[productId] = { Status = "Ready", Price = nextPrice, FetchedAt = os.clock() }
 		notify()
 		return
 	end
@@ -106,6 +111,10 @@ function DeveloperProductPrice.refresh(productId: number)
 	if existing == nil or existing.Status == "Failed" then
 		begin(productId, false)
 	elseif existing.Status == "Ready" then
+		local fetchedAt = existing.FetchedAt
+		if fetchedAt ~= nil and os.clock() - fetchedAt < FRESH_SECONDS then
+			return
+		end
 		begin(productId, true)
 	end
 end

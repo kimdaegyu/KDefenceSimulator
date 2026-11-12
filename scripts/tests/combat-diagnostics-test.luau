@@ -1,5 +1,14 @@
 local checked=0
 local function check(ok,message) checked+=1; assert(ok,message) end
+check(constants.resolveCombatDiagnostics(true, false) == true, "studio keeps combat diagnostics")
+check(constants.resolveCombatDiagnostics(false, false) == false, "live disables combat diagnostics")
+check(constants.resolveCombatDiagnostics(false, true) == true, "explicit allow-live enables diagnostics")
+local function lineCount(text)
+	if text=='' then return 0 end
+	local n=1
+	for _ in string.gmatch(text,'\n') do n+=1 end
+	return n
+end
 local aggregate=stats.new()
 stats.record(aggregate,'MotionGap',0.5,1,0.75,20)
 check(#aggregate.Events==0,'normal stationary refresh is not a spike')
@@ -58,10 +67,8 @@ for i=1,6 do diag.noteSpawn({Prepare=0.002,Parent=0.001,Descendants=18,Kind='Clo
 clock+=1
 RunService.Heartbeat:Fire(1)
 local spawnText=client.summary()
-check(string.find(spawnText,'풀재사용 1')~=nil and string.find(spawnText,'새Clone 6')~=nil,'spawn preparation is visible on the result log')
-check(string.find(spawnText,'자손수 최대 18')~=nil and string.find(spawnText,'바이트 아님')~=nil,'descendant count is not described as bytes')
-check(string.find(spawnText,'권한모델 7')~=nil,'authority spawns are counted separately from replicated models')
-check(string.find(spawnText,'복제 완료 시각이 아닙니다')~=nil,'parent timing is explicitly not replication completion')
+check(lineCount(spawnText)==10,'lag log is ten lines')
+check(string.find(spawnText,'풀재사용')==nil and string.find(spawnText,'자손수')==nil,'spawn pool detail stays off the ten-line log')
 diag.packetSent(120, 2)
 check(string.find(diag.summary(),'120B')~=nil,'exact buffer length is not a table size')
 clock=39.5
@@ -72,12 +79,12 @@ client.frame(6,6,6,0.001)
 clock=40.05
 client.frame(0,0,6,0.001)
 check(client.hitchCount()==1,'simultaneous prediction loss opens one hitch')
-check(string.find(client.summary(),'PredictBurst')~=nil and string.find(client.summary(),'이동 1')~=nil,'hitch keeps the preceding bucket')
+check(string.find(client.summary(),'PredictBurst')~=nil and lineCount(client.summary())==10,'burst hitch is named without opening the window essay')
 for i=1,25 do
 	clock=41+i*0.3
 	client.packetReceived({Generation=2,Sequence=5000+i,SentAt=clock-0.8,SendGap=0.8})
 end
-check(string.find(client.summary(),'이동 1')~=nil,'late packets do not erase the saved pre-hitch record')
+check(string.find(client.summary(),'PredictBurst')~=nil and client.hitchCount()==1,'late packets do not erase the saved hitch')
 remote.OnClientEvent:Fire({Generation=2,Serial=80,SentAt=clock,Ticks=4,MotionBatches=4,Stats={Max={},Count={},Events={},Histogram={},Buckets={{Start=40,Max={TickGap=0.04,TickWork=0.01},Count={MotionSends=3,MotionEntries=18,MotionBytes=972}}}}})
 check(string.find(client.summary(),'972B')~=nil,'late server buckets merge onto the hitch by time')
 clock=50
@@ -121,6 +128,7 @@ match:SetAttribute('MatchPhase','Ended')
 client.frame(1,1,1,0.001)
 check(client.hitchCount()==1,'match end keeps the open hitch')
 check(string.find(client.summary(),'직후 구간 없음',1,true)~=nil,'a hitch closed by match end says the tail is missing')
+check(lineCount(client.summary())==10,'lag log stays ten lines after hitch close')
 local longText=string.rep('한줄진단로그\n',40)
 check(client.estimateCanvas(longText,160,13)>220,'long text grows the scroll canvas')
 check(client.estimateCanvas('한줄',160,13)<80,'short text stays within one view')

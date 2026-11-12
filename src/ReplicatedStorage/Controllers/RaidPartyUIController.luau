@@ -2386,6 +2386,9 @@ local function onPush(payload: any)
 	elseif kind == "Depart" then
 		ticket = nil
 		beginTravel()
+		task.spawn(function()
+			request("TeleportGuiReady")
+		end)
 	elseif kind == "DepartFailed" then
 		local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
 		local message = if typeof(payload.Message) == "string" then payload.Message else "LD-TELEPORT|"

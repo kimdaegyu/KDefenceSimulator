@@ -15,9 +15,11 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AdminOperationRules = require(Shared:WaitForChild("AdminOperationRules"))
 local Constants = require(Shared:WaitForChild("Constants"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local PlayerDataStorageCodec = require(Shared:WaitForChild("PlayerDataStorageCodec"))
 
 local Services = script.Parent
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
+local PlayerDataStoreProxy = require(Services:WaitForChild("PlayerDataStoreProxy"))
 
 local Packages = ServerStorage:FindFirstChild("Packages")
 local DocumentService = require((Packages :: Instance):WaitForChild("DocumentService"))
@@ -37,8 +39,12 @@ end
 
 local function documents()
 	if testDocuments == nil then
+		PlayerDataStorageCodec.setWriteCompressed(Constants.PlayerData.WriteCompressed)
 		testDocuments = DocumentService.DocumentStore.new({
-			dataStore = DataStoreService:GetDataStore(Constants.AdminData.TestProfileStoreName),
+			dataStore = PlayerDataStoreProxy.wrap(
+				DataStoreService:GetDataStore(Constants.AdminData.TestProfileStoreName),
+				"AdminTestProfiles"
+			),
 			check = PlayerDataSchema.check,
 			default = PlayerDataSchema.createDefault(),
 			migrations = {},
@@ -85,9 +91,15 @@ local function readSavedProfile(userId: number): (PlayerDataSchema.PlayerData?, 
 		return nil, "NotFound", nil
 	end
 	local payload = if typeof((value :: any).data) == "table" then (value :: any).data else value
-	if typeof(payload) ~= "table" or typeof((payload :: any).Items) ~= "table" then
+	local decoded, decodeErr = PlayerDataStorageCodec.decode(payload)
+	if decodeErr ~= nil then
+		warn(`[AdminTestSession] UserId {userId} 저장 포맷을 읽지 못했습니다. 원본은 유지합니다. {decodeErr}`)
+		return nil, "DecodeFailed", nil
+	end
+	if typeof(decoded) ~= "table" or typeof((decoded :: any).Items) ~= "table" then
 		return nil, "NotFound", nil
 	end
+	payload = decoded
 	local savedAt = nil
 	if info ~= nil then
 		pcall(function()
