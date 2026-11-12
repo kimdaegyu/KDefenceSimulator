@@ -192,6 +192,53 @@ waitForTeleportGuis = function(players, actionName)
 	end
 end
 
+local function openLobbyOptions(transfer)
+	local options = Instance.new("TeleportOptions")
+	options:SetTeleportData({
+		RaidPartyId = match.PartyId,
+		RaidTransferId = transfer.Id,
+		RaidMatchId = transfer.MatchId,
+		AreaId = match.AreaId,
+		Stage = match.Stage,
+		RaidSpawnAreaId = match.AreaId,
+		ReturnPlaceId = Constants.PlaceId.Lobby,
+		GameSessionId = transfer.MatchId,
+	})
+	return options
+end
+
+-- 약속한 로비가 닫혀 있으면 열려 있는 로비로 가고, 그것도 없으면 새 로비 서버를 만듭니다.
+local function teleportToLobby(players, transfer, attempts)
+	if #players == 0 or transfer.LobbyFallback == "exhausted" then
+		return false, nil
+	end
+	local ok, err = false, nil
+	if transfer.LobbyFallback == nil then
+		local reserved = transferOptions(transfer)
+		if reserved == nil then
+			return false, nil
+		end
+		ok, err = Teleport.teleportAsync(transfer.PlaceId, players, reserved, attempts)
+		if ok or not SessionRules.destinationMissing(nil, err) then
+			return ok, err
+		end
+		transfer.LobbyFallback = "public"
+		warn(`[RaidContinuation] 돌아갈 로비 서버가 없어 다른 로비로 보냅니다: {err}`)
+	end
+	if transfer.LobbyFallback == "public" then
+		ok, err = Teleport.teleportAsync(Constants.PlaceId.Lobby, players, openLobbyOptions(transfer), 1)
+		if ok or not SessionRules.destinationMissing(nil, err) then
+			return ok, err
+		end
+		transfer.LobbyFallback = "exhausted"
+		warn(`[RaidContinuation] 열려 있는 로비가 없어 새 로비 서버를 만듭니다: {err}`)
+		local created = openLobbyOptions(transfer)
+		created.ReservedServerId = HttpService:GenerateGUID(false)
+		return Teleport.teleportAsync(Constants.PlaceId.Lobby, players, created, 1)
+	end
+	return false, err
+end
+
 -- 동의한 멤버를 한 번의 TeleportAsync 로 같은 예약 로비에 보냅니다.
 -- 멤버마다 동시에 호출하면 텔레포트가 거절되고 '이동에 실패했습니다' 가 납니다.
 local function sendTogether(players, transfer)
@@ -249,9 +296,8 @@ local function sendTogether(players, transfer)
 			end
 			return
 		end
-		local options = transferOptions(transfer)
 		local ok, err = false, nil
-		if options ~= nil and #present > 0 then
+		if #present > 0 then
 			waitForTeleportGuis(present, transfer.Action)
 			local stillReady = {}
 			for _, player in present do
@@ -270,7 +316,7 @@ local function sendTogether(players, transfer)
 				end
 				return
 			end
-			ok, err = Teleport.teleportAsync(transfer.PlaceId, stillReady, options, 3)
+			ok, err = teleportToLobby(stillReady, transfer, 3)
 			present = stillReady
 		end
 		for _, player in targets do
@@ -281,11 +327,10 @@ local function sendTogether(players, transfer)
 		end
 		warn(`[RaidContinuation] 로비 동시 이동 실패: {err}`)
 		for _, player in present do
-			local one = transferOptions(transfer)
-			if one ~= nil and player.Parent then
+			if player.Parent then
 				waitForTeleportGuis({ player }, transfer.Action)
 			end
-			local alone = one ~= nil and player.Parent and Teleport.teleportAsync(transfer.PlaceId, { player }, one, 1)
+			local alone = player.Parent and teleportToLobby({ player }, transfer, 1)
 			local record = moving[player]
 			if not alone and record then
 				remote:FireClient(player, { Error = "이동에 실패했습니다. 같은 목적지로 다시 연결합니다." })
@@ -332,7 +377,11 @@ send = function(player, transfer)
 	end
 	if travelReady then
 			waitForTeleportGuis({ player }, transfer.Action)
-			ok = Teleport.teleportAsync(transfer.PlaceId, { player }, options, 1)
+			if transfer.Action == "Lobby" then
+				ok = teleportToLobby({ player }, transfer, 1)
+			else
+				ok = Teleport.teleportAsync(transfer.PlaceId, { player }, options, 1)
+			end
 		end
 		finishMoving(player, record)
 		if not ok and moving[player] == record then

@@ -191,6 +191,23 @@ function GamePlaceSessionRules.sameDestination(left: any, right: any): boolean
 	return leftRoute.Field == rightRoute.Field and leftRoute.Value == rightRoute.Value
 end
 
+-- 지정한 서버가 없거나 이미 닫힌 경우입니다. 같은 ID 재시도로는 돌아가지 못합니다.
+function GamePlaceSessionRules.destinationMissing(resultName: string?, message: string?): boolean
+	if resultName == "GameNotFound" or resultName == "GameEnded" then
+		return true
+	end
+	if typeof(message) ~= "string" or message == "" then
+		return false
+	end
+	local text = string.lower(message)
+	return string.find(text, "gamenotfound", 1, true) ~= nil
+		or string.find(text, "gameended", 1, true) ~= nil
+		or string.find(text, "game not found", 1, true) ~= nil
+		or string.find(text, "no longer available", 1, true) ~= nil
+		or string.find(text, "does not exist", 1, true) ~= nil
+		or string.find(text, "instance not found", 1, true) ~= nil
+end
+
 -- 한 번에 하나의 재시도만 예약합니다. TeleportAsync 실패와 TeleportInitFailed 가 같은 상태를 봅니다.
 function GamePlaceSessionRules.failTravel(state: TravelState, maxAttempts: number): (string, TravelState)
 	if state.Pending then

@@ -45,7 +45,8 @@ local FIRST_AREA_ID = 1
 local FIRST_STAGE = 1
 local HOTKEY_SLOT_MAX = 4
 local BOB_PIXELS = 5
-local BOB_SECONDS = 0.9
+-- 한 방향 0.36초. 기존 0.9초보다 재생 속도가 250%입니다.
+local BOB_SECONDS = 0.36
 local ARROW_GAP = 6
 local BUBBLE_GAP = 4
 local SCREEN_MARGIN = 8

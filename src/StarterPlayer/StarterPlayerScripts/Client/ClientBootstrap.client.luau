@@ -9,6 +9,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 
+task.spawn(function()
+	require(Controllers:WaitForChild("ProjectileVisualController")).init()
+end)
 require(Controllers:WaitForChild("VersionLabelController")).init()
 require(Controllers:WaitForChild("LoadingSessionController")).beginGame()
 require(Controllers:WaitForChild("UnitMotionController")).init()
@@ -65,7 +68,6 @@ do
 end
 require(Controllers:WaitForChild("VFXController")).init()
 require(Controllers:WaitForChild("DamageTextController")).init()
-require(Controllers:WaitForChild("ProjectileVisualController")).init()
 require(Controllers:WaitForChild("MapTilingTextureController")).init()
 require(Controllers:WaitForChild("LoadingSessionController")).markClientSystemsReady()
 -- GroundFogController 코드는 보존하되, Game Place에서는 실행하지 않습니다.

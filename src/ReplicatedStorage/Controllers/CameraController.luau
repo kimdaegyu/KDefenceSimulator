@@ -446,6 +446,14 @@ local function updatePhaseFollowOffset()
 
 	local desiredX, desiredZ = computePhaseFollowTarget()
 	local desiredY = if isPhaseZoomedIn() then IngameConstants.PhaseCamera.FollowYOffset else 0
+	local matchState = MapLayoutUtil.getMatchState()
+	local matchPhase = if matchState ~= nil then matchState:GetAttribute("MatchPhase") else nil
+	if matchPhase == Enums.MatchPhase.Preparation then
+		phaseFollowXOffset = desiredX
+		phaseFollowYOffset = desiredY
+		phaseFollowZOffset = desiredZ
+		return
+	end
 	local alpha = 1 - math.exp(-PHASE_FOLLOW_SMOOTH * dt)
 	phaseFollowXOffset += (desiredX - phaseFollowXOffset) * alpha
 	phaseFollowYOffset += (desiredY - phaseFollowYOffset) * alpha

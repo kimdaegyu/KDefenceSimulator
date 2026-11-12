@@ -484,8 +484,46 @@ function SettingsUIBuilder.build(safeRoot: Frame): OptionsRefs
 	)
 	leave.Font = Enum.Font.GothamBold
 	leave.TextSize = 16
+	leave.Text = ""
 	leave.Visible = false
 	corner(leave, 10)
+	local leaveOutline = Instance.new("UIStroke")
+	leaveOutline.Name = "Outline"
+	leaveOutline.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	leaveOutline.Color = COLOR.Active
+	leaveOutline.Thickness = 1.5
+	leaveOutline.Parent = leave
+	local leaveRow = Instance.new("Frame")
+	leaveRow.Name = "LabelRow"
+	leaveRow.BackgroundTransparency = 1
+	leaveRow.Size = UDim2.fromScale(1, 1)
+	leaveRow.ZIndex = 4
+	leaveRow.Active = false
+	leaveRow.Parent = leave
+	local leaveLayout = Instance.new("UIListLayout")
+	leaveLayout.FillDirection = Enum.FillDirection.Horizontal
+	leaveLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	leaveLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	leaveLayout.Padding = UDim.new(0, 6)
+	leaveLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	leaveLayout.Parent = leaveRow
+	local leaveIcon = Instance.new("ImageLabel")
+	leaveIcon.Name = "Icon"
+	leaveIcon.BackgroundTransparency = 1
+	leaveIcon.Size = UDim2.fromOffset(20, 20)
+	leaveIcon.ScaleType = Enum.ScaleType.Fit
+	leaveIcon.LayoutOrder = 1
+	leaveIcon.ZIndex = 5
+	leaveIcon.Active = false
+	leaveIcon.Parent = leaveRow
+	ItemIconUtil.apply(leaveIcon, UIIconIds.Leave)
+	local leaveCaption = label(leaveRow, "Caption", UDim2.fromOffset(0, 0), UDim2.fromOffset(0, 20), 16, COLOR.Text, Enum.TextXAlignment.Left)
+	leaveCaption.Font = Enum.Font.GothamBold
+	leaveCaption.TextWrapped = false
+	leaveCaption.AutomaticSize = Enum.AutomaticSize.X
+	leaveCaption.LayoutOrder = 2
+	leaveCaption.ZIndex = 5
+	leaveCaption.Text = "Leave"
 
 	local status = button(
 		panel,

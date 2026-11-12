@@ -196,6 +196,11 @@ check(string.find(message, "secret-access-code", 1, true) == nil and string.find
 check(GamePlaceSessionRules.allowStudioBypass(true, true, "") == true, "studio test can start without a reserved server")
 check(GamePlaceSessionRules.allowStudioBypass(false, true, "") == false, "live servers do not use the studio bypass")
 check(GamePlaceSessionRules.allowStudioBypass(true, true, "server-a") == false, "a reserved studio server is still checked")
+check(GamePlaceSessionRules.destinationMissing("GameNotFound", nil) == true, "a missing instance is a closed server")
+check(GamePlaceSessionRules.destinationMissing("GameEnded", nil) == true, "an ended instance is a closed server")
+check(GamePlaceSessionRules.destinationMissing(nil, "The requested experience instance is no longer available") == true, "the closed-server message is recognized")
+check(GamePlaceSessionRules.destinationMissing(nil, "busy") == false, "a temporary teleport failure is not a closed server")
+check(GamePlaceSessionRules.destinationMissing(nil, nil) == false, "an empty teleport failure is not a closed server")
 
 local public = GamePlaceSessionRules.evaluate({
 	Record = first,

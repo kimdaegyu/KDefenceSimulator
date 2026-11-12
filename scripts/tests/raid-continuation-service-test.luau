@@ -172,4 +172,42 @@ do
 	check(storage.Party.Transfer ~= nil and holders[1] == "P" and holders[2] == "P", "players who miss the teleport remain in the party")
 	check(#teleports >= 1, "the retry uses the committed lobby")
 end
+do
+	local match = reset(2)
+	local service = makeService(); service.init(match); finished = true; advance(1)
+	local calls = 0
+	mock.PlaceTeleportUtil.teleportAsync = function(place, players, options)
+		calls += 1
+		table.insert(teleports, {Place = place, Players = players, Options = options})
+		if calls == 1 then
+			return false, "GameNotFound: the requested experience instance is no longer available"
+		end
+		return true
+	end
+	request(members[1], "Lobby")
+	request(members[2], "Answer", {Id = storage.Party.Vote.Id, Accept = true})
+	advance(4)
+	check(calls == 2 and teleports[2].Place == 1, "a closed lobby falls back to any open lobby")
+	check(teleports[2].Options.ReservedServerId == nil, "the open lobby is not pinned to the closed server")
+	check(#teleports[2].Players == 2, "both agreed players use the same fallback")
+end
+do
+	local match = reset(2)
+	local service = makeService(); service.init(match); finished = true; advance(1)
+	local calls = 0
+	mock.PlaceTeleportUtil.teleportAsync = function(place, players, options)
+		calls += 1
+		table.insert(teleports, {Place = place, Players = players, Options = options})
+		if calls < 3 then
+			return false, "GameNotFound: the requested experience instance is no longer available"
+		end
+		return true
+	end
+	request(members[1], "Lobby")
+	request(members[2], "Answer", {Id = storage.Party.Vote.Id, Accept = true})
+	advance(4)
+	check(calls == 3 and teleports[3].Place == 1, "no open lobby creates a new lobby server")
+	check(typeof(teleports[3].Options.ReservedServerId) == "string" and teleports[3].Options.ReservedServerId ~= teleports[1].Options.ReservedServerId, "the new lobby is a different server")
+	check(#teleports[3].Players == 2, "both agreed players enter the new lobby together")
+end
 print(`raid-continuation-service: {checkCount} passed`)

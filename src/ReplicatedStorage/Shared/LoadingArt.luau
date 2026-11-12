@@ -18,7 +18,7 @@ local Constants = require(script.Parent:WaitForChild("Constants"))
 local LoadingArt = {
 	LobbyBackgroundImage = "138683463612608",
 	GameBackgroundImage = "123233057519101",
-	LogoImage = "117667257392870",
+	LogoImage = "77745826127860" --"117667257392870",
 }
 
 function LoadingArt.getBackgroundImageForPlace(placeName: string): string

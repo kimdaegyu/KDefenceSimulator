@@ -4,6 +4,7 @@
 	역할: 인게임 결과창 OK 요청을 받아 Lobby Place 로 TeleportAsync 합니다.
 ]]
 
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -12,6 +13,7 @@ local TeleportService = game:GetService("TeleportService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local Enums = require(Shared:WaitForChild("Enums"))
+local GamePlaceSessionRules = require(Shared:WaitForChild("GamePlaceSessionRules"))
 local LoadingDiagnostics = require(Shared:WaitForChild("LoadingDiagnostics"))
 local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
 local AreaData = require(Shared:WaitForChild("Data"):WaitForChild("AreaData"))
@@ -34,6 +36,7 @@ local isInitialized = false
 local lastRequestAt: { [Player]: number } = {}
 local teleportingPlayers: { [Player]: boolean } = {}
 local initFailedAttempts: { [Player]: number } = {}
+local creatingLobby: { [Player]: boolean } = {}
 local requestRemote: RemoteEvent? = nil
 local partyExitHandler: ((Player) -> ())? = nil
 
@@ -195,7 +198,17 @@ local function teleportPlayerToLobby(player: Player, ignoreCooldown: boolean?): 
 	end
 
 	logTeleport(player, "Teleporting", { TargetPlaceId = targetPlaceId })
-	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, buildLobbyTeleportOptions(player))
+	local options = buildLobbyTeleportOptions(player)
+	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, options)
+	-- 공개 로비 서버가 하나도 없으면 새 예약 로비를 만들어 들어갑니다.
+	if not success and creatingLobby[player] ~= true and GamePlaceSessionRules.destinationMissing(nil, err) then
+		creatingLobby[player] = true
+		warn(`[LobbyTeleportService] 열려 있는 로비가 없어 새 로비 서버를 만듭니다: {err}`)
+		local created = buildLobbyTeleportOptions(player)
+		created.ReservedServerId = HttpService:GenerateGUID(false)
+		success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, created, 1)
+		creatingLobby[player] = nil
+	end
 	if not success then
 		teleportingPlayers[player] = nil
 		warn(
@@ -224,6 +237,7 @@ function LobbyTeleportService.init()
 		lastRequestAt[player] = nil
 		teleportingPlayers[player] = nil
 		initFailedAttempts[player] = nil
+		creatingLobby[player] = nil
 	end)
 
 	TeleportService.TeleportInitFailed:Connect(function(
@@ -249,6 +263,29 @@ function LobbyTeleportService.init()
 			Detail = errorMessage,
 			TeleportAttempts = initFailedAttempts[player],
 		})
+
+		local reservedId = if teleportOptions:IsA("TeleportOptions") then teleportOptions.ReservedServerId else ""
+		local alreadyCreated = typeof(reservedId) == "string" and reservedId ~= ""
+		if (teleportResult == Enum.TeleportResult.GameNotFound or teleportResult == Enum.TeleportResult.GameEnded)
+			and not alreadyCreated
+		then
+			if creatingLobby[player] == true then
+				return
+			end
+			creatingLobby[player] = true
+			task.spawn(function()
+				local created = buildLobbyTeleportOptions(player)
+				created.ReservedServerId = HttpService:GenerateGUID(false)
+				local ok, createErr = PlaceTeleportUtil.teleportAsync(placeId, { player }, created, 1)
+				creatingLobby[player] = nil
+				if ok then
+					return
+				end
+				warn(`[LobbyTeleportService] {player.Name} 새 로비 서버 생성 실패: {createErr}`)
+				notifyTeleportFailure(player, PlaceTeleportUtil.formatError(createErr))
+			end)
+			return
+		end
 
 		if teleportResult == Enum.TeleportResult.Flooded then
 			task.wait(PlaceTeleportUtil.getFloodDelaySeconds())

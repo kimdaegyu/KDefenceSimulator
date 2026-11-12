@@ -183,7 +183,10 @@ local function applyLayout()
 		return
 	end
 	local margin = 24
-	scale.Scale = math.clamp(math.min((width - margin * 2) / PANEL_W, (height - margin * 2) / PANEL_H), 0.45, 1)
+	local innerW = math.max(width - margin * 2, 1)
+	local innerH = math.max(height - margin * 2, 1)
+	-- 최소 배율로 키우면 로블록스 상단 메뉴 영역까지 다시 넘어갑니다.
+	scale.Scale = math.min(1, innerW / PANEL_W, innerH / PANEL_H)
 end
 
 local function paintTabs()
@@ -568,8 +571,8 @@ local function build(playerGui: PlayerGui)
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "NotificationGui"
 	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = false
-	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	gui.ClipToDeviceSafeArea = true
 	gui.DisplayOrder = 44
 	gui.Enabled = false
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -714,6 +717,7 @@ local function build(playerGui: PlayerGui)
 	gui.Parent = playerGui
 	popupGui = gui
 	connect(root:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout))
+	connect(GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(applyLayout))
 	applyLayout()
 end
 

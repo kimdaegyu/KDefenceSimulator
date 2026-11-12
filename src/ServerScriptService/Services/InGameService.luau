@@ -965,6 +965,7 @@ function spawnBoss(token: number, prepared: { PreparedBoss }, requireActive: boo
 			BossElementImmune = true,
 			BossGaugeColor = grade.GaugeColor,
 			BossGradeId = grade.Id,
+			StartIdle = raidMatch,
 		})
 		if spawned == nil then
 			UnitModelService.destroyUnitModel(model)
@@ -1156,6 +1157,10 @@ local function onUnitRemoved(unit: UnitManager.SpawnedUnit)
 	local record = towerRecords[unit.Id]
 	if record == nil then return end
 	towerRecords[unit.Id] = nil
+	-- 매치가 끝난 뒤 재시작 정리는 타워 파괴가 아닙니다. 붕괴와 파괴 소리를 내지 않습니다.
+	if not InGameService.IsMatchActive then
+		return
+	end
 	local destroyPosition = getTowerPosition(record.TowerObject)
 	local destroyUnitType = unit.UnitType
 	local faction = if record.TeamType == Enums.TeamType.Red then "RedFaction" else "BlueFaction"
@@ -1653,7 +1658,7 @@ local function startPlaying(_summons: { AreaSummonData.AreaSummonEntry }?, token
 			raidBots.beginMatch(IngameConstants.Raid.StartingEnergy)
 		end
 	else
-		CostManager.startMatch()
+		CostManager.startMatch(IngameConstants.Energy.Starting)
 		CostManager.setRegen(true, resolvePlayerEnergyGetSec())
 	end
 	if raidMatch then
@@ -1704,6 +1709,41 @@ local function clearRaidCharacterPlacement()
 	for _, player in Players:GetPlayers() do
 		player:SetAttribute("RaidSlot", nil)
 	end
+end
+
+local function findGameSpawn(): BasePart?
+	local direct = Workspace:FindFirstChild("SpawnLocation")
+	if direct ~= nil and direct:IsA("BasePart") then
+		return direct
+	end
+	local map = Workspace:FindFirstChild("Map")
+	local nested = if map ~= nil then map:FindFirstChild("SpawnLocation") else nil
+	if nested ~= nil and nested:IsA("BasePart") then
+		return nested
+	end
+	return nil
+end
+
+local function placePersonalCharacterAtSpawn(player: Player)
+	local character = player.Character
+	if character == nil then
+		return
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root == nil or not root:IsA("BasePart") then
+		return
+	end
+	local spawn = findGameSpawn()
+	if spawn == nil then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local hip = if humanoid ~= nil then humanoid.HipHeight else 2
+	local standY = spawn.Position.Y + spawn.Size.Y * 0.5 + hip + root.Size.Y * 0.5
+	local rotation = spawn.CFrame - spawn.CFrame.Position
+	root.CFrame = CFrame.new(spawn.Position.X, standY, spawn.Position.Z) * rotation
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
 end
 
 local function stopRaidCharacterMotion(root: BasePart)
@@ -2010,6 +2050,9 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 	-- 입장 준비 화면부터 결과 화면 전까지 단일 전장 카메라를 고정합니다.
 	publishMatchState(false); publishMapActive(true)
 	CostManager.setRegen(false); CombatService.setEnabled(false); DeckManager.initMatchForAllPlayers(InGameService.CurrentAreaId)
+	if not raidMatch then
+		CostManager.resetToStartingEnergy(IngameConstants.Energy.Starting)
+	end
 	if owner.Parent == nil or token ~= entryToken then
 		return false
 	end
@@ -2103,6 +2146,11 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 			end
 		end
 		local visualOk = AreaVisualService.apply(areaId)
+		if not raidMatch then
+			for _, player in Players:GetPlayers() do
+				placePersonalCharacterAtSpawn(player)
+			end
+		end
 		-- 레이드·속성 전장은 바닥 크기를 바꾼 뒤라, 그 전에 잡은 보행 영역으로는 소환 위치가 바깥이 됩니다.
 		MovementService.bindWalkEnvironment(false)
 		PlacementGeometryUtil.invalidateCaches()

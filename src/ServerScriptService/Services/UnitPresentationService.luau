@@ -101,6 +101,15 @@ local function queueState(id: number, name: string, value: any)
 	if packed == nil then
 		return
 	end
+	-- 스냅샷은 이 표를 다시 보냅니다. 소환 직후 값이 남으면 늦게 들어온 클라이언트가 예전 상태를 재생합니다.
+	local record = live[id]
+	if record ~= nil then
+		if packed.Clear == true then
+			record.Attributes[name] = nil
+		else
+			record.Attributes[name] = packed.Value
+		end
+	end
 	local dropped: number
 	stateItems, dropped = Rules.upsertState(stateItems, {
 		Id = id,

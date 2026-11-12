@@ -171,7 +171,11 @@ local function refreshCopy()
 		end
 	end
 	setTextAsync(ui.Reset, OPTIONS.Reset)
-	setTextAsync(ui.Leave, OPTIONS.Leave)
+	local leaveCaption = ui.Leave:FindFirstChild("LabelRow")
+	local leaveText = if leaveCaption ~= nil then leaveCaption:FindFirstChild("Caption") else nil
+	if leaveText ~= nil and leaveText:IsA("TextLabel") then
+		setTextAsync(leaveText, OPTIONS.Leave)
+	end
 	setTextAsync(ui.ConfirmText, OPTIONS.ResetPrompt)
 	setTextAsync(ui.ConfirmCancel, OPTIONS.Cancel)
 	setTextAsync(ui.ConfirmAccept, OPTIONS.ConfirmReset)
@@ -298,8 +302,8 @@ local function applyLeaveLayout()
 	ui.Reset.Size = UDim2.fromOffset(104, footerH)
 	if leaveEnabled then
 		ui.Leave.Position = UDim2.fromOffset(left + 112, footerY)
-		ui.Leave.Size = UDim2.fromOffset(96, footerH)
-		local statusX = left + 216
+		ui.Leave.Size = UDim2.fromOffset(112, footerH)
+		local statusX = left + 232
 		ui.Status.Position = UDim2.fromOffset(statusX, footerY)
 		ui.Status.Size = UDim2.fromOffset(math.max(80, right - statusX), footerH)
 	else

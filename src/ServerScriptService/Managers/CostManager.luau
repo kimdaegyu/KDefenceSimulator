@@ -272,6 +272,13 @@ function CostManager.setRegen(active: boolean, intervalSeconds: number?)
 	publishRegenState()
 end
 
+function CostManager.resetToStartingEnergy(startingEnergy: number)
+	for player in playerEnergy do
+		resetUpgradeState(player)
+		setPlayerEnergy(player, startingEnergy)
+	end
+end
+
 function CostManager.startMatch(startingEnergy: number?, lockUpgradeUntilSummon: boolean?)
 	isMatchActive = true
 	upgradeRequiresPriorSummon = lockUpgradeUntilSummon == true

@@ -52,6 +52,8 @@ export type SpawnUnitParams = {
 	BossGradeId: number?,
 	-- 이 유닛을 소환한 플레이어. 레이드 주시와 타워 파괴 정산에 씁니다.
 	OwnerUserId: number?,
+	-- 레이드 보스처럼 소환 직후 제자리에 서는 유닛. 첫 상태가 Moving 이면 늦게 받은 클라이언트가 걷기만 재생합니다.
+	StartIdle: boolean?,
 }
 
 export type SpawnedUnit = {
@@ -586,7 +588,7 @@ function UnitManager.SpawnUnit(params: SpawnUnitParams): SpawnedUnit?
 	local elementPower = if unitStats ~= nil then GradeData.getElementValue(unitStats.Grade, elementType) else 0
 
 	local isTower = moveType == Enums.MoveType.Base or moveType == Enums.MoveType.Fix
-	local spawnState = if isTower then Enums.UnitState.Idle else Enums.UnitState.Moving
+	local spawnState = if isTower or params.StartIdle == true then Enums.UnitState.Idle else Enums.UnitState.Moving
 	local isFly = moveType == Enums.MoveType.Fly
 	local spawnPosition = params.Position
 	if isFly then

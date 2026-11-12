@@ -9,7 +9,7 @@
     "Massless": true,
     "Material": "Neon",
     "Color": [1, 0.8627, 0.3137],
-    "Size": [0.15, 0.15, 1.2],
+    "Size": [0.15, 0.15, 2.2],
     "Transparency": 0
   },
   "Children": [
