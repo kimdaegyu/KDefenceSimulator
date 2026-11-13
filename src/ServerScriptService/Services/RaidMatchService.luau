@@ -52,6 +52,7 @@ local nameByUserId: { [number]: string } = {}
 local arrivedOnce: { [number]: boolean } = {}
 local ended = false
 local arrivalListeners: { (Player, boolean) -> () } = {}
+local arrivalGuard: ((Player) -> boolean)? = nil
 
 local function now(): number
 	return TimeUtil.getCurrentUnixTime()
@@ -90,7 +91,7 @@ end
 local function teleportDataMatchId(player: Player): string?
 	local joinData = player:GetJoinData()
 	local data = joinData.TeleportData
-	if typeof(data) == "table" and typeof((data :: any).RaidMatchId) == "string" then
+	if typeof(data) == "table" and typeof((data :: any).RaidMatchId) == "string" and (data :: any).RaidMatchId ~= "" then
 		return (data :: any).RaidMatchId
 	end
 	return nil
@@ -357,6 +358,11 @@ function RaidMatchService.onArrival(callback: (player: Player, firstTime: boolea
 	table.insert(arrivalListeners, callback)
 end
 
+-- 이동을 수락하기 전에 파티 이동 자격을 확인합니다. false 면 이 서버에 합류시키지 않습니다.
+function RaidMatchService.setArrivalGuard(guard: ((Player) -> boolean)?)
+	arrivalGuard = guard
+end
+
 function RaidMatchService.markStarted()
 	local match = currentMatch
 	if match == nil or combatStarted then
@@ -422,6 +428,11 @@ local function onPlayerAdded(player: Player)
 	end
 	if now() >= match.ArrivalDeadline and arrivedOnce[player.UserId] ~= true then
 		sendToLobby(player, "MatchEnded")
+		return
+	end
+	local guard = arrivalGuard
+	if guard ~= nil and guard(player) == false then
+		sendToLobby(player, "LeftTransfer")
 		return
 	end
 	local firstTime = arrivedOnce[player.UserId] ~= true

@@ -107,13 +107,24 @@ local function call<T>(label: string, priority: "high" | "low", fn: () -> T): (b
 	return false, nil
 end
 
+-- 대기 파티의 MatchId 는 출발 전까지 "" 입니다. 빈 키로 Get 하면 MemoryStore 가 InvalidParameter 를 냅니다.
+local function hasKey(key: string): boolean
+	return typeof(key) == "string" and key ~= ""
+end
+
 local function getFrom(name: string, key: string, priority: ("high" | "low")?): (boolean, any)
+	if not hasKey(key) then
+		return false, nil
+	end
 	return call(`{name}.Get`, priority or "high", function()
 		return hashMap(name):GetAsync(key)
 	end)
 end
 
 local function setIn(name: string, key: string, value: any, ttl: number): boolean
+	if not hasKey(key) then
+		return false
+	end
 	local ok = call(`{name}.Set`, "high", function()
 		return hashMap(name):SetAsync(key, value, ttl)
 	end)
@@ -121,6 +132,9 @@ local function setIn(name: string, key: string, value: any, ttl: number): boolea
 end
 
 local function removeFrom(name: string, key: string): boolean
+	if not hasKey(key) then
+		return false
+	end
 	local ok = call(`{name}.Remove`, "high", function()
 		hashMap(name):RemoveAsync(key)
 		return true
@@ -130,6 +144,9 @@ end
 
 -- transform 이 nil 을 돌려주면 쓰지 않습니다. 반환: 호출 성공 여부, 최종 저장값.
 local function updateIn(name: string, key: string, ttl: number, transform: (any) -> any): (boolean, any)
+	if not hasKey(key) then
+		return false, nil
+	end
 	return call(`{name}.Update`, "high", function()
 		return hashMap(name):UpdateAsync(key, transform, ttl)
 	end)

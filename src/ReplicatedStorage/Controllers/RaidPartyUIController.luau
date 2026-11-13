@@ -17,8 +17,6 @@ local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 local Controllers = script.Parent
 
-local Constants = require(Shared:WaitForChild("Constants"))
-local RaidPartyRules = require(Shared:WaitForChild("RaidPartyRules"))
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local Localization = require(Shared:WaitForChild("Localization"))
@@ -63,12 +61,15 @@ local HEADER_HEIGHT = 52
 local FOOTER_HEIGHT = 64
 local ROW_HEIGHT = 56
 local MEMBER_ROW_HEIGHT = 50
+-- 멤버 행 오른쪽 버튼의 원래 폭 0.24 를 70%로 줄인 값입니다. Leader, Invite, Transfer 가 이 폭을 같이 씁니다.
+local ACTION_WIDTH = 0.168
 local MAX_MEMBERS = 4
 -- 이 지역들은 같은 UI 로 확장할 예정입니다. 스테이지 데이터가 없으면 '예정'만 보여 줍니다.
 local UPCOMING_RAID_AREA_IDS = { 10002, 10003, 10004, 10005 }
 local LIST_REFRESH_SECONDS = 6
-local INVITE_RESEND_SECONDS = 15
-local INVITE_CANDIDATE_LIMIT = 24
+local INVITE_CANDIDATE_LIMIT = 49
+local INVITE_HIDE_SECONDS = 4
+local INVITE_LIST_POLL_SECONDS = 8
 local TOAST_SECONDS = 6
 
 local COLOR_DIM = Color3.fromRGB(10, 6, 20)
@@ -98,6 +99,7 @@ type MemberRow = {
 	Tag: TextLabel,
 	Tier: TextLabel,
 	Status: TextLabel,
+	Transfer: TextButton,
 	Invite: TextButton,
 }
 
@@ -190,7 +192,13 @@ local pendingRequirePublic = false
 local busy: { [string]: boolean } = {}
 local inviteQueue: { any } = {}
 local showingInvite: any = nil
-local inviteSentAt: { [number]: number } = {}
+-- 방금 보낸 초대는 서버 슬롯이 보이기 전까지 잠시 목록에서 뺍니다. 실패하면 넣지 않습니다.
+local inviteHideUntil: { [number]: number } = {}
+-- 친구 여부는 유저마다 한 번만 확인하고, 실패해도 목록에서 빼지 않습니다.
+local friendCache: { [number]: boolean } = {}
+local friendLookup: { [number]: boolean } = {}
+local friendMissAt: { [number]: number } = {}
+local inviteListRefresh: (() -> ())? = nil
 -- 성공 10분·최대 128개, 실패는 30초 뒤 재시도. 같은 유저 조회는 합치고 동시 조회는 4개까지입니다.
 local thumbnailCache = ThumbnailCache.new({
 	Fetch = function(userId: number): string?
@@ -547,19 +555,21 @@ local function closeDialog()
 	ui.DialogLayer.Visible = false
 end
 
-local function dialogCard(width: number): (Frame, Frame)
+local function dialogCard(width: number, showDim: boolean?): (Frame, Frame)
 	local ui = refs :: Refs
 	closeDialog()
 	ui.DialogLayer.Visible = true
-	local dim = Instance.new("TextButton")
-	dim.Name = "Dim"
-	dim.AutoButtonColor = false
-	dim.Text = ""
-	dim.BackgroundColor3 = COLOR_DIM
-	dim.BackgroundTransparency = 0.35
-	dim.BorderSizePixel = 0
-	dim.Size = UDim2.fromScale(1, 1)
-	dim.Parent = ui.DialogLayer
+	if showDim ~= false then
+		local dim = Instance.new("TextButton")
+		dim.Name = "Dim"
+		dim.AutoButtonColor = false
+		dim.Text = ""
+		dim.BackgroundColor3 = COLOR_DIM
+		dim.BackgroundTransparency = 0.35
+		dim.BorderSizePixel = 0
+		dim.Size = UDim2.fromScale(1, 1)
+		dim.Parent = ui.DialogLayer
+	end
 	local card = frame(ui.DialogLayer, "Card", UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(width, 0), COLOR_PANEL)
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.AutomaticSize = Enum.AutomaticSize.Y
@@ -704,6 +714,9 @@ local function applyParty(next: any)
 	end
 	notifyState()
 	renderAll()
+	if inviteListRefresh ~= nil then
+		inviteListRefresh()
+	end
 end
 
 -- 모집 목록
@@ -1125,6 +1138,27 @@ local function departCount(): number
 	return count
 end
 
+local MINE_STROKE_NAME = "MineStroke"
+
+local function setMineOutline(row: Frame, enabled: boolean)
+	local existing = row:FindFirstChild(MINE_STROKE_NAME)
+	if not enabled then
+		if existing ~= nil and existing:IsA("UIStroke") then
+			existing.Enabled = false
+		end
+		return
+	end
+	local edge = if existing ~= nil and existing:IsA("UIStroke") then existing else nil
+	if edge == nil then
+		edge = stroke(row, COLOR_MINT, 1)
+		edge.Name = MINE_STROKE_NAME
+	end
+	edge.Color = COLOR_MINT
+	edge.Thickness = 1
+	edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	edge.Enabled = true
+end
+
 local function renderRoom(ui: Refs)
 	if party == nil then
 		return
@@ -1181,29 +1215,67 @@ local function renderRoom(ui: Refs)
 			row.Name.Text = member.DisplayName
 			row.Name.TextColor3 = if member.Connected then COLOR_TEXT else COLOR_MUTED
 			local tags = {}
+			local viewerIsLeader = isLeader()
+			local mine = member.UserId == me
 			if member.UserId == party.LeaderUserId then
 				table.insert(tags, t(Keys.LeaderTag))
+			elseif not viewerIsLeader then
+				table.insert(tags, t(Keys.MemberTag))
 			end
-			if member.UserId == me then
-				table.insert(tags, t(Keys.MeTag))
-			end
-			row.Tag.Text = table.concat(tags, " · ")
-			row.Tag.Visible = #tags > 0
+			setMineOutline(row.Frame, mine)
 			row.Tier.Text = t(Keys.Tier, { tier = member.TowerTier })
 			row.Tier.Visible = true
+			row.Tier.AnchorPoint = Vector2.new(0, 0)
+			row.Tier.Position = UDim2.fromScale(0.61, 0)
+			row.Tier.Size = UDim2.fromScale(0.14, 1)
+			row.Tag.Size = UDim2.fromScale(0.18, 0.56)
 			local status, color = memberStatus(member, party.LeaderUserId)
+			local showTransfer = viewerIsLeader and not mine
+			row.Transfer.Visible = showTransfer
+			row.Transfer.Text = t(Keys.Transfer)
+			row.Transfer.Active = showTransfer and busy.TransferLeadership ~= true
+			row.Transfer.Selectable = row.Transfer.Active
+			row.Transfer.AutoButtonColor = row.Transfer.Active
+			-- 오른쪽 버튼(Leader, Invite, Transfer)은 모두 기존 상태 폭의 70%로 오른쪽에 붙입니다.
+			-- 위임 버튼이 있으면 Not Ready 는 Leader 태그와 같은 칸에 두고, 티어는 그 오른쪽 칸에 맞춥니다.
 			row.Status.Text = status
 			row.Status.TextColor3 = color
 			row.Status.Visible = true
+			if showTransfer then
+				row.Transfer:SetAttribute("UserId", member.UserId)
+				row.Transfer:SetAttribute("DisplayName", member.DisplayName)
+				row.Transfer.Size = UDim2.new(ACTION_WIDTH, 0, 0, 34)
+				row.Transfer.AnchorPoint = Vector2.new(1, 0.5)
+				row.Transfer.Position = UDim2.fromScale(1, 0.5)
+				row.Status.AnchorPoint = Vector2.new(0, 0)
+				row.Status.Position = UDim2.fromScale(0.42, 0.22)
+				row.Status.Size = UDim2.fromScale(0.18, 0.56)
+				row.Status.TextSize = 12
+			else
+				row.Status.AnchorPoint = Vector2.new(1, 0.5)
+				row.Status.Position = UDim2.fromScale(1, 0.5)
+				row.Status.Size = UDim2.new(ACTION_WIDTH, 0, 0, 32)
+				row.Status.TextSize = 14
+			end
+			row.Tag.Text = table.concat(tags, " · ")
+			row.Tag.Visible = #tags > 0
 			row.Invite.Visible = false
 		else
+			setMineOutline(row.Frame, false)
 			row.Avatar.Visible = false
 			row.Name.Text = t(Keys.EmptySeat)
 			row.Name.TextColor3 = COLOR_MUTED
+			row.Tag.Size = UDim2.fromScale(0.18, 0.56)
+			row.Tier.AnchorPoint = Vector2.new(0, 0)
+			row.Tier.Position = UDim2.fromScale(0.61, 0)
 			row.Tag.Visible = false
 			row.Tier.Visible = false
 			row.Status.Visible = false
+			row.Transfer.Visible = false
 			row.Invite.Visible = inviteAllowed
+			row.Invite.Size = UDim2.new(ACTION_WIDTH, 0, 0, 34)
+			row.Invite.AnchorPoint = Vector2.new(1, 0.5)
+			row.Invite.Position = UDim2.fromScale(1, 0.5)
 			row.Invite.Text = t(Keys.InviteFriend)
 		end
 	end
@@ -1253,6 +1325,39 @@ local function renderRoom(ui: Refs)
 		ui.ActionButton.Text = if ready then t(Keys.CancelReady) else t(Keys.Ready)
 		styleButton(ui.ActionButton, if ready then "Purple" else "Mint", deckOk or ready)
 	end
+end
+
+local function confirmTransfer(userId: number, displayName: string)
+	if party == nil or not isLeader() or userId == localPlayer().UserId then
+		return
+	end
+	showDialog(t(Keys.TransferTitle), {
+		t(Keys.TransferBody, { name = displayName }),
+		t(Keys.TransferNote),
+	}, {
+		{ Text = t(Keys.Cancel), Style = "Dark" },
+		{
+			Text = t(Keys.Transfer),
+			Style = "Mint",
+			OnClick = function()
+				guarded("TransferLeadership", function()
+					renderAll()
+					local result = request("TransferLeadership", { UserId = userId })
+					if result.Ok then
+						SoundManager.playSfx("UIConfirm")
+					else
+						SoundManager.playSfx("UIError")
+						local message = reasonText(result.Reason)
+						if message == "" then
+							message = t(Keys.TransferFailed)
+						end
+						showToast(message, nil, COLOR_CORAL)
+					end
+					renderAll()
+				end)
+			end,
+		},
+	})
 end
 
 local function leaveFlow()
@@ -1403,7 +1508,7 @@ openInviteSend = function()
 	if party == nil or refs == nil then
 		return
 	end
-	local card, stack = dialogCard(460)
+	local card, stack = dialogCard(460, false)
 	local header = frame(stack, "Header", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 34))
 	header.LayoutOrder = 1
 	local title = text(header, "Title", 22, COLOR_TEXT, Enum.TextXAlignment.Center)
@@ -1437,89 +1542,160 @@ openInviteSend = function()
 	stroke(roblox, COLOR_PANEL_EDGE, 1)
 	bind(roblox, openRobloxInvite)
 
-	task.spawn(function()
-		local player = localPlayer()
-		local names: { [number]: string } = {}
-		local ids: { number } = {}
-		local seen: { [number]: boolean } = {}
-		local function addCandidate(userId: number, name: string?)
-			if userId <= 0 or userId == player.UserId or seen[userId] or #ids >= INVITE_CANDIDATE_LIMIT then
-				return
-			end
-			if party ~= nil then
-				for _, member in party.Members do
-					if member.UserId == userId then
-						return
+	-- 이 로비 서버의 플레이어만 보여 줍니다. 다른 로비 서버의 전체 명단은 서버에 없습니다.
+	local running = false
+	local queued = false
+	local function kick()
+		if card.Parent == nil then
+			return
+		end
+		if party == nil then
+			closeDialog()
+			return
+		end
+		if running then
+			queued = true
+			return
+		end
+		running = true
+		task.spawn(function()
+			local player = localPlayer()
+			local ids: { number } = {}
+			local names: { [number]: string } = {}
+			for _, other in Players:GetPlayers() do
+				if other == player or other.UserId == 0 then
+					continue
+				end
+				local member = false
+				if party ~= nil then
+					for _, seat in party.Members do
+						if seat.UserId == other.UserId then
+							member = true
+							break
+						end
 					end
 				end
-			end
-			seen[userId] = true
-			table.insert(ids, userId)
-			names[userId] = if typeof(name) == "string" and name ~= "" then name else tostring(userId)
-		end
-
-		-- GetFriendsOnline 은 같은 서버 친구를 빼거나 PlaceId 를 비우는 경우가 있어, 이 서버 친구는 직접 확인합니다.
-		local others: { Player } = {}
-		for _, other in Players:GetPlayers() do
-			if other ~= player and other.UserId > 0 then
-				table.insert(others, other)
-			end
-		end
-		local sameServerFriends: { Player } = {}
-		local remaining = #others
-		for _, other in others do
-			task.spawn(function()
-				local friendOk, isFriendNow = pcall(function()
-					return player:IsFriendsWith(other.UserId)
-				end)
-				if friendOk and isFriendNow == true then
-					table.insert(sameServerFriends, other)
+				if member then
+					continue
 				end
-				remaining -= 1
+				local label = if other.DisplayName ~= "" then other.DisplayName else other.Name
+				names[other.UserId] = label
+				table.insert(ids, other.UserId)
+			end
+			for _, userId in ids do
+				if friendCache[userId] ~= nil or friendLookup[userId] == true then
+					continue
+				end
+				local missedAt = friendMissAt[userId]
+				if missedAt ~= nil and os.clock() - missedAt < 60 then
+					continue
+				end
+				friendLookup[userId] = true
+				task.spawn(function()
+					local ok, result = pcall(function()
+						return player:IsFriendsWith(userId)
+					end)
+					friendLookup[userId] = nil
+					if ok and typeof(result) == "boolean" then
+						friendCache[userId] = result
+						friendMissAt[userId] = nil
+					else
+						friendMissAt[userId] = os.clock()
+					end
+				end)
+			end
+			local deadline = os.clock() + 1.2
+			while os.clock() < deadline and card.Parent ~= nil do
+				local waiting = false
+				for _, userId in ids do
+					if friendLookup[userId] == true then
+						waiting = true
+						break
+					end
+				end
+				if not waiting then
+					break
+				end
+				task.wait()
+			end
+			if card.Parent == nil then
+				running = false
+				queued = false
+				return
+			end
+			table.sort(ids, function(a: number, b: number)
+				local friendA = friendCache[a] == true
+				local friendB = friendCache[b] == true
+				if friendA ~= friendB then
+					return friendA
+				end
+				return string.lower(names[a] or "") < string.lower(names[b] or "")
 			end)
-		end
-		local onlineOk, onlineFriends = pcall(function()
-			return player:GetFriendsOnline(200)
-		end)
-		local deadline = os.clock() + 5
-		while remaining > 0 and os.clock() < deadline do
+			while #ids > INVITE_CANDIDATE_LIMIT do
+				table.remove(ids)
+			end
+			local result = request("InviteCandidates", { UserIds = ids })
+			running = false
+			if queued then
+				queued = false
+				task.delay(3.2, kick)
+			end
 			if card.Parent == nil then
 				return
 			end
-			task.wait()
-		end
-		if card.Parent == nil then
-			return
-		end
-		for _, other in table.clone(sameServerFriends) do
-			addCandidate(other.UserId, other.DisplayName)
-		end
-		if onlineOk and typeof(onlineFriends) == "table" then
-			for _, friend in onlineFriends :: { any } do
-				if typeof(friend) ~= "table" then
-					continue
-				end
-				local info = friend :: { [string]: any }
-				local userId = RaidPartyRules.onlineFriendInLobby(info, Constants.PlaceId.Lobby, game.PlaceId)
-				if userId ~= nil then
-					local label = info.DisplayName or info.UserName
-					addCandidate(userId, if typeof(label) == "string" then label else nil)
+			-- 서버가 같은 서버 접속자를 기준으로 거절한 사람만 뺍니다. 응답이 비거나 실패해도 이 서버에서 보이는 플레이어는 남깁니다.
+			local blocked: { [number]: boolean } = {}
+			local serverNames: { [number]: string } = {}
+			if result.Ok and typeof(result.Items) == "table" then
+				for _, item in result.Items :: { any } do
+					local userId = item.UserId
+					local state = item.Status
+					if typeof(userId) ~= "number" or typeof(state) ~= "string" then
+						continue
+					end
+					if typeof(item.Name) == "string" and item.Name ~= "" then
+						serverNames[userId] = item.Name
+					end
+					if state == "Pending" or state == "Mine" or state == "InParty" or state == "Offline" then
+						blocked[userId] = true
+					elseif names[userId] == nil and (state == "Lobby" or state == "Unknown") then
+						names[userId] = serverNames[userId] or tostring(userId)
+						table.insert(ids, userId)
+					end
 				end
 			end
-		end
-		local result = if #ids > 0 then request("InviteCandidates", { UserIds = ids }) else { Ok = true, Items = {} }
-		if card.Parent == nil then
-			return
-		end
-		local shown = 0
-		if result.Ok and typeof(result.Items) == "table" then
-			for _, item in result.Items do
-				if item.Status ~= "Lobby" and item.Status ~= "InParty" then
+			for _, child in rows:GetChildren() do
+				if child:IsA("GuiObject") and child ~= status then
+					child:Destroy()
+				end
+			end
+			local shown: { { UserId: number, Name: string, Friend: boolean } } = {}
+			local seen: { [number]: boolean } = {}
+			for _, userId in ids do
+				if seen[userId] or blocked[userId] then
 					continue
 				end
-				shown += 1
-				local row = frame(rows, `Friend{shown}`, UDim2.fromOffset(0, 0), UDim2.new(1, -8, 0, 54), COLOR_CARD)
-				row.LayoutOrder = shown
+				seen[userId] = true
+				local hideUntil = inviteHideUntil[userId]
+				if hideUntil ~= nil and os.clock() < hideUntil then
+					continue
+				end
+				inviteHideUntil[userId] = nil
+				table.insert(shown, {
+					UserId = userId,
+					Name = names[userId] or serverNames[userId] or tostring(userId),
+					Friend = friendCache[userId] == true,
+				})
+			end
+			table.sort(shown, function(a, b)
+				if a.Friend ~= b.Friend then
+					return a.Friend
+				end
+				return string.lower(a.Name) < string.lower(b.Name)
+			end)
+			for index, item in shown do
+				local row = frame(rows, `Player{item.UserId}`, UDim2.fromOffset(0, 0), UDim2.new(1, -8, 0, 54), COLOR_CARD)
+				row.LayoutOrder = index
 				corner(row, 10)
 				padding(row, 10, 6)
 				local avatar = Instance.new("ImageLabel")
@@ -1533,29 +1709,56 @@ openInviteSend = function()
 				local name = text(row, "Name", 17, COLOR_TEXT, Enum.TextXAlignment.Left)
 				name.FontFace = FONT_BLACK
 				name.Position = UDim2.fromOffset(54, 0)
-				name.Size = UDim2.new(0.5, -54, 1, 0)
-				name.Text = names[item.UserId] or tostring(item.UserId)
+				name.TextTruncate = Enum.TextTruncate.None
+				-- 초대 버튼 0.224, 로비 0.112 는 기존 폭의 70%입니다. 둘 다 오른쪽에 붙여 이름 칸을 넓힙니다.
+				name.Size = UDim2.new(0.664, -66, 1, 0)
+				name.Text = item.Name
+				if item.Friend then
+					local icon = Instance.new("ImageLabel")
+					icon.Name = "FriendIcon"
+					icon.BackgroundTransparency = 1
+					icon.AnchorPoint = Vector2.new(0.5, 0.5)
+					icon.Position = UDim2.new(1, 0, 0, 0)
+					icon.Size = UDim2.fromOffset(16, 16)
+					icon.ZIndex = avatar.ZIndex + 2
+					icon.Parent = avatar
+					if not ItemIconUtil.apply(icon, UIIconIds.Player) then
+						icon.Visible = false
+					end
+					icon.ImageColor3 = COLOR_MINT
+				end
 				local where = text(row, "Where", 14, COLOR_MUTED, Enum.TextXAlignment.Center)
-				where.Position = UDim2.fromScale(0.5, 0)
-				where.Size = UDim2.fromScale(0.16, 1)
-				where.Text = if item.Status == "InParty" then t(Keys.InviteInParty) else t(Keys.StatusLobby)
-				local send = button(row, "Send", UDim2.new(0.32, 0, 0, 38), "Mint", 15)
+				where.AnchorPoint = Vector2.new(1, 0.5)
+				where.Position = UDim2.new(0.776, -6, 0.5, 0)
+				where.Size = UDim2.new(0.112, 0, 1, 0)
+				where.Text = t(Keys.StatusLobby)
+				local send = button(row, "Send", UDim2.new(0.224, 0, 0, 42), "Mint", 13)
 				send.AnchorPoint = Vector2.new(1, 0.5)
 				send.Position = UDim2.fromScale(1, 0.5)
-				local function refreshSend()
-					local sentAt = inviteSentAt[item.UserId]
-					local recent = sentAt ~= nil and os.clock() - sentAt < INVITE_RESEND_SECONDS
-					send.Text = if recent then t(Keys.InviteSent) else t(Keys.InviteSend)
-					styleButton(send, "Mint", item.Status == "Lobby" and not recent)
+				send.TextTruncate = Enum.TextTruncate.None
+				send.TextWrapped = true
+				send.TextYAlignment = Enum.TextYAlignment.Center
+				local sendPad = send:FindFirstChildOfClass("UIPadding")
+				if sendPad ~= nil then
+					sendPad.PaddingLeft = UDim.new(0, 4)
+					sendPad.PaddingRight = UDim.new(0, 4)
 				end
-				refreshSend()
+				send.Text = t(Keys.InviteSend)
 				bind(send, function()
 					guarded(`Invite{item.UserId}`, function()
 						local sent = request("Invite", { UserId = item.UserId })
 						if sent.Ok or sent.Reason == "AlreadyInvited" then
-							inviteSentAt[item.UserId] = os.clock()
-							refreshSend()
-							task.delay(INVITE_RESEND_SECONDS, refreshSend)
+							inviteHideUntil[item.UserId] = os.clock() + INVITE_HIDE_SECONDS
+							row:Destroy()
+							local left = false
+							for _, child in rows:GetChildren() do
+								if child:IsA("GuiObject") and child ~= status then
+									left = true
+									break
+								end
+							end
+							status.Visible = not left
+							kick()
 							return
 						end
 						SoundManager.playSfx("UIError")
@@ -1563,10 +1766,34 @@ openInviteSend = function()
 					end)
 				end)
 			end
-		end
-		status.Text = t(Keys.InviteNone)
-		status.Visible = shown == 0
+			status.Text = t(Keys.InviteNone)
+			status.Visible = #shown == 0
+		end)
+	end
+	inviteListRefresh = kick
+	local added = Players.PlayerAdded:Connect(function()
+		kick()
 	end)
+	local removed = Players.PlayerRemoving:Connect(function()
+		kick()
+	end)
+	card.Destroying:Connect(function()
+		if inviteListRefresh == kick then
+			inviteListRefresh = nil
+		end
+		added:Disconnect()
+		removed:Disconnect()
+	end)
+	task.spawn(function()
+		while card.Parent ~= nil do
+			task.wait(INVITE_LIST_POLL_SECONDS)
+			if card.Parent == nil then
+				break
+			end
+			kick()
+		end
+	end)
+	kick()
 end
 
 -- 받은 초대(하나씩)
@@ -1811,6 +2038,7 @@ local function buildMemberRow(parent: Instance, index: number): MemberRow
 	local tag = text(row, "Tag", 12, COLOR_GOLD, Enum.TextXAlignment.Center)
 	tag.Position = UDim2.fromScale(0.42, 0.22)
 	tag.Size = UDim2.fromScale(0.18, 0.56)
+	tag.TextTruncate = Enum.TextTruncate.AtEnd
 	tag.BackgroundColor3 = COLOR_PURPLE
 	tag.BackgroundTransparency = 0
 	corner(tag, 8)
@@ -1825,14 +2053,28 @@ local function buildMemberRow(parent: Instance, index: number): MemberRow
 	status.BackgroundColor3 = COLOR_CARD_DARK
 	status.BackgroundTransparency = 0
 	corner(status, 8)
-	local invite = button(row, "Invite", UDim2.new(0.24, 0, 0, 34), "Dark", 14)
+	local transfer = button(row, "Transfer", UDim2.new(0.168, 0, 0, 34), "Purple", 13)
+	transfer.AnchorPoint = Vector2.new(1, 0.5)
+	transfer.Position = UDim2.fromScale(1, 0.5)
+	transfer.Visible = false
+	transfer.TextTruncate = Enum.TextTruncate.AtEnd
+	stroke(transfer, COLOR_MINT, 1)
+	bind(transfer, function()
+		local userId = transfer:GetAttribute("UserId")
+		local displayName = transfer:GetAttribute("DisplayName")
+		if typeof(userId) ~= "number" then
+			return
+		end
+		confirmTransfer(userId, if typeof(displayName) == "string" then displayName else "")
+	end)
+	local invite = button(row, "Invite", UDim2.new(ACTION_WIDTH, 0, 0, 34), "Dark", 14)
 	invite.AnchorPoint = Vector2.new(1, 0.5)
 	invite.Position = UDim2.fromScale(1, 0.5)
 	stroke(invite, COLOR_PANEL_EDGE, 1)
 	bind(invite, function()
 		openInviteSend()
 	end)
-	return { Frame = row, Avatar = avatar, Name = name, Tag = tag, Tier = tier, Status = status, Invite = invite }
+	return { Frame = row, Avatar = avatar, Name = name, Tag = tag, Tier = tier, Status = status, Transfer = transfer, Invite = invite }
 end
 
 local function build(playerGui: PlayerGui): Refs

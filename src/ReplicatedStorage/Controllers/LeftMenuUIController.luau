@@ -399,7 +399,37 @@ end
 
 local PARTY_STROKE_NAME = "PartyStroke"
 local PARTY_CROWN_NAME = "PartyCrown"
+local PARTY_COUNT_NAME = "PartyCount"
 local PARTY_HUD_COLOR = Color3.fromRGB(98, 234, 212)
+
+local function partyCountLabel(label: TextLabel): TextLabel
+	local parent = label.Parent
+	local existing = if parent ~= nil then parent:FindFirstChild(PARTY_COUNT_NAME) else nil
+	if existing ~= nil and existing:IsA("TextLabel") then
+		return existing
+	end
+	local count = Instance.new("TextLabel")
+	count.Name = PARTY_COUNT_NAME
+	count.BackgroundTransparency = 1
+	count.BorderSizePixel = 0
+	count.AutoLocalize = false
+	count.FontFace = label.FontFace
+	count.TextColor3 = label.TextColor3
+	count.TextXAlignment = Enum.TextXAlignment.Center
+	count.TextYAlignment = Enum.TextYAlignment.Top
+	count.TextScaled = false
+	count.TextWrapped = false
+	count.TextTruncate = Enum.TextTruncate.None
+	count.ZIndex = label.ZIndex
+	count.Visible = false
+	local sourceStroke = label:FindFirstChild("TextStroke")
+	if sourceStroke ~= nil and sourceStroke:IsA("UIStroke") then
+		local stroke = sourceStroke:Clone()
+		stroke.Parent = count
+	end
+	count.Parent = parent
+	return count
+end
 
 -- 파티 소속이면 같은 버튼에 민트 테두리와 '내 파티 N/4'(N = 점유 자리 수), 파티장에게만 왕관을 표시합니다.
 local function applyPartyHud(refs: LeftMenuUIRefs, party: any)
@@ -440,17 +470,23 @@ local function applyPartyHud(refs: LeftMenuUIRefs, party: any)
 		crown.Visible = isLeader
 	end
 
+	local countLabel = partyCountLabel(shortcut.Label)
+	applyShortcutLabel(shortcut.Label, fixedText(shortcut.Key, shortcut.Fallback))
 	if inParty then
-		local label = Localization.getText(LocalizationKeys.UI.RaidParty.HudMyParty, nil, {
-			count = #party.Members,
-			max = tonumber(party.MaxMembers) or 4,
-		})
-		if label == LocalizationKeys.UI.RaidParty.HudMyParty then
-			label = `{#party.Members}/{tonumber(party.MaxMembers) or 4}`
-		end
-		applyShortcutLabel(shortcut.Label, label)
+		local maxMembers = tonumber(party.MaxMembers) or 4
+		countLabel.Text = `{#party.Members}/{maxMembers}`
+		countLabel.TextSize = shortcut.Label.TextSize
+		countLabel.Size = UDim2.fromOffset(shortcut.Label.Size.X.Offset, shortcut.Label.TextSize)
+		countLabel.Position = UDim2.new(
+			shortcut.Label.Position.X.Scale,
+			shortcut.Label.Position.X.Offset,
+			shortcut.Label.Position.Y.Scale,
+			shortcut.Label.Position.Y.Offset + shortcut.Label.TextSize
+		)
+		countLabel.Visible = true
+		MintTextStyle.showOnDark(countLabel)
 	else
-		applyShortcutLabel(shortcut.Label, fixedText(shortcut.Key, shortcut.Fallback))
+		countLabel.Visible = false
 	end
 	MintTextStyle.showOnDark(shortcut.Label)
 end

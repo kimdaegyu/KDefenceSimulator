@@ -17,6 +17,8 @@
 	모달: 다른 화면·설정·구슬 상세가 열리면 접힌 버튼까지 숨기고 입력을 정리합니다. 닫히면 이전 펼침 상태를 되돌립니다.
 	파티 초대: 초대할 수 있을 때만 Activated 버튼입니다. 상태 문구는 버튼을 켜지 않습니다.
 	      자기 프로필은 이름 옆의 나 표시만 두고 초대 줄은 숨깁니다.
+	월드 선택: LobbyCharacterHoverController 가 openProfileFor(userId) 로 이 프로필을 엽니다.
+	      목록이 접혀 있으면 펼친 뒤 그 UserId 를 선택합니다. 프로필 UI 는 새로 만들지 않습니다.
 ]]
 
 local ContextActionService = game:GetService("ContextActionService")
@@ -100,17 +102,109 @@ local MAX_SCALE = 1.25
 local PROFILE_PAD = 10
 local PROFILE_TITLE_H = 40
 local FACE_SIZE = 56
+local FACE_CORNER = 10
 local STATS_H = 58
 local SLOT_GAP = 6
+local SLOT_CORNER = 6
 local PARTY_H = 36
 
 local SLOT_COUNT = Constants.Deck.SlotCount
 local SLOT_COLUMNS = 4
 -- 모바일 프로필 덱 칸. 남는 높이에 맞추면 점이 되거나 초대 버튼에 가려집니다.
 local DECK_CELL_MAX = 72
-local DECK_CELL_MIN = 28
+-- 이 칸 크기부터는 아이콘이 보입니다. 모자라면 초대 버튼·얼굴·스탯을 먼저 줄입니다.
+local MOBILE_CELL_TARGET = 24
 -- 패널 UICorner 와 헤더·푸터 바깥 모서리가 같은 값이어야 칠이 외곽선 밖으로 나가지 않습니다.
 local PANEL_CORNER = 10
+
+type MobileChrome = {
+	TitleH: number,
+	Close: number,
+	PartyH: number,
+	Face: number,
+	Stats: number,
+	Header: number,
+	Gap: number,
+	Pad: number,
+	SlotGap: number,
+	StatusH: number,
+}
+
+-- 느슨한 배치부터 봅니다. 칸이 목표보다 작아지면 다음 단계로 다른 요소를 줄입니다.
+local MOBILE_PRESETS: { MobileChrome } = {
+	{
+		TitleH = 44,
+		Close = 40,
+		PartyH = 40,
+		Face = 56,
+		Stats = 58,
+		Header = 18,
+		Gap = 10,
+		Pad = 10,
+		SlotGap = 6,
+		StatusH = 28,
+	},
+	{
+		TitleH = 44,
+		Close = 40,
+		PartyH = 40,
+		Face = 44,
+		Stats = 44,
+		Header = 16,
+		Gap = 6,
+		Pad = 10,
+		SlotGap = 6,
+		StatusH = 24,
+	},
+	{
+		TitleH = 36,
+		Close = 32,
+		PartyH = 20,
+		Face = 40,
+		Stats = 36,
+		Header = 16,
+		Gap = 4,
+		Pad = 8,
+		SlotGap = 4,
+		StatusH = 18,
+	},
+	{
+		TitleH = 32,
+		Close = 28,
+		PartyH = 20,
+		Face = 32,
+		Stats = 28,
+		Header = 14,
+		Gap = 3,
+		Pad = 6,
+		SlotGap = 3,
+		StatusH = 16,
+	},
+	{
+		TitleH = 26,
+		Close = 24,
+		PartyH = 18,
+		Face = 26,
+		Stats = 24,
+		Header = 13,
+		Gap = 2,
+		Pad = 4,
+		SlotGap = 2,
+		StatusH = 14,
+	},
+	{
+		TitleH = 24,
+		Close = 22,
+		PartyH = 16,
+		Face = 22,
+		Stats = 20,
+		Header = 12,
+		Gap = 2,
+		Pad = 3,
+		SlotGap = 2,
+		StatusH = 12,
+	},
+}
 
 type Metrics = {
 	Scale: number,
@@ -218,7 +312,8 @@ local mobileProfileLayout = false
 local mobileProfileTop = 0
 local mobileProfileRight = 0
 local mobileProfileWidth = 0
-local mobileDeckCell = 0
+local mobileProfileMaxH = 0
+local mobileChrome: MobileChrome? = nil
 local windowHeight = 0
 -- 재부착은 이 값을 유지합니다. destroy 와 새 init 에서만 접힘으로 돌아갑니다.
 local chrome = LobbyPlayerListChrome.create()
@@ -996,9 +1091,13 @@ renderInviteRow = function()
 	end
 	local userId = profileUserId
 	local isSelf = userId ~= nil and Players.LocalPlayer ~= nil and userId == Players.LocalPlayer.UserId
+	local youText = if isSelf then copy(KEYS.You, "나") else ""
 	current.You.Visible = isSelf
-	current.You.Text = if isSelf then copy(KEYS.You, "나") else ""
-	current.Username.Size = UDim2.new(1, if isSelf then -44 else 0, 0, 22)
+	current.You.Text = youText
+	current.You.AutomaticSize = Enum.AutomaticSize.None
+	local youW = if isSelf then textWidth(youText, 12, Enum.Font.GothamBold) + 14 else 0
+	current.You.Size = UDim2.fromOffset(math.max(youW, 0), 18)
+	current.Username.Size = UDim2.new(1, if youW > 0 then -(youW + 6) else 0, 0, 22)
 	if userId == nil or isSelf then
 		current.Party.Visible = false
 		current.Party.Active = false
@@ -1333,90 +1432,303 @@ local function leftLimit(screen: ScreenGui, top: number, bottom: number): number
 	return limit
 end
 
-local function deckCellForWidth(width: number): number
-	local innerW = width - PROFILE_PAD * 2
-	if innerW <= 0 then
-		return DECK_CELL_MIN
-	end
-	local cellW = math.floor((innerW - SLOT_GAP * (SLOT_COLUMNS - 1)) / SLOT_COLUMNS)
-	return math.clamp(cellW, 1, DECK_CELL_MAX)
+local function stackMetrics(): (number, number, number, number, number)
+	return FACE_SIZE, STATS_H, 18, 10, 28
 end
 
-local function profileHeightForCell(cell: number, showParty: boolean, showStatus: boolean): number
-	local rowsCount = math.ceil(SLOT_COUNT / SLOT_COLUMNS)
-	local gridH = rowsCount * cell + math.max(0, rowsCount - 1) * SLOT_GAP
-	local partyInset = if showParty then PARTY_H + PROFILE_PAD * 2 else 0
-	local fixed = PROFILE_PAD * 2 + FACE_SIZE + STATS_H + 18
+local function mobileOverhead(chrome: MobileChrome, showParty: boolean, showStatus: boolean): number
+	local partyInset = if showParty then chrome.PartyH + chrome.Pad * 2 else 0
+	local fixed = chrome.Pad * 2 + chrome.Face + chrome.Stats + chrome.Header
 	local blocks = 4
 	if showStatus then
 		blocks += 1
-		fixed += 28
+		fixed += chrome.StatusH
 	end
-	local gaps = math.max(0, blocks - 1) * 10
-	return PROFILE_TITLE_H + 1 + partyInset + fixed + gaps + gridH
+	local gaps = math.max(0, blocks - 1) * chrome.Gap
+	return chrome.TitleH + 1 + partyInset + fixed + gaps
+end
+
+local function mobileCellWidth(width: number, pad: number, slotGap: number): number
+	local inner = width - pad * 2
+	if inner <= 0 then
+		return 1
+	end
+	return math.clamp(math.floor((inner - slotGap * (SLOT_COLUMNS - 1)) / SLOT_COLUMNS), 1, DECK_CELL_MAX)
+end
+
+local function deckEmptyHeight(header: number): number
+	return math.clamp(header * 2, 16, 36)
+end
+
+-- 칸이 보이도록, 화면 높이에 맞는 가장 느슨한 크기를 고릅니다.
+local function chooseMobileChrome(
+	maxH: number,
+	width: number,
+	showParty: boolean,
+	showStatus: boolean,
+	showGrid: boolean
+): (MobileChrome, number)
+	local rowsCount = math.ceil(SLOT_COUNT / SLOT_COLUMNS)
+	local tightest = MOBILE_PRESETS[#MOBILE_PRESETS] :: MobileChrome
+	local chosen = tightest
+	local chosenHeight = maxH
+	for _, preset in MOBILE_PRESETS do
+		local overhead = mobileOverhead(preset, showParty, showStatus)
+		if showGrid then
+			local cellW = mobileCellWidth(width, preset.Pad, preset.SlotGap)
+			local cellH = math.floor((maxH - overhead - preset.SlotGap * (rowsCount - 1)) / rowsCount)
+			local cell = math.min(cellW, cellH)
+			if cell >= MOBILE_CELL_TARGET then
+				local gridH = rowsCount * cell + (rowsCount - 1) * preset.SlotGap
+				return preset, math.min(maxH, overhead + gridH)
+			end
+			chosen = preset
+			local fittedCell = math.max(1, math.min(cellW, cellH))
+			local gridH = rowsCount * fittedCell + (rowsCount - 1) * preset.SlotGap
+			chosenHeight = math.min(maxH, overhead + gridH)
+		else
+			local emptyH = deckEmptyHeight(preset.Header)
+			if overhead + emptyH <= maxH then
+				return preset, overhead + emptyH
+			end
+			chosen = preset
+			chosenHeight = maxH
+		end
+	end
+	return chosen, math.max(1, chosenHeight)
+end
+
+local function applyProfileStack(current: Ui, face: number, stats: number, header: number, gap: number)
+	local body = current.Body
+	local list = body:FindFirstChildOfClass("UIListLayout")
+	if list ~= nil then
+		list.Padding = UDim.new(0, gap)
+	end
+	local identity = body:FindFirstChild("Identity")
+	if identity ~= nil and identity:IsA("GuiObject") then
+		identity.Size = UDim2.new(1, 0, 0, face)
+		local faceFrame = identity:FindFirstChild("Face")
+		if faceFrame ~= nil and faceFrame:IsA("GuiObject") then
+			faceFrame.Size = UDim2.fromOffset(face, face)
+		end
+		local nameBlock = identity:FindFirstChild("NameBlock")
+		if nameBlock ~= nil and nameBlock:IsA("GuiObject") then
+			nameBlock.Position = UDim2.fromOffset(face + 10, 0)
+			nameBlock.Size = UDim2.new(1, -(face + 10), 0, face)
+		end
+	end
+	local statsFrame = body:FindFirstChild("Stats")
+	if statsFrame ~= nil and statsFrame:IsA("GuiObject") then
+		statsFrame.Size = UDim2.new(1, 0, 0, stats)
+	end
+	local deckHeader = body:FindFirstChild("DeckHeader")
+	if deckHeader ~= nil and deckHeader:IsA("GuiObject") then
+		deckHeader.Size = UDim2.new(1, 0, 0, header)
+	end
+end
+
+local function placeLevelBadge(level: TextLabel, cell: number)
+	local sideInset = math.min(SLOT_CORNER, math.max(2, math.floor(cell * 0.16)))
+	local badgeH = math.min(math.clamp(math.floor(cell * 0.32), 8, 18), math.max(8, cell - sideInset - 2))
+	local stroke = level.Parent and level.Parent:FindFirstChildOfClass("UIStroke")
+	local strokeInset = if stroke ~= nil then math.ceil(stroke.Thickness / 2) else 1
+	level.AnchorPoint = Vector2.new(0.5, 1)
+	level.Position = UDim2.new(0.5, 0, 1, -strokeInset)
+	level.Size = UDim2.fromOffset(math.max(12, cell - sideInset * 2), badgeH)
+	level.TextXAlignment = Enum.TextXAlignment.Center
+	level.TextYAlignment = Enum.TextYAlignment.Center
+	level.TextScaled = true
+	level.TextWrapped = false
+	local limit = level:FindFirstChildOfClass("UITextSizeConstraint")
+	if limit == nil then
+		limit = Instance.new("UITextSizeConstraint")
+		limit.Parent = level
+	end
+	limit.MaxTextSize = math.clamp(math.floor(cell * 0.28), 8, 13)
+	limit.MinTextSize = math.min(8, limit.MaxTextSize)
 end
 
 fitMobileProfile = function(current: Ui)
 	if not mobileProfileLayout or mobileProfileWidth <= 0 then
 		return
 	end
-	local maxH = math.max(220, current.Screen.AbsoluteSize.Y - mobileProfileTop - SafeHudPlacement.Edge)
-	local cell = deckCellForWidth(mobileProfileWidth)
 	local showParty = current.Party.Visible
 	local showStatus = current.ProfileStatus.Visible
-	while cell > DECK_CELL_MIN and profileHeightForCell(cell, showParty, showStatus) > maxH do
-		cell -= 2
-	end
-	mobileDeckCell = cell
-	local height = math.min(maxH, profileHeightForCell(cell, showParty, showStatus))
+	local showGrid = current.DeckGrid.Visible
+	local maxH = if mobileProfileMaxH > 0 then mobileProfileMaxH else 320
+	local chrome, height = chooseMobileChrome(maxH, mobileProfileWidth, showParty, showStatus, showGrid)
+	mobileChrome = chrome
 	current.ProfileScale.Scale = 1
 	current.Profile.Position = UDim2.fromOffset(mobileProfileRight, mobileProfileTop)
 	current.Profile.Size = UDim2.fromOffset(mobileProfileWidth, height)
 end
 
+local function layoutIdentityText(body: Instance, face: number)
+	local identity = body:FindFirstChild("Identity")
+	if identity == nil then
+		return
+	end
+	local nameBlock = identity:FindFirstChild("NameBlock")
+	if nameBlock == nil then
+		return
+	end
+	local nameRowH = math.clamp(math.floor(face * 0.55), 12, 22)
+	local captionH = face - nameRowH - 2
+	if captionH > 14 then
+		captionH = 14
+	elseif captionH < 8 then
+		captionH = 8
+		nameRowH = math.max(12, face - captionH - 2)
+	end
+	local nameRow = nameBlock:FindFirstChild("NameRow")
+	if nameRow ~= nil and nameRow:IsA("GuiObject") then
+		nameRow.Size = UDim2.new(1, 0, 0, nameRowH)
+		local username = nameRow:FindFirstChild("Username")
+		if username ~= nil and username:IsA("TextLabel") then
+			username.Size = UDim2.new(username.Size.X.Scale, username.Size.X.Offset, 0, nameRowH)
+			username.TextSize = math.clamp(nameRowH - 2, 10, 16)
+		end
+		local you = nameRow:FindFirstChild("You")
+		if you ~= nil and you:IsA("TextLabel") then
+			you.Size = UDim2.fromOffset(you.Size.X.Offset, math.min(18, nameRowH))
+		end
+	end
+	local caption = nameBlock:FindFirstChild("UserIdCaption")
+	if caption ~= nil and caption:IsA("TextLabel") then
+		caption.Size = UDim2.new(1, 0, 0, captionH)
+		caption.TextSize = math.clamp(captionH - 1, 8, 12)
+	end
+end
+
+local function layoutStatText(body: Instance, statsH: number)
+	local stats = body:FindFirstChild("Stats")
+	if stats == nil then
+		return
+	end
+	local captionH = math.clamp(math.floor(statsH * 0.38), 8, 14)
+	local topPad = math.max(1, math.floor(statsH * 0.06))
+	for _, name in { "TierCell", "AuraCell" } do
+		local cell = stats:FindFirstChild(name)
+		if cell == nil then
+			continue
+		end
+		local caption = cell:FindFirstChild("Caption")
+		if caption ~= nil and caption:IsA("TextLabel") then
+			caption.Position = UDim2.fromOffset(4, topPad)
+			caption.Size = UDim2.new(1, -8, 0, captionH)
+			caption.TextSize = math.clamp(captionH - 1, 8, 11)
+		end
+		local value = cell:FindFirstChild("Value")
+		if value ~= nil and value:IsA("TextLabel") then
+			local valueY = topPad + captionH
+			local valueH = math.max(8, statsH - valueY - topPad)
+			value.Position = UDim2.fromOffset(4, valueY)
+			value.Size = UDim2.new(1, -8, 0, valueH)
+			local limit = value:FindFirstChildOfClass("UITextSizeConstraint")
+			if limit ~= nil then
+				limit.MaxTextSize = math.clamp(valueH, 10, 22)
+			end
+		end
+	end
+end
+
+local function layoutClosePadding(close: GuiButton, closeSize: number)
+	local padding = close:FindFirstChildOfClass("UIPadding")
+	if padding == nil then
+		return
+	end
+	local inset = if closeSize <= 30 then 4 else 9
+	local pad = UDim.new(0, inset)
+	padding.PaddingTop = pad
+	padding.PaddingBottom = pad
+	padding.PaddingLeft = pad
+	padding.PaddingRight = pad
+end
+
 layoutProfileContent = function(current: Ui, designW: number)
-	local innerW = designW - PROFILE_PAD * 2
+	local chrome = if mobileProfileLayout then mobileChrome else nil
+	local pad = if chrome ~= nil then chrome.Pad else PROFILE_PAD
+	local innerW = designW - pad * 2
 	if innerW <= 0 then
 		return
 	end
-	local cellW = math.floor((innerW - SLOT_GAP * (SLOT_COLUMNS - 1)) / SLOT_COLUMNS)
-	local rowsCount = math.ceil(SLOT_COUNT / SLOT_COLUMNS)
-	local partyInset = if current.Party.Visible then PARTY_H + PROFILE_PAD * 2 else 0
-	local body = current.Profile:FindFirstChild("Body")
-	if body ~= nil and body:IsA("GuiObject") then
-		body.Size = UDim2.new(1, 0, 1, -(PROFILE_TITLE_H + 1 + partyInset))
+	local titleH = if chrome ~= nil then chrome.TitleH else PROFILE_TITLE_H
+	local partyH = if chrome ~= nil then chrome.PartyH else PARTY_H
+	local closeSize = if chrome ~= nil then chrome.Close else 36
+	local slotGap = if chrome ~= nil then chrome.SlotGap else SLOT_GAP
+	local face: number, statsH: number, deckHeaderH: number, stackGap: number, statusH: number
+	if chrome ~= nil then
+		face = chrome.Face
+		statsH = chrome.Stats
+		deckHeaderH = chrome.Header
+		stackGap = chrome.Gap
+		statusH = chrome.StatusH
+	else
+		face, statsH, deckHeaderH, stackGap, statusH = stackMetrics()
 	end
-	local bodyH = math.max(0, current.Profile.Size.Y.Offset - (PROFILE_TITLE_H + 1 + partyInset))
+	current.Close.Size = UDim2.fromOffset(closeSize, closeSize)
+	layoutClosePadding(current.Close, closeSize)
+	current.ProfileTitle.Size = UDim2.new(1, -(pad + closeSize + 8), 0, titleH)
+	current.ProfileTitle.TextSize = math.clamp(titleH - 8, 12, TEXT)
+	local titleLine = current.Profile:FindFirstChild("TitleLine")
+	if titleLine ~= nil and titleLine:IsA("GuiObject") then
+		titleLine.Position = UDim2.fromOffset(0, titleH)
+	end
+	applyProfileStack(current, face, statsH, deckHeaderH, stackGap)
+	layoutIdentityText(current.Body, face)
+	layoutStatText(current.Body, statsH)
+	current.DeckTitle.TextSize = math.clamp(deckHeaderH, 11, 13)
+	current.DeckCount.TextSize = math.clamp(deckHeaderH - 1, 10, 12)
+	current.Party.TextSize = if partyH <= 22 then 11 else 13
+	local cellW = math.floor((innerW - slotGap * (SLOT_COLUMNS - 1)) / SLOT_COLUMNS)
+	local rowsCount = math.ceil(SLOT_COUNT / SLOT_COLUMNS)
+	local partyInset = if current.Party.Visible then partyH + pad * 2 else 0
+	current.Party.Size = UDim2.new(1, -pad * 2, 0, partyH)
+	current.Party.Position = UDim2.new(0, pad, 1, -pad)
+	local body = current.Body
+	local bodyPadding = body:FindFirstChildOfClass("UIPadding")
+	if bodyPadding ~= nil then
+		local bodyPad = UDim.new(0, pad)
+		bodyPadding.PaddingTop = bodyPad
+		bodyPadding.PaddingBottom = bodyPad
+		bodyPadding.PaddingLeft = bodyPad
+		bodyPadding.PaddingRight = bodyPad
+	end
+	body.Position = UDim2.fromOffset(0, titleH + 1)
+	body.Size = UDim2.new(1, 0, 1, -(titleH + 1 + partyInset))
+	local bodyH = math.max(0, current.Profile.Size.Y.Offset - (titleH + 1 + partyInset))
 	local blocks = 3
-	local fixed = PROFILE_PAD * 2 + FACE_SIZE + STATS_H + 18
+	local fixed = pad * 2 + face + statsH + deckHeaderH
+	local emptyH = deckEmptyHeight(deckHeaderH)
 	if current.DeckEmpty.Visible then
 		blocks += 1
-		fixed += 36
+		fixed += emptyH
+		current.DeckEmpty.Size = UDim2.new(1, 0, 0, emptyH)
 	elseif current.DeckGrid.Visible then
 		blocks += 1
 	end
 	if current.ProfileStatus.Visible then
 		blocks += 1
-		fixed += 28
+		fixed += statusH
+		current.ProfileStatus.AutomaticSize = Enum.AutomaticSize.None
+		current.ProfileStatus.Size = UDim2.new(1, 0, 0, statusH)
+		current.ProfileStatus.TextWrapped = true
 	end
-	local gaps = math.max(0, blocks - 1) * 10
-	local cell = cellW
+	local gaps = math.max(0, blocks - 1) * stackGap
 	if current.DeckGrid.Visible then
 		local gridBudget = bodyH - fixed - gaps
-		local cellH = math.floor((gridBudget - SLOT_GAP * (rowsCount - 1)) / rowsCount)
-		if mobileProfileLayout and mobileDeckCell > 0 then
-			cell = mobileDeckCell
-		else
-			cell = math.max(1, math.min(cellW, cellH))
-		end
-		local gridW = SLOT_COLUMNS * cell + (SLOT_COLUMNS - 1) * SLOT_GAP
-		current.DeckGrid.Size = UDim2.fromOffset(gridW, rowsCount * cell + (rowsCount - 1) * SLOT_GAP)
+		local cellH = math.floor((gridBudget - slotGap * (rowsCount - 1)) / rowsCount)
+		-- 가로로만 키우면 칸이 커져 두 번째 줄이 잘립니다. 남은 높이와 함께 정사각형으로 맞춥니다.
+		local cell = math.max(1, math.min(cellW, cellH))
+		local gridW = SLOT_COLUMNS * cell + (SLOT_COLUMNS - 1) * slotGap
+		local gridH = rowsCount * cell + (rowsCount - 1) * slotGap
+		current.DeckGrid.Size = UDim2.fromOffset(gridW, gridH)
 		for index, slot in current.Slots do
 			local column = (index - 1) % SLOT_COLUMNS
 			local row = math.floor((index - 1) / SLOT_COLUMNS)
 			slot.Frame.Size = UDim2.fromOffset(cell, cell)
-			slot.Frame.Position = UDim2.fromOffset(column * (cell + SLOT_GAP), row * (cell + SLOT_GAP))
-			slot.Level.TextSize = math.max(10, math.floor(cell * 0.22))
+			slot.Frame.Position = UDim2.fromOffset(column * (cell + slotGap), row * (cell + slotGap))
+			placeLevelBadge(slot.Level, cell)
 		end
 	else
 		current.DeckGrid.Size = UDim2.new(1, 0, 0, 0)
@@ -1536,33 +1848,39 @@ local function applyLayout()
 
 	local profile = current.Profile
 	profile.AnchorPoint = Vector2.new(1, 0)
-	-- 폰·작은 터치는 목록 높이(360)에 덱이 잘립니다. 메뉴와 목록 사이 빈칸을 카드로 채웁니다.
+	-- 폰은 목록과 메뉴 사이 빈칸을 카드로 채우지 않습니다. PC와 같은 폭으로 두고, 높이가 모자라면 칸만 줄입니다.
 	local mobileProfile = UserInputService.TouchEnabled and (size.X < 1200 or size.Y < 820)
 	if mobileProfile then
 		local menuEdge = leftLimit(screen, top, size.Y)
 		local slotRight = listLeft - gap
 		local slotW = slotRight - menuEdge
 		local slotH = bottomLimit(screen, menuEdge, slotRight) - top
+		local cardW = math.max(160, math.round(PROFILE_W * scale))
 		local designW: number
 		local designRight: number
+		local designH: number
 		if slotW >= 200 and slotH >= 220 then
 			replaceMode = false
-			designW = slotW
+			designW = math.min(slotW, cardW)
 			designRight = slotRight
+			designH = slotH
 		else
 			replaceMode = true
-			designW = listW
+			designW = math.min(listW, cardW)
 			designRight = right
+			designH = height
 		end
 		mobileProfileLayout = true
 		mobileProfileTop = top
 		mobileProfileRight = designRight
 		mobileProfileWidth = designW
+		mobileProfileMaxH = math.max(160, designH)
 		fitMobileProfile(current)
 		layoutProfileContent(current, designW)
 	else
 		mobileProfileLayout = false
-		mobileDeckCell = 0
+		mobileProfileMaxH = 0
+		mobileChrome = nil
 		local profileScale = scale
 		current.ProfileScale.Scale = profileScale
 		local designW: number
@@ -1622,8 +1940,11 @@ end
 
 local function buildFallbackFace(parent: Instance): Frame
 	local holder = newFrame("Fallback", parent)
-	holder.Size = UDim2.fromScale(1, 1)
+	holder.AnchorPoint = Vector2.new(0.5, 0.5)
+	holder.Position = UDim2.fromScale(0.5, 0.5)
+	holder.Size = UDim2.new(1, -2, 1, -2)
 	holder.ClipsDescendants = true
+	addCorner(holder, FACE_CORNER - 1)
 	local head = newFrame("Head", holder)
 	head.BackgroundTransparency = 0
 	head.BackgroundColor3 = HUD.TrayStroke
@@ -1719,15 +2040,20 @@ local function buildProfile(screen: ScreenGui): (Frame, UIScale, { [string]: Ins
 	face.BackgroundColor3 = HUD.Card
 	face.Size = UDim2.fromOffset(FACE_SIZE, FACE_SIZE)
 	face.ClipsDescendants = true
-	addCorner(face, 10)
-	addStroke(face, HUD.TrayStroke, 1, 0)
+	addCorner(face, FACE_CORNER)
+	local faceStroke = addStroke(face, HUD.TrayStroke, 1, 0)
+	faceStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	local faceImage = Instance.new("ImageLabel")
 	faceImage.Name = "Image"
 	faceImage.BackgroundTransparency = 1
-	faceImage.Size = UDim2.fromScale(1, 1)
+	faceImage.AnchorPoint = Vector2.new(0.5, 0.5)
+	faceImage.Position = UDim2.fromScale(0.5, 0.5)
+	faceImage.Size = UDim2.new(1, -2, 1, -2)
 	faceImage.ScaleType = Enum.ScaleType.Crop
+	faceImage.ZIndex = 1
 	faceImage.Visible = false
 	faceImage.Parent = face
+	addCorner(faceImage, FACE_CORNER - 1)
 	refs.FaceImage = faceImage
 	refs.FaceFallback = buildFallbackFace(face)
 
@@ -1837,24 +2163,30 @@ local function buildProfile(screen: ScreenGui): (Frame, UIScale, { [string]: Ins
 		frame.BackgroundTransparency = 0
 		frame.BackgroundColor3 = HUD.CardEmpty
 		frame.ClipsDescendants = true
-		addCorner(frame, 6)
+		addCorner(frame, SLOT_CORNER)
 		local stroke = addStroke(frame, HUD.TrayStroke, 1.5, 0.45)
 		local icon = Instance.new("ImageLabel")
 		icon.Name = "Icon"
 		icon.BackgroundTransparency = 1
-		icon.Size = UDim2.fromScale(1, 1)
+		icon.AnchorPoint = Vector2.new(0.5, 0.5)
+		icon.Position = UDim2.fromScale(0.5, 0.5)
+		icon.Size = UDim2.new(1, -2, 1, -2)
 		icon.ScaleType = Enum.ScaleType.Crop
 		icon.Visible = false
+		icon.ZIndex = 1
 		icon.Parent = frame
-		addCorner(icon, 6)
+		addCorner(icon, SLOT_CORNER - 1)
 		local level = newLabel("Level", frame, Enum.Font.GothamBold, 11, HUD.Text)
 		level.AnchorPoint = Vector2.new(0.5, 1)
-		level.Position = UDim2.fromScale(0.5, 1)
-		level.Size = UDim2.new(1, 0, 0.3, 0)
+		level.Position = UDim2.new(0.5, 0, 1, -1)
+		level.Size = UDim2.fromOffset(40, 14)
 		level.BackgroundTransparency = 0.35
 		level.BackgroundColor3 = HUD.Tray
+		level.TextXAlignment = Enum.TextXAlignment.Center
+		level.TextYAlignment = Enum.TextYAlignment.Center
 		level.Visible = false
-		level.ZIndex = 2
+		level.ZIndex = 3
+		addCorner(level, 4)
 		local empty = newLabel("Empty", frame, Enum.Font.GothamBold, 14, HUD.TextMuted)
 		empty.Size = UDim2.fromScale(1, 1)
 		empty.Text = ""
@@ -2259,6 +2591,53 @@ local function onViewChanged(nextView: View)
 			ensureRowVisible(row)
 		end
 	end
+end
+
+-- 다른 화면·설정·구슬 상세가 목록을 숨기는 동안에는 월드 선택으로 프로필을 열지 않습니다.
+function LobbyPlayerListUIController.canOpenProfile(): boolean
+	if not alive or ui == nil then
+		return false
+	end
+	return not isBlocked()
+end
+
+-- 캐릭터 선택으로 기존 프로필을 엽니다. 접힌 목록은 프로필이 펼쳐진 상태에서만 보이므로 먼저 펼칩니다.
+function LobbyPlayerListUIController.openProfileFor(userId: number): boolean
+	if typeof(userId) ~= "number" or userId ~= userId or userId <= 0 or userId ~= math.floor(userId) then
+		return false
+	end
+	local localPlayer = Players.LocalPlayer
+	if localPlayer ~= nil and localPlayer.UserId == userId then
+		return false
+	end
+	if not LobbyPlayerListUIController.canOpenProfile() then
+		return false
+	end
+	if LobbyPlayerDirectoryController.getView().ByUserId[userId] == nil then
+		return false
+	end
+
+	blocked = isBlocked()
+	if blocked then
+		return false
+	end
+	if not chrome.Expanded then
+		expandList()
+	end
+	if not chrome.Expanded or isBlocked() then
+		return false
+	end
+
+	local selected = LobbyPlayerDirectoryController.getView().SelectedUserId
+	if selected == userId and chrome.ProfileOpen then
+		return true
+	end
+	-- 선택은 남아 있는데 패널이 닫혀 있으면 select 가 같은 UserId 를 무시합니다. 한 번 지우고 다시 고릅니다.
+	if selected == userId then
+		LobbyPlayerDirectoryController.clearSelection()
+	end
+	LobbyPlayerDirectoryController.select(userId)
+	return LobbyPlayerDirectoryController.getView().SelectedUserId == userId
 end
 
 -- MainDeckScreenGui 를 찾아 UI 를 붙입니다. 실패하면 제한된 횟수만 다시 시도합니다.

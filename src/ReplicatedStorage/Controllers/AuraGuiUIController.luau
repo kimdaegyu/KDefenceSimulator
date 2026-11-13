@@ -9,6 +9,7 @@ local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -52,6 +53,9 @@ local PANEL_WIDTH = 960
 local PANEL_HEIGHT = 540
 local FONT_SCALE = 1.3
 local FONT_SCALED_ATTRIBUTE = "AuraFontScaled"
+local SHARD_ROW_SCALE = 1.5
+local SHARD_ROW_SCALED_ATTRIBUTE = "AuraShardRowScaled"
+local SHARD_GAP = 6
 local MINT = Color3.fromRGB(98, 234, 212)
 local MINT_HEX = "62EAD4"
 
@@ -1023,6 +1027,64 @@ local function applyListSection(refs: AuraGuiUIRefs, data: PlayerData, player: P
 	end
 end
 
+local function layoutShardRow(shardRefs: PowerUpShardVisualRefs, hint: TextLabel?)
+	local icon = shardRefs.Icon
+	local count = shardRefs.Text
+	local frame = icon.Parent
+	if icon:GetAttribute(SHARD_ROW_SCALED_ATTRIBUTE) ~= true then
+		icon:SetAttribute(SHARD_ROW_SCALED_ATTRIBUTE, true)
+		local side = math.max(1, math.floor(icon.Size.X.Offset * SHARD_ROW_SCALE + 0.5))
+		icon:SetAttribute("ShardSide", side)
+		count.TextSize = math.max(1, math.floor(count.TextSize * SHARD_ROW_SCALE + 0.5))
+	end
+	local side = icon:GetAttribute("ShardSide")
+	local iconSide = if typeof(side) == "number" then side else math.max(1, math.floor(icon.Size.X.Offset))
+	local rowHeight = iconSide + 1
+	if frame ~= nil and frame:IsA("GuiObject") then
+		frame.Size = UDim2.new(1, 0, 0, rowHeight)
+	end
+	icon.AnchorPoint = Vector2.new(0, 0.5)
+	icon.Position = UDim2.new(0, 0, 0.5, 0)
+	icon.Size = UDim2.fromOffset(iconSide, iconSide)
+	count.TextScaled = false
+	count.TextWrapped = false
+	count.TextTruncate = Enum.TextTruncate.None
+	count.TextXAlignment = Enum.TextXAlignment.Left
+	count.TextYAlignment = Enum.TextYAlignment.Center
+	count.AutomaticSize = Enum.AutomaticSize.X
+	count.AnchorPoint = Vector2.new(0, 0.5)
+	count.Position = UDim2.new(0, iconSide + SHARD_GAP, 0.5, 0)
+	count.Size = UDim2.fromOffset(0, rowHeight)
+	if frame ~= nil and frame:IsA("GuiObject") then
+		local gold = frame:FindFirstChild("GoldIcon")
+		if gold ~= nil and gold:IsA("GuiObject") then
+			gold.AnchorPoint = Vector2.new(0, 0.5)
+			gold.Position = UDim2.new(gold.Position.X.Scale, gold.Position.X.Offset, 0.5, 0)
+		end
+		local price = frame:FindFirstChild("PriceLabel")
+		if price ~= nil and price:IsA("GuiObject") then
+			price.AnchorPoint = Vector2.new(0, 0.5)
+			price.Position = UDim2.new(price.Position.X.Scale, price.Position.X.Offset, 0.5, 0)
+			price.Size = UDim2.new(price.Size.X.Scale, price.Size.X.Offset, 0, rowHeight)
+		end
+	end
+	if hint == nil or frame == nil then
+		return
+	end
+	if hint.Parent ~= frame then
+		hint.Parent = frame
+	end
+	local countWidth = TextService:GetTextSize(count.Text, count.TextSize, count.Font, Vector2.new(1000, rowHeight)).X
+	local hintX = iconSide + SHARD_GAP + countWidth + SHARD_GAP
+	hint.AnchorPoint = Vector2.new(0, 0.5)
+	hint.Position = UDim2.new(0, hintX, 0.5, 0)
+	hint.Size = UDim2.new(1, -(hintX + 4), 0, rowHeight)
+	hint.TextWrapped = false
+	hint.TextTruncate = Enum.TextTruncate.AtEnd
+	hint.TextXAlignment = Enum.TextXAlignment.Left
+	hint.TextYAlignment = Enum.TextYAlignment.Center
+end
+
 local function applyPowerUpSection(refs: AuraGuiUIRefs, data: PlayerData, player: Player)
 	local auraPower = data.Account.AuraPower
 	local auraType = displayedAuraType(data)
@@ -1094,6 +1156,7 @@ local function applyPowerUpSection(refs: AuraGuiUIRefs, data: PlayerData, player
 		if refs.Hint ~= nil then
 			refs.Hint.Text = ""
 		end
+		layoutShardRow(shardRefs, refs.Hint)
 		return
 	end
 
@@ -1109,6 +1172,7 @@ local function applyPowerUpSection(refs: AuraGuiUIRefs, data: PlayerData, player
 			then Localization.getTextAsync(LocalizationKeys.UI.Aura.NeedShard, player)
 			else ""
 	end
+	layoutShardRow(shardRefs, refs.Hint)
 end
 
 local function applyChoiceSection(refs: AuraGuiUIRefs, data: PlayerData, player: Player)

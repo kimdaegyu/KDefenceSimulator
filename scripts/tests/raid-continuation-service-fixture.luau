@@ -134,6 +134,12 @@ local function reset(count)
 	mock.FailureHandler = nil
 	mock.OperationConfigService.combatBlockForUserIds = function() return nil end
 	mock.PlayerDataService.saveNowAwait = function() return true end
+	mock.PlayerDataService.saveNowAwaitStatus = function()
+		if mock.PlayerDataService.saveNowAwait() == false then
+			return "Pending"
+		end
+		return "Saved"
+	end
 	mock.PlaceTeleportUtil.teleportAsync = function(place, players, options)
 		table.insert(teleports, {Place = place, Players = players, Options = options}); return true
 	end

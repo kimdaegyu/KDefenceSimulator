@@ -20,7 +20,7 @@ end
 -- RaidPartyService.ACTIONS 와 같은 허용 목록
 local ACTIONS: { [string]: number } = {
 	GetState = 0.3, List = 1.5, QuickPick = 1.5, Create = 0.3, Join = 0.3, Leave = 0.3, Ready = 0.3,
-	SetDestination = 0.3, SetVisibility = 0.3, Depart = 0.3, InviteCandidates = 3, Invite = 0.8,
+	SetDestination = 0.3, SetVisibility = 0.3, TransferLeadership = 0.3, Depart = 0.3, InviteCandidates = 3, Invite = 0.8,
 	ProfileInviteStatus = 0, ProfileInvite = 0.8, LaunchCode = 2, InviteAnswer = 0.3, RetryMatch = 0.3, DismissTicket = 0.3,
 }
 local allowedCount = 0

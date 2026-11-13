@@ -303,6 +303,34 @@ local function sortedBySeq(members: { Member }): { Member }
 	return copy
 end
 
+-- 파티장이 고른 멤버에게 권한을 넘깁니다. 파티 식별자·명단·목적지·모집 설정은 그대로 둡니다.
+function RaidPartyRules.transferLeadership(party: Party, requester: number, targetUserId: number, reqTier: number): (boolean, string?)
+	if party.State == State.Departed then
+		return false, Reason.Departed
+	end
+	if party.State ~= State.Waiting then
+		return false, Reason.Closed
+	end
+	if requester ~= party.LeaderUserId then
+		return false, Reason.NotLeader
+	end
+	if targetUserId == requester then
+		return false, Reason.BadValue
+	end
+	local target = RaidPartyRules.findMember(party, targetUserId)
+	if target == nil then
+		return false, Reason.NotMember
+	end
+	if not target.Connected then
+		return false, Reason.Disconnected
+	end
+	if target.TowerTier < reqTier then
+		return false, Reason.Tier
+	end
+	party.LeaderUserId = target.UserId
+	return true, nil
+end
+
 -- 가장 먼저 들어온 연결 중 멤버에게 방장을 넘깁니다. 대상이 없으면 그대로 둡니다.
 function RaidPartyRules.delegate(party: Party): boolean
 	for _, member in sortedBySeq(party.Members) do

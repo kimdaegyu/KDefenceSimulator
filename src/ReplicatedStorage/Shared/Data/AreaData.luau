@@ -24,6 +24,8 @@ export type AreaStats = {
 	GroundMaterial: string,
 	-- Workspace.Map.AreaN.Background.SurfaceGui.ImageLabel.Image. 빈 문자열이면 바꾸지 않습니다.
 	Background: string,
+	-- AreaDataSheet.Bgm. rbxassetid:// 형식. 빈 문자열이면 경기 기본곡 BgmMatch 를 사용합니다.
+	Bgm: string,
 	-- 로비 간판. 시트 값이 잘못되면 공통 기본색이 들어 있습니다.
 	NameColor: Color3,
 	ClearedNameColor: Color3,

@@ -13,7 +13,7 @@ local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local TeleportService = game:GetService("TeleportService")
 
 local SCREEN_NAME = "LoadingScreen"
-local LOBBY_PLACE_ID = 98623438739756
+local LOBBY_PLACE_ID = 115588437539618
 local GAME_PLACE_ID = 71376658886423
 
 local player = Players.LocalPlayer

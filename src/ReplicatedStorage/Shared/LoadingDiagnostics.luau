@@ -8,6 +8,8 @@
 local MAX_FAILED_IDS = 8
 
 local LoadingDiagnostics = {}
+-- Shared source revision: PlaceVersion alone cannot show whether both places received this code.
+LoadingDiagnostics.Revision = "raid-return-20261113-r3"
 
 local REDACTED_KEYS: { [string]: boolean } = {
 	Data = true,
@@ -27,7 +29,7 @@ local function appendField(parts: { string }, key: string, value: string)
 end
 
 function LoadingDiagnostics.record(side: string, fields: { [string]: any })
-	local parts = { "[Loading]", `side={side}` }
+	local parts = { "[Loading]", `side={side}`, `CodeRevision={LoadingDiagnostics.Revision}` }
 	local keys: { string } = {}
 	for key, value in fields do
 		if not REDACTED_KEYS[key] and value ~= nil then

@@ -21,6 +21,10 @@ function PlaceTeleportUtil.getFloodDelaySeconds(): number
 	return FLOOD_DELAY_SECONDS
 end
 
+function PlaceTeleportUtil.isInvalidDestination(err: string?): boolean
+	return string.find(string.lower(err or ""), "destination universe is invalid", 1, true) ~= nil
+end
+
 function PlaceTeleportUtil.formatError(err: string?): string
 	local message = err or "알 수 없는 오류"
 
@@ -43,6 +47,9 @@ function PlaceTeleportUtil.teleportAsync(
 	local limit = if typeof(attemptLimit) == "number" then math.max(1, math.floor(attemptLimit)) else ATTEMPT_LIMIT
 
 	for attempt = 1, limit do
+		-- Keep the actual API destination in the server log, even for synchronous failures.
+		-- Do not log TeleportData or reserved-server access codes.
+		print(`[PlaceTeleport] revision=raid-return-20261113-r3 from={game.PlaceId} to={placeId} universe={game.GameId} build={game.PlaceVersion} attempt={attempt}`)
 		local ok, err = pcall(function()
 			TeleportService:TeleportAsync(placeId, players, teleportOptions)
 		end)
@@ -51,6 +58,8 @@ function PlaceTeleportUtil.teleportAsync(
 		end
 
 		lastErr = tostring(err)
+		print(`[PlaceTeleport] result=Failed from={game.PlaceId} to={placeId} build={game.PlaceVersion} error={lastErr}`)
+		if PlaceTeleportUtil.isInvalidDestination(lastErr) then break end
 		if attempt < limit then
 			task.wait(RETRY_DELAY_SECONDS)
 		end

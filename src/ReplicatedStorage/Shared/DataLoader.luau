@@ -842,6 +842,31 @@ local function parseAreaBackground(value: string, rowId: string): string
 	return `rbxassetid://{normalized}`
 end
 
+-- AreaDataSheet.Bgm. 빈 칸과 0 은 이 지역 전용곡이 없습니다.
+local function parseAreaBgm(value: string?, rowId: string): string
+	if value == nil then
+		return ""
+	end
+
+	local normalized = normalizeAssetIdText(value)
+	if normalized == "" or normalized == "0" then
+		return ""
+	end
+
+	if string.match(normalized, "^[%+%-]?%d+%.?%d*[eE][%+%-]?%d+$") then
+		error(
+			`[DataLoader] Bgm in row '{rowId}' is scientific notation '{value}'. `
+				.. "Excel corrupted this ID. Re-enter the full digits and run scripts/sync-data.ps1."
+		)
+	end
+
+	if string.match(normalized, "^%d+$") == nil then
+		error(`[DataLoader] Invalid Bgm in row '{rowId}': {value}`)
+	end
+
+	return `rbxassetid://{normalized}`
+end
+
 -- NameColor / ClearedNameColor / LiberationColor. 빈 칸은 공통 기본색. r;g;b 가 아니면 경고 후 기본색.
 local function parseSignColor(value: string?, fieldName: string, rowId: string, fallback: Color3): Color3
 	if value == nil or trimField(value) == "" then
@@ -889,6 +914,8 @@ function DataLoader.loadAreaRows(): { [number]: {
 	GroundColor: string,
 	GroundMaterial: string,
 	Background: string,
+	-- AreaDataSheet.Bgm. 빈 칸이면 경기 기본곡을 유지합니다.
+	Bgm: string,
 	NameColor: Color3,
 	ClearedNameColor: Color3,
 	LiberationColor: Color3,
@@ -925,6 +952,7 @@ function DataLoader.loadAreaRows(): { [number]: {
 			GroundColor = parseAreaText(row.GroundColor),
 			GroundMaterial = parseAreaText(row.GroundMaterial),
 			Background = parseAreaBackground(row.Background or "", rowId),
+			Bgm = parseAreaBgm(row.Bgm, rowId),
 			NameColor = parseSignColor(row.NameColor, "NameColor", rowId, AreaSignStyle.DefaultNameColor),
 			ClearedNameColor = parseSignColor(
 				row.ClearedNameColor,

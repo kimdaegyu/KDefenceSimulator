@@ -201,6 +201,18 @@ check(GamePlaceSessionRules.destinationMissing("GameEnded", nil) == true, "an en
 check(GamePlaceSessionRules.destinationMissing(nil, "The requested experience instance is no longer available") == true, "the closed-server message is recognized")
 check(GamePlaceSessionRules.destinationMissing(nil, "busy") == false, "a temporary teleport failure is not a closed server")
 check(GamePlaceSessionRules.destinationMissing(nil, nil) == false, "an empty teleport failure is not a closed server")
+check(GamePlaceSessionRules.destinationMissing(nil, "Could not finish loading") == false, "a loading failure is not a closed server")
+check(GamePlaceSessionRules.teleportBusy("Could not finish loading the experience") == true, "a loading failure can be retried on the same server")
+check(GamePlaceSessionRules.teleportBusy("The previous teleport is in processing") == true, "an in-progress teleport is retried later")
+check(GamePlaceSessionRules.teleportBusy("GameNotFound") == false, "a missing server is not a busy teleport")
+check(GamePlaceSessionRules.teleportBusy(nil) == false, "an empty teleport error is not busy")
+check(GamePlaceSessionRules.classifyTeleport("GameFull", nil) == "Full", "a full server is distinct from a missing server")
+check(GamePlaceSessionRules.classifyTeleport("GameEnded", nil) == "DestinationGone", "an ended server is a destination failure")
+check(GamePlaceSessionRules.classifyTeleport("Flooded", nil) == "Busy", "too many requests can be retried")
+check(GamePlaceSessionRules.classifyTeleport("IsTeleporting", nil) == "Busy", "an in-progress teleport can be retried")
+check(GamePlaceSessionRules.classifyTeleport("Unauthorized", nil) == "Unauthorized", "a permission failure is not retried as busy")
+check(GamePlaceSessionRules.classifyTeleport("Failure", "Could not finish loading the experience") == "Busy", "a loading failure stays on the same destination")
+check(GamePlaceSessionRules.classifyTeleport(nil, "Game is full") == "Full", "a full-server message is classified without the enum")
 
 local public = GamePlaceSessionRules.evaluate({
 	Record = first,

@@ -1174,7 +1174,7 @@ local function isBgmAllowed(soundKey: string): boolean
 	return false
 end
 
-function SoundManager.playBgm(soundKey: string, fadeInSeconds: number?)
+function SoundManager.playBgm(soundKey: string, fadeInSeconds: number?, assetId: string?)
 	if not isInitialized or soundDataModule == nil then
 		return
 	end
@@ -1194,9 +1194,14 @@ function SoundManager.playBgm(soundKey: string, fadeInSeconds: number?)
 		return
 	end
 
+	local playbackId = row.AssetId
+	if assetId ~= nil and assetId ~= "" and failedAssets[assetId] ~= true then
+		playbackId = assetId
+	end
+
 	ensureBgmSlots()
 	local current = bgmSlots[activeBgmSlot]
-	if activeBgmRowId == row.Id and current.Sound.IsPlaying and current.Sound.SoundId == row.AssetId then
+	if activeBgmRowId == row.Id and current.Sound.IsPlaying and current.Sound.SoundId == playbackId then
 		return
 	end
 
@@ -1209,7 +1214,7 @@ function SoundManager.playBgm(soundKey: string, fadeInSeconds: number?)
 	incoming.Token = token
 	incoming.RowId = row.Id
 	incoming.FadeOut = row.FadeOut
-	incoming.Sound.SoundId = row.AssetId
+	incoming.Sound.SoundId = playbackId
 	incoming.Sound.Looped = soundKey == "BgmMatch" or row.Looped == true
 	incoming.Sound.PlaybackSpeed = resolveSpeed(row, nil)
 	incoming.Sound.Volume = 0
@@ -1254,12 +1259,15 @@ function SoundManager.playBgm(soundKey: string, fadeInSeconds: number?)
 		end
 		incoming.Token = -1
 		cancelSlotTween(incoming)
-		failedAssets[row.AssetId] = true
+		failedAssets[playbackId] = true
 		warnOnce(
-			`bgm:{row.Id}:{row.AssetId}`,
-			`[SoundManager] BGM load failed row={row.Id} asset={row.AssetId}`
+			`bgm:{row.Id}:{playbackId}`,
+			`[SoundManager] BGM load failed row={row.Id} asset={playbackId}`
 		)
 		incoming.Sound:Stop()
+		if playbackId ~= row.AssetId and failedAssets[row.AssetId] ~= true then
+			SoundManager.playBgm(soundKey, fadeInSeconds)
+		end
 	end)
 end
 
@@ -2262,12 +2270,51 @@ local function scheduleFeverCue(matchKey: string)
 	end)
 end
 
+-- AreaDataSheet.Bgm. 빈 칸이면 nil 이고, 경기 기본곡 BgmMatch 를 사용합니다.
+local function areaBgmAsset(): string?
+	if matchState == nil then
+		return nil
+	end
+	local areaId = matchState:GetAttribute("AreaId")
+	if typeof(areaId) ~= "number" then
+		return nil
+	end
+	local area = AreaData.getArea(areaId)
+	if area == nil or area.Bgm == "" then
+		return nil
+	end
+	return area.Bgm
+end
+
+local function desiredMatchBgmAsset(): string?
+	if soundDataModule == nil then
+		return nil
+	end
+	local row = soundDataModule.resolve("BgmMatch", 0)
+	if row == nil or row.AssetId == "" then
+		return nil
+	end
+	local areaAsset = areaBgmAsset()
+	if areaAsset ~= nil and failedAssets[areaAsset] ~= true then
+		return areaAsset
+	end
+	return row.AssetId
+end
+
+local function playingBgmAsset(): string?
+	local slot = bgmSlots[activeBgmSlot]
+	if slot == nil or not slot.Sound.IsPlaying or activeBgmRowId == nil then
+		return nil
+	end
+	return slot.Sound.SoundId
+end
+
 local function startMatchBgm(matchKey: string)
 	if not isInitialized or currentMatchKey() ~= matchKey or currentPhase ~= Enums.MatchPhase.Playing then
 		return
 	end
 
-	SoundManager.playBgm("BgmMatch")
+	SoundManager.playBgm("BgmMatch", nil, areaBgmAsset())
 	scheduleFeverCue(matchKey)
 end
 
@@ -2281,15 +2328,6 @@ local function secondsSinceGo(): number?
 	return elapsed + Constants.Match.PrepGoSeconds
 end
 
-local function matchBgmIsPlaying(): boolean
-	local slot = bgmSlots[activeBgmSlot]
-	if slot == nil or not slot.Sound.IsPlaying then
-		return false
-	end
-
-	return activeBgmRowId ~= nil
-end
-
 local function scheduleFever(matchKey: string)
 	if bgmPlace ~= "Game" then
 		return
@@ -2300,8 +2338,10 @@ local function scheduleFever(matchKey: string)
 	end
 
 	local waitForMatchBgm = Constants.Match.BgmMatchDelayAfterGoSeconds - sinceGo
-	-- 일시정지가 경기 시작 시각을 다시 기록해도, 이미 재생 중인 BGM 은 유지합니다.
-	if matchBgmIsPlaying() and waitForMatchBgm > 0 then
+	-- 일시정지가 경기 시작 시각을 다시 기록해도, 이미 재생 중인 지역 BGM 은 유지합니다.
+	local playing = playingBgmAsset()
+	local desired = desiredMatchBgmAsset()
+	if playing ~= nil and desired ~= nil and playing == desired and waitForMatchBgm > 0 then
 		return
 	end
 
@@ -2556,6 +2596,19 @@ local function preloadAssets()
 	preloadToken += 1
 	local token = preloadToken
 	local assetIds = soundDataModule.getPreloadAssetIds()
+	if bgmPlace == "Game" then
+		local seen: { [string]: boolean } = {}
+		for _, assetId in assetIds do
+			seen[assetId] = true
+		end
+		for _, areaId in AreaData.getAllAreaIds() do
+			local area = AreaData.getArea(areaId)
+			if area ~= nil and area.Bgm ~= "" and seen[area.Bgm] ~= true then
+				seen[area.Bgm] = true
+				table.insert(assetIds, area.Bgm)
+			end
+		end
+	end
 	task.spawn(function()
 		for index = 1, #assetIds, PRELOAD_BATCH_SIZE do
 			if token ~= preloadToken or not isInitialized then

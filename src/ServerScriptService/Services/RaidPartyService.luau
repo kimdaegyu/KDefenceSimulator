@@ -55,7 +55,8 @@ type Result = { [string]: any }
 local REMOTE_FOLDER_NAME = "RaidPartyRemotes"
 local LIST_CACHE_SECONDS = IngameConstants.RaidPartyList.CacheSeconds
 local PRESENCE_REFRESH_SECONDS = 30
-local MAX_INVITE_CANDIDATES = 24
+-- 같은 로비 서버의 다른 플레이어를 초대 목록에 올립니다. 50인 서버에서 자신은 빠집니다.
+local MAX_INVITE_CANDIDATES = 49
 -- 허용 액션과 쿨다운(초)입니다. 이 표에 없는 액션은 기록 없이 거절합니다.
 local ACTIONS: { [string]: number } = {
 	GetState = 0.3,
@@ -67,6 +68,7 @@ local ACTIONS: { [string]: number } = {
 	Ready = 0.3,
 	SetDestination = 0.3,
 	SetVisibility = 0.3,
+	TransferLeadership = 0.3,
 	Depart = 0.3,
 	InviteCandidates = 3,
 	Invite = 0.8,
@@ -114,11 +116,23 @@ local departingPlayers: { [Player]: {
 	PartyId: string,
 	ServerId: string,
 } } = {}
+type GroupDepart = {
+	MatchId: string,
+	Options: TeleportOptions,
+	Attempts: number,
+	Pending: boolean,
+	Failed: boolean,
+	FailDelay: number,
+	Deadline: number,
+	PartyId: string,
+	ServerId: string,
+}
+-- 같은 로비에 있는 명단은 예약 서버를 한 번의 TeleportAsync 로만 만듭니다.
+local groupDepartures: { [string]: GroupDepart } = {}
 local departLocks: { [string]: boolean } = {}
 local teleportGuiReady: { [Player]: boolean } = {}
 local presenceAt: { [Player]: number } = {}
 local listCache: { At: number, Items: { Summary } } = { At = -math.huge, Items = {} }
-local candidateCache: { [Player]: { At: number, Key: string, Result: { any } } } = {}
 local indexState: { [string]: { At: number, Sig: string } } = {}
 local expiryCloses = 0
 local handleDepartureRef: (partyId: string, matchId: string) -> boolean
@@ -283,6 +297,9 @@ end
 
 -- 같은 파티·매치 출발은 진행 중이거나 끝났으면 다시 시작하지 않습니다.
 local function startDeparture(partyId: string, matchId: string)
+	if matchId == "" then
+		return
+	end
 	local token = departures:begin(partyId, matchId)
 	if token == nil then
 		return
@@ -682,21 +699,122 @@ local function queueRaidRetry(player: Player, record: any, delaySeconds: number)
 	end)
 end
 
-local function teleportToMatch(player: Player, match: any, slot: number)
-	local options = Instance.new("TeleportOptions")
-	if not applyMatchRoute(options, match) then
-		push(player, {
-			K = "DepartFailed",
-			MatchId = match.MatchId,
-			Message = LoadingPolicy.formatError("LD-TELEPORT", "레이드 목적지를 확인하지 못했습니다."),
-		})
+local function departingMembers(matchId: string): { Player }
+	local list: { Player } = {}
+	for player, record in departingPlayers do
+		if record.MatchId == matchId and player.Parent ~= nil then
+			table.insert(list, player)
+		end
+	end
+	return list
+end
+
+local function giveUpGroup(matchId: string)
+	local members = departingMembers(matchId)
+	groupDepartures[matchId] = nil
+	for _, player in members do
+		local record = departingPlayers[player]
+		if record ~= nil then
+			abandonDeparture(player, record)
+		end
+	end
+end
+
+local function queueGroupRetry(matchId: string, delaySeconds: number)
+	local group = groupDepartures[matchId]
+	if group == nil then
 		return
 	end
+	if now() >= group.Deadline then
+		giveUpGroup(matchId)
+		return
+	end
+	local action, nextState = GamePlaceSessionRules.failTravel({
+		Attempts = group.Attempts,
+		Pending = group.Pending == true,
+	}, GamePlaceSessionRules.MaxTravelAttempts)
+	group.Attempts = nextState.Attempts
+	group.Pending = nextState.Pending
+	if action == "ignore" then
+		return
+	end
+	if action == "giveup" then
+		giveUpGroup(matchId)
+		return
+	end
+	for _, player in departingMembers(matchId) do
+		local record = departingPlayers[player]
+		if record ~= nil then
+			record.Attempts = group.Attempts
+			record.Pending = true
+		end
+	end
+	task.delay(delaySeconds, function()
+		local current = groupDepartures[matchId]
+		if current ~= group then
+			return
+		end
+		local players = departingMembers(matchId)
+		if #players == 0 or now() >= group.Deadline then
+			giveUpGroup(matchId)
+			return
+		end
+		group.Failed = false
+		group.Pending = true
+		local ok, err = PlaceTeleportUtil.teleportAsync(Constants.PlaceId.Game, players, group.Options, 1)
+		local failedDuring = group.Failed
+		local failedDelay = group.FailDelay
+		group.Failed = false
+		group.Pending = false
+		for _, player in players do
+			local record = departingPlayers[player]
+			if record ~= nil then
+				record.Pending = false
+			end
+		end
+		if ok and not failedDuring then
+			return
+		end
+		warn(`[RaidPartyService] 레이드 동시 입장 재시도 실패: {err}`)
+		local delay = if failedDuring
+			then failedDelay
+			elseif GamePlaceSessionRules.teleportBusy(err) then 3
+			else PlaceTeleportUtil.getRetryDelaySeconds()
+		queueGroupRetry(matchId, delay)
+	end)
+end
+
+local function noteGroupFailure(matchId: string, delaySeconds: number)
+	local group = groupDepartures[matchId]
+	if group == nil then
+		return
+	end
+	if group.Pending then
+		group.Failed = true
+		group.FailDelay = delaySeconds
+		return
+	end
+	queueGroupRetry(matchId, delaySeconds)
+end
+
+-- 이 서버에 있는 명단을 한 번에 보냅니다. 인원마다 TeleportAsync 를 호출하면 새 예약 서버가 거절됩니다.
+local function teleportParty(match: any, movers: { { Player: Player, UserId: number, Slot: number } })
+	local options = Instance.new("TeleportOptions")
+	if not applyMatchRoute(options, match) then
+		for _, item in movers do
+			push(item.Player, {
+				K = "DepartFailed",
+				MatchId = match.MatchId,
+				Message = LoadingPolicy.formatError("LD-TELEPORT", "레이드 목적지를 확인하지 못했습니다."),
+			})
+		end
+		return
+	end
+	-- 슬롯은 매치 명단이 정합니다. 공통 TeleportData 에는 넣지 않습니다.
 	options:SetTeleportData({
 		AreaId = match.AreaId,
 		Stage = match.Stage,
 		RaidMatchId = match.MatchId,
-		RaidSlot = slot,
 		ReturnPlaceId = game.PlaceId,
 		LoadingEntryId = match.MatchId,
 		GameSessionId = match.MatchId,
@@ -705,94 +823,155 @@ local function teleportToMatch(player: Player, match: any, slot: number)
 	local serverId = if typeof(match.ReservedServerId) == "string" and match.ReservedServerId ~= ""
 		then match.ReservedServerId
 		else match.PrivateServerId
-	local record = {
+	local resolvedServerId = if typeof(serverId) == "string" then serverId else ""
+	local group: GroupDepart = {
 		MatchId = match.MatchId,
 		Options = options,
 		Attempts = 1,
 		Pending = true,
+		Failed = false,
+		FailDelay = 3,
 		Deadline = deadline,
 		PartyId = match.PartyId,
-		ServerId = if typeof(serverId) == "string" then serverId else "",
+		ServerId = resolvedServerId,
 	}
-	departingPlayers[player] = record
-	teleportGuiReady[player] = false
-	task.delay(math.max(1, record.Deadline - now()), function()
-		abandonDeparture(player, record)
+	groupDepartures[match.MatchId] = group
+	local players: { Player } = {}
+	local lowestSlot = math.huge
+	table.sort(movers, function(left, right)
+		return left.Slot < right.Slot
 	end)
-	push(player, { K = "Depart", MatchId = match.MatchId, AreaId = match.AreaId, Stage = match.Stage })
-	LoadingDiagnostics.record("server", {
-		Phase = "Teleporting",
-		PlayerUserId = player.UserId,
-		Mode = "Raid",
-		SessionId = match.MatchId,
-		ServerId = record.ServerId,
-		TargetPlaceId = Constants.PlaceId.Game,
-		TeleportAttempts = 1,
-		AreaId = match.AreaId,
-		Stage = match.Stage,
-	})
+	for _, item in movers do
+		local record = {
+			MatchId = match.MatchId,
+			Options = options,
+			Attempts = 1,
+			Pending = true,
+			Deadline = deadline,
+			PartyId = match.PartyId,
+			ServerId = resolvedServerId,
+		}
+		departingPlayers[item.Player] = record
+		teleportGuiReady[item.Player] = false
+		table.insert(players, item.Player)
+		if item.Slot < lowestSlot then
+			lowestSlot = item.Slot
+		end
+		task.delay(math.max(1, record.Deadline - now()), function()
+			if departingPlayers[item.Player] == record then
+				abandonDeparture(item.Player, record)
+				if #departingMembers(match.MatchId) == 0 then
+					groupDepartures[match.MatchId] = nil
+				end
+			end
+		end)
+		push(item.Player, { K = "Depart", MatchId = match.MatchId, AreaId = match.AreaId, Stage = match.Stage })
+		LoadingDiagnostics.record("server", {
+			Phase = "Teleporting",
+			PlayerUserId = item.UserId,
+			Mode = "Raid",
+			SessionId = match.MatchId,
+			ServerId = resolvedServerId,
+			TargetPlaceId = Constants.PlaceId.Game,
+			TeleportAttempts = 1,
+			AreaId = match.AreaId,
+			Stage = match.Stage,
+		})
+	end
+	local rosterCount = if typeof(match.Roster) == "table" then #match.Roster else #movers
+	local otherServers = rosterCount > #movers
 	task.spawn(function()
 		local ackDeadline = os.clock() + Constants.Loading.TeleportGuiAckSeconds
-		while player.Parent ~= nil
-			and departingPlayers[player] == record
-			and teleportGuiReady[player] ~= true
-			and os.clock() < ackDeadline
-		do
+		while os.clock() < ackDeadline do
+			local waiting = false
+			for _, player in players do
+				local record = departingPlayers[player]
+				if player.Parent ~= nil and record ~= nil and record.MatchId == match.MatchId and teleportGuiReady[player] ~= true then
+					waiting = true
+					break
+				end
+			end
+			if not waiting then
+				break
+			end
 			task.wait(0.05)
 		end
-		if departingPlayers[player] == record then
-			LoadingDiagnostics.record("server", {
-				Phase = "TeleportGui",
-				PlayerUserId = player.UserId,
-				Mode = "Raid",
-				SessionId = match.MatchId,
-				Result = if teleportGuiReady[player] == true then "ok" else "timeout",
-			})
+		-- 다른 로비 서버의 더 앞 슬롯이 예약 서버를 만든 뒤에 따라갑니다.
+		if otherServers and lowestSlot > 1 and lowestSlot < 100 then
+			task.wait((lowestSlot - 1) * 3)
 		end
-		-- 저장이 Saved 로 확인되기 전에는 같은 매치로도 보내지 않습니다.
-		local saveStatus = PlayerDataService.saveNowAwaitStatus(player, 0)
-		if player.Parent == nil or departingPlayers[player] ~= record then
-			return
+		local ready: { Player } = {}
+		for _, player in players do
+			local record = departingPlayers[player]
+			if player.Parent == nil or record == nil or record.MatchId ~= match.MatchId then
+				continue
+			end
+			if PlayerDataService.saveNowAwaitStatus(player, 0) ~= "Saved" then
+				departingPlayers[player] = nil
+				push(player, {
+					K = "DepartFailed",
+					MatchId = match.MatchId,
+					Message = "LD-SAVE|데이터 저장이 확인되지 않아 레이드 출발을 보류했습니다. 잠시 후 다시 시도해 주세요.",
+				})
+				continue
+			end
+			table.insert(ready, player)
 		end
-		if saveStatus ~= "Saved" then
-			departingPlayers[player] = nil
-			push(player, {
-				K = "DepartFailed",
-				MatchId = match.MatchId,
-				Message = "LD-SAVE|데이터 저장이 확인되지 않아 레이드 출발을 보류했습니다. 잠시 후 다시 시도해 주세요.",
-			})
+		if #ready == 0 then
+			groupDepartures[match.MatchId] = nil
 			return
 		end
 		local operationReason = raidEntryBlock(match.AreaId, match.Stage, match.Roster)
 		if operationReason ~= nil then
-			if departingPlayers[player] == record then
+			for _, player in ready do
 				departingPlayers[player] = nil
+				OperationConfigService.notify(player, operationReason)
+				push(player, {
+					K = "DepartFailed",
+					MatchId = match.MatchId,
+					Message = OperationConfigService.travelMessage(operationReason),
+				})
 			end
-			OperationConfigService.notify(player, operationReason)
-			push(player, {
-				K = "DepartFailed",
-				MatchId = match.MatchId,
-				Message = OperationConfigService.travelMessage(operationReason),
-			})
+			groupDepartures[match.MatchId] = nil
 			return
 		end
-		local ok, err = PlaceTeleportUtil.teleportAsync(Constants.PlaceId.Game, { player }, options, 1)
-		if departingPlayers[player] ~= record then
+		local current = groupDepartures[match.MatchId]
+		if current == nil then
 			return
 		end
-		record.Pending = false
-		if not ok then
-			LoadingDiagnostics.record("server", {
-				Phase = "TeleportFailed",
-				PlayerUserId = player.UserId,
-				Mode = "Raid",
-				SessionId = match.MatchId,
-				ServerId = record.ServerId,
-				Result = "LD-TELEPORT",
-				TeleportAttempts = record.Attempts,
-			})
-			queueRaidRetry(player, record, PlaceTeleportUtil.getRetryDelaySeconds())
+		current.Failed = false
+		current.Pending = true
+		local ok, err = PlaceTeleportUtil.teleportAsync(Constants.PlaceId.Game, ready, options, 1)
+		local failedDuring = current.Failed
+		local failedDelay = current.FailDelay
+		current.Failed = false
+		current.Pending = false
+		for _, player in ready do
+			local record = departingPlayers[player]
+			if record ~= nil then
+				record.Pending = false
+			end
 		end
+		if groupDepartures[match.MatchId] ~= current then
+			return
+		end
+		if ok and not failedDuring then
+			return
+		end
+		LoadingDiagnostics.record("server", {
+			Phase = "TeleportFailed",
+			PlayerUserId = ready[1].UserId,
+			Mode = "Raid",
+			SessionId = match.MatchId,
+			ServerId = resolvedServerId,
+			Result = "LD-TELEPORT",
+			TeleportAttempts = current.Attempts,
+		})
+		local delay = if failedDuring
+			then failedDelay
+			elseif GamePlaceSessionRules.teleportBusy(err) then 3
+			else PlaceTeleportUtil.getRetryDelaySeconds()
+		queueGroupRetry(match.MatchId, delay)
 	end)
 end
 
@@ -893,12 +1072,16 @@ local function handleDeparture(partyId: string, matchId: string): boolean
 		return giveUp
 	end
 	departSaveTries[matchId] = nil
+	local present: { { Player: Player, UserId: number, Slot: number } } = {}
 	for _, item in movers do
 		localParty[item.UserId] = nil
 		if item.Player.Parent ~= nil then
 			pushParty(item.Player, nil)
-			teleportToMatch(item.Player, match, item.Slot)
+			table.insert(present, item)
 		end
+	end
+	if #present > 0 then
+		teleportParty(match, present)
 	end
 	return true
 end
@@ -1169,19 +1352,27 @@ local function isFriend(player: Player, userId: number): boolean
 	return known and friend
 end
 
--- 로비 Place 에 있고 파티가 없는 친구인지 확인합니다. Game Place 유저에게는 보내지 않습니다.
--- 이 서버에 있는 유저는 Presence 가 비거나 늦어도 로비에 있는 것으로 봅니다.
+-- 로비에 있고 다른 파티에 없는 대상인지 확인합니다. Game Place 유저에게는 보내지 않습니다.
+-- 이 서버에 있는 유저는 저장소의 오래된 소속 대신, 이 서버가 알고 있는 파티 소속만 봅니다.
 local function inviteTargetStatus(userId: number, viewerPartyId: string?): string
 	local here = Players:GetPlayerByUserId(userId)
 	local onThisServer = here ~= nil and here.Parent == Players
-	if not onThisServer then
-		local presenceOk, presence = RaidPartyStore.getPresence(userId)
-		if not presenceOk then
-			return "Unknown"
+	if onThisServer then
+		local theirParty = localParty[userId]
+		if viewerPartyId ~= nil and theirParty == viewerPartyId then
+			return "Mine"
 		end
-		if typeof(presence) ~= "table" or now() - (tonumber(presence.At) or 0) > 90 then
-			return "Offline"
+		if theirParty ~= nil then
+			return "InParty"
 		end
+		return "Lobby"
+	end
+	local presenceOk, presence = RaidPartyStore.getPresence(userId)
+	if not presenceOk then
+		return "Unknown"
+	end
+	if typeof(presence) ~= "table" or now() - (tonumber(presence.At) or 0) > 90 then
+		return "Offline"
 	end
 	local memberOk, partyId = RaidPartyStore.getMember(userId)
 	if not memberOk then
@@ -1225,7 +1416,11 @@ local function sendInvite(player: Player, targetUserId: number): Result
 	if not canSend then
 		return fail(sendReason or Reason.BadValue)
 	end
-	if not isFriend(player, targetUserId) then
+	-- 같은 서버 로비 유저는 친구 여부와 관계없이 초대합니다.
+	-- 다른 로비 서버의 전체 명단은 없고, 친구로 확인된 유저만 기존 전달 경로를 씁니다.
+	local targetHere = Players:GetPlayerByUserId(targetUserId)
+	local onThisServer = targetHere ~= nil and targetHere.Parent == Players
+	if not onThisServer and not isFriend(player, targetUserId) then
 		return fail("NotFriend")
 	end
 	local status = inviteTargetStatus(targetUserId, partyId)
@@ -1808,40 +2003,54 @@ local function handleRequest(player: Player, rawAction: unknown, payload: unknow
 			return done, why, if done and not same then "Activity" else nil
 		end)
 		return if ok then { Ok = true } else fail(reason or "Store")
+	elseif action == "TransferLeadership" then
+		local draining = rejectIfDraining()
+		if draining ~= nil then
+			return draining
+		end
+		local partyId = localParty[player.UserId]
+		local targetUserId = readInt(body.UserId)
+		if partyId == nil or targetUserId == nil then
+			return fail(Reason.BadValue)
+		end
+		local ok, reason = mutateParty(partyId, function(party, _stamp)
+			local reqTier = stageTier(party.AreaId, party.Stage)
+			if reqTier == nil then
+				return false, Reason.BadValue
+			end
+			local done, why = RaidPartyRules.transferLeadership(party, player.UserId, targetUserId, reqTier)
+			return done, why, if done then "Activity" else nil
+		end)
+		return if ok then { Ok = true } else fail(reason or "Store")
 	elseif action == "Depart" then
 		refreshProfile(player, false)
 		return depart(player)
 	elseif action == "InviteCandidates" then
-		local requested: { number } = {}
-		local seenUser: { [number]: boolean } = {}
-		if typeof(body.UserIds) == "table" then
-			for _, value in body.UserIds do
-				local userId = readInt(value)
-				if userId == nil or userId <= 0 or userId == player.UserId or seenUser[userId] then
-					continue
-				end
-				seenUser[userId] = true
-				table.insert(requested, userId)
-				if #requested >= MAX_INVITE_CANDIDATES then
-					break
+		-- 클라이언트가 보낸 명단이 비어도, 이 서버에 있는 플레이어를 직접 모읍니다.
+		local partyId = localParty[player.UserId]
+		local items = {}
+		for _, other in Players:GetPlayers() do
+			if other == player or other.UserId == player.UserId or other.UserId == 0 then
+				continue
+			end
+			local status = inviteTargetStatus(other.UserId, partyId)
+			if status == "Lobby" and partyId ~= nil then
+				local slotOk, exists = RaidPartyStore.hasInviteSlot(partyId, other.UserId)
+				if not slotOk then
+					status = "Unknown"
+				elseif exists then
+					status = "Pending"
 				end
 			end
+			table.insert(items, {
+				UserId = other.UserId,
+				Status = status,
+				Name = displayName(other),
+			})
+			if #items >= MAX_INVITE_CANDIDATES then
+				break
+			end
 		end
-		local keyIds = table.clone(requested)
-		table.sort(keyIds)
-		local key = table.concat(keyIds, ",")
-		local cached = candidateCache[player]
-		if cached ~= nil and cached.Key == key and os.clock() - cached.At < 10 then
-			return { Ok = true, Items = cached.Result }
-		end
-		local items = {}
-		for _, userId in requested do
-			local status = if isFriend(player, userId)
-				then inviteTargetStatus(userId, localParty[player.UserId])
-				else "NotFriend"
-			table.insert(items, { UserId = userId, Status = status })
-		end
-		candidateCache[player] = { At = os.clock(), Key = key, Result = items }
 		return { Ok = true, Items = items }
 	elseif action == "Invite" then
 		local targetUserId = readInt(body.UserId)
@@ -1876,6 +2085,14 @@ local function handleRequest(player: Player, rawAction: unknown, payload: unknow
 			return fail(Reason.BadValue)
 		end
 		if body.Accept ~= true then
+			local ok, value = RaidPartyStore.getInvite(inviteId)
+			if ok then
+				local invite = readInvite(value)
+				if invite ~= nil and invite.PartyId == partyId and invite.ToUserId == player.UserId then
+					RaidPartyStore.releaseInviteSlot(partyId, player.UserId)
+					RaidPartyStore.removeInvite(inviteId)
+				end
+			end
 			return { Ok = true }
 		end
 		return joinParty(player, partyId, inviteId, readInt(body.AreaId), readInt(body.Stage))
@@ -1929,18 +2146,41 @@ local function restoreMembership(player: Player)
 	local transferData: any = player:GetJoinData().TeleportData
 	local unstartedFailure = false
 	local previewOk, preview = RaidPartyStore.getParty(partyId)
-	if previewOk and typeof(preview) == "table" and typeof(preview.MatchId) == "string" then
+	if previewOk and typeof(preview) == "table" and typeof(preview.MatchId) == "string" and preview.MatchId ~= "" then
 		local matchOk, matchRecord = RaidPartyStore.getMatch(preview.MatchId)
 		unstartedFailure = matchOk and RaidPartyRules.isUnstartedFailure(matchRecord)
 	end
 	local done, reason, stored = mutateParty(partyId, function(party, stamp)
 		returned = false
 		local transfer = party.Transfer
-		local validReturn = transfer ~= nil and transfer.Action == "Lobby" and stamp < transfer.Deadline
-			and transfer.PrivateServerId == game.PrivateServerId and typeof(transferData) == "table"
+		local memberState = if transfer ~= nil then RaidContinuationRules.memberState(transfer, player.UserId) else nil
+		local accessReturn = transfer ~= nil
+			and typeof(transfer.AccessCode) == "string"
+			and transfer.AccessCode ~= ""
+			and typeof(transferData) == "table"
+			and transferData.RaidAccess == true
+		local destinationMatches = transfer ~= nil and (
+			transfer.PrivateServerId == game.PrivateServerId
+			or accessReturn
+			or transfer.PublicLobby == true
+		)
+		local transferOpen = transfer == nil or transfer.Status == nil or transfer.Status == "Open"
+			or transfer.Status == "Expired" or transfer.Status == "Blocked" or transfer.Status == "Completed"
+		local validReturn = transfer ~= nil and transfer.Action == "Lobby" and transferOpen and memberState ~= "Left"
+			and typeof(transferData) == "table"
 			and transferData.RaidTransferId == transfer.Id
+			and destinationMatches
+			and (stamp < transfer.Deadline or transfer.Status == "Expired" or transfer.Status == "Completed")
 		local member = RaidPartyRules.findMember(party, player.UserId) ~= nil
 		local decision = RaidPartyRules.arrivalDecision(party.State, member, validReturn, unstartedFailure)
+		if (decision == "Restore" or decision == "Connect") and typeof(transferData) == "table"
+			and typeof(transferData.RaidTransferId) == "string" then
+			local arrival = RaidContinuationRules.noteArrival(
+				party, player.UserId, game.PrivateServerId, transferData.RaidTransferId, stamp, nil)
+			if arrival == "Reject" then
+				decision = "Remove"
+			end
+		end
 		if decision == "Remove" or (decision == "RejectTransfer" and transfer ~= nil) then
 			if member then
 				RaidContinuationRules.remove(party, player.UserId, stamp)
@@ -2015,7 +2255,6 @@ local function onPlayerRemoving(player: Player)
 	pushedVersion[player] = nil
 	requestGate:forget(player)
 	presenceAt[player] = nil
-	candidateCache[player] = nil
 	local partyId = localParty[player.UserId]
 	localParty[player.UserId] = nil
 	task.spawn(RaidPartyStore.removePresence, player.UserId)
@@ -2245,12 +2484,27 @@ function RaidPartyService.init()
 			abandonDeparture(player, departing)
 			return
 		end
+		local grouped = groupDepartures[departing.MatchId]
+		if grouped ~= nil then
+			local delay = if result == Enum.TeleportResult.Flooded
+				then PlaceTeleportUtil.getFloodDelaySeconds()
+				elseif result == Enum.TeleportResult.Failure or GamePlaceSessionRules.teleportBusy(errorMessage) then 3
+				else 0
+			if delay == 0 then
+				grouped.Attempts = GamePlaceSessionRules.MaxTravelAttempts
+				grouped.Pending = false
+				warn(`[RaidPartyService] {player.Name} 레이드 이동 실패({result.Name}): {errorMessage}`)
+			end
+			-- 한 명의 실패로 파티원마다 다시 보내지 않습니다.
+			noteGroupFailure(departing.MatchId, delay)
+			return
+		end
 		if result == Enum.TeleportResult.Flooded then
 			queueRaidRetry(player, departing, PlaceTeleportUtil.getFloodDelaySeconds())
 			return
 		end
-		if result == Enum.TeleportResult.Failure then
-			queueRaidRetry(player, departing, PlaceTeleportUtil.getRetryDelaySeconds())
+		if result == Enum.TeleportResult.Failure or GamePlaceSessionRules.teleportBusy(errorMessage) then
+			queueRaidRetry(player, departing, 3)
 			return
 		end
 		departing.Attempts = GamePlaceSessionRules.MaxTravelAttempts

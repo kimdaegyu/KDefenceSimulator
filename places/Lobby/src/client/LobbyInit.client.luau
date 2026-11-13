@@ -48,6 +48,7 @@ require(Controllers:WaitForChild("PassRewardPopupController")).init()
 require(Controllers:WaitForChild("LobbyHudController")).init()
 require(Controllers:WaitForChild("LobbyPlayerDirectoryController")).init()
 require(Controllers:WaitForChild("LobbyPlayerListUIController")).init()
+require(Controllers:WaitForChild("LobbyCharacterHoverController")).init()
 require(Controllers:WaitForChild("DialoguePresenterController")).init({
 	Place = "Lobby",
 })

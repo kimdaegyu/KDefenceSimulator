@@ -121,6 +121,7 @@ local titleRewardCells: { Frame } = {}
 local titleRewardRows = 0
 local isTeleportingToGame = false
 local isReturningToLobby = false
+local lobbyTravelVersion = 0
 local gameTeleportRemote: RemoteEvent? = nil
 local personalRestartRemote: RemoteEvent? = nil
 local personalRestartPending = false
@@ -1399,24 +1400,29 @@ local function setResultButtonsLocked(locked: boolean)
 end
 
 local function restoreResultTravel()
+	lobbyTravelVersion += 1
 	isTeleportingToGame = false
 	isReturningToLobby = false
 	setResultButtonsLocked(false)
 end
+
+local teleportToLobby: () -> ()
 
 local function beginResultTravel(destination: string): boolean
 	if isTeleportingToGame or isReturningToLobby then
 		return false
 	end
 	local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
-	if not LoadingSessionController.beginTravel(restoreResultTravel, destination) then
+	local function retryTravel()
+		restoreResultTravel()
+		if destination == "Lobby" then teleportToLobby() end
+	end
+	if not LoadingSessionController.beginTravel(retryTravel, destination) then
 		return false
 	end
 	setResultButtonsLocked(true)
 	return true
 end
-
-local teleportToLobby: () -> ()
 
 local function teleportToGame(areaId: number, stage: number)
 	local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
@@ -1503,6 +1509,8 @@ teleportToLobby = function()
 	end
 
 	isReturningToLobby = true
+	lobbyTravelVersion += 1
+	local travelVersion = lobbyTravelVersion
 	task.spawn(function()
 		local LoadingSessionController = require(Controllers:WaitForChild("LoadingSessionController"))
 		local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
@@ -1514,6 +1522,18 @@ teleportToLobby = function()
 		end
 		LoadingSessionController.markTraveling()
 		requestRemote:FireServer()
+		local placeId = game.PlaceId
+		task.delay(50, function()
+			if travelVersion ~= lobbyTravelVersion or game.PlaceId ~= placeId or not isReturningToLobby then
+				return
+			end
+			if LoadingSessionController.isTraveling ~= nil and LoadingSessionController.isTraveling() then
+				LoadingSessionController.failTravel(LoadingPolicy.formatError(
+					"LD-TELEPORT",
+					"로비 이동이 끝나지 않았습니다. 다시 시도해 주세요."
+				))
+			end
+		end)
 	end)
 end
 

@@ -297,7 +297,7 @@ end
 
 -- Play 버튼·결과창 OK 가 오가는 Place ID.
 Constants.PlaceId = {
-	Lobby = 98623438739756,
+	Lobby = 115588437539618,
 	Game = 71376658886423,
 } :: PlaceIdConstants
 

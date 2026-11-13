@@ -11,6 +11,7 @@ $service = $service.Replace('require(Shared.RaidPartyRules)', 'RaidPartyRules').
 $service = $service.Replace('require(Shared.GamePlaceSessionRules)', 'GamePlaceSessionRules')
 $service = $service.Replace('require(Shared.Constants)', 'mock.Constants').Replace('require(Shared.Util.TimeUtil)', 'mock.TimeUtil')
 $service = $service.Replace('require(script.Parent.RequestGate)', 'RequestGate')
+$service = $service.Replace('Clock = os.clock', 'Clock = function() return clock end')
 $service = [regex]::Replace($service, 'require\(script.Parent.(\w+)\)', 'mock.$1')
 $parts += "local function makeService()`n$service`nend"
 $parts += [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'raid-continuation-service-test.luau'))

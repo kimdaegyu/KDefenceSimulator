@@ -768,7 +768,17 @@ function LoadingSessionController.cancelTravel()
 	end
 end
 
-function LoadingSessionController.failTravel(payload: string)
+function LoadingSessionController.isTraveling(): boolean
+	return travelInProgress
+end
+
+function LoadingSessionController.dismissTravel()
+	travelInProgress = false
+	restoreTravel = nil
+	LoadingPresenter.dismiss()
+end
+
+function LoadingSessionController.failTravel(payload: string, allowLobby: boolean?)
 	if not travelInProgress then
 		return
 	end
@@ -779,7 +789,7 @@ function LoadingSessionController.failTravel(payload: string)
 	})
 	LoadingPresenter.fail(code, message, {
 		CanRetry = true,
-		CanReturnLobby = false,
+		CanReturnLobby = allowLobby == true,
 		OnRetry = function()
 			travelInProgress = false
 			local restore = restoreTravel
@@ -789,6 +799,19 @@ function LoadingSessionController.failTravel(payload: string)
 				restore()
 			end
 		end,
+		OnReturnLobby = if allowLobby == true
+			then function()
+				travelInProgress = false
+				restoreTravel = nil
+				LoadingPresenter.dismiss()
+				local raid = ReplicatedStorage:FindFirstChild("RaidContinuation")
+				if raid ~= nil and raid:IsA("RemoteEvent") then
+					raid:FireServer("Leave")
+					return
+				end
+				LoadingSessionController.requestReturnToLobby()
+			end
+			else nil,
 	})
 end
 

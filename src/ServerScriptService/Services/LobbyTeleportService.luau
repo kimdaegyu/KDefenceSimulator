@@ -35,12 +35,13 @@ local LobbyTeleportService = {}
 local isInitialized = false
 local lastRequestAt: { [Player]: number } = {}
 local teleportingPlayers: { [Player]: boolean } = {}
+local teleportStartedAt: { [Player]: number } = {}
 local initFailedAttempts: { [Player]: number } = {}
 local creatingLobby: { [Player]: boolean } = {}
 local requestRemote: RemoteEvent? = nil
-local partyExitHandler: ((Player) -> ())? = nil
+local partyExitHandler: ((Player) -> string?)? = nil
 
-function LobbyTeleportService.setPartyExitHandler(handler: (Player) -> ())
+function LobbyTeleportService.setPartyExitHandler(handler: (Player) -> string?)
 	partyExitHandler = handler
 end
 
@@ -82,25 +83,9 @@ local function ensureRequestRemote(): RemoteEvent
 	return remote
 end
 
-local function readPositiveInt(value: unknown): number?
-	if typeof(value) ~= "number" or value <= 0 then
-		return nil
-	end
-
-	return math.floor(value)
-end
-
 local function resolveLobbyPlaceId(player: Player): number?
-	local joinData = player:GetJoinData()
-	local teleportData = joinData.TeleportData
-	if typeof(teleportData) == "table" then
-		local incoming = (teleportData :: any) :: { [string]: unknown }
-		local returnPlaceId = readPositiveInt(incoming.ReturnPlaceId)
-		if returnPlaceId ~= nil then
-			return returnPlaceId
-		end
-	end
-
+	-- ReturnPlaceId may contain an obsolete address from an earlier raid/server build.
+	-- The server configuration is the authoritative lobby, not incoming teleport data.
 	return Constants.PlaceId.Lobby
 end
 
@@ -158,6 +143,7 @@ end
 
 local function notifyTeleportFailure(player: Player, err: string?)
 	teleportingPlayers[player] = nil
+	teleportStartedAt[player] = nil
 
 	local remote = requestRemote
 	if remote ~= nil and player.Parent ~= nil then
@@ -170,7 +156,8 @@ local function notifyTeleportFailure(player: Player, err: string?)
 end
 
 local function teleportPlayerToLobby(player: Player, ignoreCooldown: boolean?): (boolean, string?)
-	if not LoadingPolicy.allowNewTravelRequest(teleportingPlayers[player] == true) then
+	local startedAt = teleportStartedAt[player]
+	if teleportingPlayers[player] == true and startedAt ~= nil and os.clock() - startedAt < 40 then
 		logTeleport(player, "TeleportRejected", { Result = "in-progress" })
 		return true, nil
 	end
@@ -190,16 +177,43 @@ local function teleportPlayerToLobby(player: Player, ignoreCooldown: boolean?): 
 	end
 
 	teleportingPlayers[player] = true
+	teleportStartedAt[player] = os.clock()
 	initFailedAttempts[player] = 0
 	logTeleport(player, "SavingProgress")
-	if not PlayerDataService.saveNowAwait(player) then
+	-- 저장이 끝나기 전에는 나가지 않는 것이 원칙이지만, Save() 가 반환하지 않으면
+	-- 결과창 나가기가 로딩 화면에서 멈춥니다. 제한 시간 뒤에는 로비 이동을 진행합니다.
+	local saved = false
+	local saveDone = false
+	task.spawn(function()
+		local saveOk, saveResult = pcall(function()
+			return PlayerDataService.saveNowAwait(player, 20)
+		end)
+		saved = saveOk and saveResult == true
+		saveDone = true
+	end)
+	local saveDeadline = os.clock() + 25
+	while not saveDone and player.Parent ~= nil and os.clock() < saveDeadline do
+		task.wait(0.1)
+	end
+	if player.Parent == nil then
 		teleportingPlayers[player] = nil
-		return false, LoadingPolicy.formatError("LD-SAVE", "데이터 저장에 실패했습니다.")
+		teleportStartedAt[player] = nil
+		return false, LoadingPolicy.formatError("LD-TELEPORT", "로비로 이동하기 전에 접속이 끊겼습니다.")
+	end
+	if not saved then
+		warn(`[LobbyTeleportService] {player.Name} 저장이 확인되지 않아 로비 이동을 계속합니다.`)
+		logTeleport(player, "SaveUnconfirmed")
 	end
 
 	logTeleport(player, "Teleporting", { TargetPlaceId = targetPlaceId })
-	local options = buildLobbyTeleportOptions(player)
-	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, options)
+	local built, options = pcall(buildLobbyTeleportOptions, player)
+	if not built or typeof(options) ~= "Instance" then
+		teleportingPlayers[player] = nil
+		teleportStartedAt[player] = nil
+		return false, LoadingPolicy.formatError("LD-TELEPORT", "로비 이동 정보를 만들지 못했습니다.")
+	end
+	local teleportOptions = options :: TeleportOptions
+	local success, err = PlaceTeleportUtil.teleportAsync(targetPlaceId, { player }, teleportOptions)
 	-- 공개 로비 서버가 하나도 없으면 새 예약 로비를 만들어 들어갑니다.
 	if not success and creatingLobby[player] ~= true and GamePlaceSessionRules.destinationMissing(nil, err) then
 		creatingLobby[player] = true
@@ -211,6 +225,7 @@ local function teleportPlayerToLobby(player: Player, ignoreCooldown: boolean?): 
 	end
 	if not success then
 		teleportingPlayers[player] = nil
+		teleportStartedAt[player] = nil
 		warn(
 			`[LobbyTeleportService] Teleport 실패 (from={game.PlaceId}, to={targetPlaceId}): {err}`
 		)
@@ -225,17 +240,30 @@ function LobbyTeleportService.returnToLobby(player: Player): (boolean, string?)
 	return teleportPlayerToLobby(player, true)
 end
 
+function LobbyTeleportService.notifyReturnFailure(player: Player, err: string?)
+	teleportStartedAt[player] = nil
+	notifyTeleportFailure(player, err)
+end
+
 function LobbyTeleportService.init()
 	if isInitialized then
 		return
 	end
 	isInitialized = true
+	LoadingDiagnostics.record("server", {
+		Phase = "LobbyReturnConfig",
+		PlaceId = game.PlaceId,
+		UniverseId = game.GameId,
+		Build = game.PlaceVersion,
+		TargetPlaceId = Constants.PlaceId.Lobby,
+	})
 
 	requestRemote = ensureRequestRemote()
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastRequestAt[player] = nil
 		teleportingPlayers[player] = nil
+		teleportStartedAt[player] = nil
 		initFailedAttempts[player] = nil
 		creatingLobby[player] = nil
 	end)
@@ -250,7 +278,17 @@ function LobbyTeleportService.init()
 		local lobbyPlaceId = resolveLobbyPlaceId(player)
 		-- Party transfers own their destination, retry budget and deadline.
 		local partyData = if teleportOptions:IsA("TeleportOptions") then teleportOptions:GetTeleportData() else nil
-		if typeof(partyData) == "table" and (partyData.RaidTransferId ~= nil or partyData.UpdateHops ~= nil or partyData.RestartReturn == true) then
+		if typeof(partyData) == "table" and (
+			partyData.RaidTransferId ~= nil
+			or partyData.RaidMatchId ~= nil
+			or partyData.RaidPartyId ~= nil
+			or partyData.UpdateHops ~= nil
+			or partyData.RestartReturn == true
+		) then
+			return
+		end
+		-- 레이드 결과 이동은 Continuation 이 재시도합니다. 여기서 다시 보내면 LD-TELEPORT 가 겹칩니다.
+		if player:GetAttribute("RaidPartyActive") == true and teleportingPlayers[player] ~= true then
 			return
 		end
 		if lobbyPlaceId == nil or placeId ~= lobbyPlaceId then
@@ -259,10 +297,17 @@ function LobbyTeleportService.init()
 
 		initFailedAttempts[player] = (initFailedAttempts[player] or 0) + 1
 		logTeleport(player, "TeleportInitFailed", {
+			TargetPlaceId = placeId,
+			UniverseId = game.GameId,
 			Result = teleportResult.Name,
 			Detail = errorMessage,
 			TeleportAttempts = initFailedAttempts[player],
 		})
+		if PlaceTeleportUtil.isInvalidDestination(errorMessage)
+			or initFailedAttempts[player] >= GamePlaceSessionRules.MaxReturnAttempts then
+			notifyTeleportFailure(player, errorMessage)
+			return
+		end
 
 		local reservedId = if teleportOptions:IsA("TeleportOptions") then teleportOptions.ReservedServerId else ""
 		local alreadyCreated = typeof(reservedId) == "string" and reservedId ~= ""
@@ -328,7 +373,18 @@ function LobbyTeleportService.init()
 			warn(`[Analytics] StageData 포기 기록을 건너뜁니다: {recordError}`)
 		end
 		local handler = partyExitHandler
-		if handler ~= nil then handler(player); return end
+		if handler ~= nil then
+			local handled, outcome = pcall(handler, player)
+			if not handled then
+				warn(`[LobbyTeleportService] {player.Name} 파티 나가기 처리 실패: {outcome}`)
+				notifyTeleportFailure(player, "파티 탈퇴 처리 중 오류가 발생했습니다. 다시 시도해 주세요.")
+				return
+			elseif outcome == "busy" then
+				-- Never leave the result-screen loading request unanswered.
+				notifyTeleportFailure(player, "파티 이동 또는 탈퇴를 처리 중입니다. 잠시 후 다시 시도해 주세요.")
+				return
+			end
+		end
 		local success, err = teleportPlayerToLobby(player)
 		if success or err == nil then
 			return

@@ -208,6 +208,48 @@ function GamePlaceSessionRules.destinationMissing(resultName: string?, message: 
 		or string.find(text, "instance not found", 1, true) ~= nil
 end
 
+-- TeleportAsync 의 동기 실패 문자열과 TeleportInitFailed 의 TeleportResult 를 같은 기준으로 나눕니다.
+-- Retryable/Busy 만 같은 목적지로 다시 보냅니다. 인원 초과·서버 종료는 목적지를 바꾸기 전에 도착자가 있는지 봅니다.
+function GamePlaceSessionRules.classifyTeleport(resultName: string?, message: string?): string
+	if resultName == "Unauthorized" then
+		return "Unauthorized"
+	end
+	if resultName == "GameFull" then
+		return "Full"
+	end
+	if GamePlaceSessionRules.destinationMissing(resultName, message) then
+		return "DestinationGone"
+	end
+	if typeof(message) == "string" and message ~= "" then
+		local text = string.lower(message)
+		if string.find(text, "gamefull", 1, true) ~= nil or string.find(text, "game is full", 1, true) ~= nil
+			or string.find(text, "server is full", 1, true) ~= nil then
+			return "Full"
+		end
+		if string.find(text, "unauthorized", 1, true) ~= nil or string.find(text, "not authorized", 1, true) ~= nil then
+			return "Unauthorized"
+		end
+	end
+	if resultName == "Flooded" or resultName == "IsTeleporting" or GamePlaceSessionRules.teleportBusy(message) then
+		return "Busy"
+	end
+	return "Retryable"
+end
+
+-- 같은 목적지로 잠시 뒤 다시 보낼 수 있는 실패입니다. 서버가 없어진 것과 다릅니다.
+function GamePlaceSessionRules.teleportBusy(message: string?): boolean
+	if typeof(message) ~= "string" or message == "" then
+		return false
+	end
+	local text = string.lower(message)
+	return string.find(text, "could not finish loading", 1, true) ~= nil
+		or string.find(text, "previous teleport", 1, true) ~= nil
+		or string.find(text, "still processing", 1, true) ~= nil
+		or string.find(text, "in processing", 1, true) ~= nil
+		or string.find(text, "currently teleporting", 1, true) ~= nil
+		or string.find(text, "teleport in progress", 1, true) ~= nil
+end
+
 -- 한 번에 하나의 재시도만 예약합니다. TeleportAsync 실패와 TeleportInitFailed 가 같은 상태를 봅니다.
 function GamePlaceSessionRules.failTravel(state: TravelState, maxAttempts: number): (string, TravelState)
 	if state.Pending then
@@ -306,6 +348,9 @@ function GamePlaceSessionRules.playerMessage(reason: string): (string, string)
 	end
 	if reason == "NotReserved" then
 		return "LD-ENTRY", "지정된 전투 서버가 아닙니다. 로비로 돌아갑니다."
+	end
+	if reason == "LeftTransfer" then
+		return "LD-ENTRY", "파티에서 나간 뒤에는 이 이동에 합류할 수 없습니다. 로비로 돌아갑니다."
 	end
 	return "LD-ENTRY", "이 전투에 입장할 수 없습니다. 로비로 돌아갑니다."
 end

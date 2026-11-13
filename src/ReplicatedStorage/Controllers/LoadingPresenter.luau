@@ -285,6 +285,31 @@ local function layout()
 	status.Position = UDim2.fromOffset(origin.X + size.X * 0.5, origin.Y + size.Y - (if compact then 18 else 28))
 	status.Size = UDim2.fromOffset(math.max(120, size.X - 24), if compact then 28 else 36)
 
+	local panel = failurePanel
+	local failed = panel ~= nil and panel.Visible
+	status.Visible = not failed
+	local host = if panel ~= nil then panel.Parent else nil
+	if host ~= nil and host:IsA("GuiObject") then
+		host.ZIndex = if failed then 6 else 2
+	end
+	logo.ZIndex = 3
+
+	if failed and panel ~= nil then
+		local panelWidth = math.min(size.X - 24, if compact then 420 else 480)
+		local panelHeight = math.min(if compact then 248 else 268, math.max(180, size.Y - 24))
+		local bottom = origin.Y + size.Y - 12
+		panel.AnchorPoint = Vector2.new(0.5, 1)
+		panel.Size = UDim2.fromOffset(panelWidth, panelHeight)
+		panel.Position = UDim2.fromOffset(origin.X + size.X * 0.5, bottom)
+		local available = math.max(48, bottom - panelHeight - origin.Y - 16)
+		local height = math.min(available * 0.72, if compact then 96 else 140)
+		local width = math.min(height * 2, size.X - 32)
+		height = width / 2
+		logo.Size = UDim2.fromOffset(width, height)
+		logo.Position = UDim2.fromOffset(origin.X + size.X * 0.5, origin.Y + 12 + height * 0.5)
+		return
+	end
+
 	local maxWidth = math.min(size.X * 0.72, 560)
 	local maxHeight = math.min(size.Y * 0.34, 280)
 	local width = maxWidth
@@ -295,11 +320,10 @@ local function layout()
 	end
 	logo.Size = UDim2.fromOffset(width, height)
 	logo.Position = UDim2.fromOffset(origin.X + size.X * 0.5, origin.Y + size.Y * 0.42)
-
-	local panel = failurePanel
 	if panel ~= nil then
 		local panelWidth = math.min(size.X - 24, if compact then 360 else 460)
 		local panelHeight = if compact then 220 else 250
+		panel.AnchorPoint = Vector2.new(0.5, 0.5)
 		panel.Size = UDim2.fromOffset(panelWidth, panelHeight)
 		panel.Position = UDim2.fromOffset(origin.X + size.X * 0.5, origin.Y + size.Y * 0.62)
 	end
