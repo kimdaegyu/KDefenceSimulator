@@ -10,6 +10,7 @@ local Data = Shared:WaitForChild("Data")
 local Util = Shared:WaitForChild("Util")
 
 local AchievementData = require(Data:WaitForChild("AchievementData"))
+local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local ItemData = require(Data:WaitForChild("ItemData"))
 local RewardData = require(Data:WaitForChild("RewardData"))
@@ -131,6 +132,41 @@ function TitleProgress.shouldGrantForClear(data: PlayerData, areaId: number, sta
 	return TitleRules.hasPendingForStage(TitleProgress.read(data), stageSheetId, catalogRows())
 end
 
+-- 별은 있는데 타이틀 지급이 끝나지 않은 레이드 스테이지 시트 Id 입니다. 데이터를 바꾸지 않습니다.
+function TitleProgress.missedRaidStageIds(data: PlayerData): { number }
+	local stageIds: { number } = {}
+	for _, row in catalogRows() do
+		local entry = AreaStageData.getById(row.Stage)
+		if entry == nil then
+			continue
+		end
+		local area = AreaData.getArea(entry.AreaId)
+		if area == nil or area.AreaType ~= Enums.AreaType.Raid then
+			continue
+		end
+		if not PlayerDataSchema.IsStageCleared(data, PlayerDataSchema.areaKey(entry.AreaId), entry.StageId) then
+			continue
+		end
+		if TitleProgress.owns(data, row.Id) and TitleProgress.rewardGranted(data, row.Id) then
+			continue
+		end
+		table.insert(stageIds, entry.Id)
+	end
+	return stageIds
+end
+
+-- 예전 레이드 정산이 타이틀을 건너뛴 클리어를 메웁니다. 이미 별이 있어도 지급합니다.
+function TitleProgress.grantMissedRaidClears(data: PlayerData): boolean
+	local stageIds = TitleProgress.missedRaidStageIds(data)
+	if #stageIds == 0 then
+		return false
+	end
+	for _, stageSheetId in stageIds do
+		TitleProgress.grantForClearedStage(data, stageSheetId)
+	end
+	return true
+end
+
 function TitleProgress.grantForClearedStage(data: PlayerData, stageSheetId: number): { GrantLine }
 	local record = TitleProgress.read(data)
 	local rows = catalogRows()
@@ -185,13 +221,22 @@ function TitleProgress.defaultSelection(data: PlayerData, sortedIds: { number })
 	return TitleRules.defaultSelection(sortedIds, TitleProgress.read(data))
 end
 
+-- AreaDataSheet.Id 의 언어별 지역명. 이름이 없으면 지역 번호를 그대로 둡니다.
+local function areaConditionLabel(areaId: number, player: Player?): string
+	local name = AreaData.getLocalizedName(areaId, player)
+	if name == nil or name == "" then
+		return tostring(areaId)
+	end
+	return name
+end
+
 function TitleProgress.conditionText(stageSheetId: number, player: Player?): (string, boolean)
 	local entry = AreaStageData.getById(stageSheetId)
 	if entry == nil then
 		return Localization.getTextAsync(LocalizationKeys.UI.Title.ConditionUnknown, player), false
 	end
 	return Localization.getTextAsync(LocalizationKeys.UI.Title.FirstClear, player, {
-		area = tostring(entry.AreaId),
+		area = areaConditionLabel(entry.AreaId, player),
 		stage = tostring(entry.StageId),
 	}), true
 end
@@ -202,7 +247,7 @@ function TitleProgress.unlockHint(stageSheetId: number, player: Player?): string
 		return Localization.getTextAsync(LocalizationKeys.UI.Title.ConditionUnknown, player)
 	end
 	return Localization.getTextAsync(LocalizationKeys.UI.Title.UnlockHint, player, {
-		area = tostring(entry.AreaId),
+		area = areaConditionLabel(entry.AreaId, player),
 		stage = tostring(entry.StageId),
 	})
 end

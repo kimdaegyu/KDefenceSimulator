@@ -10,7 +10,9 @@
 	- 방장은 준비 없이 출발 대상이며, 출발 명단은 방장 + 연결 중이고 준비 완료인 멤버입니다.
 	- 목적지 변경은 모든 멤버의 타워 단계가 조건 이상일 때만 성공하고, 성공하면 모두 다시 준비합니다.
 	- 연결이 끊기면 준비가 풀리고 ReserveSeconds 동안 좌석을 보류합니다. 방장이면 즉시 위임합니다.
+	- 혼자 있는 파티의 파티장 접속이 끝나면 좌석을 보류하지 않고 파티를 바로 제거합니다.
 	- 하트비트가 StaleSeconds 넘게 없으면(로비 서버 다운) 끊긴 것으로 처리합니다.
+	- 방 제목이 없으면 보는 사람의 언어로 기본 제목을 표시합니다. 사용자 지정 제목은 서버가 필터링한 문자열만 저장합니다.
 ]]
 
 export type Member = {
@@ -63,6 +65,14 @@ export type Party = {
 	Phase: string?,
 	Vote: any?,
 	Transfer: any?,
+	-- 방 제목. 이전 파티에는 없을 수 있습니다. 없으면 기본 제목으로 표시합니다.
+	-- CustomTitle 은 필터를 통과한 뒤에만 저장합니다. TitleReviewed 가 없으면 공개하지 않습니다.
+	TitleMode: string?,
+	CustomTitle: string?,
+	TitleReviewed: boolean?,
+	TitleNeedsReview: boolean?,
+	TitleChangedAt: number?,
+	TitleRevision: number?,
 }
 
 export type MemberInput = {
@@ -87,6 +97,9 @@ export type Summary = {
 	UpdatedAt: number,
 	AliveAt: number?,
 	ExpiresAt: number?,
+	TitleMode: string?,
+	CustomTitle: string?,
+	TitleReviewed: boolean?,
 }
 
 -- transact 결과입니다. Write 가 true 면 거절된 요청이어도 만료·시간 경과 결과를 저장합니다.
@@ -142,6 +155,10 @@ local RaidPartyRules = {}
 
 RaidPartyRules.Config = {
 	MaxMembers = 4,
+	-- 방 제목은 글자 수(UTF-8 코드포인트)로 셉니다. 바이트 길이는 비정상 요청만 거절합니다.
+	TitleMaxChars = 30,
+	TitleMaxBytes = 512,
+	TitleCooldownSeconds = 10,
 	-- 대기 중 연결이 끊긴 멤버의 좌석 보류 시간(초).
 	ReserveSeconds = 60,
 	-- 이 시간 동안 하트비트가 없으면 로비 서버가 사라진 것으로 보고 끊김 처리합니다.
@@ -209,6 +226,9 @@ RaidPartyRules.Reason = {
 	Disconnected = "Disconnected",
 	BadValue = "BadValue",
 	Expired = "Expired",
+	FilterFailed = "FilterFailed",
+	TitleBlocked = "TitleBlocked",
+	TitleTooLong = "TitleTooLong",
 }
 
 local Reason = RaidPartyRules.Reason
@@ -217,6 +237,204 @@ local Visibility = RaidPartyRules.Visibility
 
 function RaidPartyRules.isVisibility(value: unknown): boolean
 	return value == Visibility.Public or value == Visibility.InviteOnly
+end
+
+local function isTitleSpace(code: number): boolean
+	return code == 32 or code == 0x00A0 or code == 0x3000
+end
+
+-- 앞뒤 공백만 걷어 냅니다. 가운데 공백은 제목의 일부로 남깁니다.
+local function trimTitleEdges(value: string): string
+	local first = #value + 1
+	local lastStart = nil
+	for position, code in utf8.codes(value) do
+		if not isTitleSpace(code) then
+			if first > #value then
+				first = position
+			end
+			lastStart = position
+		end
+	end
+	if lastStart == nil then
+		return ""
+	end
+	local nextPos = utf8.offset(value, 2, lastStart)
+	local finish = if nextPos ~= nil then nextPos - 1 else #value
+	return string.sub(value, first, finish)
+end
+
+-- # 와 * 만 남은 결과는 공개 제목으로 쓰지 않습니다. 일부만 가려진 문장은 그대로 둡니다.
+function RaidPartyRules.isMaskedTitle(value: string): boolean
+	if value == "" then
+		return true
+	end
+	for _, code in utf8.codes(value) do
+		if code ~= 35 and code ~= 42 and code ~= 0xFF03 and code ~= 0xFF0A and not isTitleSpace(code) then
+			return false
+		end
+	end
+	return true
+end
+
+-- 만들기·저장에 넘길 제목입니다. nil 은 기본 제목입니다.
+-- 반환 모드: Default(저장할 문구 없음) 또는 Custom(정규화된 문구).
+function RaidPartyRules.normalizeTitle(raw: unknown): ({ Mode: string, Text: string }?, string?)
+	if raw == nil then
+		return { Mode = "Default", Text = "" }, nil
+	end
+	if typeof(raw) ~= "string" then
+		return nil, Reason.BadValue
+	end
+	if #raw > RaidPartyRules.Config.TitleMaxBytes then
+		return nil, Reason.BadValue
+	end
+	if utf8.len(raw) == nil then
+		return nil, Reason.BadValue
+	end
+	local singleLine = string.gsub(raw, "[\r\n\t]", " ")
+	local trimmed = trimTitleEdges(singleLine)
+	if trimmed == "" then
+		return { Mode = "Default", Text = "" }, nil
+	end
+	local length = utf8.len(trimmed)
+	if length == nil then
+		return nil, Reason.BadValue
+	end
+	if length > RaidPartyRules.Config.TitleMaxChars then
+		return nil, Reason.TitleTooLong
+	end
+	return { Mode = "Custom", Text = trimmed }, nil
+end
+
+-- 입력란을 벗어날 때 30자로 맞춥니다. 조합 중에는 호출하지 않습니다.
+function RaidPartyRules.clipTitle(raw: string): string
+	if typeof(raw) ~= "string" or #raw == 0 or utf8.len(raw) == nil then
+		return ""
+	end
+	local source = raw
+	if #source > RaidPartyRules.Config.TitleMaxBytes then
+		source = string.sub(source, 1, RaidPartyRules.Config.TitleMaxBytes)
+		while utf8.len(source) == nil and #source > 0 do
+			source = string.sub(source, 1, #source - 1)
+		end
+	end
+	local singleLine = string.gsub(source, "[\r\n\t]", " ")
+	local trimmed = trimTitleEdges(singleLine)
+	local length = utf8.len(trimmed)
+	if length == nil or length <= RaidPartyRules.Config.TitleMaxChars then
+		return trimmed
+	end
+	local offset = utf8.offset(trimmed, RaidPartyRules.Config.TitleMaxChars + 1)
+	if offset == nil then
+		return trimmed
+	end
+	return string.sub(trimmed, 1, offset - 1)
+end
+
+-- 필터링이 끝난 문자열만 사용자 지정 제목으로 받습니다. 실패·빈 값·가림만 남은 값은 거절합니다.
+function RaidPartyRules.acceptFilteredTitle(filtered: unknown): (string?, string?)
+	if typeof(filtered) ~= "string" then
+		return nil, Reason.FilterFailed
+	end
+	local draft, reason = RaidPartyRules.normalizeTitle(filtered)
+	if draft == nil then
+		return nil, reason or Reason.FilterFailed
+	end
+	if draft.Mode ~= "Custom" or RaidPartyRules.isMaskedTitle(draft.Text) then
+		return nil, Reason.TitleBlocked
+	end
+	return draft.Text, nil
+end
+
+-- 다른 유저에게 보여줄 제목입니다. 필터를 통과했다고 표시된 문구만 공개합니다.
+function RaidPartyRules.publicTitle(party: Party): (string, string)
+	if
+		party.TitleReviewed == true
+		and party.TitleMode == "Custom"
+		and typeof(party.CustomTitle) == "string"
+		and party.CustomTitle ~= ""
+		and not RaidPartyRules.isMaskedTitle(party.CustomTitle)
+	then
+		return "Custom", party.CustomTitle
+	end
+	return "Default", ""
+end
+
+-- 목록에 남은 제목도 같은 기준입니다. 확인되지 않은 문구는 표에서 지웁니다.
+function RaidPartyRules.concealUnreviewedTitle(summary: Summary): boolean
+	if summary.TitleReviewed == true then
+		return false
+	end
+	local hidden = summary.TitleMode == "Custom" or (typeof(summary.CustomTitle) == "string" and summary.CustomTitle ~= "")
+	if summary.TitleMode == "Custom" then
+		summary.TitleMode = "Default"
+	end
+	summary.CustomTitle = nil
+	summary.TitleReviewed = nil
+	return hidden
+end
+
+-- 사용자 지정 제목은 filterCustom 이 돌려준 공개 문자열만 사용합니다. 실패하면 원문을 반환하지 않습니다.
+function RaidPartyRules.resolveTitle(
+	raw: unknown,
+	filterCustom: (string) -> (boolean, unknown)
+): (string?, string?, string?, boolean)
+	local draft, reason = RaidPartyRules.normalizeTitle(raw)
+	if draft == nil then
+		return nil, nil, reason or Reason.BadValue, false
+	end
+	if draft.Mode ~= "Custom" then
+		return "Default", "", nil, false
+	end
+	local called, value = filterCustom(draft.Text)
+	if called ~= true then
+		return nil, nil, Reason.FilterFailed, false
+	end
+	local accepted, acceptReason = RaidPartyRules.acceptFilteredTitle(value)
+	if accepted == nil then
+		return nil, nil, acceptReason or Reason.FilterFailed, false
+	end
+	return "Custom", accepted, nil, accepted ~= draft.Text
+end
+
+-- 제목을 바꾸기 전에 권한과 파티 상태를 확인합니다. 파티는 바꾸지 않습니다.
+function RaidPartyRules.titleDecision(party: Party, requester: number, mode: string, text: string, now: number): string
+	if party.State == State.Departed then
+		return Reason.Departed
+	end
+	if party.State ~= State.Waiting then
+		return Reason.Closed
+	end
+	if requester ~= party.LeaderUserId then
+		return Reason.NotLeader
+	end
+	if mode ~= "Default" and mode ~= "Custom" then
+		return Reason.BadValue
+	end
+	if mode == "Custom" then
+		local length = utf8.len(text)
+		if typeof(text) ~= "string" or text == "" or length == nil then
+			return Reason.BadValue
+		end
+		if length > RaidPartyRules.Config.TitleMaxChars then
+			return Reason.TitleTooLong
+		end
+		if RaidPartyRules.isMaskedTitle(text) then
+			return Reason.TitleBlocked
+		end
+	end
+	local currentMode, currentText = RaidPartyRules.publicTitle(party)
+	if mode == "Default" and currentMode == "Default" then
+		return "Same"
+	end
+	if mode == "Custom" and currentMode == "Custom" and currentText == text then
+		return "Same"
+	end
+	local changedAt = party.TitleChangedAt or 0
+	if changedAt > 0 and now - changedAt < RaidPartyRules.Config.TitleCooldownSeconds then
+		return "Cooldown"
+	end
+	return "Ok"
 end
 
 function RaidPartyRules.findMember(party: Party, userId: number): (Member?, number?)
@@ -264,8 +482,16 @@ function RaidPartyRules.newParty(
 	areaId: number,
 	stage: number,
 	visibility: string,
-	now: number
+	now: number,
+	titleMode: string?,
+	customTitle: string?
 ): Party
+	local mode = "Default"
+	local custom: string? = nil
+	if titleMode == "Custom" and typeof(customTitle) == "string" and customTitle ~= "" then
+		mode = "Custom"
+		custom = customTitle
+	end
 	return {
 		Id = id,
 		Version = 1,
@@ -287,6 +513,12 @@ function RaidPartyRules.newParty(
 		AliveAt = now,
 		ClosedAt = 0,
 		ExpiryVersion = RaidPartyRules.EXPIRY_VERSION,
+		TitleMode = mode,
+		CustomTitle = custom,
+		TitleReviewed = if mode == "Custom" then true else nil,
+		TitleNeedsReview = nil,
+		TitleChangedAt = nil,
+		TitleRevision = 0,
 	}
 end
 
@@ -499,6 +731,29 @@ function RaidPartyRules.setVisibility(party: Party, requester: number, visibilit
 	return true, nil
 end
 
+-- 대기 중인 현재 파티장만 제목을 바꿉니다. 준비 상태와 생성 시각은 그대로 둡니다.
+function RaidPartyRules.setTitle(party: Party, requester: number, mode: string, text: string, now: number): (boolean, string?)
+	local decision = RaidPartyRules.titleDecision(party, requester, mode, text, now)
+	if decision ~= "Ok" then
+		return false, decision
+	end
+	if mode == "Custom" then
+		party.TitleMode = "Custom"
+		party.CustomTitle = text
+		party.TitleReviewed = true
+	else
+		party.TitleMode = "Default"
+		party.CustomTitle = nil
+		party.TitleReviewed = nil
+	end
+	party.TitleNeedsReview = nil
+	party.TitleChangedAt = now
+	party.TitleRevision = (party.TitleRevision or 0) + 1
+	return true, nil
+end
+
+local closeParty: (party: Party, reason: string, now: number) -> { number }
+
 function RaidPartyRules.markDisconnected(party: Party, userId: number, now: number): boolean
 	if party.State ~= State.Waiting then
 		return false
@@ -510,6 +765,11 @@ function RaidPartyRules.markDisconnected(party: Party, userId: number, now: numb
 	member.Connected = false
 	member.Ready = false
 	member.DisconnectedAt = now
+	-- 혼자 남은 파티는 돌아올 사람이 없습니다. 보류 없이 바로 제거합니다.
+	if #party.Members == 1 then
+		closeParty(party, "Empty", now)
+		return true
+	end
 	if party.LeaderUserId == userId then
 		RaidPartyRules.delegate(party)
 	end
@@ -554,6 +814,14 @@ function RaidPartyRules.normalize(party: Party, now: number): (boolean, { number
 	end
 	local config = RaidPartyRules.Config
 	local changed = false
+	-- 필터 확인이 없는 사용자 지정 제목은 공개하지 않고 지웁니다. 원문은 남기지 않습니다.
+	if party.TitleReviewed ~= true and (party.TitleMode == "Custom" or (typeof(party.CustomTitle) == "string" and party.CustomTitle ~= "")) then
+		party.TitleMode = "Default"
+		party.CustomTitle = nil
+		party.TitleReviewed = nil
+		party.TitleNeedsReview = true
+		changed = true
+	end
 	for _, member in party.Members do
 		if member.Connected and now - member.SeenAt > config.StaleSeconds then
 			member.Connected = false
@@ -561,6 +829,11 @@ function RaidPartyRules.normalize(party: Party, now: number): (boolean, { number
 			member.DisconnectedAt = member.SeenAt + config.StaleSeconds
 			changed = true
 		end
+	end
+	if #party.Members == 1 and not party.Members[1].Connected then
+		table.insert(removed, party.Members[1].UserId)
+		closeParty(party, "Empty", now)
+		return true, removed
 	end
 	for index = #party.Members, 1, -1 do
 		local member = party.Members[index]
@@ -635,7 +908,7 @@ function RaidPartyRules.isExpired(party: Party, now: number): boolean
 	return now >= expiresAt
 end
 
-local function closeParty(party: Party, reason: string, now: number): { number }
+function closeParty(party: Party, reason: string, now: number): { number }
 	local removed: { number } = {}
 	for _, member in party.Members do
 		table.insert(removed, member.UserId)
@@ -832,6 +1105,7 @@ end
 
 function RaidPartyRules.summary(party: Party): Summary
 	local leader = RaidPartyRules.findMember(party, party.LeaderUserId)
+	local titleMode, customTitle = RaidPartyRules.publicTitle(party)
 	return {
 		Id = party.Id,
 		AreaId = party.AreaId,
@@ -846,6 +1120,9 @@ function RaidPartyRules.summary(party: Party): Summary
 		UpdatedAt = party.UpdatedAt,
 		AliveAt = party.AliveAt or party.UpdatedAt,
 		ExpiresAt = if party.State == State.Waiting then (RaidPartyRules.expiryOf(party)) else nil,
+		TitleMode = titleMode,
+		CustomTitle = if titleMode == "Custom" then customTitle else nil,
+		TitleReviewed = if titleMode == "Custom" then true else nil,
 	}
 end
 

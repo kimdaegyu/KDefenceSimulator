@@ -52,6 +52,14 @@ function ElementDungeonDeckTest.run()
 	check(fresh.Deck.UnitSlot1 == 101, "normal deck is not cleared while reconciling dungeon decks")
 	check(DeckRules.elementValidCount(fresh, 1005) == 0, "a new earth deck is 0/8")
 	check(not DeckRules.canEnterElement(fresh, 1005), "0/8 cannot enter")
+	check(ElementDungeonDecks.isEmpty(ElementDungeonDecks.get(fresh, 1001)), "a missing fire deck counts as unset")
+	local freshFallback = DeckRules.collectStudioElementFallbackUnits(fresh, 1001)
+	check(freshFallback ~= nil, "studio uses a fallback when the dungeon deck is unset")
+	check(
+		freshFallback ~= nil and #freshFallback == DeckRules.equippedCount(fresh),
+		"an unset dungeon deck uses the normal battle list"
+	)
+	check(DeckRules.collectStudioElementFallbackUnits(fresh, 1) == nil, "a normal area does not use the dungeon fallback")
 
 	local ids = equippableIds(8)
 	check(#ids == 8, "the unit sheet has 8 equippable units")
@@ -62,12 +70,15 @@ function ElementDungeonDeckTest.run()
 		end
 		local earth = ElementDungeonDecks.ensure(data, 1005)
 		local fire = ElementDungeonDecks.ensure(data, 1001)
+		check(ElementDungeonDecks.isEmpty(fire), "an ensured fire deck with no units is still unset")
+		check(DeckRules.collectStudioElementFallbackUnits(data, 1001) ~= nil, "an empty saved fire deck still uses the normal deck")
 		local normalBefore = table.concat(DeckDataUtil.getDeckUnitIds(data.Deck), ",")
 		for index = 1, 7 do
 			DeckDataUtil.setSlotUnitId(earth, index, ids[index])
 		end
 		check(DeckRules.elementValidCount(data, 1005) == 7, "7 valid slots stay incomplete")
 		check(not DeckRules.canEnterElement(data, 1005), "7/8 cannot enter")
+		check(DeckRules.collectStudioElementFallbackUnits(data, 1005) == nil, "a partial earth deck is already set")
 		DeckDataUtil.setSlotUnitId(earth, 8, ids[8])
 		check(DeckRules.canEnterElement(data, 1005), "8 owned unique units can enter")
 		check(DeckRules.elementValidCount(data, 1001) == 0, "the fire deck stays empty")
@@ -108,7 +119,14 @@ function ElementDungeonDeckTest.run()
 			owned(loaded, ids[index])
 			DeckDataUtil.setSlotUnitId(loaded.Deck, index, ids[index])
 		end
+		local unsetFire = DeckRules.collectStudioElementFallbackUnits(loaded, 1001)
+		check(
+			unsetFire ~= nil and #unsetFire == 8 and unsetFire[1] == ids[1] and unsetFire[8] == ids[8],
+			"an unset fire deck uses the normal deck in studio"
+		)
+		check(loaded.ElementDungeonDecks[PlayerDataSchema.areaKey(1001)] == nil, "the studio fallback does not save a fire deck")
 		ElementDungeonDecks.copyFrom(loaded, 1005, loaded.Deck)
+		check(DeckRules.collectStudioElementFallbackUnits(loaded, 1005) == nil, "a set earth deck is not replaced")
 		local earthLoaded = ElementDungeonDecks.get(loaded, 1005)
 		check(DeckDataUtil.getSlotUnitId(earthLoaded, 1) == ids[1], "earth deck copies normal slot 1")
 		check(DeckDataUtil.getSlotUnitId(earthLoaded, 8) == ids[8], "earth deck copies normal slot 8")

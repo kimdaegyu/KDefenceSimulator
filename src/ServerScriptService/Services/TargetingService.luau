@@ -77,6 +77,11 @@ local sightAccumulators: { [number]: number } = {}
 -- Spatial hash: cellKey -> { unitId, ... } (매 틱 재구축, 인스턴스 접근 없음)
 local spatialGrid: { [string]: { number } } = {}
 local unitIndex: { [number]: TargetingUnit } = {}
+local maxTargetRadius = 0
+
+local function targetRadius(unit: TargetingUnit): number
+	return BossRules.targetRadius(unit.CollisionRadius or 0, unit.BossGradeId ~= nil)
+end
 
 function TargetingService.init()
 	table.clear(lockedTargets)
@@ -164,6 +169,7 @@ local function cellKey(x: number, z: number): string
 end
 
 local function rebuildSpatialGrid(units: { TargetingUnit })
+	maxTargetRadius = 0
 	table.clear(spatialGrid)
 	table.clear(unitIndex)
 
@@ -172,6 +178,7 @@ local function rebuildSpatialGrid(units: { TargetingUnit })
 			continue
 		end
 
+		maxTargetRadius = math.max(maxTargetRadius, targetRadius(unit))
 		unitIndex[unit.Id] = unit
 		local key = cellKey(unit.Position.X, unit.Position.Z)
 		local bucket = spatialGrid[key]
@@ -267,7 +274,7 @@ function TargetingService.acquireNearestObjectiveNow(unit: TargetingUnit): numbe
 		end
 
 		local surfaceDistance =
-			surfaceDistanceXZ(unit.Position, candidate.Position, candidate.CollisionRadius)
+			surfaceDistanceXZ(unit.Position, candidate.Position, targetRadius(candidate))
 		if surfaceDistance < nearestSurfaceDistance then
 			nearestSurfaceDistance = surfaceDistance
 			nearestId = candidateId
@@ -382,7 +389,7 @@ local function scanSight(attacker: TargetingUnit, aggroRadius: number, priorityO
 	local bestId: number? = nil
 	local bestSurfaceDist = aggroRadius
 
-	local cellRadius = math.ceil(aggroRadius / SPATIAL_CELL_SIZE) + 1
+	local cellRadius = math.ceil((aggroRadius + maxTargetRadius) / SPATIAL_CELL_SIZE) + 1
 	local originCX = math.floor(attacker.Position.X / SPATIAL_CELL_SIZE)
 	local originCZ = math.floor(attacker.Position.Z / SPATIAL_CELL_SIZE)
 
@@ -404,7 +411,7 @@ local function scanSight(attacker: TargetingUnit, aggroRadius: number, priorityO
 					continue
 				end
 
-				local surfaceDist = surfaceDistanceXZ(attacker.Position, candidate.Position, candidate.CollisionRadius)
+				local surfaceDist = surfaceDistanceXZ(attacker.Position, candidate.Position, targetRadius(candidate))
 				if surfaceDist <= bestSurfaceDist then
 					bestSurfaceDist = surfaceDist
 					bestId = candidateId
@@ -439,7 +446,7 @@ local function isTargetStillValid(attacker: TargetingUnit, targetId: number, agg
 		return false
 	end
 
-	return surfaceDistanceXZ(attacker.Position, target.Position, target.CollisionRadius)
+	return surfaceDistanceXZ(attacker.Position, target.Position, targetRadius(target))
 		<= aggroRadius * LOCK_KEEP_RADIUS_SCALE
 end
 

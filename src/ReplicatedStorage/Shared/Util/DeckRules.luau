@@ -136,6 +136,19 @@ function DeckRules.collectStudioRaidFallbackUnits(data: PlayerData): { number }
 	return fallback
 end
 
+-- Studio 에서 속성 던전(Area 1001~1005) Game Place 에 들어올 때 씁니다.
+-- 그 지역 덱이 비어 있으면 일반 덱의 전투 유닛을 돌려주고, 이미 셋팅됐으면 nil 입니다.
+-- 저장본은 복사하지 않습니다.
+function DeckRules.collectStudioElementFallbackUnits(data: PlayerData, areaId: number): { number }?
+	if not ElementDungeonDecks.isElementArea(areaId) then
+		return nil
+	end
+	if not ElementDungeonDecks.isEmpty(ElementDungeonDecks.get(data, areaId)) then
+		return nil
+	end
+	return DeckRules.collectBattleUnits(data)
+end
+
 -- 레이드 덱에서 '덱 수정 필요'로 보여 줄 칸 번호입니다. 막힌 유닛·미보유·중복 칸이 해당합니다.
 function DeckRules.raidInvalidSlots(data: PlayerData): { number }
 	local deck = RaidDeck.get(data)

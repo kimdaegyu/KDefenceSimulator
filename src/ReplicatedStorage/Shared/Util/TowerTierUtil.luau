@@ -10,6 +10,7 @@ local Shared = script.Parent.Parent
 local Data = Shared:WaitForChild("Data")
 local AccountLevelData = require(Data:WaitForChild("AccountLevelData"))
 local Constants = require(Shared:WaitForChild("Constants"))
+local GradeData = require(Data:WaitForChild("GradeData"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local StatUtil = require(script.Parent:WaitForChild("StatUtil"))
@@ -103,6 +104,7 @@ function TowerTierUtil.getPlayerMainTowerStats(tierId: number): PlayerMainTowerS
 	}
 end
 
+-- 저장 레벨입니다. 타워 티어 경험치는 이 값만 더합니다. 지원 레벨을 넣지 않습니다.
 function TowerTierUtil.getUnitLevel(data: PlayerData, unitId: number): number
 	local record = data.Units[PlayerDataSchema.unitKey(unitId)]
 	if record == nil then
@@ -110,6 +112,67 @@ function TowerTierUtil.getUnitLevel(data: PlayerData, unitId: number): number
 	end
 
 	return record.Level
+end
+
+function TowerTierUtil.ownsUnit(data: PlayerData, unitId: number): boolean
+	return data.Units[PlayerDataSchema.unitKey(unitId)] ~= nil
+end
+
+local function maxUnitLevel(unitId: number): number?
+	local stats = UnitData.getUnit(unitId)
+	if stats == nil then
+		return nil
+	end
+	local grade = GradeData.getGrade(stats.Grade)
+	if grade == nil then
+		return nil
+	end
+	return grade.MaxLevel
+end
+
+local function capLevel(unitId: number, level: number): number
+	local maxLevel = maxUnitLevel(unitId)
+	if maxLevel == nil then
+		return level
+	end
+	return math.min(level, maxLevel)
+end
+
+-- 이 유닛을 지원 대상으로 두었을 때의 레벨입니다. 등급 최대 레벨을 넘지 않습니다.
+function TowerTierUtil.getSupportedLevel(data: PlayerData, unitId: number): number
+	local base = TowerTierUtil.getUnitLevel(data, unitId)
+	if not TowerTierUtil.ownsUnit(data, unitId) then
+		return base
+	end
+	return capLevel(unitId, math.max(base, TowerTierUtil.getTowerTier(data)))
+end
+
+-- 전투·표시에 쓰는 레벨입니다. 지원 대상만 max(기본 레벨, 타워 티어)이고, 등급 최대 레벨을 넘지 않습니다.
+-- 타워 티어는 저장 레벨 합으로만 구하므로 지원 레벨이 티어를 다시 올리지 않습니다.
+function TowerTierUtil.getEffectiveUnitLevel(data: PlayerData, unitId: number): number
+	if not TowerTierUtil.ownsUnit(data, unitId) or data.Account.LevelSupportUnitId ~= unitId then
+		return TowerTierUtil.getUnitLevel(data, unitId)
+	end
+	return TowerTierUtil.getSupportedLevel(data, unitId)
+end
+
+-- 기본 레벨이 1 오른 뒤의 적용 레벨입니다. 티어 경험치도 1만 가정하고, 지원 레벨은 경험치에 넣지 않습니다.
+function TowerTierUtil.previewEffectiveAfterBaseLevelUp(data: PlayerData, unitId: number): number?
+	if not TowerTierUtil.ownsUnit(data, unitId) then
+		return nil
+	end
+	local base = TowerTierUtil.getUnitLevel(data, unitId)
+	local maxLevel = maxUnitLevel(unitId)
+	if maxLevel ~= nil and base >= maxLevel then
+		return nil
+	end
+	local nextBase = base + 1
+	local nextTier = AccountLevelData.getLevelByExp(TowerTierUtil.getTowerExperience(data) + 1) or DEFAULT_TOWER_TIER
+	local effective = nextBase
+	if data.Account.LevelSupportUnitId == unitId then
+		effective = math.max(nextBase, nextTier)
+	end
+	return capLevel(unitId, effective)
 end
 
 return TowerTierUtil

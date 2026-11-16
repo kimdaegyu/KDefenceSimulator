@@ -3,9 +3,11 @@
 	TitleOverheadController (Client, Lobby)
 	역할: 서버가 복제한 착용 타이틀 Id 를 관찰자 언어의 머리 위 글자로 표시합니다.
 	      이름과 타이틀은 머리 애니메이션이 아니라 몸통의 기본 자세를 기준으로 둡니다.
+	      Studio 로비 부하 테스트 NPC 도 같은 이름판을 쓰고, 그 둘째 줄은 TowerTier 속성입니다.
 ]]
 
 local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -13,6 +15,7 @@ local Data = Shared:WaitForChild("Data")
 
 local AchievementData = require(Data:WaitForChild("AchievementData"))
 local Constants = require(Shared:WaitForChild("Constants"))
+local LobbyLoadTestRules = require(Shared:WaitForChild("LobbyLoadTestRules"))
 local TitleRules = require(Shared:WaitForChild("TitleRules"))
 
 local BILLBOARD_NAME = "EquippedTitleBillboard"
@@ -40,6 +43,8 @@ type Watch = {
 local watches: { [Player]: Watch } = {}
 local adorneeWatches: { [Model]: RBXScriptConnection } = {}
 local mountTokens: { [Model]: number } = {}
+local loadTestWatches: { [Model]: RBXScriptConnection } = {}
+local boundLoadTestFolders: { [Instance]: boolean } = {}
 
 local function readTitleId(player: Player): number
 	local value = player:GetAttribute(TitleRules.EQUIPPED_ATTRIBUTE)
@@ -299,6 +304,128 @@ local function refreshAll()
 	end
 end
 
+local function mountLoadTest(model: Model)
+	clearCharacter(model)
+	if model.Parent == nil or model:GetAttribute(LobbyLoadTestRules.AttributeBot) ~= true then
+		return
+	end
+	local root = model:FindFirstChild("HumanoidRootPart")
+	local adornee = createStableAnchor(model)
+	if adornee == nil or root == nil or not root:IsA("BasePart") then
+		return
+	end
+
+	local tierValue = model:GetAttribute(LobbyLoadTestRules.AttributeTowerTier)
+	local showTier = typeof(tierValue) == "number" and tierValue == math.floor(tierValue)
+	local height = if showTier then TITLE_HEIGHT + NAME_HEIGHT else NAME_HEIGHT
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = BILLBOARD_NAME
+	billboard.Adornee = adornee
+	billboard.AlwaysOnTop = false
+	billboard.LightInfluence = 0
+	billboard.MaxDistance = 100
+	billboard.Size = UDim2.fromScale(BILLBOARD_WIDTH, height)
+	billboard.StudsOffset = Vector3.zero
+	local clearance = Constants.TitleOverhead.BodyClearance
+	billboard.StudsOffsetWorldSpace = Vector3.new(0, clearance + height * 0.5, 0)
+	billboard.Active = false
+	billboard.ResetOnSpawn = false
+	billboard.Parent = model
+
+	local nameLabel = createLine("PlayerName", model.Name, NAME_COLOR, NAME_HEIGHT / height, 1 - NAME_HEIGHT / height)
+	nameLabel.Parent = billboard
+	if showTier then
+		local tierLabel = createLine("TowerTier", tostring(tierValue), MINT, TITLE_HEIGHT / height, 0)
+		tierLabel.Parent = billboard
+	end
+	hideDefaultName(model)
+end
+
+local function mountLoadTestWhenReady(model: Model)
+	local token = (mountTokens[model] or 0) + 1
+	mountTokens[model] = token
+	task.spawn(function()
+		if model:FindFirstChild("HumanoidRootPart") == nil then
+			model:WaitForChild("HumanoidRootPart", 8)
+		end
+		if mountTokens[model] ~= token or model.Parent == nil then
+			return
+		end
+		mountLoadTest(model)
+	end)
+end
+
+local function watchLoadTestModel(model: Instance)
+	if not model:IsA("Model") or loadTestWatches[model] ~= nil then
+		return
+	end
+	if model:GetAttribute(LobbyLoadTestRules.AttributeBot) ~= true then
+		local pending: RBXScriptConnection
+		local ancestry: RBXScriptConnection
+		pending = model:GetAttributeChangedSignal(LobbyLoadTestRules.AttributeBot):Connect(function()
+			if model:GetAttribute(LobbyLoadTestRules.AttributeBot) ~= true then
+				return
+			end
+			pending:Disconnect()
+			ancestry:Disconnect()
+			if loadTestWatches[model] == pending then
+				loadTestWatches[model] = nil
+			end
+			watchLoadTestModel(model)
+		end)
+		ancestry = model.AncestryChanged:Connect(function()
+			if model.Parent ~= nil then
+				return
+			end
+			pending:Disconnect()
+			ancestry:Disconnect()
+			if loadTestWatches[model] == pending then
+				loadTestWatches[model] = nil
+			end
+		end)
+		loadTestWatches[model] = pending
+		return
+	end
+	loadTestWatches[model] = model.AncestryChanged:Connect(function()
+		if model.Parent ~= nil then
+			return
+		end
+		local connection = loadTestWatches[model]
+		if connection ~= nil then
+			connection:Disconnect()
+			loadTestWatches[model] = nil
+		end
+		mountTokens[model] = (mountTokens[model] or 0) + 1
+		clearCharacter(model)
+	end)
+	mountLoadTestWhenReady(model)
+end
+
+local function bindLoadTestFolder(folder: Instance)
+	if boundLoadTestFolders[folder] then
+		return
+	end
+	boundLoadTestFolders[folder] = true
+	folder.ChildAdded:Connect(function(child)
+		watchLoadTestModel(child)
+	end)
+	for _, child in folder:GetChildren() do
+		watchLoadTestModel(child)
+	end
+end
+
+local function watchLoadTestFolders()
+	local existing = Workspace:FindFirstChild(LobbyLoadTestRules.FolderName)
+	if existing ~= nil then
+		bindLoadTestFolder(existing)
+	end
+	Workspace.ChildAdded:Connect(function(child)
+		if child.Name == LobbyLoadTestRules.FolderName then
+			bindLoadTestFolder(child)
+		end
+	end)
+end
+
 function TitleOverheadController.init()
 	if isInitialized then
 		return
@@ -317,6 +444,7 @@ function TitleOverheadController.init()
 	end
 	-- 데이터보다 캐릭터가 먼저 나와 첫 장착을 놓쳐도, 입장 직후 한 번 더 붙입니다.
 	task.delay(2, refreshAll)
+	watchLoadTestFolders()
 end
 
 return TitleOverheadController

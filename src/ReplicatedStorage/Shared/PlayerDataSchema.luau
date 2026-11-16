@@ -75,6 +75,8 @@ export type AccountData = {
 	AcknowledgedTowerTier: number,
 	-- 장착 5종 이상 전투의 카드 순환 안내를 확인했는지. 확인 전까지만 보여 줍니다.
 	SeenCardCycleGuide: boolean,
+	-- 키보드·마우스 전투 단축키 안내를 실제로 보여 줬는지. 보기 전에는 false 입니다.
+	SeenKeyboardGuide: boolean,
 	-- 자동 장착 안내를 아직 보여 주지 않은 유닛. 확인하면 비웁니다.
 	PendingAutoEquipUnitIds: { number },
 	-- 오늘 소탕한 횟수. SweepDate 가 UTC 날짜와 같으면 유효합니다. 일반·나이트 합산입니다.
@@ -90,6 +92,8 @@ export type AccountData = {
 	-- 자동 팝업으로 내용을 보여 준 공지 Id. 키는 tostring(Id), 값은 true.
 	-- 수동으로 연 공지는 넣지 않습니다. 없는 옛 계정은 빈 맵입니다.
 	AutoShownNotificationIds: FlagMap,
+	-- 타워 티어 레벨 지원 대상. 0 이면 없음. 저장 레벨은 바꾸지 않습니다.
+	LevelSupportUnitId: number,
 }
 
 export type ItemsData = {
@@ -698,6 +702,7 @@ function PlayerDataSchema.createDefault(): PlayerData
 			FirstGachaSummoned = false,
 			AcknowledgedTowerTier = 0,
 			SeenCardCycleGuide = false,
+			SeenKeyboardGuide = false,
 			PendingAutoEquipUnitIds = {},
 			SweepCount = 0,
 			SweepDate = 0,
@@ -705,6 +710,7 @@ function PlayerDataSchema.createDefault(): PlayerData
 			ReceiptOutbox = {},
 			AnalyticsTotalDate = 0,
 			AutoShownNotificationIds = {},
+			LevelSupportUnitId = 0,
 		},
 		Items = {
 			Gold = 0,
@@ -1525,7 +1531,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 	local pass = toTable(source.Pass)
 	local settings = toTable(source.Settings)
 
-	return {
+	local reconciled = {
 		Version = PlayerDataSchema.VERSION,
 		Account = {
 			EquippedTitle = math.max(toInteger(account.EquippedTitle, defaults.Account.EquippedTitle), 0),
@@ -1555,6 +1561,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 				0
 			),
 			SeenCardCycleGuide = account.SeenCardCycleGuide == true,
+			SeenKeyboardGuide = account.SeenKeyboardGuide == true,
 			PendingAutoEquipUnitIds = toPendingAutoEquipUnitIds(account.PendingAutoEquipUnitIds),
 			SweepCount = math.max(toInteger(account.SweepCount, defaults.Account.SweepCount), 0),
 			SweepDate = math.max(toInteger(account.SweepDate, defaults.Account.SweepDate), 0),
@@ -1562,6 +1569,7 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 			ReceiptOutbox = ReceiptAuditRules.reconcileOutbox(account.ReceiptOutbox),
 			AnalyticsTotalDate = math.max(toInteger(account.AnalyticsTotalDate, defaults.Account.AnalyticsTotalDate), 0),
 			AutoShownNotificationIds = toAutoShownNotificationIds(account.AutoShownNotificationIds),
+			LevelSupportUnitId = math.max(toInteger(account.LevelSupportUnitId, 0), 0),
 		},
 		Items = {
 			Gold = math.max(toInteger(items.Gold, defaults.Items.Gold), 0),
@@ -1616,6 +1624,11 @@ function PlayerDataSchema.reconcile(value: any): PlayerData
 		RaidSettled = toRaidSettled(source.RaidSettled),
 		AdminOps = AdminOperationRules.reconcileOps(source.AdminOps),
 	}
+	local supportId = reconciled.Account.LevelSupportUnitId
+	if supportId > 0 and reconciled.Units[PlayerDataSchema.unitKey(supportId)] == nil then
+		reconciled.Account.LevelSupportUnitId = 0
+	end
+	return reconciled
 end
 
 --[[

@@ -252,6 +252,7 @@ local ROOT_SCHEMA = struct({
 		FirstGachaSummoned = opaque(),
 		AcknowledgedTowerTier = opaque(),
 		SeenCardCycleGuide = opaque(),
+		SeenKeyboardGuide = opaque(),
 		PendingAutoEquipUnitIds = listOf(opaque()),
 		SweepCount = opaque(),
 		SweepDate = opaque(),
@@ -259,6 +260,7 @@ local ROOT_SCHEMA = struct({
 		ReceiptOutbox = listOf(OUTBOX_SCHEMA),
 		AnalyticsTotalDate = opaque(),
 		AutoShownNotificationIds = mapOf(opaque()),
+		LevelSupportUnitId = opaque(),
 	}),
 	Items = struct({
 		Gold = opaque(),

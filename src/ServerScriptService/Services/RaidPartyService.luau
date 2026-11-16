@@ -17,6 +17,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 local TeleportService = game:GetService("TeleportService")
+local TextService = game:GetService("TextService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
@@ -68,6 +69,7 @@ local ACTIONS: { [string]: number } = {
 	Ready = 0.3,
 	SetDestination = 0.3,
 	SetVisibility = 0.3,
+	SetTitle = 0.3,
 	TransferLeadership = 0.3,
 	Depart = 0.3,
 	InviteCandidates = 3,
@@ -262,6 +264,7 @@ local function partyView(party: Party?): any
 	end)
 	-- 만료 안내는 서버가 정한 시각만 보냅니다. 클라이언트는 표시만 하고 시각을 보내지 않습니다.
 	local expiresAt, expireReason = RaidPartyRules.expiryOf(party)
+	local titleMode, customTitle = RaidPartyRules.publicTitle(party)
 	return {
 		Id = party.Id,
 		Version = party.Version,
@@ -270,6 +273,10 @@ local function partyView(party: Party?): any
 		AreaId = party.AreaId,
 		Stage = party.Stage,
 		Visibility = party.Visibility,
+		TitleMode = titleMode,
+		CustomTitle = if titleMode == "Custom" then customTitle else nil,
+		TitleReviewed = titleMode == "Custom",
+		TitleNeedsReview = party.TitleNeedsReview == true,
 		Members = members,
 		Occupied = #party.Members,
 		MaxMembers = Config.MaxMembers,
@@ -357,7 +364,7 @@ end
 local function syncIndex(party: Party)
 	if party.State == RaidPartyRules.State.Waiting and party.Visibility == RaidPartyRules.Visibility.Public then
 		local summary = RaidPartyRules.summary(party)
-		local sig = `{summary.AreaId}:{summary.Stage}:{summary.Occupied}:{summary.ReadyCount}:{summary.LeaderUserId}:{summary.ExpiresAt}`
+		local sig = `{summary.AreaId}:{summary.Stage}:{summary.Occupied}:{summary.ReadyCount}:{summary.LeaderUserId}:{summary.ExpiresAt}:{summary.TitleMode or "Default"}:{summary.CustomTitle or ""}`
 		local last = indexState[party.Id]
 		if last ~= nil and last.Sig == sig and os.clock() - last.At < INDEX_REFRESH_SECONDS then
 			return
@@ -572,7 +579,13 @@ local function loadList(): { Summary }
 	end
 	local ok, items = RaidPartyStore.indexList(IngameConstants.RaidPartyList.FetchCount)
 	if ok then
-		listCache = { At = os.clock(), Items = items :: any }
+		local rows = items :: { any }
+		for _, item in rows do
+			if typeof(item) == "table" then
+				RaidPartyRules.concealUnreviewedTitle(item)
+			end
+		end
+		listCache = { At = os.clock(), Items = rows :: any }
 	end
 	return listCache.Items
 end
@@ -1279,6 +1292,11 @@ end
 
 local function inviteView(invite: any, party: Party?): any
 	local info = if party ~= nil then stageInfo(party.AreaId, party.Stage) else nil
+	local titleMode = "Default"
+	local customTitle = ""
+	if party ~= nil then
+		titleMode, customTitle = RaidPartyRules.publicTitle(party)
+	end
 	return {
 		Id = invite.Id,
 		PartyId = invite.PartyId,
@@ -1291,6 +1309,10 @@ local function inviteView(invite: any, party: Party?): any
 		MaxMembers = Config.MaxMembers,
 		Info = info,
 		ExpiresAt = invite.ExpiresAt,
+		TitleMode = titleMode,
+		CustomTitle = if titleMode == "Custom" then customTitle else nil,
+		TitleReviewed = titleMode == "Custom",
+		TitleNeedsReview = party ~= nil and party.TitleNeedsReview == true,
 	}
 end
 
@@ -1804,7 +1826,38 @@ local function joinParty(player: Player, partyId: string, inviteId: string?, exp
 	return { Ok = true, Party = partyView(stored) }
 end
 
-local function createParty(player: Player, areaId: number, stage: number, visibility: string): Result
+-- 필터링은 저장소 갱신 밖에서만 합니다. 로그에는 제목 원문을 남기지 않습니다.
+local function callBroadcastFilter(player: Player, text: string, action: string): (boolean, unknown)
+	local filterOk, filterResult = pcall(function()
+		return TextService:FilterStringAsync(text, player.UserId)
+	end)
+	if not filterOk or typeof(filterResult) ~= "Instance" then
+		warn(`[RaidPartyService] Title filter action={action} ok=false stage=FilterStringAsync`)
+		return false, nil
+	end
+	local broadcastOk, broadcast = pcall(function()
+		return (filterResult :: any):GetNonChatStringForBroadcastAsync()
+	end)
+	if not broadcastOk or typeof(broadcast) ~= "string" then
+		warn(`[RaidPartyService] Title filter action={action} ok=false stage=GetNonChatStringForBroadcastAsync`)
+		return false, nil
+	end
+	return true, broadcast
+end
+
+local function resolvePlayerTitle(player: Player, raw: unknown, action: string): (string?, string?, string?, boolean)
+	local mode, text, reason, changed = RaidPartyRules.resolveTitle(raw, function(value)
+		return callBroadcastFilter(player, value, action)
+	end)
+	if mode == "Custom" then
+		warn(`[RaidPartyService] Title filter action={action} ok=true changed={tostring(changed)} stage=Accepted`)
+	elseif reason == Reason.TitleBlocked then
+		warn(`[RaidPartyService] Title filter action={action} ok=false stage=Result reason={reason}`)
+	end
+	return mode, text, reason, changed
+end
+
+local function createParty(player: Player, areaId: number, stage: number, visibility: string, rawTitle: unknown): Result
 	local draining = rejectIfDraining()
 	if draining ~= nil then
 		return draining
@@ -1820,6 +1873,10 @@ local function createParty(player: Player, areaId: number, stage: number, visibi
 	if input.TowerTier < reqTier then
 		return fail(Reason.Tier)
 	end
+	local titleMode, customTitle, titleReason = resolvePlayerTitle(player, rawTitle, "Create")
+	if titleMode == nil then
+		return fail(titleReason or Reason.FilterFailed)
+	end
 	local partyId = HttpService:GenerateGUID(false)
 	local lifeTtl = Config.WaitingMaxAgeSeconds + Config.StoreGraceSeconds
 	local claimed, holder = claimFor(player.UserId, partyId, lifeTtl)
@@ -1830,7 +1887,7 @@ local function createParty(player: Player, areaId: number, stage: number, visibi
 		if old ~= nil then
 			return nil
 		end
-		return RaidPartyRules.newParty(partyId, input, areaId, stage, visibility, now())
+		return RaidPartyRules.newParty(partyId, input, areaId, stage, visibility, now(), titleMode, if titleMode == "Custom" then customTitle else nil)
 	end)
 	local party = if called then readParty(stored) else nil
 	if party == nil then
@@ -1938,7 +1995,7 @@ local function handleRequest(player: Player, rawAction: unknown, payload: unknow
 		if areaId == nil or stage == nil then
 			return fail(Reason.BadValue)
 		end
-		return createParty(player, areaId, stage, visibility)
+		return createParty(player, areaId, stage, visibility, body.Title)
 	elseif action == "Join" then
 		local partyId = readString(body.PartyId, 64)
 		if partyId == nil then
@@ -2003,6 +2060,49 @@ local function handleRequest(player: Player, rawAction: unknown, payload: unknow
 			return done, why, if done and not same then "Activity" else nil
 		end)
 		return if ok then { Ok = true } else fail(reason or "Store")
+	elseif action == "SetTitle" then
+		local draining = rejectIfDraining()
+		if draining ~= nil then
+			return draining
+		end
+		local partyId = localParty[player.UserId]
+		if partyId == nil then
+			return fail(Reason.NotMember)
+		end
+		if body.Title ~= nil and typeof(body.Title) ~= "string" then
+			return fail(Reason.BadValue)
+		end
+		-- 클라이언트의 필터 완료 표시는 읽지 않습니다. 사용자 지정 제목은 항상 여기서 거릅니다.
+		local mode, text, titleReason = resolvePlayerTitle(player, body.Title, "SetTitle")
+		if mode == nil or text == nil then
+			return fail(titleReason or Reason.FilterFailed)
+		end
+		local previewOk, preview = freshParty(partyId)
+		if not previewOk then
+			return fail("Store")
+		end
+		if preview == nil then
+			return fail(Reason.NotFound)
+		end
+		local decision = RaidPartyRules.titleDecision(preview, player.UserId, mode, text, now())
+		if decision == "Same" then
+			return { Ok = true, Party = partyView(preview) }
+		end
+		if decision ~= "Ok" then
+			return fail(decision)
+		end
+		-- 필터링이 끝난 뒤에 파티장·대기 상태를 저장 안에서 다시 확인합니다.
+		local ok, reason, stored = mutateParty(partyId, function(party, stamp)
+			local done, why = RaidPartyRules.setTitle(party, player.UserId, mode, text, stamp)
+			return done, why, nil
+		end)
+		if reason == "Same" then
+			return { Ok = true, Party = partyView(stored or preview) }
+		end
+		if not ok or stored == nil then
+			return fail(reason or "Store")
+		end
+		return { Ok = true, Party = partyView(stored) }
 	elseif action == "TransferLeadership" then
 		local draining = rejectIfDraining()
 		if draining ~= nil then

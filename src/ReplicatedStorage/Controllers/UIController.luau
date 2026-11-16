@@ -25,7 +25,7 @@ local BossRules = require(Shared:WaitForChild("Util"):WaitForChild("BossRules"))
 local AreaDisplayTextUtil = require(Shared:WaitForChild("Util"):WaitForChild("AreaDisplayTextUtil"))
 local IngameDeckUtil = require(Shared:WaitForChild("Util"):WaitForChild("IngameDeckUtil"))
 local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitTemplateUtil"))
-local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local TowerTierUtil = require(Shared:WaitForChild("Util"):WaitForChild("TowerTierUtil"))
 local Data = Shared:WaitForChild("Data")
 local UnitData = require(Data:WaitForChild("UnitData"))
 local AreaData = require(Data:WaitForChild("AreaData"))
@@ -76,6 +76,8 @@ local VICTORY_CLEAR_TEXT = "VICTORY"
 local VICTORY_CLEAR_SECONDS = 2
 local cardPressedListeners: { (index: number, input: InputObject) -> () } = {}
 local matchInputLockedListeners: { () -> () } = {}
+local hudPromptListeners: { () -> () } = {}
+local hudDestroyedListeners: { () -> () } = {}
 
 export type HudDeckBridge = {
 	setVisible: (visible: boolean) -> (),
@@ -244,6 +246,10 @@ function UIController.requestEnergyMaxUpgrade()
 
 	upgradeRequestLevel = level
 	remote:FireServer()
+	local pressedHud = hud
+	if pressedHud ~= nil then
+		pressedHud.playUpgradePress()
+	end
 	task.delay(0.6, function()
 		if upgradeRequestLevel == level then
 			upgradeRequestLevel = nil
@@ -410,6 +416,12 @@ local function waitUntilUnix(generation: number, unixTime: number): boolean
 	return generation == kickoffGeneration and getMatchPhase() == Enums.MatchPhase.Preparation
 end
 
+local function notifyHudPrompt()
+	for _, listener in table.clone(hudPromptListeners) do
+		listener()
+	end
+end
+
 local function hideKickoffUi()
 	local currentHud = hud
 	if currentHud ~= nil then
@@ -418,6 +430,7 @@ local function hideKickoffUi()
 	if not isMatchResultPlaying and not isMatchInputLocked then
 		CameraController.setInputLocked(false)
 	end
+	notifyHudPrompt()
 end
 
 local function lockMatchInput()
@@ -677,13 +690,7 @@ local function getUnitLevel(unitId: number): number
 	if data == nil then
 		return 1
 	end
-
-	local unitRecord = data.Units[PlayerDataSchema.unitKey(unitId)]
-	if unitRecord == nil then
-		return 1
-	end
-
-	return unitRecord.Level
+	return TowerTierUtil.getEffectiveUnitLevel(data, unitId)
 end
 
 local function makeCardView(player: Player, unitId: number?, energy: number): HudBuilder.CardView?
@@ -784,6 +791,7 @@ local function hideCycleGuide()
 	if cycleGuide ~= nil then
 		cycleGuide.Visible = false
 	end
+	notifyHudPrompt()
 end
 
 local function ensureCycleGuide(player: Player): Frame
@@ -876,6 +884,7 @@ local function refreshCycleGuide(player: Player)
 	guideMoveArmed = true
 	local panel = ensureCycleGuide(player)
 	panel.Visible = true
+	notifyHudPrompt()
 end
 
 function refreshCards(player: Player)
@@ -972,6 +981,37 @@ end
 function UIController.isKickoffVisible(): boolean
 	local currentHud = hud
 	return currentHud ~= nil and currentHud.isKickoffVisible()
+end
+
+function UIController.isCycleGuideShowing(): boolean
+	return cycleGuide ~= nil and cycleGuide.Visible
+end
+
+function UIController.onHudPromptChanged(listener: () -> ()): () -> ()
+	table.insert(hudPromptListeners, listener)
+	return function()
+		local index = table.find(hudPromptListeners, listener)
+		if index ~= nil then
+			table.remove(hudPromptListeners, index)
+		end
+	end
+end
+
+function UIController.onHudDestroyed(listener: () -> ()): () -> ()
+	table.insert(hudDestroyedListeners, listener)
+	return function()
+		local index = table.find(hudDestroyedListeners, listener)
+		if index ~= nil then
+			table.remove(hudDestroyedListeners, index)
+		end
+	end
+end
+
+function UIController.emphasizeHotkeyBadges()
+	local currentHud = hud
+	if currentHud ~= nil then
+		currentHud.emphasizeHotkeyBadges()
+	end
 end
 
 function UIController.isSummonPresentationPlaying(): boolean
@@ -1084,6 +1124,9 @@ function UIController.init()
 	StageEndUIController.init()
 
 	if hud ~= nil then
+		for _, listener in table.clone(hudDestroyedListeners) do
+			listener()
+		end
 		hud.destroy()
 		hud = nil
 	end

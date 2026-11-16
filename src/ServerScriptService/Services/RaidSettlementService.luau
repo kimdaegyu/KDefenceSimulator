@@ -177,6 +177,11 @@ local function grantAndSave(
 	end
 	if onApplied ~= nil then
 		onApplied(result)
+	elseif result.TitleRewards ~= "" and player.Parent ~= nil then
+		task.spawn(function()
+			local TitleService = require(Services:WaitForChild("TitleService"))
+			TitleService.awardLinkedBadges(player)
+		end)
 	end
 	for attempt = 1, SAVE_ATTEMPTS do
 		if player.Parent == nil then

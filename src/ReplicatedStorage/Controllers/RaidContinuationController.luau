@@ -1,15 +1,34 @@
 --!nonstrict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 local Workspace = game:GetService("Workspace")
+local ColorConstants = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ColorConstants"))
 local Controller = {}
 local player = Players.LocalPlayer
 local initialized = false
-local remote, gui, panel, title, timer, rows, accept, reject, notice
+local remote, gui, panel, title, timer, rows, accept, reject, notice, noticeFrame
 local vote = nil
 local pending = false
 local errorUntil = 0
 local mint = Color3.fromRGB(98, 234, 212)
+
+-- 결과 보상 글자와 겹치지 않도록, 문구가 있을 때만 둥근 반투명 판을 맞춥니다.
+local function setNotice(text: string)
+	if notice == nil or noticeFrame == nil then
+		return
+	end
+	notice.Text = text
+	if text == "" or gui == nil then
+		noticeFrame.Visible = false
+		return
+	end
+	local maxW = math.max(160, gui.AbsoluteSize.X - 48)
+	local bounds = TextService:GetTextSize(text, 15, Enum.Font.GothamBold, Vector2.new(maxW - 28, 64))
+	notice.Size = UDim2.new(1, 0, 0, math.max(18, bounds.Y))
+	noticeFrame.Size = UDim2.fromOffset(math.clamp(bounds.X + 28, 120, maxW), 0)
+	noticeFrame.Visible = true
+end
 
 function Controller.request(action, payload)
 	if remote then remote:FireServer(action, payload) end
@@ -74,7 +93,37 @@ function Controller.init()
 	label(panel, "Warning", "거절하거나 응답하지 않으면 파티에서 탈퇴 후 로비로 이동합니다.", UDim2.fromOffset(20,260), UDim2.new(1,-40,0,48)).TextSize = 14
 	reject = button("거절", 0.025, Color3.fromRGB(81,61,110))
 	accept = button("확인", 0.515, mint)
-	notice = label(gui, "Notice", "", UDim2.new(0.1,0,0,10), UDim2.new(0.8,0,0,36)); notice.TextSize = 15
+	noticeFrame = Instance.new("Frame")
+	noticeFrame.Name = "NoticeFrame"
+	noticeFrame.AnchorPoint = Vector2.new(0.5, 0)
+	noticeFrame.Position = UDim2.new(0.5, 0, 0, 8)
+	noticeFrame.AutomaticSize = Enum.AutomaticSize.Y
+	noticeFrame.BackgroundColor3 = ColorConstants.Common.Black
+	noticeFrame.BackgroundTransparency = 0.25
+	noticeFrame.BorderSizePixel = 0
+	noticeFrame.Visible = false
+	noticeFrame.ZIndex = 8
+	noticeFrame.Parent = gui
+	local noticeCorner = Instance.new("UICorner")
+	noticeCorner.CornerRadius = UDim.new(0, 12)
+	noticeCorner.Parent = noticeFrame
+	local noticeStroke = Instance.new("UIStroke")
+	noticeStroke.Color = ColorConstants.Hud.TrayStroke
+	noticeStroke.Thickness = 1
+	noticeStroke.Transparency = 0.35
+	noticeStroke.Parent = noticeFrame
+	local noticePad = Instance.new("UIPadding")
+	noticePad.PaddingTop = UDim.new(0, 6)
+	noticePad.PaddingBottom = UDim.new(0, 6)
+	noticePad.PaddingLeft = UDim.new(0, 14)
+	noticePad.PaddingRight = UDim.new(0, 14)
+	noticePad.Parent = noticeFrame
+	notice = label(noticeFrame, "Notice", "", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 18))
+	notice.TextSize = 15
+	notice.TextWrapped = true
+	notice.TextXAlignment = Enum.TextXAlignment.Center
+	notice.TextColor3 = ColorConstants.Hud.Text
+	notice.ZIndex = 9
 	accept.Activated:Connect(function()
 		if not vote or not accept.Active then return end
 		pending = true; Controller.request("Answer", { Id = vote.Id, Accept = true }); render()
@@ -123,8 +172,8 @@ function Controller.init()
 					end
 				end
 				errorUntil = os.clock() + 6
-				notice.Text = text
-				task.delay(6, function() if notice.Text == text then notice.Text = "" end end)
+				setNotice(text)
+				task.delay(6, function() if notice.Text == text then setNotice("") end end)
 				return
 			end
 			vote = payload.Vote; pending = false; render()
@@ -138,13 +187,14 @@ function Controller.init()
 			if not vote and os.clock() >= errorUntil then
 				local active = player:GetAttribute("RaidPartyActive") == true
 				-- notice.Text = "파티가 종료되었습니다. 나가기를 눌러 로비로 이동해 주세요."
-				notice.Text = if not active then ""
+				local partyNotice = if not active then ""
 					elseif player:GetAttribute("RaidPartyLeader") ~= player.UserId then "파티장이 다음 진행을 선택합니다."
 					else "파티 유지 중 · 다음 진행을 선택해 주세요."
 				if active and typeof(expires) == "number" and expires > 0 then
 					local left = math.ceil(expires - Workspace:GetServerTimeNow())
-					if left > 0 and left <= 300 then notice.Text ..= `  ·  만료까지 {math.ceil(left / 60)}분` end
+					if left > 0 and left <= 300 then partyNotice ..= `  ·  만료까지 {math.ceil(left / 60)}분` end
 				end
+				setNotice(partyNotice)
 			end
 			task.wait(0.25)
 		end

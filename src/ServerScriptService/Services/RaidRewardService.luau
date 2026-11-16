@@ -6,7 +6,9 @@
 	      AreaStageDataSheet.ReqOrb 를 모두 차감한 뒤에만 RewardGold 와 Const.RAID_CLEAR_PASS_XP 를 지급합니다.
 	      구슬이 부족하면 일부도 차감하지 않고, 골드와 패스 경험치도 지급하지 않습니다.
 	      AreaStageDataSheet.FirstClearReward 는 구슬과 관계없이 그 스테이지를 처음 클리어할 때 한 번만 지급합니다.
+	      같은 스테이지에 연결된 타이틀도 구슬과 관계없이 지급합니다. 별이 이미 있어도 보유 기록이 없으면 다시 지급합니다.
 	      지급 여부는 프로필의 RaidSettled 장부(matchId)로 판정하며, 장부 기록과 보상은 같은 갱신에 들어갑니다.
+	      장부에 이미 있는 매치라도 빠졌던 타이틀은 다시 지급합니다.
 	      실제 지급 시점·대상·기한은 RaidSettlementService 가 정합니다.
 ]]
 
@@ -27,6 +29,8 @@ local RewardFlyLedger = require(Shared:WaitForChild("RewardFlyLedger"))
 local RaidDailyReward = require(Shared:WaitForChild("RaidDailyReward"))
 local RewardRevealLedger = require(Shared:WaitForChild("RewardRevealLedger"))
 local StageFirstClearReward = require(Shared:WaitForChild("StageFirstClearReward"))
+local TitleProgress = require(Shared:WaitForChild("TitleProgress"))
+local TitleRules = require(Shared:WaitForChild("TitleRules"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
@@ -51,6 +55,7 @@ export type GrantResult = {
 	PassXp: number,
 	FirstRewardIds: string,
 	DailyRewardId: number,
+	TitleRewards: string,
 }
 
 local RaidRewardService = {}
@@ -71,23 +76,33 @@ function RaidRewardService.emptyResult(): GrantResult
 		PassXp = 0,
 		FirstRewardIds = "",
 		DailyRewardId = 0,
+		TitleRewards = "",
 	}
 end
 
+local function awardTitleBadges(player: Player)
+	task.spawn(function()
+		local TitleService = require(script.Parent:WaitForChild("TitleService"))
+		TitleService.awardLinkedBadges(player)
+	end)
+end
+
 -- PlayerDataService.update 의 mutate 안에서 부릅니다. yield 하지 않습니다.
--- 같은 matchId 가 장부에 있으면 아무것도 바꾸지 않고 AlreadyProcessed 를 돌려줍니다.
+-- 같은 matchId 가 장부에 있으면 골드·구슬은 다시 주지 않습니다. 빠졌던 타이틀만 채웁니다.
 function RaidRewardService.applyGrant(data: PlayerDataSchema.PlayerData, areaId: number, stage: number, matchId: string, now: number): GrantResult
 	local result = RaidRewardService.emptyResult()
 	if matchId == "" or not RaidRewardService.isValidStage(areaId, stage) then
 		return result
 	end
 	result.Valid = true
+	local stageEntry = AreaStageData.getStage(areaId, stage)
+	assert(stageEntry ~= nil)
+	-- 별 기록보다 먼저 지급합니다. 이미 클리어한 스테이지도 타이틀이 없으면 여기서 채웁니다.
+	result.TitleRewards = TitleRules.formatGrants(TitleProgress.grantForClearedStage(data, stageEntry.Id))
 	if RaidSettlementRules.hasSettled(data.RaidSettled, matchId) then
 		result.AlreadyProcessed = true
 		return result
 	end
-	local stageEntry = AreaStageData.getStage(areaId, stage)
-	assert(stageEntry ~= nil)
 	local rewardGold = math.max(0, math.floor(stageEntry.RewardGold))
 	local reqOrb = Orb.getReqOrb(areaId, stage)
 	result.ReqOrb = reqOrb
@@ -139,6 +154,44 @@ function RaidRewardService.publishResult(player: Player, result: GrantResult, in
 	player:SetAttribute(STAGE_CLEAR_AREA_ATTRIBUTE, "")
 	player:SetAttribute(STAGE_CLEAR_LOBBY_ONLY_ATTRIBUTE, false)
 	player:SetAttribute(STAGE_CLEAR_RAID_INELIGIBLE_ATTRIBUTE, ineligible == true)
+	player:SetAttribute(TitleRules.RESULT_ATTRIBUTE, result.TitleRewards)
+	if result.TitleRewards ~= "" then
+		awardTitleBadges(player)
+	end
+end
+
+-- 보스 피해가 없어 보상 정산 대상이 아닌 참가자에게도 클리어 타이틀을 지급합니다.
+function RaidRewardService.grantClearTitle(player: Player, areaId: number, stage: number)
+	if player.Parent == nil or not RaidRewardService.isValidStage(areaId, stage) then
+		return
+	end
+	local stageEntry = AreaStageData.getStage(areaId, stage)
+	if stageEntry == nil then
+		return
+	end
+	local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
+	local lines: { TitleRules.GrantLine } = {}
+	local updated = PlayerDataService.update(player, function(draft)
+		lines = TitleProgress.grantForClearedStage(draft, stageEntry.Id)
+	end)
+	if updated == nil then
+		return
+	end
+	local titleRewards = TitleRules.formatGrants(lines)
+	player:SetAttribute(TitleRules.RESULT_ATTRIBUTE, titleRewards)
+	if titleRewards == "" then
+		return
+	end
+	local titleIds = {}
+	for _, line in lines do
+		table.insert(titleIds, tostring(line.TitleId))
+	end
+	print(
+		`[RaidRewardService] {player.Name} Area {areaId} Stage {stage} 타이틀 획득: `
+			.. table.concat(titleIds, ", ")
+	)
+	task.spawn(PlayerDataService.saveNow, player)
+	awardTitleBadges(player)
 end
 
 return RaidRewardService

@@ -24,9 +24,11 @@ do
 	check(F.answer(p, 2, "V", true, 201), "member agrees")
 	check(not F.answer(p, 2, "V", true, 202), "duplicate answer ignored")
 	check(F.answer(p, 3, "V", false, 202), "member declines")
-	check(F.finish(p, 209) == nil, "wait for pending member")
-	check(not F.answer(p, 4, "V", true, 210), "deadline is exclusive")
-	local yes, no = F.finish(p, 210)
+	local deadline = 200 + F.VoteSeconds
+	check(F.VoteSeconds == 20, "party members have 20 seconds to answer")
+	check(F.finish(p, deadline - 1) == nil, "wait for pending member")
+	check(not F.answer(p, 4, "V", true, deadline), "deadline is exclusive")
+	local yes, no = F.finish(p, deadline)
 	check(#yes == 2 and #no == 2 and no[2] == 4, "timeout treated as rejection")
 end
 do
@@ -34,7 +36,7 @@ do
 	F.begin(p, 1, "Lobby", "V", 200)
 	F.answer(p, 2, "V", true, 201)
 	local yes, no = F.finish(p, 201)
-	check(#yes == 2 and #no == 0, "all answered finishes before ten seconds")
+	check(#yes == 2 and #no == 0, "all answered finishes before the vote deadline")
 	check(F.remove(p, 1, 202) and p.LeaderUserId == 2 and p.Vote == nil, "leader exit cancels vote and delegates")
 	check(not F.answer(p, 2, "V", true, 203), "cancelled consent cannot return")
 	check(F.begin(p, 2, "Retry", "V2", 203), "new leader may start new vote")

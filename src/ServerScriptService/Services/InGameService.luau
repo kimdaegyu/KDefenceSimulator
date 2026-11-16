@@ -450,8 +450,8 @@ local function collectMatchPreloadUnitIds(_areaId: number, stageEntry: AreaStage
 	addPreloadUnitId(unitIds, seen, blueTowerId)
 	if stageEntry ~= nil then
 		addPreloadUnitId(unitIds, seen, stageEntry.RedTower)
-		for _, summon in stageEntry.SummonUnits do
-			addPreloadUnitId(unitIds, seen, summon.UnitId)
+		for _, unitId in stageEntry.SummonUnits do
+			addPreloadUnitId(unitIds, seen, unitId)
 		end
 		-- 보스는 등장 직후 바로 걷습니다. 클립과 모델을 로딩 중에 받아야 첫 이동이 T-Pose 로 보이지 않습니다.
 		if stageEntry.BossId > 0 then
@@ -553,11 +553,20 @@ local function getUnitLevel(unitId: number, teamType: TeamType): number
 		end
 		return Constants.Unit.DefaultLevel
 	end
+	local fallback: number? = nil
 	for _, player in Players:GetPlayers() do
 		local data = PlayerDataService.get(player)
-		if data ~= nil then return TowerTierUtil.getUnitLevel(data, unitId) end
+		if data ~= nil then
+			local effective = TowerTierUtil.getEffectiveUnitLevel(data, unitId)
+			if TowerTierUtil.ownsUnit(data, unitId) then
+				return effective
+			end
+			if fallback == nil then
+				fallback = effective
+			end
+		end
 	end
-	return Constants.Unit.DefaultLevel
+	return fallback or Constants.Unit.DefaultLevel
 end
 
 local function getHp(unitId: number, level: number): number
@@ -779,7 +788,9 @@ endMatch = function(winner: TeamType?, reason: string)
 							RaidRewardService.publishResult(player, result, false)
 						end)
 					else
+						-- 피해가 없어도 클리어에 함께한 파티원에게 스테이지 타이틀은 지급합니다.
 						RaidRewardService.publishResult(player, RaidRewardService.emptyResult(), true)
+						RaidRewardService.grantClearTitle(player, areaId, stage)
 					end
 				end
 			end
@@ -965,6 +976,7 @@ function spawnBoss(token: number, prepared: { PreparedBoss }, requireActive: boo
 			BossElementImmune = true,
 			BossGaugeColor = grade.GaugeColor,
 			BossGradeId = grade.Id,
+			CollisionRadius = grade.Radius,
 			StartIdle = raidMatch,
 		})
 		if spawned == nil then
@@ -1349,20 +1361,13 @@ local function spawnStageUnit(entry: AreaSummonData.AreaSummonEntry)
 end
 ]]
 
-local function buildUnitRecords(level: number, levelByUnitId: { [number]: number }?): ({ SmartSummonPolicy.UnitRecord }, boolean)
+local function buildUnitRecords(level: number): ({ SmartSummonPolicy.UnitRecord }, boolean)
 	local records: { SmartSummonPolicy.UnitRecord } = {}
 	local levelDefined = true
 	for _, unitId in UnitData.getAllUnitIds() do
 		local stats = UnitData.getUnit(unitId)
 		if stats ~= nil then
-			local unitLevel = level
-			if levelByUnitId ~= nil then
-				local override = levelByUnitId[unitId]
-				if override ~= nil then
-					unitLevel = override
-				end
-			end
-			local levelStats = StatUtil.getUnitStats(unitId, unitLevel)
+			local levelStats = StatUtil.getUnitStats(unitId, level)
 			if levelStats == nil then
 				levelDefined = false
 			end
@@ -1410,11 +1415,7 @@ local function towerView(teamType: TeamType): SmartSummonPolicy.TowerView?
 end
 
 local function stageCatalog(stageEntry: AreaStageData.AreaStageEntry): { SmartSummonPolicy.UnitRecord }
-	local levelByUnitId: { [number]: number } = {}
-	for _, summon in stageEntry.SummonUnits do
-		levelByUnitId[summon.UnitId] = summon.Level
-	end
-	local records = buildUnitRecords(stageEntry.TowerTier, levelByUnitId)
+	local records = buildUnitRecords(stageEntry.TowerTier)
 	return records
 end
 
@@ -2086,7 +2087,7 @@ function InGameService.init(areaId: number, stage: number?, owner: Player, entry
 			RedStartEnergy = stageEntry.RedStartEnergy,
 			EnergyGetSec = resolveStageEnergyGetSec(stageEntry.TowerTier),
 			ControlAbility = stageEntry.ControlAbility,
-			UnitLevel = if #stageEntry.SummonUnits > 0 then stageEntry.SummonUnits[1].Level else 1,
+			UnitLevel = if #stageEntry.SummonUnits > 0 then stageEntry.TowerTier else 1,
 			TowerTier = stageEntry.TowerTier,
 			Units = stageCatalog(stageEntry),
 		})

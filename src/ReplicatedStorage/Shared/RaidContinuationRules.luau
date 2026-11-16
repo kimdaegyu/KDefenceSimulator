@@ -1,7 +1,10 @@
 --!strict
 -- Pure, server-authoritative result voting. Never carries consent into another request.
+local IngameConstants = require(script.Parent:WaitForChild("IngameConstants"))
+
 local RaidContinuationRules = {}
-RaidContinuationRules.VoteSeconds = 10
+-- 재도전·로비로 동의 대기. IngameConstants.Raid.ContinuationVoteSeconds.
+RaidContinuationRules.VoteSeconds = IngameConstants.Raid.ContinuationVoteSeconds
 RaidContinuationRules.TransferSeconds = 60
 RaidContinuationRules.ResultIdleSeconds = 300
 RaidContinuationRules.AbsoluteSeconds = 7200

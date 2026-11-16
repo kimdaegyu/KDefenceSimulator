@@ -886,6 +886,13 @@ local function applyFace(userId: number)
 	if current == nil then
 		return
 	end
+	local entry = currentView.ByUserId[userId]
+	if entry ~= nil and entry.LoadTest == true then
+		current.FaceImage.Image = ""
+		current.FaceImage.Visible = false
+		current.FaceFallback.Visible = true
+		return
+	end
 	local url = faceCache:get(userId)
 	if url ~= nil then
 		current.FaceImage.Image = url
@@ -1039,6 +1046,9 @@ local function inviteReasonCopy(reason: string?): string
 	if reason == "Departing" then
 		return copy(KEYS.InviteDeparting, "출발 중입니다")
 	end
+	if reason == "LoadTest" then
+		return copy(KEYS.InviteNoPermission, "테스트 캐릭터")
+	end
 	return copy(KEYS.InviteRetry, "확인하지 못했습니다. 다시 시도")
 end
 
@@ -1155,6 +1165,12 @@ refreshInviteStatus = function(userId: number, force: boolean?)
 	inviteToken += 1
 	local token = inviteToken
 	inviteBusy = false
+	local listed = currentView.ByUserId[userId]
+	if listed ~= nil and listed.LoadTest == true then
+		inviteView = { UserId = userId, State = "Blocked", Reason = "LoadTest", RequirePublic = false }
+		renderInviteRow()
+		return
+	end
 	if Players.LocalPlayer ~= nil and userId == Players.LocalPlayer.UserId then
 		inviteView = { UserId = userId, State = "Hidden", Reason = nil, RequirePublic = false }
 		renderInviteRow()

@@ -98,6 +98,7 @@ type AttackSlot = {
 }
 
 type AttackSlotCandidate = {
+	Spacing: number?,
 	Key: string,
 	Radius: number,
 	Angle: number,
@@ -107,6 +108,7 @@ type AttackSlotCandidate = {
 }
 
 local MovementService = {}
+local BossRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("BossRules"))
 
 local FLY_HEIGHT = IngameConstants.Fly.Height
 local FIRE_ARC_HEIGHT = 20
@@ -1074,6 +1076,7 @@ local function isAttackCandidateFree(
 	occupants: { Occupant },
 	requireWalkable: boolean
 ): boolean
+	local spacingSq = (candidate.Spacing or UNIT_SPACING) ^ 2
 	local layer = getUnitOccupancyLayer(unitId)
 	if attackSlotOwners[candidate.Key] ~= nil and attackSlotOwners[candidate.Key] ~= unitId then
 		return false
@@ -1096,7 +1099,7 @@ local function isAttackCandidateFree(
 		local otherRelativeZ = math.sin(otherAttackSlot.Angle) * otherAttackSlot.Radius
 		local dx = otherRelativeX - candidateRelativeX
 		local dz = otherRelativeZ - candidateRelativeZ
-		if dx * dx + dz * dz < UNIT_SPACING_SQ then
+		if dx * dx + dz * dz < spacingSq then
 			return false
 		end
 	end
@@ -1123,7 +1126,7 @@ local function isAttackCandidateFree(
 
 		local dx = occupant.X - candidate.X
 		local dz = occupant.Z - candidate.Z
-		if dx * dx + dz * dz < UNIT_SPACING_SQ then
+		if dx * dx + dz * dz < spacingSq then
 			return false
 		end
 	end
@@ -1138,7 +1141,7 @@ local function isAttackCandidateFree(
 
 		local dx = slot.X - candidate.X
 		local dz = slot.Z - candidate.Z
-		if dx * dx + dz * dz < UNIT_SPACING_SQ then
+		if dx * dx + dz * dz < spacingSq then
 			return false
 		end
 	end
@@ -1324,7 +1327,9 @@ function MovementService.getAttackPosition(
 	attackRange: number,
 	occupants: { Occupant },
 	requireWalkable: boolean,
-	deltaTime: number
+	deltaTime: number,
+	bossTarget: boolean?,
+	ranged: boolean?
 ): Vector3
 	local existing = attackSlots[unitId]
 	local excludedKey: string? = nil
@@ -1378,23 +1383,32 @@ function MovementService.getAttackPosition(
 		MovementService.releaseAttackSlot(unitId)
 	end
 
-	local maximumRadius = targetCollisionRadius + math.max(attackRange - 0.15, 0.5)
+	local spacing = if bossTarget then BossRules.AttackSpacing else UNIT_SPACING
+	local maximumRadius = if bossTarget
+		then BossRules.targetRadius(targetCollisionRadius, true) + attackRange - 0.15
+		else targetCollisionRadius + math.max(attackRange - 0.15, 0.5)
+	if bossTarget and maximumRadius < targetCollisionRadius + 0.15 then
+		MovementService.reserveCurrentSlot(unitId, position)
+		return position
+	end
 	local minimumRadius = math.min(
 		maximumRadius,
-		targetCollisionRadius + UNIT_SPACING
+		if bossTarget and ranged then math.max(targetCollisionRadius + 1, maximumRadius - spacing)
+		else targetCollisionRadius + (if bossTarget then 1 else UNIT_SPACING)
 	)
 	local ringCount = math.max(1, math.ceil((maximumRadius - minimumRadius) / ATTACK_RING_SPACING) + 1)
 	local candidates: { AttackSlotCandidate } = {}
 
 	for ringIndex = 1, ringCount do
 		local radius = math.min(maximumRadius, minimumRadius + (ringIndex - 1) * ATTACK_RING_SPACING)
-		local slotCount = math.max(6, math.floor((math.pi * 2 * radius) / UNIT_SPACING))
+		local slotCount = math.max(6, math.floor((math.pi * 2 * radius) / spacing))
 		for slotIndex = 0, slotCount - 1 do
 			local angle = (slotIndex / slotCount) * math.pi * 2
 			local candidateX = targetPosition.X + math.cos(angle) * radius
 			local candidateZ = targetPosition.Z + math.sin(angle) * radius
 			table.insert(candidates, {
 				Key = `{getUnitOccupancyLayer(unitId)}:{targetId}:{ringIndex}:{slotIndex}`,
+				Spacing = spacing,
 				Radius = radius,
 				Angle = angle,
 				X = candidateX,
@@ -1470,6 +1484,11 @@ function MovementService.getAttackPosition(
 	end
 
 	-- 빈 슬롯이 없으면 접근 방향의 안쪽 링으로 이동해 우회/재시도를 합니다.
+	if bossTarget then
+		-- Do not fall back into a full ring and stack on another attacker.
+		MovementService.reserveCurrentSlot(unitId, position)
+		return position
+	end
 	local awayX = position.X - targetPosition.X
 	local awayZ = position.Z - targetPosition.Z
 	local awayDist = math.sqrt(awayX * awayX + awayZ * awayZ)
@@ -1488,9 +1507,9 @@ function MovementService.getAttackPosition(
 	return fallback
 end
 
-function MovementService.isAtAttackPosition(position: Vector3, attackPosition: Vector3): boolean
+function MovementService.isAtAttackPosition(position: Vector3, attackPosition: Vector3, bossTarget: boolean?): boolean
 	return distanceSquaredXZ(position.X, position.Z, attackPosition.X, attackPosition.Z)
-		<= ATTACK_SLOT_ARRIVE_EPSILON * ATTACK_SLOT_ARRIVE_EPSILON
+		<= (if bossTarget then 0.2 else ATTACK_SLOT_ARRIVE_EPSILON) ^ 2
 end
 
 function MovementService.hasAttackSlot(unitId: number): boolean

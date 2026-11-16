@@ -66,6 +66,19 @@ local function parseInteger(value: unknown, parameterName: string, minimum: numb
 	return integer, nil
 end
 
+local function parseUserId(value: unknown): (string?, CheatResult?)
+	if typeof(value) ~= "string" then
+		return nil, result(false, "파라미터 1 (UserId)에 UserId를 입력해 주세요.")
+	end
+
+	local userId = string.match(value, "^%s*(%d+)%s*$")
+	if userId == nil or string.match(userId, "^[1-9]%d*$") == nil or #userId > 50 then
+		return nil, result(false, "파라미터 1 (UserId)은(는) 1 이상의 숫자여야 합니다.")
+	end
+
+	return userId, nil
+end
+
 local function parseDeckUnitIds(value: unknown): ({ number }?, CheatResult?)
 	if typeof(value) ~= "string" then
 		return nil, result(false, "파라미터 1에 유닛 번호를 ';'로 구분해 입력해 주세요.")
@@ -424,22 +437,38 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 
 		return result(true, `패스 {resetCount}개의 수령 보상을 리셋했습니다.`)
 	elseif cheatId == "N" then
-		local updated = PlayerDataService.update(player, resetToFirstJoin)
-		if updated == nil then
-			return result(false, "최초 접속 계정 초기화에 실패했습니다.")
+		local userId, parseError = parseUserId(parameter1)
+		if userId == nil then
+			return parseError :: CheatResult
 		end
 
-		player:SetAttribute("AuraPower", updated.Account.AuraPower)
-		player:SetAttribute("AuraType", updated.Account.AuraType)
-		player:SetAttribute("StageClearRewardGold", 0)
-		player:SetAttribute("StageClearPassXP", 0)
-		player:SetAttribute("StageClearRewardOrb", 0)
-		player:SetAttribute("StageClearOrbShortage", 0)
-		player:SetAttribute("StageClearDailyRewardId", 0)
-		player:SetAttribute("StageClearFirstRewardIds", "")
-		player:SetAttribute("StageClearAreaRewardIds", "")
-		player:SetAttribute("StageClearLobbyOnly", false)
-		return result(true, "최초 접속 계정 상태로 초기화했습니다.")
+		local updated, updateMode = PlayerDataService.updateByUserId(userId, resetToFirstJoin)
+		if updated == nil then
+			if updateMode == "Opening" then
+				return result(false, `UserId {userId} 의 데이터를 아직 여는 중입니다.`)
+			end
+			return result(false, `UserId {userId} 초기화 실패: {updateMode}`)
+		end
+
+		local target = PlayerDataService.findPlayerByUserId(userId)
+		if target ~= nil and updateMode == "Session" then
+			target:SetAttribute("AuraPower", updated.Account.AuraPower)
+			target:SetAttribute("AuraType", updated.Account.AuraType)
+			target:SetAttribute("StageClearRewardGold", 0)
+			target:SetAttribute("StageClearPassXP", 0)
+			target:SetAttribute("StageClearRewardOrb", 0)
+			target:SetAttribute("StageClearOrbShortage", 0)
+			target:SetAttribute("StageClearDailyRewardId", 0)
+			target:SetAttribute("StageClearFirstRewardIds", "")
+			target:SetAttribute("StageClearAreaRewardIds", "")
+			target:SetAttribute("StageClearLobbyOnly", false)
+		end
+
+		if updateMode == "Stored" then
+			return result(true, `UserId {userId} 저장 데이터를 최초 접속 상태로 초기화했습니다.`)
+		end
+
+		return result(true, `UserId {userId} 계정을 최초 접속 상태로 초기화했습니다.`)
 	elseif cheatId == "O" then
 		local level, parseError = parseInteger(parameter1, "파라미터 1 (Level)", 1)
 		if level == nil then
@@ -462,6 +491,46 @@ local function executeCheat(player: Player, cheatId: unknown, parameter1: unknow
 		end
 
 		return result(true, `보유 유닛 {updatedCount}종의 Level을 {level}(으)로 변경했습니다.`)
+	elseif cheatId == "P" then
+		local UNIT_ID_MIN = 101
+		local UNIT_ID_MAX = 140
+		local appliedCount = 0
+		local missingCount = 0
+		local updated = PlayerDataService.update(player, function(data)
+			for unitId = UNIT_ID_MIN, UNIT_ID_MAX do
+				if UnitData.getUnit(unitId) == nil then
+					missingCount += 1
+					continue
+				end
+
+				local startLevel = UnitData.getStartLevel(unitId)
+				local unitKey = PlayerDataSchema.unitKey(unitId)
+				local record = data.Units[unitKey]
+				if record == nil then
+					data.Units[unitKey] = {
+						Level = startLevel,
+						TotalFragments = 0,
+						RemainingFragments = 0,
+					}
+				else
+					record.Level = startLevel
+				end
+				appliedCount += 1
+			end
+		end)
+		if updated == nil then
+			return result(false, "Unit 101~140 지급에 실패했습니다.")
+		end
+
+		if appliedCount == 0 then
+			return result(false, "UnitDataSheet에 Unit 101~140이 없습니다.")
+		end
+
+		local message = `Unit 101~140 {appliedCount}종을 등급 획득 레벨로 지급하고 설정했습니다.`
+		if missingCount > 0 then
+			message ..= ` 시트에 없는 Id {missingCount}개는 건너뛰었습니다.`
+		end
+		return result(true, message)
 	elseif cheatId == "F" then
 		local ProjectileTestService = require(Services:WaitForChild("ProjectileTestService"))
 		local results = ProjectileTestService.runAll()

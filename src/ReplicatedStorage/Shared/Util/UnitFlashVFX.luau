@@ -12,6 +12,8 @@ type State = {
 	Highlight: Highlight, Queue: { QueuedEffect }, ActiveId: string?, NextPulse: number,
 	HitEndTime: number, Tween: Tween?,
 	InstanceId: any,
+	BossOutline: boolean,
+	BossColor: Color3,
 }
 local states: { [Model]: State } = {}
 local hitFlashEnabled = true
@@ -35,15 +37,28 @@ local function stateFor(model: Model): State
 	highlight.Enabled = false
 	highlight.Parent = model
 	local state: State = { Highlight = highlight, Queue = {}, ActiveId = nil, NextPulse = 0, HitEndTime = 0, Tween = nil,
-		InstanceId = model:GetAttribute("InstanceId") }
+		InstanceId = model:GetAttribute("InstanceId"), BossOutline = false, BossColor = Color3.fromRGB(220, 170, 255) }
 	states[model] = state
 	return state
 end
 
 local function cancel(state: State)
 	if state.Tween ~= nil then state.Tween:Cancel(); state.Tween = nil end
-	state.Highlight.Enabled = false
+	state.Highlight.Enabled = state.BossOutline
+	state.Highlight.FillTransparency = 1
+	state.Highlight.OutlineTransparency = if state.BossOutline then 0.15 else 1
+	state.Highlight.OutlineColor = state.BossColor
 	state.HitEndTime = 0
+end
+
+function UnitFlashVFX.ensureBossOutline(model: Model)
+	if model:GetAttribute("IsBoss") ~= true or model:GetAttribute("UnitState") == Enums.UnitState.Dead then return end
+	local state = stateFor(model)
+	state.BossOutline = true
+	local color = model:GetAttribute("BossGaugeColor")
+	if typeof(color) == "Color3" then state.BossColor = color end
+	state.Highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	if state.ActiveId == nil and state.HitEndTime == 0 then cancel(state) end
 end
 
 local function flash(state: State, element: Enums.ElementType, duration: number)
@@ -57,7 +72,7 @@ local function flash(state: State, element: Enums.ElementType, duration: number)
 	highlight.OutlineTransparency = row.HighlightOutlineTransparency
 	highlight.Enabled = true
 	local tween = TweenService:Create(highlight, TweenInfo.new(duration, Enum.EasingStyle.Linear),
-		{ FillTransparency = 1, OutlineTransparency = 1 })
+		{ FillTransparency = 1, OutlineTransparency = if state.BossOutline then 0.15 else 1 })
 	state.Tween = tween
 	tween:Play()
 end

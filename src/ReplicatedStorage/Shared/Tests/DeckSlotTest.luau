@@ -68,6 +68,7 @@ function DeckSlotTest.run()
 	)
 	check(migrated.Units.Unit_16 ~= nil and migrated.Units.Unit_16.Level == 8, "owned unit level is kept")
 	check(migrated.Account.SeenCardCycleGuide == true, "cycle guide acknowledgment is kept")
+	check(migrated.Account.SeenKeyboardGuide == false, "missing keyboard guide history stays unseen")
 	check(#migrated.Account.PendingAutoEquipUnitIds == 1 and migrated.Account.PendingAutoEquipUnitIds[1] == 16, "auto-equip notices stay unique")
 	local again = PlayerDataSchema.reconcile(migrated)
 	check(

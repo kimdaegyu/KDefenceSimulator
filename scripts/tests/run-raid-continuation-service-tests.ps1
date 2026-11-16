@@ -1,9 +1,11 @@
 param([string]$Luau = 'C:/Users/user/AppData/Local/Temp/luau-cli/luau.exe')
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '../..')
-$parts = @()
+$parts = @('local IngameConstants = { Raid = { ContinuationVoteSeconds = 20 } }')
 foreach ($path in @('src/ReplicatedStorage/Shared/GamePlaceSessionRules.luau','src/ReplicatedStorage/Shared/RaidPartyRules.luau','src/ReplicatedStorage/Shared/RaidContinuationRules.luau','src/ServerScriptService/Services/RequestGate.luau')) {
-    $parts += [regex]::Replace([IO.File]::ReadAllText((Join-Path $root $path)), 'return\s+\w+\s*\z', '')
+    $source = [regex]::Replace([IO.File]::ReadAllText((Join-Path $root $path)), 'return\s+\w+\s*\z', '')
+    $source = [regex]::Replace($source, '(?m)^local\s+IngameConstants\s*=\s*require\(.*\)\s*$', '')
+    $parts += $source
 }
 $parts += [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'raid-continuation-service-fixture.luau'))
 $service = [IO.File]::ReadAllText((Join-Path $root 'src/ServerScriptService/Services/RaidContinuationService.luau'))

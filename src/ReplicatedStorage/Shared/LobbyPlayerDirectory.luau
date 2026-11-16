@@ -29,6 +29,8 @@ export type Entry = {
 	AuraPower: number?,
 	-- Loaded 이면 항상 SlotCount 개, 아니면 비어 있습니다.
 	DeckSlots: { DeckSlot },
+	-- Studio 로비 부하 테스트 모델입니다. Player 가 아니며 파티·초대 대상이 아닙니다.
+	LoadTest: boolean?,
 }
 
 export type Snapshot = {
@@ -39,7 +41,7 @@ export type Snapshot = {
 
 -- 저장 데이터 중 공개 DTO 를 만드는 데 읽는 부분만 구조적으로 표현합니다.
 export type SourceData = {
-	Account: { AuraPower: number },
+	Account: { AuraPower: number, LevelSupportUnitId: number? },
 	RaidDeck: { [string]: number }?,
 	Units: { [string]: { Level: number } },
 }
@@ -47,6 +49,7 @@ export type SourceData = {
 export type BuildOptions = {
 	SlotCount: number,
 	UnitKey: (unitId: number) -> string,
+	MaxLevel: ((unitId: number) -> number?)?,
 }
 
 local LobbyPlayerDirectory = {}
@@ -100,6 +103,14 @@ function LobbyPlayerDirectory.buildEntry(
 		if unitId > 0 then
 			local record = data.Units[options.UnitKey(unitId)]
 			level = if record ~= nil then toCount(record.Level) or 0 else 0
+			local supportId = toCount(data.Account.LevelSupportUnitId) or 0
+			if record ~= nil and supportId == unitId then
+				level = math.max(level, toCount(towerTier) or 0)
+				local maxLevel = if options.MaxLevel ~= nil then options.MaxLevel(unitId) else nil
+				if maxLevel ~= nil then
+					level = math.min(level, maxLevel)
+				end
+			end
 		end
 		slots[index] = {
 			SlotIndex = index,
@@ -124,6 +135,9 @@ function LobbyPlayerDirectory.entriesEqual(a: Entry, b: Entry): boolean
 		return false
 	end
 	if a.TowerTier ~= b.TowerTier or a.AuraPower ~= b.AuraPower or #a.DeckSlots ~= #b.DeckSlots then
+		return false
+	end
+	if (a.LoadTest == true) ~= (b.LoadTest == true) then
 		return false
 	end
 	for index, slot in a.DeckSlots do
@@ -209,8 +223,15 @@ function LobbyPlayerDirectory.reconcile(entries: { Entry }, present: { Present }
 	end
 
 	local result: { Entry } = {}
+	local presentIds: { [number]: boolean } = {}
 	for _, person in present do
+		presentIds[person.UserId] = true
 		table.insert(result, byId[person.UserId] or unloadedEntry(person.UserId, person.Username, false))
+	end
+	for _, entry in entries do
+		if entry.LoadTest == true and presentIds[entry.UserId] ~= true then
+			table.insert(result, entry)
+		end
 	end
 	return result
 end
@@ -258,6 +279,7 @@ local function readEntry(raw: any, slotCount: number): Entry?
 		TowerTier = tier,
 		AuraPower = aura,
 		DeckSlots = slots,
+		LoadTest = if raw.LoadTest == true then true else nil,
 	}
 end
 
@@ -285,6 +307,36 @@ function LobbyPlayerDirectory.readSnapshot(raw: any, slotCount: number): Snapsho
 		Revision = revision,
 		Capacity = toCount(raw.Capacity) or LobbyPlayerDirectory.Capacity,
 		Players = players,
+	}
+end
+
+-- Studio 부하 테스트 행입니다. UserId 는 실제 계정과 겹치지 않게 음수입니다.
+function LobbyPlayerDirectory.loadTestEntry(
+	index: number,
+	username: string,
+	towerTier: number,
+	auraPower: number,
+	slotCount: number
+): Entry
+	local slots: { DeckSlot } = {}
+	local count = math.max(0, math.floor(slotCount))
+	for slotIndex = 1, count do
+		slots[slotIndex] = {
+			SlotIndex = slotIndex,
+			UnitId = 0,
+			Level = 0,
+		}
+	end
+	local safeIndex = math.max(1, math.floor(index))
+	return {
+		UserId = -safeIndex,
+		Username = username,
+		Loaded = true,
+		LoadState = "Loaded",
+		TowerTier = toCount(towerTier) or 0,
+		AuraPower = toCount(auraPower) or 0,
+		DeckSlots = slots,
+		LoadTest = true,
 	}
 end
 

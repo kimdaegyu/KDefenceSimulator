@@ -113,12 +113,30 @@ function SettingsController.isLoaded(): boolean
 	return SettingsSync.isLoaded(state)
 end
 
+local modalListeners: { () -> () } = {}
+
 function SettingsController.isModalOpen(): boolean
 	return modalOpen
 end
 
 function SettingsController.setModalOpen(isOpen: boolean)
+	if modalOpen == isOpen then
+		return
+	end
 	modalOpen = isOpen
+	for _, listener in table.clone(modalListeners) do
+		listener()
+	end
+end
+
+function SettingsController.onModalChanged(listener: () -> ()): () -> ()
+	table.insert(modalListeners, listener)
+	return function()
+		local index = table.find(modalListeners, listener)
+		if index ~= nil then
+			table.remove(modalListeners, index)
+		end
+	end
 end
 
 function SettingsController.onEffectiveChanged(listener: EffectiveListener): () -> ()
@@ -196,7 +214,7 @@ function SettingsController.destroy()
 		return
 	end
 	initialized = false
-	modalOpen = false
+	SettingsController.setModalOpen(false)
 	if timer ~= nil then
 		task.cancel(timer)
 		timer = nil

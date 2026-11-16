@@ -26,7 +26,7 @@ local Constants = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild(
 
 local UnitDeckGuiLayout = {}
 
-UnitDeckGuiLayout.DESIGN_WIDTH = 640
+UnitDeckGuiLayout.DESIGN_WIDTH = 704
 UnitDeckGuiLayout.MIN_HEIGHT = 310
 UnitDeckGuiLayout.MAX_HEIGHT = 420
 UnitDeckGuiLayout.SAFE_GUTTER = 12
@@ -36,7 +36,7 @@ UnitDeckGuiLayout.HEADER_HEIGHT = 34
 UnitDeckGuiLayout.BODY_PAD = 8
 UnitDeckGuiLayout.COLUMN_GAP = 8
 UnitDeckGuiLayout.LEFT_WIDTH = 380
-UnitDeckGuiLayout.RIGHT_WIDTH = 236
+UnitDeckGuiLayout.RIGHT_WIDTH = 300
 UnitDeckGuiLayout.STACK_GAP = 4
 
 UnitDeckGuiLayout.FILTER_HEIGHT = 28
@@ -78,7 +78,8 @@ UnitDeckGuiLayout.STAT_GAP = 3
 UnitDeckGuiLayout.STATS_HEIGHT = UnitDeckGuiLayout.STAT_DAMAGE_ROW_HEIGHT
 	+ UnitDeckGuiLayout.STAT_ROW_HEIGHT * (UnitDeckGuiLayout.STAT_ROWS - 1)
 	+ UnitDeckGuiLayout.STAT_GAP * (UnitDeckGuiLayout.STAT_ROWS - 1)
-UnitDeckGuiLayout.BUTTON_HEIGHT = 36
+UnitDeckGuiLayout.BUTTON_HEIGHT = 44
+UnitDeckGuiLayout.SUPPORT_NOTE_HEIGHT = 16
 
 UnitDeckGuiLayout.TEXT_TITLE = 18
 UnitDeckGuiLayout.TEXT_BODY = 14
@@ -124,8 +125,9 @@ function UnitDeckGuiLayout.portraitHeight(panelHeight: number): number
 	return UnitDeckGuiLayout.bodyHeight(panelHeight)
 		- UnitDeckGuiLayout.ELEMENT_HEIGHT
 		- UnitDeckGuiLayout.STATS_HEIGHT
+		- UnitDeckGuiLayout.SUPPORT_NOTE_HEIGHT
 		- UnitDeckGuiLayout.BUTTON_HEIGHT
-		- UnitDeckGuiLayout.STACK_GAP * 3
+		- UnitDeckGuiLayout.STACK_GAP * 4
 end
 
 function UnitDeckGuiLayout.expandedPortraitHeight(panelHeight: number): number

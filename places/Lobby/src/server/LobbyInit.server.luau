@@ -59,6 +59,8 @@ require(Services:WaitForChild("RewardFlyService")).init()
 require(Services:WaitForChild("RewardRevealService")).init()
 require(Services:WaitForChild("TowerTierNoticeService")).init()
 require(Services:WaitForChild("NotificationService")).init()
+-- Studio 로비 전용. 플레이어 데이터·파티는 건드리지 않고, 유저리스트에는 더미 행만 올립니다.
+require(Services:WaitForChild("LobbyLoadTestService")).init("Lobby")
 
 local currentTime = TimeUtil.getCurrentTimeKst()
 print(`[Lobby]^_^ Server started at {currentTime.iso} (unix: {currentTime.unix})`)

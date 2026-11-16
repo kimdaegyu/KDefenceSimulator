@@ -5,12 +5,14 @@
 	      RaidPartyGui 하나에서 모집 목록 · 파티 만들기/목적지 변경 · 대기실을 바꿔 보여 줍니다.
 	      확인 창, 받은 초대, 정산 안내, '같은 레이드로 재시도'는 RaidPartyOverlayGui 에 둡니다(다른 화면 위에서도 보입니다).
 	      정원·권한·준비·비용은 서버(RaidPartyService)가 정합니다. 이 화면은 요청을 보내고 받은 상태만 그립니다.
+	      모집 목록은 목록 영역의 화면 너비로 가로 3칸 또는 3줄 카드를 고르고, 넓은 화면에서는 패널 너비를 제한합니다.
 ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SocialService = game:GetService("SocialService")
 local TextService = game:GetService("TextService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
@@ -18,6 +20,8 @@ local Util = Shared:WaitForChild("Util")
 local Controllers = script.Parent
 
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
+local RaidPartyRules = require(Shared:WaitForChild("RaidPartyRules"))
+local RaidPartyTitleLayout = require(Shared:WaitForChild("RaidPartyTitleLayout"))
 local Enums = require(Shared:WaitForChild("Enums"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local LocalizationKeys = require(Shared:WaitForChild("LocalizationKeys"))
@@ -29,7 +33,10 @@ local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
 local RewardData = require(Data:WaitForChild("RewardData"))
+local ItemData = require(Data:WaitForChild("ItemData"))
 local UnitData = require(Data:WaitForChild("UnitData"))
+local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local RewardGrantUtil = require(Util:WaitForChild("RewardGrantUtil"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local DeckRules = require(Util:WaitForChild("DeckRules"))
 local ItemIconUtil = require(Util:WaitForChild("ItemIconUtil"))
@@ -53,13 +60,23 @@ local REMOTE_FOLDER_NAME = "RaidPartyRemotes"
 local SETTLEMENT_REMOTE_FOLDER_NAME = "RaidSettlementRemotes"
 local DESIGN_WIDTH = 900
 local DESIGN_HEIGHT = 660
+-- 안전 영역 안에서 패널이 가로를 가득 쓰도록 남기는 가장자리입니다.
+local SAFE_INSET = 8
+-- 대기실 왼쪽 정보 칸은 기본 900 폭에서 290 이었습니다. 패널이 넓어지면 같은 비율로 늘어납니다.
+local ROOM_LEFT_RATIO = 290 / DESIGN_WIDTH
+local ROOM_COLUMN_GAP = 16
+local ROOM_INFO_HEIGHT = 176
+local ROOM_INFO_BOTTOM = 8
 -- 만들기 화면 슬롯. 기존 240×168 에서 가로의 150% 인 정사각형입니다.
 local CREATE_SLOT_SIZE = 360
 local CREATE_SLOT_PAD = 8
 local CREATE_SCROLLBAR = 6
 local HEADER_HEIGHT = 52
 local FOOTER_HEIGHT = 64
-local ROW_HEIGHT = 56
+local ROW_HEIGHT = 84
+local TITLE_FIELD_HEIGHT = 52
+local CREATE_BACK_WIDTH = 160
+local CREATE_BUTTON_WIDTH = 240
 local MEMBER_ROW_HEIGHT = 50
 -- 멤버 행 오른쪽 버튼의 원래 폭 0.24 를 70%로 줄인 값입니다. Leader, Invite, Transfer 가 이 폭을 같이 씁니다.
 local ACTION_WIDTH = 0.168
@@ -133,8 +150,18 @@ type Refs = {
 	CreateFooter: Frame,
 	BackButton: TextButton,
 	ConfirmCreateButton: TextButton,
+	TitleHost: Frame,
+	TitleLabel: TextLabel,
+	TitleBox: TextBox,
+	TitleCount: TextLabel,
+	TitleStroke: UIStroke,
+	CreateActions: Frame,
 	-- 대기실
 	Room: Frame,
+	RoomTitleRow: Frame,
+	RoomTitleCluster: Frame,
+	RoomTitle: TextLabel,
+	RoomTitleEdit: TextButton,
 	BossImage: ImageLabel,
 	StageTitle: TextLabel,
 	ChangeButton: TextButton,
@@ -169,6 +196,8 @@ type Refs = {
 
 local RaidPartyUIController = {}
 
+function RaidPartyUIController.layoutRecruit(_ui: Refs) end
+
 local refs: Refs? = nil
 local isInitialized = false
 local requestRemote: RemoteFunction? = nil
@@ -186,6 +215,10 @@ local listLoading = false
 local listLoadedAt = -math.huge
 local selectedStage: { AreaId: number, Stage: number }? = nil
 local selectedVisibility = "Public"
+local lastDesignWidth = DESIGN_WIDTH
+-- 터치 키보드가 열려 패널을 올려 둔 픽셀입니다. 배치를 다시 계산할 때 이 값을 기준으로 되돌립니다.
+local panelLift = 0
+local panelLiftToken = 0
 -- 프로필에서 파티를 만든 뒤 한 번만 초대할 UserId. 닫기·뒤로·다른 생성에서는 비웁니다.
 local pendingProfileInvite: number? = nil
 local pendingRequirePublic = false
@@ -257,9 +290,97 @@ local function fitOneLine(label: TextLabel, source: string, maxWidth: number, ma
 	label.TextSize = size
 end
 
+local function firstClearMark(label: TextLabel): ImageLabel
+	local existing = label:FindFirstChild("ClaimedMark")
+	if existing ~= nil and existing:IsA("ImageLabel") then
+		return existing
+	end
+	local mark = Instance.new("ImageLabel")
+	mark.Name = "ClaimedMark"
+	mark.BackgroundTransparency = 1
+	mark.AnchorPoint = Vector2.new(1, 0.5)
+	mark.Position = UDim2.new(1, -6, 0.5, 0)
+	mark.Size = UDim2.fromOffset(18, 18)
+	mark.ScaleType = Enum.ScaleType.Fit
+	mark.Visible = false
+	mark.ZIndex = label.ZIndex + 1
+	mark.Parent = label
+	if not ItemIconUtil.apply(mark, DailyReward.ItemIdClaimed) then
+		mark.Image = ""
+	end
+	return mark
+end
+
+local function firstClearCopy(rewardId: number, player: Player, data: any): (string, string)
+	local reward = RewardData.getReward(rewardId)
+	if reward == nil then
+		return "", ""
+	end
+	if reward.RewardType == Enums.RewardType.Item then
+		local name = ItemData.getLocalizedName(reward.RewardId, player) or ""
+		return name, `x{math.floor(reward.RewardValue)}`
+	end
+	if reward.RewardType == Enums.RewardType.Unit then
+		local unitId = math.floor(reward.RewardValue)
+		local name = UnitData.getLocalizedName(unitId, player) or ""
+		local amount = if data ~= nil and DeckRules.ownsUnit(data, unitId)
+			then RewardGrantUtil.duplicateUnitFragmentAmount()
+			else RewardGrantUtil.unitRewardAmount()
+		return name, `x{amount}`
+	end
+	return "", ""
+end
+
+local function applyFirstClearLine(label: TextLabel, entry: any, areaId: number, stage: number, columnWidth: number)
+	local rewardId = if entry ~= nil then math.floor(tonumber(entry.FirstClearReward) or 0) else 0
+	local mark = firstClearMark(label)
+	if rewardId <= 0 then
+		label.Visible = false
+		mark.Visible = false
+		return
+	end
+	local player = localPlayer()
+	local data = PlayerDataController.get()
+	local nameText, countText = firstClearCopy(rewardId, player, data)
+	local title = t(LocalizationKeys.UI.AreaEntry.FirstClearReward)
+	if nameText == "" then
+		nameText = title
+		countText = ""
+	end
+	local claimed = data ~= nil and PlayerDataSchema.IsStageCleared(data, PlayerDataSchema.areaKey(areaId), stage)
+	local body = if countText ~= "" then `{title}   {nameText} {countText}` else title
+	local pad = label:FindFirstChildOfClass("UIPadding")
+	if pad ~= nil then
+		pad.PaddingRight = UDim.new(0, if claimed then 30 else 10)
+	end
+	label.Visible = true
+	label.TextColor3 = COLOR_TEXT
+	fitOneLine(label, body, math.max(40, columnWidth - (if claimed then 58 else 40)), 14)
+	mark.Visible = claimed
+end
+
 local function stageName(areaId: number, stage: number): string
 	local areaName = AreaData.getLocalizedName(areaId) or ""
 	return t(Keys.StageName, { area = areaName, stage = stage })
+end
+
+-- 서버가 필터를 통과시켰다고 표시한 문구만 공개 화면에 씁니다. 입력란의 작성 중 원문은 쓰지 않습니다.
+local function displayTitle(source: any): string
+	if
+		typeof(source) == "table"
+		and source.TitleReviewed == true
+		and source.TitleMode == "Custom"
+		and typeof(source.CustomTitle) == "string"
+		and source.CustomTitle ~= ""
+	then
+		return source.CustomTitle
+	end
+	return t(Keys.DefaultTitle)
+end
+
+local function titleCharCount(value: string): number
+	local length = utf8.len(value)
+	return if length ~= nil then length else 0
 end
 
 local function stageEntry(areaId: number, stage: number): any
@@ -593,6 +714,7 @@ local function dialogText(stack: Frame, value: string, size: number, color: Colo
 	label.AutomaticSize = Enum.AutomaticSize.Y
 	label.TextWrapped = true
 	label.TextTruncate = Enum.TextTruncate.None
+	label.RichText = false
 	label.Text = value
 	return label
 end
@@ -694,6 +816,10 @@ end
 local renderAll: () -> ()
 local loadList: (force: boolean) -> ()
 local showView: (view: View) -> ()
+local layoutCreateChrome: (ui: Refs, designWidth: number) -> ()
+local layoutRoomWidth: (ui: Refs, designWidth: number) -> ()
+local uiTitleText: () -> string
+local beginCreateTitle: () -> ()
 
 local function notifyState()
 	for _, listener in table.clone(stateListeners) do
@@ -701,9 +827,19 @@ local function notifyState()
 	end
 end
 
+local titleReviewNoticeId: string? = nil
+
 local function applyParty(next: any)
 	local hadParty = party ~= nil
 	party = if typeof(next) == "table" and next.State == "Waiting" then next else nil
+	if party ~= nil and party.TitleNeedsReview == true and isLeader() then
+		if titleReviewNoticeId ~= party.Id then
+			titleReviewNoticeId = party.Id
+			showToast(t(Keys.TitleNeedsReview), nil, COLOR_CORAL)
+		end
+	else
+		titleReviewNoticeId = nil
+	end
 	if party ~= nil then
 		if currentView ~= "Create" or createMode ~= "Change" then
 			currentView = "Room"
@@ -760,13 +896,12 @@ end
 
 local function joinFlow(partyId: string, areaId: number?, stage: number?)
 	guarded("Join", function()
+		renderAll()
 		local result = request("Join", { PartyId = partyId, AreaId = areaId, Stage = stage })
 		if result.Ok then
 			SoundManager.playSfx("UIConfirm")
 			applyParty(result.Party)
-			return
-		end
-		if result.Reason == "DestinationChanged" and typeof(result.Info) == "table" then
+		elseif result.Reason == "DestinationChanged" and typeof(result.Info) == "table" then
 			local info = result.Info
 			showDialog(t(Keys.DestChangedTitle), {
 				stageName(info.AreaId, info.Stage),
@@ -783,11 +918,12 @@ local function joinFlow(partyId: string, areaId: number?, stage: number?)
 					end,
 				},
 			})
-			return
+		else
+			SoundManager.playSfx("UIError")
+			showToast(reasonText(result.Reason), nil, COLOR_CORAL)
+			loadList(true)
 		end
-		SoundManager.playSfx("UIError")
-		showToast(reasonText(result.Reason), nil, COLOR_CORAL)
-		loadList(true)
+		task.defer(renderAll)
 	end)
 end
 
@@ -796,40 +932,63 @@ local function renderList(ui: Refs)
 	ui.Empty.Visible = not listLoading and #listItems == 0
 	ui.EmptyText.Text = if listLoading then t(Keys.Loading) else t(Keys.EmptyList)
 	ui.EmptyCreate.Text = t(Keys.CreateWithFilter)
+	local userId = localPlayer().UserId
 	for index, item in listItems do
 		local row = frame(ui.List, `Row{index}`, UDim2.fromOffset(0, 0), UDim2.new(1, -8, 0, ROW_HEIGHT), COLOR_CARD)
 		row.LayoutOrder = index
 		row:SetAttribute("Row", true)
-		corner(row, 10)
-		padding(row, 14, 6)
+		corner(row, 12)
+		padding(row, 14, 0)
+		local pad = row:FindFirstChildOfClass("UIPadding")
+		if pad ~= nil then
+			pad.PaddingTop = UDim.new(0, 0)
+			pad.PaddingBottom = UDim.new(0, 0)
+		end
 		local entry = stageEntry(item.AreaId, item.Stage)
-		local name = text(row, "Stage", 17, COLOR_TEXT, Enum.TextXAlignment.Left)
-		name.FontFace = FONT_BLACK
-		name.Size = UDim2.new(0.38, 0, 0.55, 0)
-		name.Text = stageName(item.AreaId, item.Stage)
-		local sub = text(row, "Sub", 13, COLOR_MUTED, Enum.TextXAlignment.Left)
-		sub.Position = UDim2.fromScale(0, 0.55)
-		sub.Size = UDim2.new(0.38, 0, 0.45, 0)
-		sub.Text = if entry ~= nil then t(Keys.CondTierValue, { tier = entry.TowerTier }) else ""
-		local leader = text(row, "Leader", 15, COLOR_TEXT, Enum.TextXAlignment.Left)
-		leader.Position = UDim2.fromScale(0.4, 0)
-		leader.Size = UDim2.fromScale(0.3, 1)
+		local reqTier = if entry ~= nil then entry.TowerTier else nil
+		local tierOk = reqTier ~= nil and myTier >= reqTier
+		local maxMembers = RaidPartyRules.Config.MaxMembers
+		local full = item.Occupied >= maxMembers
+		local mine = item.LeaderUserId == userId or (party ~= nil and party.Id == item.Id)
+		local roomTitle = text(row, "RoomTitle", 20, COLOR_TEXT, Enum.TextXAlignment.Left)
+		roomTitle.FontFace = FONT_BLACK
+		roomTitle.Text = displayTitle(item)
+		local stage = text(row, "Stage", 16, COLOR_TEXT, Enum.TextXAlignment.Left)
+		stage.Text = stageName(item.AreaId, item.Stage)
+		local tier = text(row, "Tier", 16, if tierOk then COLOR_MINT else COLOR_CORAL, Enum.TextXAlignment.Left)
+		tier.Text = if reqTier ~= nil then t(Keys.CondTierValue, { tier = reqTier }) else ""
+		local leader = text(row, "Leader", 14, Color3.fromRGB(214, 208, 232), Enum.TextXAlignment.Left)
 		leader.Text = t(Keys.LeaderName, { name = item.LeaderName or "" })
-		local count = text(row, "Count", 17, COLOR_MINT, Enum.TextXAlignment.Center)
-		count.FontFace = FONT_BLACK
-		count.Position = UDim2.fromScale(0.7, 0)
-		count.Size = UDim2.fromScale(0.12, 1)
-		count.Text = `{item.Occupied}/{MAX_MEMBERS}`
-		local join = button(row, "Join", UDim2.new(0.16, 0, 0, 38), "Mint", 15)
-		join.AnchorPoint = Vector2.new(1, 0.5)
-		join.Position = UDim2.fromScale(1, 0.5)
-		join.Text = t(Keys.Join)
-		local canEnter = entry ~= nil and myTier >= entry.TowerTier and item.Occupied < MAX_MEMBERS
-		styleButton(join, "Mint", canEnter)
+		local count = text(row, "Count", 16, COLOR_TEXT, Enum.TextXAlignment.Right)
+		count.Text = t(Keys.ListCount, { count = item.Occupied, max = maxMembers })
+		local join = button(row, "Join", UDim2.fromOffset(120, 44), "Mint", 16)
+		local enabled = false
+		local labelKey = Keys.Join
+		if busy.Join == true then
+			labelKey = Keys.JoinBusyShort
+		elseif mine then
+			labelKey = Keys.JoinMemberShort
+		elseif full then
+			labelKey = Keys.JoinFullShort
+		elseif not tierOk then
+			labelKey = Keys.JoinTierShort
+		else
+			enabled = true
+		end
+		join.Text = t(labelKey)
+		styleButton(join, "Mint", enabled)
+		if not enabled and not tierOk and busy.Join ~= true and not full and not mine then
+			join.TextColor3 = COLOR_CORAL
+		end
 		bind(join, function()
 			joinFlow(item.Id, item.AreaId, item.Stage)
 		end)
+		local split = frame(row, "Split", UDim2.fromOffset(0, 12), UDim2.fromOffset(1, 28), COLOR_PANEL_EDGE)
+		split.BackgroundTransparency = 0.45
+		local splitB = frame(row, "SplitB", UDim2.fromOffset(0, 12), UDim2.fromOffset(1, 28), COLOR_PANEL_EDGE)
+		splitB.BackgroundTransparency = 0.45
 	end
+	RaidPartyUIController.layoutRecruit(ui)
 end
 
 loadList = function(force: boolean)
@@ -875,6 +1034,7 @@ local function quickJoin(exclude: { string })
 		local nextExclude = table.clone(exclude)
 		table.insert(nextExclude, pick.Id)
 		showDialog(t(Keys.QuickTitle), {
+			displayTitle(pick),
 			stageName(pick.AreaId, pick.Stage),
 			t(Keys.LeaderName, { name = pick.LeaderName or "" }),
 			t(Keys.MembersLine, { count = pick.Occupied, max = MAX_MEMBERS }),
@@ -1037,7 +1197,13 @@ local function renderCreate(ui: Refs)
 		local picked = stageEntry(selectedStage.AreaId, selectedStage.Stage)
 		canConfirm = picked ~= nil and myTier >= picked.TowerTier
 	end
-	styleButton(ui.ConfirmCreateButton, "Mint", canConfirm)
+	styleButton(ui.ConfirmCreateButton, "Mint", canConfirm and busy.Create ~= true)
+	ui.TitleLabel.Text = t(Keys.TitleLabel)
+	ui.TitleBox.TextEditable = busy.Create ~= true
+	local count = titleCharCount(ui.TitleBox.Text)
+	ui.TitleCount.Text = t(Keys.TitleCount, { count = count, max = RaidPartyRules.Config.TitleMaxChars })
+	ui.TitleCount.TextColor3 = if count > RaidPartyRules.Config.TitleMaxChars then COLOR_CORAL else COLOR_MUTED
+	layoutCreateChrome(ui, lastDesignWidth)
 	-- 가운데 '내 타워 티어' 문구는 헤더에만 둡니다. 목적지 변경 안내는 아래쪽에 남깁니다.
 	ui.CreateNotice.Visible = createMode == "Change"
 	ui.CreateNotice.Text = if createMode == "Change" then t(Keys.ChangeNotice) else ""
@@ -1073,7 +1239,22 @@ local function confirmCreate()
 		selectedVisibility = "Public"
 	end
 	guarded("Create", function()
-		local result = request("Create", { AreaId = target.AreaId, Stage = target.Stage, Visibility = selectedVisibility })
+		renderAll()
+		local function finish()
+			task.defer(renderAll)
+		end
+		local draft, titleReason = RaidPartyRules.normalizeTitle(uiTitleText())
+		if draft == nil then
+			SoundManager.playSfx("UIError")
+			showToast(reasonText(titleReason), nil, COLOR_CORAL)
+			finish()
+			return
+		end
+		local payload: { [string]: any } = { AreaId = target.AreaId, Stage = target.Stage, Visibility = selectedVisibility }
+		if draft.Mode == "Custom" and draft.Text ~= t(Keys.DefaultTitle) then
+			payload.Title = draft.Text
+		end
+		local result = request("Create", payload)
 		if result.Ok then
 			local targetUserId = pendingProfileInvite
 			pendingProfileInvite = nil
@@ -1089,10 +1270,12 @@ local function confirmCreate()
 					showToast(reasonText(sent.Reason), nil, COLOR_CORAL)
 				end
 			end
+			finish()
 			return
 		end
 		SoundManager.playSfx("UIError")
 		showToast(reasonText(result.Reason), nil, COLOR_CORAL)
+		finish()
 	end)
 end
 
@@ -1176,6 +1359,7 @@ local function renderRoom(ui: Refs)
 		else 290
 	ui.StageTitle.Size = UDim2.new(1, -24, 0, 26)
 	fitOneLine(ui.StageTitle, stageName(party.AreaId, party.Stage), math.max(40, columnWidth - 24), 18)
+	ui.CondPass.Visible = false
 	if entry ~= nil then
 		local bossId = tonumber(entry.BossId) or 0
 		UnitPortraitUtil.clear(ui.BossImage)
@@ -1184,19 +1368,26 @@ local function renderRoom(ui: Refs)
 		local bossName = if bossId > 0 then UnitData.getLocalizedName(bossId, localPlayer()) else nil
 		ui.BossLabel.Text = if bossName ~= nil then t(Keys.Boss, { name = bossName }) else ""
 		ui.CondTier.Text = `{t(Keys.CondTier)}   {t(Keys.CondTierValue, { tier = entry.TowerTier })}`
-		ui.CondCost.Text = `{t(Keys.CondCost)}   {t(Keys.CondCostValue, { orb = entry.ReqOrb })}`
-		ui.CondReward.TextSize = 14
-		ui.CondReward.TextTruncate = Enum.TextTruncate.AtEnd
-		ui.CondReward.Text = `{t(Keys.CondReward)}   {t(Keys.CondRewardValue, { gold = CurrencyUtil.format(entry.RewardGold) })}`
+		local lineWidth = math.max(40, columnWidth - 40)
+		fitOneLine(
+			ui.CondCost,
+			t(LocalizationKeys.UI.AreaEntry.ClearOrbCost, { cost = tostring(entry.ReqOrb) }),
+			lineWidth,
+			14
+		)
+		fitOneLine(
+			ui.CondReward,
+			`{t(Keys.CondReward)}   {t(Keys.CondRewardValue, { gold = CurrencyUtil.format(entry.RewardGold) })}   {t(Keys.CondPassValue, { xp = PassProgress.getRaidClearXp() })}`,
+			lineWidth,
+			14
+		)
+		ui.CondReward.TextColor3 = COLOR_GOLD
 		local rewardPad = ui.CondReward:FindFirstChildOfClass("UIPadding")
 		if rewardPad ~= nil then
 			rewardPad.PaddingLeft = UDim.new(0, 10)
 			rewardPad.PaddingRight = UDim.new(0, 10)
 		end
-		ui.CondPass.TextSize = 14
-		ui.CondPass.TextTruncate = Enum.TextTruncate.None
-		ui.CondPass.TextWrapped = false
-		ui.CondPass.Text = t(Keys.CondPassValue, { xp = PassProgress.getRaidClearXp() })
+		applyFirstClearLine(ui.CondPass, entry, party.AreaId, party.Stage, columnWidth)
 		local data = PlayerDataController.get()
 		local have = if data ~= nil then Orb.getAvailable(data) else 0
 		ui.OrbNote.Visible = have < entry.ReqOrb
@@ -1314,6 +1505,9 @@ local function renderRoom(ui: Refs)
 		slot.Edge.Color = if index == claimed + 1 then COLOR_MINT else COLOR_PANEL_EDGE
 	end
 	ui.LeaveButton.Text = t(Keys.Leave)
+	ui.RoomTitle.Text = displayTitle(party)
+	ui.RoomTitle.RichText = false
+	layoutRoomWidth(ui, lastDesignWidth)
 
 	local member = myMember()
 	if isLeader() then
@@ -1325,6 +1519,103 @@ local function renderRoom(ui: Refs)
 		ui.ActionButton.Text = if ready then t(Keys.CancelReady) else t(Keys.Ready)
 		styleButton(ui.ActionButton, if ready then "Purple" else "Mint", deckOk or ready)
 	end
+end
+
+local function showTitleEditor()
+	if refs == nil or party == nil or not isLeader() then
+		return
+	end
+	local card, stack = dialogCard(460)
+	dialogText(stack, t(Keys.TitleEditTitle), 20, COLOR_TEXT, 1).FontFace = FONT_BLACK
+	local countLabel = dialogText(stack, "", 16, COLOR_MUTED, 2)
+	countLabel.TextXAlignment = Enum.TextXAlignment.Right
+	local box = Instance.new("TextBox")
+	box.Name = "Title"
+	box.LayoutOrder = 3
+	box.ClearTextOnFocus = false
+	box.RichText = false
+	box.MultiLine = false
+	box.TextWrapped = false
+	box.TextEditable = true
+	box.FontFace = FONT
+	box.TextSize = 20
+	box.TextColor3 = COLOR_TEXT
+	box.BackgroundColor3 = COLOR_CARD_DARK
+	box.BorderSizePixel = 0
+	box.Size = UDim2.new(1, 0, 0, TITLE_FIELD_HEIGHT)
+	box.TextXAlignment = Enum.TextXAlignment.Left
+	box.Text = displayTitle(party)
+	box.Parent = stack
+	corner(box, 10)
+	padding(box, 12, 4)
+	local edge = stroke(box, COLOR_PANEL_EDGE, 1)
+	local function syncCount()
+		local count = titleCharCount(box.Text)
+		countLabel.Text = t(Keys.TitleCount, { count = count, max = RaidPartyRules.Config.TitleMaxChars })
+		countLabel.TextColor3 = if count > RaidPartyRules.Config.TitleMaxChars then COLOR_CORAL else COLOR_MUTED
+	end
+	syncCount()
+	box:GetPropertyChangedSignal("Text"):Connect(syncCount)
+	box.Focused:Connect(function()
+		edge.Color = COLOR_MINT
+		if UserInputService.TouchEnabled then
+			card.AnchorPoint = Vector2.new(0.5, 0)
+			card.Position = UDim2.new(0.5, 0, 0, 16)
+		end
+	end)
+	box.FocusLost:Connect(function()
+		edge.Color = COLOR_PANEL_EDGE
+		card.AnchorPoint = Vector2.new(0.5, 0.5)
+		card.Position = UDim2.fromScale(0.5, 0.5)
+		local clipped = RaidPartyRules.clipTitle(box.Text)
+		if clipped ~= box.Text then
+			box.Text = clipped
+		end
+	end)
+	local row = frame(stack, "Buttons", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 48))
+	row.LayoutOrder = 4
+	local layout = list(row, Enum.FillDirection.Horizontal, 10)
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	local cancel = button(row, "Cancel", UDim2.new(0.5, -5, 1, 0), "Dark", 16)
+	cancel.LayoutOrder = 1
+	cancel.Text = t(Keys.Cancel)
+	bind(cancel, closeDialog)
+	local save = button(row, "Save", UDim2.new(0.5, -5, 1, 0), "Mint", 16)
+	save.LayoutOrder = 2
+	save.Text = t(Keys.TitleSave)
+	bind(save, function()
+		if busy.SetTitle then
+			return
+		end
+		local draft, titleReason = RaidPartyRules.normalizeTitle(box.Text)
+		if draft == nil then
+			SoundManager.playSfx("UIError")
+			showToast(reasonText(titleReason), nil, COLOR_CORAL)
+			return
+		end
+		local current = displayTitle(party)
+		local nextText = if draft.Mode == "Custom" then draft.Text else t(Keys.DefaultTitle)
+		if nextText == current then
+			closeDialog()
+			return
+		end
+		local payloadTitle = if draft.Mode == "Custom" and draft.Text ~= t(Keys.DefaultTitle) then draft.Text else ""
+		guarded("SetTitle", function()
+			save.Active = false
+			local result = request("SetTitle", { Title = payloadTitle })
+			save.Active = true
+			if result.Ok then
+				SoundManager.playSfx("UIConfirm")
+				closeDialog()
+				if typeof(result.Party) == "table" then
+					applyParty(result.Party)
+				end
+				return
+			end
+			SoundManager.playSfx("UIError")
+			showToast(reasonText(result.Reason), nil, COLOR_CORAL)
+		end)
+	end)
 end
 
 local function confirmTransfer(userId: number, displayName: string)
@@ -1863,11 +2154,14 @@ showNextInvite = function()
 	list(stack, Enum.FillDirection.Vertical, 8)
 	local title = dialogText(stack, if invite.Changed then t(Keys.DestChangedTitle) else t(Keys.InviteReceiveTitle), 18, COLOR_TEXT, 1)
 	title.FontFace = FONT_BLACK
-	dialogText(stack, t(Keys.InviteFrom, { name = invite.FromName or "" }), 15, COLOR_MUTED, 2)
-	local stage = dialogText(stack, stageName(invite.AreaId, invite.Stage), 20, COLOR_TEXT, 3)
+	local roomTitle = dialogText(stack, displayTitle(invite), 18, COLOR_TEXT, 2)
+	roomTitle.FontFace = FONT_BLACK
+	roomTitle.RichText = false
+	dialogText(stack, t(Keys.InviteFrom, { name = invite.FromName or "" }), 15, COLOR_MUTED, 3)
+	local stage = dialogText(stack, stageName(invite.AreaId, invite.Stage), 20, COLOR_TEXT, 4)
 	stage.FontFace = FONT_BLACK
 	local info = invite.Info or {}
-	dialogText(stack, t(Keys.InviteInfo, { count = invite.Occupied or 0, max = MAX_MEMBERS, tier = info.TowerTier or 0 }), 14, COLOR_MINT, 4)
+	dialogText(stack, t(Keys.InviteInfo, { count = invite.Occupied or 0, max = MAX_MEMBERS, tier = info.TowerTier or 0 }), 14, COLOR_MINT, 5)
 	if invite.TierBlocked then
 		dialogText(stack, t(Keys.InviteTierBlocked), 14, COLOR_CORAL, 6)
 	end
@@ -1982,6 +2276,7 @@ renderAll = function()
 	ui.Room.Visible = currentView == "Room"
 	ui.RoomFooter.Visible = currentView == "Room"
 	ui.TierLabel.Text = t(Keys.MyTier, { tier = myTier })
+	RaidPartyUIController.layoutRecruit(ui)
 	if currentView == "Room" then
 		ui.Title.Text = t(Keys.TitleRoom)
 		ui.VisibilityButton.Visible = party ~= nil
@@ -2010,13 +2305,626 @@ end
 
 -- 빌드
 
-local function applyScale(ui: Refs)
-	local host = ui.Panel.Parent :: GuiObject
+function uiTitleText(): string
+	local ui = refs
+	if ui == nil then
+		return ""
+	end
+	return ui.TitleBox.Text
+end
+
+function beginCreateTitle()
+	local ui = refs
+	if ui == nil then
+		return
+	end
+	ui.TitleBox.Text = t(Keys.DefaultTitle)
+	ui.TitleStroke.Color = COLOR_PANEL_EDGE
+end
+
+local function titleUsesFullWidth(ui: Refs): boolean
+	local host = ui.Panel.Parent
+	if host == nil or not host:IsA("GuiObject") then
+		return false
+	end
+	local size = host.AbsoluteSize
+	return UserInputService.TouchEnabled and (size.Y < 560 or size.X < 1000)
+end
+
+local function placePanel(liftPx: number)
+	local ui = refs
+	if ui == nil then
+		return
+	end
+	panelLift = math.max(0, math.floor(liftPx))
+	ui.Panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	ui.Panel.Position = UDim2.new(0.5, 0, 0.5, -panelLift)
+end
+
+local function liftCreateInput(lift: boolean)
+	local ui = refs
+	if ui == nil then
+		return
+	end
+	if not lift or not UserInputService.TouchEnabled then
+		placePanel(0)
+		return
+	end
+	local host = ui.Panel.Parent
+	if host == nil or not host:IsA("GuiObject") then
+		placePanel(0)
+		return
+	end
+	local hostTop = host.AbsolutePosition.Y
+	local function unliftedTop(item: GuiObject): number
+		return item.AbsolutePosition.Y - hostTop + panelLift
+	end
+	local actions = ui.CreateActions
+	local footerBottom = unliftedTop(actions) + actions.AbsoluteSize.Y
+	local titleTop = unliftedTop(ui.TitleBox)
+	local liftPx = RaidPartyTitleLayout.keyboardLift(footerBottom, titleTop, host.AbsoluteSize.Y, ui.TitleBox.AbsoluteSize.Y)
+	placePanel(liftPx)
+end
+
+local function scheduleCreateLift(lift: boolean)
+	panelLiftToken += 1
+	local token = panelLiftToken
+	task.delay(0, function()
+		if token ~= panelLiftToken or refs == nil then
+			return
+		end
+		liftCreateInput(lift)
+	end)
+end
+
+function layoutCreateChrome(ui: Refs, designWidth: number)
+	local showTitle = createMode == "Create"
+	local scale = ui.PanelScale.Scale
+	local chrome = RaidPartyTitleLayout.createChrome(
+		showTitle,
+		scale,
+		designWidth,
+		titleUsesFullWidth(ui),
+		DESIGN_HEIGHT,
+		HEADER_HEIGHT,
+		12,
+		if createMode == "Change" then 44 else 0,
+		CREATE_SLOT_SIZE,
+		CREATE_SLOT_PAD,
+		CREATE_SCROLLBAR
+	)
+	ui.CreateFooter.Size = UDim2.new(1, -40, 0, chrome.FooterHeight)
+	ui.CreateFooter.Position = UDim2.new(0, 20, 1, -(chrome.FooterHeight + 12))
+	ui.Create.Size = UDim2.new(1, -40, 0, chrome.CreateHeight)
+	ui.StageCards.Position = UDim2.fromOffset(0, 0)
+	ui.StageCards.Size = UDim2.new(1, 0, 0, chrome.CardsHeight)
+	local slot = UDim2.fromOffset(chrome.SlotSize, chrome.SlotSize)
+	for _, child in ui.StageCards:GetChildren() do
+		if child:IsA("GuiObject") and child:GetAttribute("Row") == true then
+			child.Size = slot
+		end
+	end
+	ui.VisibilityRow.Visible = showTitle
+	ui.VisibilityRow.Size = UDim2.new(1, 0, 0, chrome.VisibilityHeight)
+	local visibilityText = RaidPartyTitleLayout.readable(16, scale, 14)
+	ui.PublicButton.TextSize = visibilityText
+	ui.InviteOnlyButton.TextSize = visibilityText
+	ui.TitleHost.Visible = showTitle
+	ui.TitleLabel.TextSize = chrome.LabelSize
+	ui.TitleLabel.TextTruncate = Enum.TextTruncate.None
+	ui.TitleCount.TextSize = chrome.CountSize
+	ui.TitleCount.TextTruncate = Enum.TextTruncate.None
+	ui.TitleCount.Size = UDim2.fromOffset(chrome.CountWidth, chrome.LabelHeight)
+	ui.TitleLabel.Size = UDim2.new(1, -chrome.CountWidth, 0, chrome.LabelHeight)
+	ui.TitleBox.TextSize = chrome.InputSize
+	ui.TitleBox.Position = UDim2.fromOffset(0, chrome.LabelHeight + 4)
+	ui.TitleBox.Size = UDim2.new(1, 0, 0, chrome.FieldHeight)
+	local titleBlock = chrome.LabelHeight + 4 + chrome.FieldHeight
+	ui.TitleHost.AnchorPoint = Vector2.new(0.5, 0)
+	ui.TitleHost.Size = UDim2.fromOffset(chrome.TitleWidth, titleBlock)
+	local cursor = 0
+	if showTitle then
+		ui.VisibilityRow.Position = UDim2.fromOffset(0, cursor)
+		cursor += chrome.VisibilityHeight + RaidPartyTitleLayout.SectionGap
+		ui.TitleHost.Position = UDim2.new(0.5, 0, 0, cursor)
+		cursor += titleBlock + RaidPartyTitleLayout.SectionGap
+	end
+	ui.CreateActions.Position = UDim2.fromOffset(0, cursor)
+	local actionsWidth = math.max(200, designWidth - 40)
+	local backWidth = CREATE_BACK_WIDTH
+	local confirmWidth = CREATE_BUTTON_WIDTH
+	if backWidth + confirmWidth + 12 > actionsWidth then
+		local usable = math.max(160, actionsWidth - 12)
+		confirmWidth = math.floor(usable * 0.62)
+		backWidth = usable - confirmWidth
+	end
+	ui.CreateActions.Size = UDim2.new(1, 0, 0, chrome.ButtonHeight)
+	ui.BackButton.AnchorPoint = Vector2.new(0, 0)
+	ui.BackButton.Position = UDim2.fromOffset(0, 0)
+	ui.BackButton.Size = UDim2.fromOffset(backWidth, chrome.ButtonHeight)
+	ui.BackButton.TextSize = RaidPartyTitleLayout.readable(18, scale, 15)
+	ui.ConfirmCreateButton.AnchorPoint = Vector2.new(1, 0)
+	ui.ConfirmCreateButton.Position = UDim2.fromScale(1, 0)
+	ui.ConfirmCreateButton.Size = UDim2.fromOffset(confirmWidth, chrome.ButtonHeight)
+	ui.ConfirmCreateButton.TextSize = RaidPartyTitleLayout.readable(18, scale, 15)
+end
+
+function layoutRoomWidth(ui: Refs, designWidth: number)
+	local titleHeight = 0
+	local contentWidth = math.max(200, designWidth - 40)
+	if party ~= nil then
+		local showEdit = isLeader()
+		local scale = ui.PanelScale.Scale
+		local maxText, fontSize = RaidPartyTitleLayout.roomMeasure(contentWidth, scale, showEdit)
+		local source = if ui.RoomTitle.Text ~= "" then ui.RoomTitle.Text else displayTitle(party)
+		-- 한 줄 폭으로 잽니다. 모바일에서는 공백이 있는 문장의 측정 폭이 첫 단어에서 끊길 수 있습니다.
+		local bounds = TextService:GetTextSize(source, fontSize, Enum.Font.GothamBold, Vector2.new(10000, fontSize + 8))
+		local estimate = RaidPartyTitleLayout.estimateUnwrappedWidth(source, fontSize)
+		local width = RaidPartyTitleLayout.resolvedTitleWidth(bounds.X + 4, estimate)
+		local chrome = RaidPartyTitleLayout.roomChrome(contentWidth, scale, showEdit, width, math.max(fontSize + 4, bounds.Y))
+		ui.RoomTitleRow.Visible = true
+		ui.RoomTitleRow.Position = UDim2.fromOffset(0, 4)
+		ui.RoomTitleRow.Size = UDim2.new(1, 0, 0, chrome.RowHeight)
+		ui.RoomTitleCluster.AnchorPoint = Vector2.new(0.5, 0)
+		ui.RoomTitleCluster.Position = UDim2.fromScale(0.5, 0)
+		ui.RoomTitleCluster.Size = UDim2.fromOffset(chrome.ClusterWidth, chrome.RowHeight)
+		ui.RoomTitle.Visible = true
+		ui.RoomTitle.ClipsDescendants = false
+		ui.RoomTitle.TextWrapped = chrome.Wrapped
+		ui.RoomTitle.TextTruncate = Enum.TextTruncate.None
+		ui.RoomTitle.TextSize = chrome.FontSize
+		ui.RoomTitle.RichText = false
+		ui.RoomTitle.TextXAlignment = Enum.TextXAlignment.Center
+		ui.RoomTitle.TextYAlignment = Enum.TextYAlignment.Center
+		ui.RoomTitle.Position = UDim2.fromOffset(0, math.floor((chrome.RowHeight - chrome.TextHeight) / 2))
+		ui.RoomTitle.Size = UDim2.fromOffset(chrome.TextWidth, chrome.TextHeight)
+		ui.RoomTitleEdit.Visible = showEdit
+		ui.RoomTitleEdit.Active = showEdit and busy.SetTitle ~= true
+		ui.RoomTitleEdit.AutoButtonColor = showEdit and busy.SetTitle ~= true
+		ui.RoomTitleEdit.Size = UDim2.fromOffset(chrome.Hit, chrome.Hit)
+		ui.RoomTitleEdit.Position = UDim2.fromOffset(chrome.TextWidth + chrome.Gap, math.floor((chrome.RowHeight - chrome.Hit) / 2))
+		local radius = ui.RoomTitleEdit:FindFirstChildOfClass("UICorner")
+		if radius ~= nil then
+			radius.CornerRadius = UDim.new(1, 0)
+		end
+		local pencil = ui.RoomTitleEdit:FindFirstChild("Pencil")
+		if pencil ~= nil and pencil:IsA("GuiObject") then
+			local icon = math.clamp(math.floor(chrome.Hit * 0.42), 16, 36)
+			pencil.Size = UDim2.fromOffset(icon, icon)
+		end
+		titleHeight = chrome.BodyOffset
+	else
+		ui.RoomTitleRow.Visible = false
+		ui.RoomTitle.Visible = false
+		ui.RoomTitleEdit.Visible = false
+	end
+	local leftWidth = math.floor(designWidth * ROOM_LEFT_RATIO)
+	local maxLeft = math.max(120, designWidth - ROOM_COLUMN_GAP - 160)
+	leftWidth = math.clamp(leftWidth, math.min(160, maxLeft), maxLeft)
+	local left = ui.Room:FindFirstChild("Destination")
+	local right = ui.Room:FindFirstChild("Right")
+	if left ~= nil and left:IsA("GuiObject") then
+		left.Position = UDim2.fromOffset(0, titleHeight)
+		left.Size = UDim2.new(0, leftWidth, 1, -(titleHeight + 6))
+		local boss = left:FindFirstChild("Boss")
+		if boss ~= nil and boss:IsA("GuiObject") then
+			local roomLeftHeight = DESIGN_HEIGHT - HEADER_HEIGHT - FOOTER_HEIGHT - titleHeight - 6
+			local portraitHeight = math.min(leftWidth, roomLeftHeight - ROOM_INFO_HEIGHT - ROOM_INFO_BOTTOM - 4)
+			boss.Size = UDim2.new(1, 0, 0, math.max(80, portraitHeight))
+		end
+	end
+	if right ~= nil and right:IsA("GuiObject") then
+		local x = leftWidth + ROOM_COLUMN_GAP
+		right.Position = UDim2.fromOffset(x, titleHeight)
+		right.Size = UDim2.new(1, -x, 1, -(titleHeight + 6))
+		local count = #ui.DeckIcons
+		if count > 0 then
+			local rowWidth = math.max(40, (designWidth - x) - 24 - 112)
+			local icon = math.floor((rowWidth - 4 * (count - 1)) / count)
+			icon = math.clamp(icon, 28, 52)
+			for _, image in ui.DeckIcons do
+				image.Size = UDim2.fromOffset(icon, icon)
+			end
+		end
+	end
+end
+
+-- 모집 목록의 화면 너비로 가로 3칸과 3줄 카드를 나눕니다. 기기 종류는 보지 않습니다.
+function RaidPartyUIController.layoutRecruit(ui: Refs)
+	if ui.Panel:GetAttribute("LayingRecruit") == true then
+		return
+	end
+	local host = ui.Panel.Parent
+	if host == nil or not host:IsA("GuiObject") then
+		return
+	end
 	local size = host.AbsoluteSize
 	if size.X < 1 or size.Y < 1 then
 		return
 	end
-	ui.PanelScale.Scale = math.clamp(math.min(size.X * 0.96 / DESIGN_WIDTH, size.Y * 0.94 / DESIGN_HEIGHT), 0.4, 1.3)
+	ui.Panel:SetAttribute("LayingRecruit", true)
+
+	local heightScale = math.clamp((size.Y - SAFE_INSET * 2) / DESIGN_HEIGHT, 0.4, 1.3)
+	local designWidth = (size.X - SAFE_INSET * 2) / heightScale
+	-- 세로가 줄어 배율이 1 미만이면 같은 상한이 화면에서 패널을 과하게 줄입니다.
+	if currentView == "Recruit" and heightScale >= 1 then
+		designWidth = math.min(designWidth, 1040)
+	end
+	lastDesignWidth = designWidth
+	ui.Panel.Size = UDim2.fromOffset(designWidth, DESIGN_HEIGHT)
+	ui.PanelScale.Scale = heightScale
+	layoutCreateChrome(ui, designWidth)
+	layoutRoomWidth(ui, designWidth)
+
+	local header = ui.Panel:FindFirstChild("Header")
+	local function restoreHeader()
+		if header == nil or not header:IsA("GuiObject") then
+			return
+		end
+		header.Size = UDim2.new(1, 0, 0, HEADER_HEIGHT)
+		ui.Title.TextSize = 24
+		ui.Title.Position = UDim2.fromOffset(0, 0)
+		ui.Title.Size = UDim2.new(0, 260, 1, 0)
+		local info = header:FindFirstChild("RaidInfo")
+		if info ~= nil and info:IsA("GuiObject") then
+			info.Visible = true
+			info.Position = UDim2.new(0, 263, 0.5, -15)
+			info.Size = UDim2.fromOffset(30, 30)
+		end
+		ui.VisibilityButton.Position = UDim2.new(0, 300, 0.5, -17)
+		ui.TierLabel.TextSize = 15
+		ui.TierLabel.AnchorPoint = Vector2.new(1, 0)
+		ui.TierLabel.Position = UDim2.new(1, -50, 0, 0)
+		ui.TierLabel.Size = UDim2.new(0, 220, 1, 0)
+		local close = header:FindFirstChild("Close")
+		if close ~= nil and close:IsA("GuiObject") then
+			close.Size = UDim2.fromOffset(36, 36)
+			close.AnchorPoint = Vector2.new(1, 0.5)
+			close.Position = UDim2.fromScale(1, 0.5)
+		end
+	end
+
+	if currentView ~= "Recruit" then
+		restoreHeader()
+		ui.Panel:SetAttribute("LayingRecruit", false)
+		return
+	end
+
+	local function fitScreen(target: number, maxScreen: number): number
+		local applied = if heightScale < 0.05 then 1 else heightScale
+		local design = math.ceil(target / applied)
+		local capped = math.floor(maxScreen / applied)
+		if capped >= 1 and design > capped then
+			return capped
+		end
+		return math.max(1, design)
+	end
+	local function measure(source: string, textSize: number): number
+		return math.ceil(textWidth(source, textSize) * 1.12) + 8
+	end
+
+	local listScreen = (designWidth - 40) * heightScale
+	-- 제목 칸이 줄바꿈 없이 남으려면 목록이 약 860px 이상은 되어야 합니다.
+	local compact = listScreen < 860
+	local closeSize = math.clamp(math.ceil(44 / heightScale), 36, 80)
+	local headerH = math.max(HEADER_HEIGHT, closeSize + 16)
+	-- 하단 버튼 높이는 모든 해상도에서 기존 터치 높이의 40%입니다. 글자 크기는 그대로 둡니다.
+	local footerInner = math.max(1, math.floor(math.clamp(math.max(FOOTER_HEIGHT - 12, math.ceil(48 / heightScale)), 48, 120) * 0.4))
+	local footerH = footerInner + 12
+
+	if header ~= nil and header:IsA("GuiObject") then
+		header.Size = UDim2.new(1, 0, 0, headerH)
+		local close = header:FindFirstChild("Close")
+		if close ~= nil and close:IsA("GuiObject") then
+			close.Size = UDim2.fromOffset(closeSize, closeSize)
+			close.AnchorPoint = Vector2.new(1, 0.5)
+			close.Position = UDim2.fromScale(1, 0.5)
+		end
+		local tierSize = if compact then fitScreen(14, 16) else RaidPartyTitleLayout.readable(15, heightScale, 14)
+		ui.TierLabel.TextSize = tierSize
+		ui.TierLabel.AnchorPoint = Vector2.new(1, 0)
+		local innerHeader = math.max(80, designWidth - 40)
+		local tierW = math.min(measure(ui.TierLabel.Text, tierSize), math.floor(innerHeader * 0.46))
+		local infoW = 30
+		local rightReserve = closeSize + 8 + tierW + 8
+		local titleMax = innerHeader - rightReserve - infoW - 8
+		local info = header:FindFirstChild("RaidInfo")
+		local showInfo = titleMax >= 72
+		if not showInfo then
+			titleMax = math.max(48, innerHeader - rightReserve)
+		end
+		local titleSize = if compact then fitScreen(18, 20) else RaidPartyTitleLayout.readable(22, heightScale, 16)
+		titleSize = math.min(titleSize, math.max(14, headerH - 20))
+		ui.Title.TextSize = titleSize
+		ui.Title.TextTruncate = Enum.TextTruncate.AtEnd
+		ui.Title.TextWrapped = false
+		ui.Title.Position = UDim2.fromOffset(0, 0)
+		local shownW = math.min(titleMax, measure(ui.Title.Text, titleSize))
+		ui.Title.Size = UDim2.fromOffset(if showInfo then shownW else titleMax, math.max(16, headerH - 16))
+		ui.TierLabel.Position = UDim2.new(1, -(closeSize + 8), 0, 0)
+		ui.TierLabel.Size = UDim2.fromOffset(tierW, math.max(16, headerH - 16))
+		ui.TierLabel.TextTruncate = Enum.TextTruncate.AtEnd
+		if info ~= nil and info:IsA("GuiObject") then
+			info.Visible = showInfo
+			info.Size = UDim2.fromOffset(infoW, infoW)
+			info.Position = UDim2.fromOffset(shownW + 8, math.floor((headerH - 16 - infoW) / 2))
+		end
+	end
+
+	ui.Recruit.Position = UDim2.fromOffset(20, headerH)
+	ui.Recruit.Size = UDim2.new(1, -40, 1, -(headerH + footerH))
+	ui.RecruitFooter.Position = UDim2.new(0, 20, 1, -footerH)
+	ui.RecruitFooter.Size = UDim2.new(1, -40, 0, footerInner)
+
+	local chipH = if compact then fitScreen(36, 42) else math.max(34, RaidPartyTitleLayout.readable(34, heightScale, 32))
+	local eligibleSize = if compact then fitScreen(14, 16) else RaidPartyTitleLayout.readable(14, heightScale, 13)
+	ui.EligibleButton.TextSize = eligibleSize
+	local eligibleW = math.clamp(measure(ui.EligibleButton.Text, eligibleSize) + 20, 120, math.max(120, designWidth - 40))
+	local stackFilters = eligibleW + 180 > designWidth - 40
+	ui.EligibleButton.AnchorPoint = Vector2.new(1, 0)
+	ui.EligibleButton.Size = UDim2.fromOffset(eligibleW, chipH)
+	for _, child in ui.Chips:GetChildren() do
+		if child:IsA("TextButton") then
+			child.Size = UDim2.fromOffset(0, chipH)
+			child.TextSize = eligibleSize
+		end
+	end
+	local block = chipH
+	if stackFilters then
+		ui.Chips.Position = UDim2.fromOffset(0, 0)
+		ui.Chips.Size = UDim2.new(1, 0, 0, chipH)
+		ui.EligibleButton.Position = UDim2.new(1, 0, 0, chipH + 6)
+		block = chipH + 6 + chipH
+	else
+		ui.Chips.Position = UDim2.fromOffset(0, 0)
+		ui.Chips.Size = UDim2.new(1, -(eligibleW + 12), 0, chipH)
+		ui.EligibleButton.Position = UDim2.new(1, 0, 0, 0)
+	end
+	local listTop = block + 8
+	ui.List.Position = UDim2.fromOffset(0, listTop)
+	ui.List.Size = UDim2.new(1, 0, 1, -(listTop + 4))
+	local listPad = ui.List:FindFirstChildOfClass("UIPadding")
+	if listPad ~= nil then
+		listPad.PaddingLeft = UDim.new(0, 8)
+		listPad.PaddingRight = UDim.new(0, 14)
+	end
+	local emptyH = math.max(110, fitScreen(46, 50) + 70)
+	ui.Empty.Size = UDim2.fromOffset(math.min(460, math.max(200, designWidth - 80)), emptyH)
+	ui.EmptyCreate.Size = UDim2.new(0.8, 0, 0, if compact then fitScreen(46, 50) else math.max(44, RaidPartyTitleLayout.touch(heightScale)))
+	ui.EmptyCreate.Position = UDim2.new(0.1, 0, 0, emptyH - (if compact then fitScreen(46, 50) else 44) - 8)
+
+	local gap = 8
+	local budget = math.max(60, designWidth - 40 - gap * 2)
+	local footSize = if compact then fitScreen(14, 16) else RaidPartyTitleLayout.readable(16, heightScale, 14)
+	local function widthsAt(textSize: number): (number, number, number)
+		local refreshW = measure(ui.RefreshButton.Text, textSize) + 16
+		local quickW = measure(ui.QuickButton.Text, textSize) + 16
+		local createW = measure(ui.CreateButton.Text, textSize) + 16
+		return refreshW, quickW, createW
+	end
+	local refreshW, quickW, createW = widthsAt(footSize)
+	local floorSize = math.max(1, math.ceil(12 / heightScale))
+	while footSize > floorSize and refreshW + quickW + createW > budget do
+		footSize -= 1
+		refreshW, quickW, createW = widthsAt(footSize)
+	end
+	if refreshW + quickW + createW > budget then
+		local ratio = budget / math.max(1, refreshW + quickW + createW)
+		refreshW = math.max(1, math.floor(refreshW * ratio))
+		quickW = math.max(1, math.floor(quickW * ratio))
+		createW = math.max(1, budget - refreshW - quickW)
+	end
+	ui.RefreshButton.AnchorPoint = Vector2.new(0, 0)
+	ui.RefreshButton.Position = UDim2.fromOffset(0, 0)
+	ui.RefreshButton.Size = UDim2.fromOffset(refreshW, footerInner)
+	ui.RefreshButton.TextSize = footSize
+	ui.CreateButton.AnchorPoint = Vector2.new(1, 0)
+	ui.CreateButton.Position = UDim2.fromScale(1, 0)
+	ui.CreateButton.Size = UDim2.fromOffset(createW, footerInner)
+	ui.CreateButton.TextSize = footSize
+	ui.QuickButton.AnchorPoint = Vector2.new(1, 0)
+	ui.QuickButton.Position = UDim2.new(1, -(createW + gap), 0, 0)
+	ui.QuickButton.Size = UDim2.fromOffset(quickW, footerInner)
+	ui.QuickButton.TextSize = footSize
+
+	local contentDesign = math.max(80, designWidth - 40 - 8 - 14 - 6)
+	local inner = math.max(72, contentDesign - 8 - 28)
+	local titleSize = if compact then fitScreen(19, 20) else RaidPartyTitleLayout.readable(22, heightScale, 18)
+	local bodySize = if compact then fitScreen(15, 16) else RaidPartyTitleLayout.readable(16, heightScale, 15)
+	local leaderSize = if compact then fitScreen(13, 14) else RaidPartyTitleLayout.readable(15, heightScale, 13)
+	-- 참가 버튼 높이는 모든 해상도에서 기존 높이의 40%입니다. 글자 크기는 바꾸지 않습니다.
+	local buttonH = math.max(1, math.floor((if compact then fitScreen(46, 50) else math.max(44, RaidPartyTitleLayout.touch(heightScale))) * 0.4))
+	local joinTextSize = if compact then fitScreen(15, 16) else bodySize
+	local function tightenVerticalPad(target: TextButton)
+		local pad = target:FindFirstChildOfClass("UIPadding")
+		if pad ~= nil then
+			pad.PaddingTop = UDim.new(0, 0)
+			pad.PaddingBottom = UDim.new(0, 0)
+		end
+	end
+	tightenVerticalPad(ui.RefreshButton)
+	tightenVerticalPad(ui.QuickButton)
+	tightenVerticalPad(ui.CreateButton)
+
+	local function place(label: TextLabel, x: number, y: number, w: number, h: number, textSize: number, truncate: boolean)
+		label.Position = UDim2.fromOffset(x, y)
+		label.Size = UDim2.fromOffset(math.max(1, w), math.max(1, h))
+		label.TextSize = textSize
+		label.TextWrapped = not truncate
+		label.TextTruncate = if truncate then Enum.TextTruncate.AtEnd else Enum.TextTruncate.None
+		label.ZIndex = 2
+		label.Active = false
+	end
+
+	for _, child in ui.List:GetChildren() do
+		if not child:IsA("Frame") or child:GetAttribute("Row") ~= true then
+			continue
+		end
+		local row = child
+		local roomTitle = row:FindFirstChild("RoomTitle")
+		local stage = row:FindFirstChild("Stage")
+		local tier = row:FindFirstChild("Tier")
+		local leader = row:FindFirstChild("Leader")
+		local count = row:FindFirstChild("Count")
+		local join = row:FindFirstChild("Join")
+		local split = row:FindFirstChild("Split")
+		local splitB = row:FindFirstChild("SplitB")
+		if
+			roomTitle == nil
+			or not roomTitle:IsA("TextLabel")
+			or stage == nil
+			or not stage:IsA("TextLabel")
+			or tier == nil
+			or not tier:IsA("TextLabel")
+			or leader == nil
+			or not leader:IsA("TextLabel")
+			or count == nil
+			or not count:IsA("TextLabel")
+			or join == nil
+			or not join:IsA("TextButton")
+		then
+			continue
+		end
+		local countW = math.min(measure(count.Text, bodySize), math.floor(inner * 0.4))
+		countW = math.min(countW, math.max(1, inner - 16))
+		local joinW = math.ceil(textWidth(join.Text, joinTextSize) * 1.15) + 36
+		local minJoin = math.max(88, math.ceil(88 / heightScale))
+		joinW = math.max(joinW, minJoin)
+		join.TextSize = joinTextSize
+		join.TextWrapped = false
+		join.TextTruncate = Enum.TextTruncate.AtEnd
+		join.ZIndex = 3
+		tightenVerticalPad(join)
+		if compact then
+			local maxJoin = math.max(48, math.floor(inner * 0.62))
+			joinW = math.clamp(joinW, math.min(minJoin, maxJoin), maxJoin)
+			local leaderW = math.max(24, inner - joinW - 10)
+			if leaderW + 10 + joinW > inner then
+				joinW = math.max(1, inner - 10 - leaderW)
+			end
+			leaderW = math.max(1, inner - joinW - 10)
+			local padY = 12
+			local lineGap = 8
+			local titleH = titleSize + 6
+			local stageMeasure = measure(stage.Text, bodySize)
+			local tierMeasure = measure(tier.Text, bodySize)
+			local stacked = stageMeasure + 12 + tierMeasure > inner
+			local stageH = bodySize + 6
+			local tierH = bodySize + 6
+			if stacked then
+				if stageMeasure > inner then
+					stageH = (bodySize + 4) * 2
+				end
+				if tierMeasure > inner then
+					tierH = (bodySize + 4) * 2
+				end
+			end
+			local line2H = if stacked then stageH + 4 + tierH else stageH
+			local line3H = math.max(leaderSize + 6, buttonH)
+			local rowH = padY + titleH + lineGap + line2H + lineGap + line3H + padY
+			row.Size = UDim2.new(1, -8, 0, rowH)
+			place(roomTitle, 0, padY, math.max(1, inner - countW - 8), titleH, titleSize, true)
+			place(count, inner - countW, padY, countW, titleH, bodySize, true)
+			count.TextXAlignment = Enum.TextXAlignment.Right
+			local y2 = padY + titleH + lineGap
+			if stacked then
+				place(stage, 0, y2, inner, stageH, bodySize, false)
+				stage.ClipsDescendants = true
+				place(tier, 0, y2 + stageH + 4, inner, tierH, bodySize, tierMeasure <= inner)
+				tier.TextXAlignment = Enum.TextXAlignment.Left
+				tier.ClipsDescendants = tierMeasure > inner
+			else
+				local tierSlot = math.min(tierMeasure, math.max(1, inner - 12))
+				local stageW = math.max(1, inner - 12 - tierSlot)
+				place(stage, 0, y2, stageW, stageH, bodySize, true)
+				stage.ClipsDescendants = false
+				place(tier, inner - tierSlot, y2, tierSlot, stageH, bodySize, true)
+				tier.TextXAlignment = Enum.TextXAlignment.Right
+				tier.ClipsDescendants = false
+			end
+			local y3 = y2 + line2H + lineGap
+			place(leader, 0, y3, leaderW, line3H, leaderSize, true)
+			join.Position = UDim2.fromOffset(math.max(0, inner - joinW), y3 + math.floor((line3H - buttonH) / 2))
+			join.Size = UDim2.fromOffset(joinW, buttonH)
+		else
+			local columnGap = 14
+			local left = math.floor((inner - columnGap * 2) * 0.45)
+			local mid = math.floor((inner - columnGap * 2) * 0.30)
+			local right = inner - columnGap * 2 - left - mid
+			local rightNeed = countW + 10 + joinW
+			if right < rightNeed then
+				local need = rightNeed - right
+				local takeLeft = math.min(need, math.max(0, left - 120))
+				left -= takeLeft
+				need -= takeLeft
+				local takeMid = math.min(need, math.max(0, mid - 96))
+				mid -= takeMid
+				right = inner - columnGap * 2 - left - mid
+			end
+			if countW + 10 + joinW > right then
+				local countCap = math.max(1, right - 10 - math.min(joinW, math.max(1, right - 10)))
+				countW = math.min(countW, countCap)
+				joinW = math.max(1, math.min(joinW, right - countW - 10))
+			end
+			local blockH = titleSize + 8 + bodySize
+			local rowH = math.max(100, buttonH + 36, blockH + 32)
+			row.Size = UDim2.new(1, -8, 0, rowH)
+			local top = math.max(12, math.floor((rowH - blockH) / 2))
+			place(roomTitle, 0, top, left, titleSize + 6, titleSize, true)
+			place(stage, 0, top + titleSize + 6, left, bodySize + 4, bodySize, true)
+			stage.ClipsDescendants = false
+			place(tier, left + columnGap, top, mid, titleSize + 6, bodySize, true)
+			tier.TextXAlignment = Enum.TextXAlignment.Left
+			tier.ClipsDescendants = false
+			place(leader, left + columnGap, top + titleSize + 6, mid, bodySize + 4, leaderSize, true)
+			local actionY = math.max(8, math.floor((rowH - buttonH) / 2))
+			local joinX = left + columnGap + mid + columnGap + right - joinW
+			local countH = math.max(buttonH, bodySize + 2)
+			place(count, joinX - 10 - countW, actionY + math.floor((buttonH - countH) / 2), countW, countH, bodySize, true)
+			count.TextXAlignment = Enum.TextXAlignment.Right
+			join.Position = UDim2.fromOffset(joinX, actionY)
+			join.Size = UDim2.fromOffset(joinW, buttonH)
+			if split ~= nil and split:IsA("GuiObject") then
+				split.Visible = true
+				split.Position = UDim2.fromOffset(left + math.floor(columnGap / 2), 16)
+				split.Size = UDim2.fromOffset(1, math.max(12, rowH - 32))
+				split.ZIndex = 1
+			end
+			if splitB ~= nil and splitB:IsA("GuiObject") then
+				splitB.Visible = true
+				splitB.Position = UDim2.fromOffset(left + columnGap + mid + math.floor(columnGap / 2), 16)
+				splitB.Size = UDim2.fromOffset(1, math.max(12, rowH - 32))
+				splitB.ZIndex = 1
+			end
+		end
+		if compact then
+			if split ~= nil and split:IsA("GuiObject") then
+				split.Visible = false
+			end
+			if splitB ~= nil and splitB:IsA("GuiObject") then
+				splitB.Visible = false
+			end
+		end
+	end
+
+	ui.Panel:SetAttribute("LayingRecruit", false)
+end
+
+local function applyScale(ui: Refs)
+	local host = ui.Panel.Parent
+	if host == nil or not host:IsA("GuiObject") then
+		return
+	end
+	if host.AbsoluteSize.X < 1 or host.AbsoluteSize.Y < 1 then
+		return
+	end
+	RaidPartyUIController.layoutRecruit(ui)
+	if party ~= nil then
+		renderRoom(ui)
+	end
+	if UserInputService:GetFocusedTextBox() == ui.TitleBox then
+		scheduleCreateLift(true)
+	end
 end
 
 local function buildMemberRow(parent: Instance, index: number): MemberRow
@@ -2215,15 +3123,7 @@ local function build(playerGui: PlayerGui): Refs
 	stagePad.Parent = stageCards
 	local stageLayout = list(stageCards, Enum.FillDirection.Horizontal, 12)
 	stageLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	local visibilityRow = frame(create, "VisibilityRow", UDim2.new(0, 0, 1, -44), UDim2.new(1, 0, 0, 44))
-	local rowLayout = list(visibilityRow, Enum.FillDirection.Horizontal, 12)
-	rowLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	local publicButton = button(visibilityRow, "Public", UDim2.new(0.5, -6, 1, 0), "Mint", 15)
-	publicButton.LayoutOrder = 1
-	local inviteOnlyButton = button(visibilityRow, "InviteOnly", UDim2.new(0.5, -6, 1, 0), "Dark", 15)
-	inviteOnlyButton.LayoutOrder = 2
-	inviteOnlyButton.TextWrapped = true
-	inviteOnlyButton.TextTruncate = Enum.TextTruncate.AtEnd
+	create.ClipsDescendants = true
 	local createNotice = text(create, "Notice", 15, COLOR_MUTED, Enum.TextXAlignment.Center)
 	createNotice.AnchorPoint = Vector2.new(0, 1)
 	createNotice.Position = UDim2.new(0, 0, 1, 0)
@@ -2231,21 +3131,156 @@ local function build(playerGui: PlayerGui): Refs
 	createNotice.TextWrapped = true
 	createNotice.Visible = false
 	local createFooter = frame(panel, "CreateFooter", footerPosition, footerSize)
-	local back = button(createFooter, "Back", UDim2.new(0, 160, 1, 0), "Dark", 16)
+	local visibilityRow = frame(createFooter, "VisibilityRow", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 48))
+	visibilityRow.LayoutOrder = 1
+	local rowLayout = list(visibilityRow, Enum.FillDirection.Horizontal, 12)
+	rowLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	local publicButton = button(visibilityRow, "Public", UDim2.new(0.5, -6, 1, 0), "Mint", 16)
+	publicButton.LayoutOrder = 1
+	local inviteOnlyButton = button(visibilityRow, "InviteOnly", UDim2.new(0.5, -6, 1, 0), "Dark", 16)
+	inviteOnlyButton.LayoutOrder = 2
+	inviteOnlyButton.TextWrapped = true
+	inviteOnlyButton.TextTruncate = Enum.TextTruncate.AtEnd
+	local titleHost = frame(createFooter, "TitleHost", UDim2.fromOffset(0, 0), UDim2.fromOffset(640, 80))
+	titleHost.LayoutOrder = 2
+	local titleLabel = text(titleHost, "Label", 20, COLOR_MUTED, Enum.TextXAlignment.Left)
+	titleLabel.RichText = false
+	titleLabel.TextTruncate = Enum.TextTruncate.None
+	titleLabel.Size = UDim2.new(1, -96, 0, 24)
+	local titleCount = text(titleHost, "Count", 16, COLOR_MUTED, Enum.TextXAlignment.Right)
+	titleCount.RichText = false
+	titleCount.TextTruncate = Enum.TextTruncate.None
+	titleCount.AnchorPoint = Vector2.new(1, 0)
+	titleCount.Position = UDim2.new(1, 0, 0, 0)
+	titleCount.Size = UDim2.fromOffset(96, 24)
+	local titleBox = Instance.new("TextBox")
+	titleBox.Name = "Title"
+	titleBox.AutoLocalize = false
+	titleBox.ClearTextOnFocus = false
+	titleBox.RichText = false
+	titleBox.MultiLine = false
+	titleBox.TextWrapped = false
+	titleBox.TextEditable = true
+	titleBox.FontFace = FONT
+	titleBox.TextSize = 22
+	titleBox.TextColor3 = COLOR_TEXT
+	titleBox.BackgroundColor3 = COLOR_CARD_DARK
+	titleBox.BorderSizePixel = 0
+	titleBox.Position = UDim2.fromOffset(0, 28)
+	titleBox.Size = UDim2.new(1, 0, 0, TITLE_FIELD_HEIGHT)
+	titleBox.TextXAlignment = Enum.TextXAlignment.Left
+	titleBox.TextYAlignment = Enum.TextYAlignment.Center
+	titleBox.Text = ""
+	titleBox.Parent = titleHost
+	corner(titleBox, 10)
+	padding(titleBox, 14, 8)
+	local titleStroke = stroke(titleBox, COLOR_PANEL_EDGE, 1)
+	titleBox:GetPropertyChangedSignal("Text"):Connect(function()
+		local count = titleCharCount(titleBox.Text)
+		titleCount.Text = `{count}/{RaidPartyRules.Config.TitleMaxChars}`
+		titleCount.TextColor3 = if count > RaidPartyRules.Config.TitleMaxChars then COLOR_CORAL else COLOR_MUTED
+	end)
+	titleBox.Focused:Connect(function()
+		titleStroke.Color = COLOR_MINT
+		scheduleCreateLift(true)
+	end)
+	titleBox.FocusLost:Connect(function()
+		titleStroke.Color = COLOR_PANEL_EDGE
+		scheduleCreateLift(false)
+		local clipped = RaidPartyRules.clipTitle(titleBox.Text)
+		if clipped ~= titleBox.Text then
+			titleBox.Text = clipped
+		end
+	end)
+	local createActions = frame(createFooter, "Actions", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 52))
+	createActions.LayoutOrder = 3
+	local back = button(createActions, "Back", UDim2.fromOffset(CREATE_BACK_WIDTH, 52), "Dark", 18)
 	stroke(back, COLOR_PANEL_EDGE, 1)
-	local confirmCreateButton = button(createFooter, "Confirm", UDim2.new(0, 240, 1, 0), "Mint", 18)
+	local confirmCreateButton = button(createActions, "Confirm", UDim2.fromOffset(CREATE_BUTTON_WIDTH, 52), "Mint", 18)
 	confirmCreateButton.AnchorPoint = Vector2.new(1, 0)
 	confirmCreateButton.Position = UDim2.fromScale(1, 0)
 
 	-- 대기실
 	local room = frame(panel, "Room", bodyPosition, bodySize)
-	local ROOM_LEFT_WIDTH = 290
-	local ROOM_INFO_HEIGHT = 172
-	local ROOM_INFO_BOTTOM = 8
+	local roomTitleRow = frame(room, "TitleRow", UDim2.fromOffset(0, 4), UDim2.new(1, 0, 0, 44))
+	roomTitleRow.Active = false
+	roomTitleRow.ZIndex = 5
+	local roomTitleCluster = frame(roomTitleRow, "Cluster", UDim2.fromScale(0.5, 0), UDim2.fromOffset(0, 44))
+	roomTitleCluster.Active = false
+	roomTitleCluster.AnchorPoint = Vector2.new(0.5, 0)
+	roomTitleCluster.ZIndex = 5
+	local roomTitle = text(roomTitleCluster, "RoomTitle", 26, COLOR_TEXT, Enum.TextXAlignment.Center)
+	roomTitle.FontFace = FONT_BLACK
+	roomTitle.RichText = false
+	roomTitle.TextWrapped = true
+	roomTitle.TextTruncate = Enum.TextTruncate.None
+	roomTitle.TextYAlignment = Enum.TextYAlignment.Center
+	roomTitle.ZIndex = 5
+	local roomTitleEdit = Instance.new("TextButton")
+	roomTitleEdit.Name = "EditTitle"
+	roomTitleEdit.AutoLocalize = false
+	roomTitleEdit.Text = ""
+	roomTitleEdit.AutoButtonColor = true
+	roomTitleEdit.BackgroundTransparency = 1
+	roomTitleEdit.BorderSizePixel = 0
+	roomTitleEdit.Visible = false
+	roomTitleEdit.ZIndex = 6
+	roomTitleEdit.Parent = roomTitleCluster
+	corner(roomTitleEdit, 22)
+	local pencil = Instance.new("Frame")
+	pencil.Name = "Pencil"
+	pencil.Active = false
+	pencil.BackgroundTransparency = 1
+	pencil.AnchorPoint = Vector2.new(0.5, 0.5)
+	pencil.Position = UDim2.fromScale(0.5, 0.5)
+	pencil.Size = UDim2.fromOffset(18, 18)
+	pencil.ZIndex = 6
+	pencil.Parent = roomTitleEdit
+	local pencilPivot = Instance.new("Frame")
+	pencilPivot.Name = "Pivot"
+	pencilPivot.Active = false
+	pencilPivot.BackgroundTransparency = 1
+	pencilPivot.AnchorPoint = Vector2.new(0.5, 0.5)
+	pencilPivot.Position = UDim2.fromScale(0.5, 0.5)
+	pencilPivot.Size = UDim2.fromScale(1, 1)
+	pencilPivot.Rotation = -40
+	pencilPivot.ZIndex = 6
+	pencilPivot.Parent = pencil
+	local pencilBody = Instance.new("Frame")
+	pencilBody.Active = false
+	pencilBody.AnchorPoint = Vector2.new(0.5, 0.5)
+	pencilBody.Position = UDim2.fromScale(0.46, 0.5)
+	pencilBody.Size = UDim2.fromScale(0.58, 0.2)
+	pencilBody.BackgroundColor3 = COLOR_MINT
+	pencilBody.BorderSizePixel = 0
+	pencilBody.ZIndex = 6
+	pencilBody.Parent = pencilPivot
+	corner(pencilBody, 2)
+	local pencilTip = Instance.new("Frame")
+	pencilTip.Active = false
+	pencilTip.AnchorPoint = Vector2.new(0.5, 0.5)
+	pencilTip.Position = UDim2.fromScale(0.84, 0.5)
+	pencilTip.Size = UDim2.fromScale(0.2, 0.2)
+	pencilTip.Rotation = 45
+	pencilTip.BackgroundColor3 = COLOR_TEXT
+	pencilTip.BorderSizePixel = 0
+	pencilTip.ZIndex = 6
+	pencilTip.Parent = pencilPivot
+	local pencilEraser = Instance.new("Frame")
+	pencilEraser.Active = false
+	pencilEraser.AnchorPoint = Vector2.new(0.5, 0.5)
+	pencilEraser.Position = UDim2.fromScale(0.1, 0.5)
+	pencilEraser.Size = UDim2.fromScale(0.14, 0.22)
+	pencilEraser.BackgroundColor3 = COLOR_CORAL
+	pencilEraser.BorderSizePixel = 0
+	pencilEraser.ZIndex = 6
+	pencilEraser.Parent = pencilPivot
+	corner(pencilEraser, 2)
 	local roomLeftHeight = DESIGN_HEIGHT - HEADER_HEIGHT - FOOTER_HEIGHT - 6
-	-- 정보 묶음을 아래에 붙인 뒤, 남는 높이만큼 초상화를 키웁니다. 가로는 290이라 높이가 290이면 1:1 입니다.
-	local portraitHeight = math.min(ROOM_LEFT_WIDTH, roomLeftHeight - ROOM_INFO_HEIGHT - ROOM_INFO_BOTTOM - 4)
-	local left = frame(room, "Destination", UDim2.fromOffset(0, 0), UDim2.new(0, ROOM_LEFT_WIDTH, 1, -6), COLOR_CARD_DARK)
+	local initialLeftWidth = math.floor(DESIGN_WIDTH * ROOM_LEFT_RATIO)
+	-- 정보 묶음을 아래에 붙인 뒤, 남는 높이만큼 초상화를 키웁니다.
+	local portraitHeight = math.min(initialLeftWidth, roomLeftHeight - ROOM_INFO_HEIGHT - ROOM_INFO_BOTTOM - 4)
+	local left = frame(room, "Destination", UDim2.fromOffset(0, 0), UDim2.new(0, initialLeftWidth, 1, -6), COLOR_CARD_DARK)
 	corner(left, 14)
 	stroke(left, COLOR_PANEL_EDGE, 1)
 	local bossImage = Instance.new("ImageLabel")
@@ -2288,10 +3323,11 @@ local function build(playerGui: PlayerGui): Refs
 	passReward.BackgroundTransparency = 0
 	passReward.TextTruncate = Enum.TextTruncate.None
 	passReward.TextWrapped = false
+	passReward.Visible = false
 	corner(passReward, 8)
 	padding(passReward, 10, 0)
 
-	local right = frame(room, "Right", UDim2.fromOffset(306, 0), UDim2.new(1, -306, 1, -6))
+	local right = frame(room, "Right", UDim2.fromOffset(initialLeftWidth + ROOM_COLUMN_GAP, 0), UDim2.new(1, -(initialLeftWidth + ROOM_COLUMN_GAP), 1, -6))
 	local membersTitle = text(right, "MembersTitle", 18, COLOR_TEXT, Enum.TextXAlignment.Left)
 	membersTitle.FontFace = FONT_BLACK
 	membersTitle.Size = UDim2.new(1, 0, 0, 26)
@@ -2476,7 +3512,17 @@ local function build(playerGui: PlayerGui): Refs
 		CreateFooter = createFooter,
 		BackButton = back,
 		ConfirmCreateButton = confirmCreateButton,
+		TitleHost = titleHost,
+		TitleLabel = titleLabel,
+		TitleBox = titleBox,
+		TitleCount = titleCount,
+		TitleStroke = titleStroke,
+		CreateActions = createActions,
 		Room = room,
+		RoomTitleRow = roomTitleRow,
+		RoomTitleCluster = roomTitleCluster,
+		RoomTitle = roomTitle,
+		RoomTitleEdit = roomTitleEdit,
 		BossImage = bossImage,
 		StageTitle = stageTitle,
 		ChangeButton = change,
@@ -2538,6 +3584,7 @@ local function build(playerGui: PlayerGui): Refs
 		pendingRequirePublic = false
 		createMode = "Create"
 		selectedStage = defaultStage()
+		beginCreateTitle()
 		showView("Create")
 	end)
 	bind(emptyCreate, function()
@@ -2545,6 +3592,7 @@ local function build(playerGui: PlayerGui): Refs
 		pendingRequirePublic = false
 		createMode = "Create"
 		selectedStage = defaultStage()
+		beginCreateTitle()
 		showView("Create")
 	end)
 	bind(publicButton, function()
@@ -2566,6 +3614,7 @@ local function build(playerGui: PlayerGui): Refs
 		showView(if wasChange and party ~= nil then "Room" else "Recruit")
 	end)
 	bind(confirmCreateButton, confirmCreate)
+	bind(roomTitleEdit, showTitleEditor)
 	bind(change, function()
 		if party == nil then
 			return
@@ -2717,6 +3766,7 @@ function RaidPartyUIController.openCreateForInvite(userId: number, requirePublic
 	selectedVisibility = "Public"
 	createMode = "Create"
 	selectedStage = defaultStage()
+	beginCreateTitle()
 	currentView = "Create"
 	closeDialog()
 	if not GuiController.showRaidParty() then
@@ -2772,6 +3822,7 @@ end
 -- X 는 닫기만 합니다. 파티 소속은 그대로입니다.
 function RaidPartyUIController.close()
 	closeDialog()
+	placePanel(0)
 	pendingProfileInvite = nil
 	pendingRequirePublic = false
 	if createMode == "Change" then

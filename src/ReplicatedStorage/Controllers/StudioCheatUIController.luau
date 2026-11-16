@@ -122,9 +122,9 @@ local CHEATS: { CheatDefinition } = {
 	{
 		Id = "N",
 		Description = "N. 최초 접속 계정 초기화",
-		Parameter1Placeholder = "사용 안 함",
+		Parameter1Placeholder = "UserId",
 		Parameter2Placeholder = "사용 안 함",
-		ParameterCount = 0,
+		ParameterCount = 1,
 	},
 	{
 		Id = "O",
@@ -132,6 +132,13 @@ local CHEATS: { CheatDefinition } = {
 		Parameter1Placeholder = "새 Level",
 		Parameter2Placeholder = "사용 안 함",
 		ParameterCount = 1,
+	},
+	{
+		Id = "P",
+		Description = "P. Unit 101~140 획득 레벨 지급",
+		Parameter1Placeholder = "사용 안 함",
+		Parameter2Placeholder = "사용 안 함",
+		ParameterCount = 0,
 	},
 }
 

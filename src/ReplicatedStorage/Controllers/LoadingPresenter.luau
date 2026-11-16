@@ -40,6 +40,8 @@ local SINK_INPUTS = {
 	Enum.KeyCode.Q,
 	Enum.KeyCode.E,
 	Enum.KeyCode.R,
+	Enum.KeyCode.T,
+	Enum.KeyCode.Y,
 	Enum.KeyCode.F,
 	Enum.KeyCode.One,
 	Enum.KeyCode.Two,

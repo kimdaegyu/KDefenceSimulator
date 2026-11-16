@@ -485,8 +485,8 @@ local function appendStageSummonIds(unitIds: { number }, seen: { [number]: boole
 		return
 	end
 	addUniqueUnitId(unitIds, seen, entry.RedTower)
-	for _, summon in entry.SummonUnits do
-		addUniqueUnitId(unitIds, seen, summon.UnitId)
+	for _, unitId in entry.SummonUnits do
+		addUniqueUnitId(unitIds, seen, unitId)
 	end
 	addUniqueUnitId(unitIds, seen, entry.BossId)
 end

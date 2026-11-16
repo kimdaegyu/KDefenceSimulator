@@ -11,7 +11,7 @@ do
 	request(members[2], "Answer", {Id=vote, Accept=false})
 	request(members[3], "Answer", {Id=vote, Accept=true})
 	check(holders[2] == nil and lobbyExits[1] == 2, "decline immediately leaves and returns")
-	advance(10)
+	advance(20)
 	check(holders[4] == nil and #lobbyExits == 2, "timeout leaves without consent")
 	check(#teleports == 1 and #teleports[1].Players == 2, "accepted players share one teleport")
 	local sent = {}

@@ -10,6 +10,7 @@ $modules = [ordered]@{
     MovementProgress = 'src/ReplicatedStorage/Shared/Util/MovementProgress.luau'
     Enums = 'src/ReplicatedStorage/Shared/Enums.luau'
     CollisionRules = 'src/ReplicatedStorage/Shared/Util/CollisionRules.luau'
+    BossRules = 'src/ReplicatedStorage/Shared/Util/BossRules.luau'
     Movement = 'src/ServerScriptService/Services/MovementService.luau'
     Service = 'src/ServerScriptService/Services/UnitMotionService.luau'
     RaidSpawnFacing = 'src/ReplicatedStorage/Shared/Util/RaidSpawnFacing.luau'
@@ -18,7 +19,7 @@ $modules = [ordered]@{
 }
 foreach ($entry in $modules.GetEnumerator()) {
     if ($entry.Key -eq 'Movement') {
-        $chunks.Add('modules.UnitMotionCodec = Codec; modules.UnitMotionBuffer = MotionBuffer; modules.IngameConstants = Constants; modules.Enums = Enums; modules.MapLayoutUtil = {}; modules.CollisionRules = CollisionRules')
+        $chunks.Add('modules.UnitMotionCodec = Codec; modules.UnitMotionBuffer = MotionBuffer; modules.IngameConstants = Constants; modules.Enums = Enums; modules.MapLayoutUtil = {}; modules.CollisionRules = CollisionRules; modules.BossRules = BossRules')
     }
     $source = [IO.File]::ReadAllText((Join-Path $repoRoot $entry.Value))
     $chunks.Add("local $($entry.Key) = (function()`n$source`nend)()")

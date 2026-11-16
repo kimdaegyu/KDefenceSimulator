@@ -101,6 +101,7 @@ local updatedCallbacks: { (Player) -> () } = {}
 local REMOTE_FOLDER_NAME = "PlayerDataRemotes"
 local SYNC_REMOTE_NAME = "PlayerDataSync"
 local FETCH_REMOTE_NAME = "FetchPlayerData"
+local ACK_KEYBOARD_GUIDE_REMOTE_NAME = "AckKeyboardGuide"
 
 local PlayerDataService = {}
 
@@ -415,6 +416,63 @@ function PlayerDataService.update(player: Player, mutate: (PlayerData) -> ()): P
 	end
 
 	return session.Document:GetCache()
+end
+
+function PlayerDataService.findPlayerByUserId(userId: string): Player?
+	for _, player in Players:GetPlayers() do
+		if tostring(player.UserId) == userId then
+			return player
+		end
+	end
+
+	return nil
+end
+
+-- Studio 치트에서 지정한 UserId 의 저장 데이터를 고칩니다.
+-- UserId 는 21억을 넘을 수 있어 숫자로 바꾸지 않고 문자열 키로 다룹니다.
+-- 이 서버의 실제 세션이면 메모리와 클라이언트를 바로 갱신하고,
+-- 아니면 문서를 열어 저장한 뒤 잠금을 풉니다.
+function PlayerDataService.updateByUserId(userId: string, mutate: (PlayerData) -> ()): (PlayerData?, string)
+	local player = PlayerDataService.findPlayerByUserId(userId)
+	if player ~= nil then
+		if openingPlayers[player] then
+			return nil, "Opening"
+		end
+		local session = sessions[player]
+		if session ~= nil and session.TestProfile ~= true and not session.Frozen then
+			local updated = PlayerDataService.update(player, mutate)
+			if updated == nil then
+				return nil, "UpdateFailed"
+			end
+			return updated, "Session"
+		end
+	end
+
+	local document = getDocumentStore():GetDocument(userId)
+	if document:IsOpen() then
+		return nil, "AlreadyOpen"
+	end
+
+	local opened = document:OpenAndUpdate(PlayerDataSchema.reconcile)
+	if not opened.success and opened.reason == "SessionLockedError" then
+		document:Steal()
+		opened = document:OpenAndUpdate(PlayerDataSchema.reconcile)
+	end
+	if not opened.success then
+		return nil, opened.reason
+	end
+
+	local draft = PlayerDataSchema.reconcile(document:GetCache())
+	mutate(draft)
+	local updated = PlayerDataSchema.reconcile(draft)
+	document:SetCache(updated)
+
+	local closed = document:Close()
+	if not closed.success then
+		return nil, closed.reason
+	end
+
+	return updated, "Stored"
 end
 
 -- 인메모리 갱신과 클라이언트 동기화 직후에 호출됩니다. 콜백 안에서 yield 해도 update 는 기다리지 않습니다.
@@ -870,6 +928,25 @@ function PlayerDataService.init()
 	isRunning = true
 
 	ensureSyncRemote()
+
+	local ackFolder = ensureRemoteFolder()
+	local ackExisting = ackFolder:FindFirstChild(ACK_KEYBOARD_GUIDE_REMOTE_NAME)
+	local ackRemote: RemoteEvent
+	if ackExisting ~= nil and ackExisting:IsA("RemoteEvent") then
+		ackRemote = ackExisting
+	else
+		ackRemote = Instance.new("RemoteEvent")
+		ackRemote.Name = ACK_KEYBOARD_GUIDE_REMOTE_NAME
+		ackRemote.Parent = ackFolder
+	end
+	ackRemote.OnServerEvent:Connect(function(player: Player)
+		PlayerDataService.update(player, function(draft)
+			if draft.Account.SeenKeyboardGuide == true then
+				return
+			end
+			draft.Account.SeenKeyboardGuide = true
+		end)
+	end)
 
 	ensureFetchRemote().OnServerInvoke = function(player: Player): PlayerData?
 		return PlayerDataService.get(player)

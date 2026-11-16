@@ -82,6 +82,7 @@ local function fresh()
 			FirstGachaSummoned = false,
 			AcknowledgedTowerTier = 0,
 			SeenCardCycleGuide = false,
+			SeenKeyboardGuide = false,
 			PendingAutoEquipUnitIds = {},
 			SweepCount = 0,
 			SweepDate = 0,

@@ -991,11 +991,6 @@ function DataLoader.loadAreaRows(): { [number]: {
 	return areas
 end
 
-export type SummonUnitEntry = {
-	UnitId: number,
-	Level: number,
-}
-
 export type AreaStageEntry = {
 	Id: number,
 	AreaId: number,
@@ -1004,8 +999,8 @@ export type AreaStageEntry = {
 	RewardGold: number,
 	ReqOrb: number,
 	RedTower: number,
-	-- 등장 순서. 소환 레벨은 여기의 Level 이고 TowerTier 를 쓰지 않습니다.
-	SummonUnits: { SummonUnitEntry },
+	-- 등장 순서의 유닛 Id. 소환 레벨은 TowerTier 입니다.
+	SummonUnits: { number },
 	RedStartEnergy: number,
 	ControlAbility: number,
 	-- 0 이면 이 스테이지에는 보스가 없습니다.
@@ -1026,42 +1021,32 @@ local function parseNonNegativeInteger(value: string, fieldName: string, rowId: 
 	return numberValue
 end
 
--- SummonUnits: "(101:1);(111:1);(102:2)". 빈 칸은 소환 유닛이 없는 스테이지입니다.
-local function parseSummonUnits(value: string, rowId: string): { SummonUnitEntry }
-	local entries: { SummonUnitEntry } = {}
+-- SummonUnits: "101;111;102". 빈 칸은 소환 유닛이 없는 스테이지입니다. 레벨은 TowerTier 입니다.
+local function parseSummonUnits(value: string, rowId: string): { number }
+	local ids: { number } = {}
 	local seen: { [number]: boolean } = {}
 	local trimmedValue = trimField(value)
 	if trimmedValue == "" then
-		return entries
+		return ids
 	end
 
 	for token in string.gmatch(trimmedValue, "[^;]+") do
 		local trimmed = trimField(token)
 		if trimmed ~= "" then
-			local unitText, levelText = string.match(trimmed, "^%((%d+):(%d+)%)$")
-			if unitText == nil or levelText == nil then
-				error(
-					`[DataLoader] Invalid SummonUnits in row '{rowId}': {value} (expected (UnitId:Level);(UnitId:Level))`
-				)
-			end
-			local unitId = parsePositiveInteger(unitText, "SummonUnits", rowId)
-			local level = parsePositiveInteger(levelText, "SummonUnits", rowId)
+			local unitId = parsePositiveInteger(trimmed, "SummonUnits", rowId)
 			if seen[unitId] then
 				error(`[DataLoader] Duplicate SummonUnits UnitId '{unitId}' in row '{rowId}'`)
 			end
 			seen[unitId] = true
-			table.insert(entries, {
-				UnitId = unitId,
-				Level = level,
-			})
+			table.insert(ids, unitId)
 		end
 	end
 
-	if #entries < 1 then
-		error(`[DataLoader] Invalid SummonUnits in row '{rowId}': {value} (expected (UnitId:Level);(UnitId:Level))`)
+	if #ids < 1 then
+		error(`[DataLoader] Invalid SummonUnits in row '{rowId}': {value} (expected UnitId;UnitId)`)
 	end
 
-	return entries
+	return ids
 end
 
 local function parseOptionalNonNegativeInteger(row: { [string]: string }, fieldName: string, rowId: string): number
@@ -1132,6 +1117,7 @@ end
 
 export type BossGradeEntry = {
 	Id: number,
+	Radius: number,
 	Scale: number,
 	HpRate: number,
 	DamageRate: number,
@@ -1165,6 +1151,7 @@ function DataLoader.loadBossGradeRows(): { [number]: BossGradeEntry }
 
 		grades[id] = {
 			Id = id,
+			Radius = parseNonNegative(requireField(row, "Radius", rowId), "Radius", rowId),
 			Scale = parsePositiveNumber(requireField(row, "Scale", rowId), "Scale", rowId),
 			HpRate = parsePositiveNumber(requireField(row, "HpRate", rowId), "HpRate", rowId),
 			DamageRate = parsePositiveNumber(requireField(row, "DamageRate", rowId), "DamageRate", rowId),

@@ -395,7 +395,7 @@ function PlacementManager.requestPlacement(
 	local resolvedTeamType: Enums.TeamType = teamType or Enums.TeamType.Blue
 	local playerData = PlayerDataService.get(player)
 	local unitLevel = if playerData ~= nil
-		then TowerTierUtil.getUnitLevel(playerData, unitId)
+		then TowerTierUtil.getEffectiveUnitLevel(playerData, unitId)
 		else Constants.Unit.DefaultLevel
 	local yaw = if resolvedTeamType == Enums.TeamType.Red
 		then IngameConstants.TeamYawDegrees.Red

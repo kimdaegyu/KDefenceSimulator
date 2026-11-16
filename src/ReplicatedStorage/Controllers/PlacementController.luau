@@ -12,6 +12,7 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 
 local UIController = require(Controllers:WaitForChild("UIController"))
 local SettingsController = require(Controllers:WaitForChild("SettingsController"))
+local CombatHotkeys = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("CombatHotkeys"))
 local LoadingInputLock = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LoadingInputLock"))
 
 local MATCH_STATE_NAME = "MatchState"
@@ -19,16 +20,12 @@ local REMOTE_FOLDER_NAME = "PlacementRemotes"
 local REQUEST_REMOTE_NAME = "RequestPlacement"
 local SUMMON_SLOT_ACTION = "GameSummonSlot"
 
-local SLOT_KEY_TO_INDEX: { [Enum.KeyCode]: number } = {
-	[Enum.KeyCode.One] = 1,
-	[Enum.KeyCode.KeypadOne] = 1,
-	[Enum.KeyCode.Two] = 2,
-	[Enum.KeyCode.KeypadTwo] = 2,
-	[Enum.KeyCode.Three] = 3,
-	[Enum.KeyCode.KeypadThree] = 3,
-	[Enum.KeyCode.Four] = 4,
-	[Enum.KeyCode.KeypadFour] = 4,
-}
+local SLOT_KEY_TO_INDEX: { [Enum.KeyCode]: number } = {}
+for slotIndex, keys in CombatHotkeys.SummonKeysBySlot do
+	for _, key in keys do
+		SLOT_KEY_TO_INDEX[key] = slotIndex
+	end
+end
 
 local PlacementController = {}
 
@@ -119,33 +116,28 @@ end
 
 local function bindInput()
 	UIController.onCardPressed(beginCardInteraction)
+	local summonKeys = CombatHotkeys.summonKeys()
 	ContextActionService:BindActionAtPriority(
 		SUMMON_SLOT_ACTION,
 		onSummonSlot,
 		false,
 		Enum.ContextActionPriority.High.Value,
-		Enum.KeyCode.One,
-		Enum.KeyCode.KeypadOne,
-		Enum.KeyCode.Two,
-		Enum.KeyCode.KeypadTwo,
-		Enum.KeyCode.Three,
-		Enum.KeyCode.KeypadThree,
-		Enum.KeyCode.Four,
-		Enum.KeyCode.KeypadFour
+		table.unpack(summonKeys)
 	)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		if LoadingInputLock.isLocked() or gameProcessed then
+		if LoadingInputLock.isLocked() or gameProcessed or UserInputService:GetFocusedTextBox() ~= nil then
 			return
 		end
 
-		if input.KeyCode == Enum.KeyCode.Q then
-			if UIController.isMatchInputLocked() then
-				return
-			end
-
-			UIController.requestEnergyMaxUpgrade()
+		if input.KeyCode ~= CombatHotkeys.EnergyUpgradeKey then
+			return
 		end
+		if UIController.isMatchInputLocked() or SettingsController.isModalOpen() then
+			return
+		end
+
+		UIController.requestEnergyMaxUpgrade()
 	end)
 end
 

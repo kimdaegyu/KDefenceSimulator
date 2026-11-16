@@ -1754,12 +1754,8 @@ local function createEnemySlot(
 	StageEnemySlot.create(row, areaId, stage, slot, index, level)
 end
 
-local function formatSummonUnits(summons: { { UnitId: number, Level: number } }): string
-	local parts = table.create(#summons)
-	for index, summon in summons do
-		parts[index] = `({summon.UnitId}:{summon.Level})`
-	end
-	return table.concat(parts, ";")
+local function formatSummonUnits(unitIds: { number }): string
+	return table.concat(unitIds, ";")
 end
 
 local function applyCellEnemies(frame: Frame, areaId: number, stage: number)

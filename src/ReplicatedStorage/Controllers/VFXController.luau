@@ -60,6 +60,7 @@ local function syncDebuffs(model: Model, now: number)
 		snapshots[model] = nil
 		identities[model] = identity
 	end
+	UnitFlashVFX.ensureBossOutline(model)
 	local raw = model:GetAttribute("DebuffVFX")
 	local encoded = if typeof(raw) == "string" then raw else ""
 	if snapshots[model] == encoded then return end

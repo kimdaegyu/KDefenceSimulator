@@ -92,6 +92,8 @@ export type AreaLightingPreset = {
 export type RaidConstants = {
 	-- 레이드 매치 제한 시간(초). 3분입니다.
 	DurationSeconds: number,
+	-- 결과 창에서 파티장이 재도전·로비로를 고른 뒤, 파티원이 답할 수 있는 시간(초).
+	ContinuationVoteSeconds: number,
 	-- User1~User4. 플레이 인원과 상관없이 타워를 모두 배치합니다.
 	SlotCount: number,
 	-- 실제 플레이어의 기본 자리입니다. StudioTest.RaidMember 가 켜지면 User2~User4 에 봇이 섭니다.
@@ -149,6 +151,24 @@ export type StudioTestConstants = {
 	RaidMember: boolean,
 	-- 1~3. User2 부터 이 수만큼 봇을 만듭니다.
 	RaidBotCount: number,
+}
+
+-- Studio 의 Lobby Place 에서만 읽습니다. 라이브 서버는 Enabled 가 true 여도 실행하지 않습니다.
+export type LobbyLoadTestConstants = {
+	Enabled: boolean,
+	Count: number,
+	TowerTierMin: number,
+	TowerTierMax: number,
+	AuraPowerMin: number,
+	AuraPowerMax: number,
+	-- "Random" 이면 데이터에 있는 오오라 타입 중 캐릭터마다 고릅니다.
+	AuraType: string,
+	Seed: number,
+	-- "Dispersed" 또는 "Crowded".
+	PlacementMode: string,
+	MovementEnabled: boolean,
+	MoveRadius: number,
+	SpawnInterval: number,
 }
 
 export type PlayerCharacterConstants = {
@@ -254,7 +274,7 @@ IngameConstants.UnitPresentation = {
 }
 
 -- Lobby Place 와 Game Place 화면 우하단에 표시하는 빌드 버전입니다.
-IngameConstants.Version = "0.0.1"
+IngameConstants.Version = "0.9.1"
 
 -- 서버 판정 주기와 별개인 화면 위치 전송/표시 설정 (초).
 IngameConstants.UnitMotion = {
@@ -430,6 +450,7 @@ IngameConstants.RaidPartyList = {
 
 IngameConstants.Raid = {
 	DurationSeconds = 180,
+	ContinuationVoteSeconds = 20,
 	SlotCount = 4,
 	ActiveSlot = 1,
 	SummonInset = 8,
@@ -471,11 +492,28 @@ IngameConstants.TowerCollapse = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 1001,
-	Stage = 1,
+	AreaId = 12,
+	Stage = 3,
 	RaidMember = true,
 	RaidBotCount = 3,
 } :: StudioTestConstants
+
+-- Studio Lobby 가상 캐릭터 부하 테스트. 값을 바꾼 뒤 Play 하거나, 실행 중 이 테이블을 고치고 start 를 다시 호출합니다.
+-- 라이브 서버는 LobbyLoadTestService 가 이 값을 무시합니다.
+IngameConstants.LobbyLoadTest = {
+	Enabled = false,
+	Count = 45,
+	TowerTierMin = 1,
+	TowerTierMax = 10,
+	AuraPowerMin = 1,
+	AuraPowerMax = 20,
+	AuraType = "Random",
+	Seed = 20261116,
+	PlacementMode = "Dispersed",
+	MovementEnabled = false,
+	MoveRadius = 12,
+	SpawnInterval = 0.05,
+} :: LobbyLoadTestConstants
 
 IngameConstants.PlayerCharacter = {
 	BodyTransparency = 0.99,

@@ -10,6 +10,19 @@
 
 local BossRules = {}
 
+-- Radius is a world-space radius, independent of the model's visual scale.
+BossRules.AttackInset = 3
+BossRules.AttackSpacing = 3
+
+function BossRules.targetRadius(radius: number, isBoss: boolean): number
+	return math.max(0, radius - (if isBoss then BossRules.AttackInset else 0))
+end
+
+function BossRules.collisionBoundary(radius: number, isBoss: boolean, previousDistance: number, standoff: number): number
+	if isBoss and previousDistance < radius then return 0 end
+	return radius + standoff
+end
+
 BossRules.HealthThreshold = 0.9
 BossRules.SpawnDelaySeconds = 2
 BossRules.CalloutStepSeconds = 1

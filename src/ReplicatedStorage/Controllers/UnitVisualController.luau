@@ -102,11 +102,13 @@ local function poolRoot(): Folder
 end
 
 type MotorRest = { C0: CFrame, C1: CFrame, Enabled: boolean }
+type ModelEffect = ParticleEmitter | Trail | Beam
 type Pristine = {
 	Scale: number,
 	Frames: { [BasePart]: CFrame },
 	Anchored: { [BasePart]: boolean },
 	Motors: { [Motor6D]: MotorRest },
+	Effects: { [ModelEffect]: boolean },
 }
 local pristine: { [Model]: Pristine } = {}
 local pooled: { [Model]: boolean } = {}
@@ -115,7 +117,7 @@ local pooled: { [Model]: boolean } = {}
 local function rememberOriginals(model: Model)
 	local known: { [Instance]: boolean } = {}
 	local pivot = model:GetPivot()
-	local state: Pristine = { Scale = model:GetScale(), Frames = {}, Anchored = {}, Motors = {} }
+	local state: Pristine = { Scale = model:GetScale(), Frames = {}, Anchored = {}, Motors = {}, Effects = {} }
 	for _, descendant in model:GetDescendants() do
 		known[descendant] = true
 		if descendant:IsA("BasePart") then
@@ -123,6 +125,8 @@ local function rememberOriginals(model: Model)
 			state.Anchored[descendant] = descendant.Anchored
 		elseif descendant:IsA("Motor6D") then
 			state.Motors[descendant] = { C0 = descendant.C0, C1 = descendant.C1, Enabled = descendant.Enabled }
+		elseif descendant:IsA("ParticleEmitter") or descendant:IsA("Trail") or descendant:IsA("Beam") then
+			state.Effects[descendant] = descendant.Enabled
 		end
 	end
 	originals[model] = known
@@ -556,6 +560,18 @@ local function probeHeight(model: Model, id: number, unitType: number, created: 
 	end
 end
 
+local function restoreModelEffects(model: Model)
+	local state = pristine[model]
+	if state == nil then
+		return
+	end
+	for effect, enabled in state.Effects do
+		if effect:IsDescendantOf(model) then
+			effect.Enabled = enabled
+		end
+	end
+end
+
 local function show(job: any, model: Model, created: boolean)
 	local id = job.Id
 	local existing = shown[id]
@@ -573,6 +589,8 @@ local function show(job: any, model: Model, created: boolean)
 		storeIdle(model, job.UnitType)
 		return
 	end
+	-- Pool release disables effects; restore their template state only when showing again.
+	restoreModelEffects(model)
 	model.Parent = folder
 	prepareVisualRig(model)
 	place(model, id, job.Position, job.Look, job.Scale)

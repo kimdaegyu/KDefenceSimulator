@@ -16,6 +16,7 @@ local Data = Shared:WaitForChild("Data")
 
 local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local TowerTierUtil = require(Shared:WaitForChild("Util"):WaitForChild("TowerTierUtil"))
 local UnitData = require(Data:WaitForChild("UnitData"))
 local IngameDeckUtil = require(Util:WaitForChild("IngameDeckUtil"))
 local UnitTemplateUtil = require(Util:WaitForChild("UnitTemplateUtil"))
@@ -136,13 +137,7 @@ local function getUnitLevel(unitId: number): number
 	if data == nil then
 		return 1
 	end
-
-	local unitRecord = data.Units[PlayerDataSchema.unitKey(unitId)]
-	if unitRecord == nil then
-		return 1
-	end
-
-	return unitRecord.Level
+	return TowerTierUtil.getEffectiveUnitLevel(data, unitId)
 end
 
 local function getCurrentEnergy(player: Player): number

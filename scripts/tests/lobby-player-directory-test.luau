@@ -164,6 +164,22 @@ check(#reconciled == 2, "departed player row is dropped")
 check(reconciled[1].UserId == 2 and reconciled[1].Loaded, "present player keeps snapshot data")
 check(reconciled[2].UserId == 3 and not reconciled[2].Loaded, "new player appears as loading")
 
+local dummy = LobbyPlayerDirectory.loadTestEntry(1, "LobbyTest_001", 4, 12, 8)
+local withDummy = LobbyPlayerDirectory.reconcile({ loaded(2, "Stay", 3, 3), dummy }, {
+	{ UserId = 2, Username = "Stay" },
+})
+check(#withDummy == 2, "load test row stays when that user is not in Players")
+check(withDummy[2].LoadTest == true and withDummy[2].UserId == -1 and withDummy[2].Username == "LobbyTest_001", "load test row uses a negative id and the dummy name")
+check(withDummy[2].TowerTier == 4 and withDummy[2].AuraPower == 12 and #withDummy[2].DeckSlots == 8, "load test row keeps tier, aura, and an empty deck")
+local echoed = LobbyPlayerDirectory.readSnapshot({
+	Revision = 3,
+	Capacity = 50,
+	Players = {
+		{ UserId = -1, Username = "LobbyTest_001", Loaded = true, LoadTest = true, TowerTier = 4, AuraPower = 12, DeckSlots = {} },
+	},
+}, 8)
+check(echoed ~= nil and echoed.Players[1].LoadTest == true and echoed.Players[1].UserId == -1, "snapshot keeps a load test row")
+
 -- 네트워크 입력 검증: 형식이 틀린 행과 중복 UserId 는 버리고, 슬롯은 8칸으로 맞춥니다.
 local read = LobbyPlayerDirectory.readSnapshot({
 	Revision = 7,
@@ -193,6 +209,28 @@ local swapped = table.clone(fullData.RaidDeck)
 swapped.UnitSlot1, swapped.UnitSlot3 = swapped.UnitSlot3, swapped.UnitSlot1
 local deckB = LobbyPlayerDirectory.buildEntry(1, "A", "Loaded", { Account = fullData.Account, RaidDeck = swapped, Units = fullData.Units } :: any, 11, OPTIONS)
 check(not LobbyPlayerDirectory.entriesEqual(deckA, deckB), "deck slot swap is a change")
+
+local function supportedEntry(supportId: number, tier: number, maxLevel: ((number) -> number?)?): LobbyPlayerDirectory.Entry
+	return LobbyPlayerDirectory.buildEntry(42, "MintRush", "Loaded", {
+		Account = { AuraPower = 1, LevelSupportUnitId = supportId },
+		RaidDeck = fullData.RaidDeck,
+		Units = fullData.Units,
+	} :: any, tier, {
+		SlotCount = 8,
+		UnitKey = OPTIONS.UnitKey,
+		MaxLevel = maxLevel,
+	})
+end
+local raised = supportedEntry(105, 16, nil)
+check(raised.DeckSlots[1].Level == 11, "a unit that is not the support target keeps its base level")
+check(raised.DeckSlots[3].Level == 16, "the support target uses the tower tier when it is higher")
+check(raised.DeckSlots[8].Level == 8, "another owned unit is not raised with the support target")
+local capped = supportedEntry(107, 20, function(unitId: number): number?
+	return if unitId == 107 then 10 else nil
+end)
+check(capped.DeckSlots[8].Level == 10, "support level stops at the unit max level")
+local higherBase = supportedEntry(101, 9, nil)
+check(higherBase.DeckSlots[1].Level == 11, "a higher base level stays above the tower tier")
 
 check(LobbyPlayerDirectory.formatNumber(0) == "0", "zero format")
 check(LobbyPlayerDirectory.formatNumber(1940) == "1,940", "thousands format")

@@ -36,6 +36,7 @@ local REMOVE_DECK_UNIT_REMOTE_NAME = "RemoveDeckUnit"
 local ACK_AUTO_EQUIP_REMOTE_NAME = "AckAutoEquip"
 local ACK_CARD_CYCLE_REMOTE_NAME = "AckCardCycleGuide"
 local LOAD_RAID_PRESET_REMOTE_NAME = "LoadRaidPreset"
+local SET_LEVEL_SUPPORT_REMOTE_NAME = "SetLevelSupport"
 local REQUEST_COOLDOWN_SECONDS = 0.15
 
 local DEFAULT_UNIT_RECORD = {
@@ -59,6 +60,19 @@ local function ensureRemoteFolder(): Folder
 	folder.Parent = ReplicatedStorage
 
 	return folder
+end
+
+local function ensureRemoteFunction(name: string): RemoteFunction
+	local folder = ensureRemoteFolder()
+	local existing = folder:FindFirstChild(name)
+	if existing ~= nil then
+		assert(existing:IsA("RemoteFunction"), `{name} must be a RemoteFunction`)
+		return existing
+	end
+	local remote = Instance.new("RemoteFunction")
+	remote.Name = name
+	remote.Parent = folder
+	return remote
 end
 
 local function ensureRemoteEvent(name: string): RemoteEvent
@@ -251,6 +265,41 @@ local function tryPurchaseOrLevelUp(player: Player, unitIdValue: unknown): boole
 		end
 	end
 	return updated ~= nil and leveledUp
+end
+
+-- 클라이언트가 보낸 레벨은 쓰지 않습니다. 보유 여부와 로비 여부만 확인합니다.
+local function trySetLevelSupport(player: Player, unitIdValue: unknown): { Ok: boolean, Reason: string? }
+	if game.PlaceId == Constants.PlaceId.Game then
+		return { Ok = false, Reason = "InMatch" }
+	end
+	local requested = 0
+	if unitIdValue ~= nil and unitIdValue ~= 0 then
+		local unitId = parseUnitId(unitIdValue)
+		if unitId == nil then
+			return { Ok = false, Reason = "Invalid" }
+		end
+		requested = unitId
+	end
+	local applied = false
+	local updated = PlayerDataService.update(player, function(draft)
+		if requested == 0 then
+			draft.Account.LevelSupportUnitId = 0
+			applied = true
+			return
+		end
+		if draft.Units[PlayerDataSchema.unitKey(requested)] == nil or UnitData.getUnit(requested) == nil then
+			return
+		end
+		draft.Account.LevelSupportUnitId = requested
+		applied = true
+	end)
+	if updated == nil then
+		return { Ok = false, Reason = "Save" }
+	end
+	if not applied or (requested > 0 and updated.Account.LevelSupportUnitId ~= requested) then
+		return { Ok = false, Reason = "Unowned" }
+	end
+	return { Ok = true }
 end
 
 local deckChangedListeners: { (Player, number?) -> () } = {}
@@ -466,6 +515,13 @@ local function initRequestHandling()
 		end
 		tryLoadRaidPreset(player, areaIdValue)
 	end)
+
+	ensureRemoteFunction(SET_LEVEL_SUPPORT_REMOTE_NAME).OnServerInvoke = function(player: Player, unitIdValue: unknown)
+		if not shouldAcceptRequest(player) then
+			return { Ok = false, Reason = "Busy" }
+		end
+		return trySetLevelSupport(player, unitIdValue)
+	end
 
 	ensureRemoteEvent(ACK_CARD_CYCLE_REMOTE_NAME).OnServerEvent:Connect(function(player: Player)
 		PlayerDataService.update(player, function(draft)

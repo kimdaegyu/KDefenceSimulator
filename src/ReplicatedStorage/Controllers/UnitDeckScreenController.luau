@@ -8,6 +8,11 @@
 	      가격은 DeveloperProductPrice 에서만 읽고, 지급은 구매창 완료가 아니라 서버 영수증이 반영합니다.
 	      화면 안에서 일반·나이트, 레이드, 속성 던전 덱을 바꿀 수 있습니다. 닫으면 연 곳으로 돌아갑니다.
 	      속성 던전 편집 중 Sort:None 이면 그 던전에 상성 우위인 속성 유닛을 앞에 둡니다.
+	      장착된 유닛을 고르면 해당 슬롯이 선택이 유지되는 동안 계속 흔들립니다.
+	      덱이 가득 차 교체할 때는 고를 수 있는 슬롯이 계속 흔들리고 안내 문구가 나옵니다.
+	      장착이 서버에서 확인되면 포트레이트가 슬롯으로 이동하고, 목록에는 장착 배지가 붙습니다.
+	      유닛 레벨업이 서버에 반영되면 LevelUP 버튼 위에 타워 티어 진행도를 짧게 띄웁니다.
+	      레벨업을 한 번도 하지 않았고 Epic 을 올릴 골드가 있으면 LevelUP 버튼을 화살표로 가리킵니다.
 	      GuiController.showDeck() 이 이 화면을 엽니다.
 ]]
 
@@ -44,6 +49,9 @@ local SettingsController = require(Controllers:WaitForChild("SettingsController"
 local SoundManager = require(Controllers:WaitForChild("SoundManager"))
 local UnitDeckGuiBuilder = require(Controllers:WaitForChild("UnitDeckGuiBuilder"))
 local UnitDeckGuiLayout = require(Controllers:WaitForChild("UnitDeckGuiLayout"))
+local UnitDeckEquipCue = require(Controllers:WaitForChild("UnitDeckEquipCue"))
+local UnitDeckLevelUpCue = require(Controllers:WaitForChild("UnitDeckLevelUpCue"))
+local UnitDeckLevelSupport = require(Controllers:WaitForChild("UnitDeckLevelSupport"))
 local CurrencyUtil = require(Util:WaitForChild("CurrencyUtil"))
 local DeckDataUtil = require(Util:WaitForChild("DeckDataUtil"))
 local DeckRules = require(Util:WaitForChild("DeckRules"))
@@ -79,7 +87,7 @@ local CONTEXT_NAME = "UnitDeckScreenController"
 local LOCKED_TRANSPARENCY = 0.55
 local ACTION_TIMEOUT_SECONDS = 1.8
 local FILTER_ORDER: { FilterName } = { "All", "Owned", "Equipped" }
-local SORT_ORDER: { SortMode } = { "None", "Level", "Grade", "Dps", "Hp" }
+local SORT_ORDER: { SortMode } = { "Level", "None", "Grade", "Dps", "Hp" }
 -- GradeDataSheet.MaxLevel 은 전 등급이 같아서 정렬 키로 쓸 수 없습니다.
 local GRADE_SORT_RANK: { [string]: number } = {
 	[Enums.Grade.Common] = 1,
@@ -110,7 +118,7 @@ local deckSlotStates: { DeckSlotState } = {}
 local selectedUnitId: number? = nil
 local portraitUnitId: number? = nil
 local listFilter: FilterName = "All"
-local sortMode: SortMode = "None"
+local sortMode: SortMode = "Level"
 -- LevelUP 직후의 목록 순서. 정렬·필터를 바꾸기 전까지 이 순서를 유지합니다.
 local pinnedOrder: { [number]: number }? = nil
 local pickUnitId: number? = nil
@@ -222,6 +230,10 @@ local function applyLayout()
 			end
 		end)
 	end
+	local layoutData = PlayerDataController.get()
+	if layoutData ~= nil then
+		UnitDeckLevelUpCue.syncArrow(ui, layoutData, selectedUnitId)
+	end
 
 	if RunService:IsStudio() then
 		local report = string.format(
@@ -295,6 +307,15 @@ end
 local function headerNotice(parent: Instance): TextLabel
 	local existing = parent:FindFirstChild("DeckNotice")
 	if existing ~= nil and existing:IsA("TextLabel") then
+		existing.TextTruncate = Enum.TextTruncate.None
+		existing.TextScaled = true
+		existing.TextWrapped = true
+		if existing:FindFirstChildOfClass("UITextSizeConstraint") == nil then
+			local constraint = Instance.new("UITextSizeConstraint")
+			constraint.MaxTextSize = 12
+			constraint.MinTextSize = 8
+			constraint.Parent = existing
+		end
 		return existing
 	end
 	local notice = Instance.new("TextLabel")
@@ -303,9 +324,16 @@ local function headerNotice(parent: Instance): TextLabel
 	notice.Font = Enum.Font.GothamBold
 	notice.TextSize = 12
 	notice.TextXAlignment = Enum.TextXAlignment.Left
-	notice.TextTruncate = Enum.TextTruncate.AtEnd
+	notice.TextYAlignment = Enum.TextYAlignment.Center
+	notice.TextTruncate = Enum.TextTruncate.None
+	notice.TextScaled = true
+	notice.TextWrapped = true
 	notice.AutoLocalize = false
 	notice.Parent = parent
+	local constraint = Instance.new("UITextSizeConstraint")
+	constraint.MaxTextSize = 12
+	constraint.MinTextSize = 8
+	constraint.Parent = notice
 	return notice
 end
 
@@ -346,6 +374,17 @@ local function layoutDeckHeader(ui: UnitDeckGuiRefs, player: Player, noticeText:
 	end
 	local noticeX = selectX + selectWidth + gap
 	local noticeWidth = math.max(0, selectRightMax - noticeX)
+	if noticeText ~= "" then
+		local wanted = math.min(textWidth(noticeText) + 8, math.floor(blockWidth * 0.62))
+		local need = wanted - noticeWidth
+		if need > 0 and nameWidth > 28 then
+			local take = math.min(need, nameWidth - 28)
+			nameWidth -= take
+			selectX = edge + if nameWidth > 0 then nameWidth + gap else 0
+		end
+		noticeX = selectX + selectWidth + gap
+		noticeWidth = math.max(0, selectRightMax - noticeX)
+	end
 	if noticeText ~= "" and noticeWidth < 48 and nameWidth > 0 then
 		local given = math.min(nameWidth, 48 - noticeWidth)
 		nameWidth -= given
@@ -478,11 +517,11 @@ local function gradeSortRank(unitId: number): number
 	return rank or 0
 end
 
--- 상세 패널과 같은 숫자입니다. 보유 중이면 현재 레벨, 아니면 시작 레벨입니다.
+-- 상세 패널과 같은 전투 레벨입니다. 지원 중이면 적용 레벨, 미보유면 시작 레벨입니다.
 local function displayedStatLevel(data: PlayerData, unitId: number): number
 	local level = getRecordLevel(data, unitId)
 	if level ~= nil then
-		return level
+		return UnitDeckLevelSupport.effectiveLevel(data, unitId)
 	end
 	return UnitData.getStartLevel(unitId)
 end
@@ -495,13 +534,20 @@ local function combatSortValue(data: PlayerData, unitId: number, mode: "Dps" | "
 	local resolved = StatUtil.resolveCombatStats(unitId, displayedStatLevel(data, unitId))
 	local damage = if resolved ~= nil then resolved.Damage else stats.Damage
 	local hp = if resolved ~= nil then resolved.Hp else stats.Hp
+	-- 정렬 기준만 소환 마리 수를 곱합니다. 상세 패널에 보이는 숫자는 바꾸지 않습니다.
+	local summonCount = math.max(1, math.floor(stats.SummonUnitCount))
 	if mode == "Hp" then
-		return hp
+		return hp * summonCount
 	end
-	if stats.MoveType == Enums.MoveType.Collision or stats.AttackSpeed <= 0 then
-		return damage
+	local dps = if stats.MoveType == Enums.MoveType.Collision or stats.AttackSpeed <= 0 then damage else damage / stats.AttackSpeed
+	-- DPS 정렬만 타워는 1/2, 충돌은 1/5 로 낮춘 뒤 마리 수를 곱합니다.
+	if stats.AttackType == Enums.AttackType.Tower then
+		dps *= 0.5
 	end
-	return damage / stats.AttackSpeed
+	if stats.MoveType == Enums.MoveType.Collision then
+		dps *= 0.2
+	end
+	return dps * summonCount
 end
 
 local function fragmentText(view: UpgradeView, player: Player, compact: boolean): string
@@ -690,8 +736,8 @@ local function applyFilterAndSort(ui: UnitDeckGuiRefs, data: PlayerData)
 			end
 			return a.UnitId < b.UnitId
 		end
-		local levelA = getRecordLevel(data, a.UnitId) or 0
-		local levelB = getRecordLevel(data, b.UnitId) or 0
+		local levelA = if getRecordLevel(data, a.UnitId) ~= nil then UnitDeckLevelSupport.effectiveLevel(data, a.UnitId) else 0
+		local levelB = if getRecordLevel(data, b.UnitId) ~= nil then UnitDeckLevelSupport.effectiveLevel(data, b.UnitId) else 0
 		if sortMode == "None" then
 			local favorA = favoredUnit[a.UnitId] == true
 			local favorB = favoredUnit[b.UnitId] == true
@@ -738,7 +784,15 @@ local function renderCollection(data: PlayerData, player: Player)
 	for _, entry in collectionEntries do
 		local view = DeckScreenState.getUpgradeView(data, entry.UnitId)
 		local level = getRecordLevel(data, entry.UnitId)
-		applyCardOwnership(entry.UnitCard, level)
+		local shownLevel = if level ~= nil then UnitDeckLevelSupport.effectiveLevel(data, entry.UnitId) else nil
+		applyCardOwnership(entry.UnitCard, shownLevel)
+		if shownLevel ~= nil and data.Account.LevelSupportUnitId == entry.UnitId then
+			entry.UnitCard.LevelText.TextColor3 = MINT_COLOR
+		end
+		local supportMark = entry.UnitCard.Frame:FindFirstChild("LevelSupportMark")
+		if supportMark ~= nil then
+			supportMark:Destroy()
+		end
 		entry.Card.CountLabel.Text = fragmentText(view, player, true)
 		entry.Card.CountLabel.TextColor3 = if view.Status == "Unowned" then DISABLED_TEXT_COLOR else COLOR.Text
 		local gaugeTrack = entry.Card.GaugeFill.Parent
@@ -749,6 +803,7 @@ local function renderCollection(data: PlayerData, player: Player)
 		applyGauge(entry.Card.GaugeFill, view)
 		applyStatusIcon(entry.Card.StatusIcon, view)
 		setHostStroke(entry.Card.Stroke, entry.UnitId == selectedUnitId)
+		UnitDeckEquipCue.applyBadge(entry.Card.SlotHost, DeckDataUtil.isUnitInDeck(activeDeck(data), entry.UnitId))
 	end
 end
 
@@ -826,7 +881,7 @@ local function renderDeckSlots(ui: UnitDeckGuiRefs, template: Frame, data: Playe
 			local stats = UnitData.getUnit(unitId)
 			local energy = if stats ~= nil then math.floor(stats.ReqEnergy) else 0
 			if level ~= nil and energy > 0 then
-				weightedLevelSum += level * energy
+				weightedLevelSum += UnitDeckLevelSupport.effectiveLevel(data, unitId) * energy
 				energySum += energy
 			end
 		end
@@ -846,10 +901,19 @@ local function renderDeckSlots(ui: UnitDeckGuiRefs, template: Frame, data: Playe
 		end
 		local unitCard = state.UnitCard
 		if unitCard ~= nil then
-			applyCardOwnership(unitCard, getRecordLevel(data, unitId))
+			local ownedLevel = getRecordLevel(data, unitId)
+			local shownLevel = if ownedLevel ~= nil then UnitDeckLevelSupport.effectiveLevel(data, unitId) else nil
+			applyCardOwnership(unitCard, shownLevel)
+			if shownLevel ~= nil and data.Account.LevelSupportUnitId == unitId then
+				unitCard.LevelText.TextColor3 = MINT_COLOR
+			end
+			local supportMark = unitCard.Frame:FindFirstChild("LevelSupportMark")
+			if supportMark ~= nil then
+				supportMark:Destroy()
+			end
+			unitCard.Frame.Visible = UnitDeckEquipCue.concealedSlot() ~= slotIndex
 		end
-		local highlighted = if pickUnitId ~= nil then true else unitId > 0 and unitId == selectedUnitId
-		setHostStroke(slot.Stroke, highlighted)
+		setHostStroke(slot.Stroke, false)
 	end
 	ui.DeckCount.Text = formatDeckAverageLevel(weightedLevelSum, energySum)
 end
@@ -1315,7 +1379,15 @@ local function clearDetail(ui: UnitDeckGuiRefs)
 	ui.PortraitExpandedImage.ImageTransparency = 1
 	ui.PortraitStroke.Color = COLOR.CardIdleStroke
 	ui.NameLabel.Text = ""
+	ui.NameLabel.Size = UDim2.fromOffset(150, 20)
 	ui.LevelLabel.Text = ""
+	ui.LevelLabel.TextSize = UnitDeckGuiLayout.TEXT_BODY
+	ui.LevelLabel.Size = UDim2.fromOffset(70, 20)
+	ui.LevelLabel.Position = UDim2.fromOffset(UnitDeckGuiLayout.RIGHT_WIDTH - 78, 4)
+	ui.PortraitExpandedName.Size = UDim2.fromOffset(150, 22)
+	ui.PortraitExpandedLevel.TextSize = UnitDeckGuiLayout.TEXT_BODY
+	ui.PortraitExpandedLevel.Size = UDim2.fromOffset(70, 22)
+	ui.PortraitExpandedLevel.Position = UDim2.fromOffset(UnitDeckGuiLayout.RIGHT_WIDTH - 78, 4)
 	ui.GradeLabel.Text = ""
 	ui.ElementName.Text = ""
 	applyIcon(ui.ElementIcon, nil)
@@ -1359,7 +1431,7 @@ local function renderStats(
 	unitId: number,
 	level: number?,
 	player: Player,
-	showNext: boolean
+	nextLevel: number?
 )
 	local fireRate = stats.AttackSpeed
 	local damage = stats.Damage
@@ -1372,8 +1444,8 @@ local function renderStats(
 			damage = current.Damage
 			hp = current.Hp
 		end
-		if showNext and not DeckScreenState.isMaxLevel(unitId, level) then
-			local nextStats = StatUtil.getUnitStats(unitId, level + 1)
+		if nextLevel ~= nil and nextLevel > level then
+			local nextStats = StatUtil.getUnitStats(unitId, nextLevel)
 			if nextStats ~= nil then
 				nextDamage = nextStats.Damage
 				nextHp = nextStats.Hp
@@ -1494,6 +1566,7 @@ local function renderButtons(ui: UnitDeckGuiRefs, data: PlayerData, unitId: numb
 		ui.EquipButton.Text = textOrEmpty(keys.Equip, player)
 		setButtonState(ui.EquipButton, false, MINT_COLOR, INK_COLOR)
 		MintTextStyle.showOnDark(ui.EquipButton)
+		UnitDeckLevelSupport.syncButton(ui, data, nil, player)
 		return
 	end
 
@@ -1544,6 +1617,7 @@ local function renderButtons(ui: UnitDeckGuiRefs, data: PlayerData, unitId: numb
 		MintTextStyle.showOnDark(ui.LevelUpRobuxPrice)
 	end
 
+	UnitDeckLevelSupport.syncButton(ui, data, unitId, player)
 	if pickUnitId ~= nil then
 		ui.EquipButton.Text = textOrEmpty(keys.PickCancel, player)
 		setButtonState(ui.EquipButton, true, PURPLE_COLOR, COLOR.Text)
@@ -1581,11 +1655,30 @@ local function renderDetail(ui: UnitDeckGuiRefs, data: PlayerData, player: Playe
 	end
 
 	local level = getRecordLevel(data, unitId)
-	local statLevel = if level ~= nil then level else UnitData.getStartLevel(unitId)
+	local supporting = level ~= nil and data.Account.LevelSupportUnitId == unitId
+	local statLevel = if level ~= nil then UnitDeckLevelSupport.effectiveLevel(data, unitId) else UnitData.getStartLevel(unitId)
+	local nextLevel = if level ~= nil then UnitDeckLevelSupport.previewAfterLevelUp(data, unitId) else nil
 	local name = UnitData.getLocalizedName(unitId, player)
 	ui.NameLabel.Text = if name ~= nil then name else ""
-	ui.LevelLabel.Text = if level ~= nil then `Lv.{level}` else textOrEmpty(LocalizationKeys.UI.Deck.Unowned, player)
-	ui.LevelLabel.TextColor3 = if level ~= nil then COLOR.Text else DISABLED_TEXT_COLOR
+	local levelWidth = if supporting then 196 else 70
+	ui.LevelLabel.TextSize = if supporting then UnitDeckGuiLayout.TEXT_SMALL else UnitDeckGuiLayout.TEXT_BODY
+	ui.LevelLabel.Size = UDim2.fromOffset(levelWidth, 20)
+	ui.LevelLabel.Position = UDim2.fromOffset(UnitDeckGuiLayout.RIGHT_WIDTH - levelWidth - 8, 4)
+	ui.NameLabel.Size = UDim2.fromOffset(if supporting then UnitDeckGuiLayout.RIGHT_WIDTH - levelWidth - 24 else 150, 20)
+	ui.PortraitExpandedLevel.TextSize = ui.LevelLabel.TextSize
+	ui.PortraitExpandedLevel.Size = UDim2.fromOffset(levelWidth, 22)
+	ui.PortraitExpandedLevel.Position = ui.LevelLabel.Position
+	ui.PortraitExpandedName.Size = UDim2.fromOffset(ui.NameLabel.Size.X.Offset, 22)
+	if supporting and level ~= nil then
+		ui.LevelLabel.Text = textOrEmpty(LocalizationKeys.UI.Deck.LevelSupportLevels, player, {
+			base = level,
+			effective = statLevel,
+		})
+		ui.LevelLabel.TextColor3 = MINT_COLOR
+	else
+		ui.LevelLabel.Text = if level ~= nil then `Lv.{level}` else textOrEmpty(LocalizationKeys.UI.Deck.Unowned, player)
+		ui.LevelLabel.TextColor3 = if level ~= nil then COLOR.Text else DISABLED_TEXT_COLOR
+	end
 	local gradeName = GradeData.getLocalizedName(stats.Grade, player)
 	ui.GradeLabel.Text = if gradeName ~= nil then gradeName else ""
 	local grade = GradeData.getGrade(stats.Grade)
@@ -1600,7 +1693,7 @@ local function renderDetail(ui: UnitDeckGuiRefs, data: PlayerData, player: Playe
 	ui.FragmentCount.Text = fragmentText(view, player, false)
 	applyGauge(ui.FragmentGaugeFill, view)
 
-	renderStats(ui, stats, unitId, statLevel, player, level ~= nil)
+	renderStats(ui, stats, unitId, statLevel, player, if nextLevel ~= nil and nextLevel > statLevel then nextLevel else nil)
 	renderCombatInfo(ui, stats, player)
 	renderDamageType(ui, stats, player)
 	renderAttackType(ui, stats, player)
@@ -1660,6 +1753,79 @@ local function renderRaidPresetButton(ui: UnitDeckGuiRefs, player: Player)
 	button.Text = textOrEmpty(LocalizationKeys.UI.RaidParty.LoadNormalDeck, player)
 end
 
+local equipView = {} :: {
+	deckKey: () -> string,
+	flySource: (UnitDeckGuiRefs, number) -> UnitDeckEquipCue.FlySource,
+	sync: (UnitDeckGuiRefs, PlayerData) -> (),
+}
+
+function equipView.deckKey(): string
+	return if editingAreaId ~= nil then tostring(editingAreaId) else "main"
+end
+
+function equipView.flySource(ui: UnitDeckGuiRefs, unitId: number): UnitDeckEquipCue.FlySource
+	local viewPos = ui.Collection.AbsolutePosition
+	local viewSize = ui.Collection.AbsoluteSize
+	for _, entry in collectionEntries do
+		if entry.UnitId ~= unitId or not entry.Card.Button.Visible then
+			continue
+		end
+		local image = entry.UnitCard.PortraitImage
+		local size = image.AbsoluteSize
+		local pos = image.AbsolutePosition
+		local center = pos + size * 0.5
+		local inside = size.X > 4
+			and center.X >= viewPos.X
+			and center.X <= viewPos.X + viewSize.X
+			and center.Y >= viewPos.Y
+			and center.Y <= viewPos.Y + viewSize.Y
+		if inside then
+			return {
+				Position = pos,
+				Size = size,
+				Image = image.Image,
+				ImageRectOffset = image.ImageRectOffset,
+				ImageRectSize = image.ImageRectSize,
+				UnitId = unitId,
+			}
+		end
+	end
+	local detail = ui.PortraitImage
+	local side = math.min(detail.AbsoluteSize.X, detail.AbsoluteSize.Y)
+	if side < 2 then
+		side = 48
+	end
+	local origin = detail.AbsolutePosition + (detail.AbsoluteSize - Vector2.new(side, side)) * 0.5
+	return {
+		Position = origin,
+		Size = Vector2.new(side, side),
+		UnitId = unitId,
+	}
+end
+
+function equipView.sync(ui: UnitDeckGuiRefs, data: PlayerData)
+	local equippedSlot: number? = nil
+	if pickUnitId == nil and selectedUnitId ~= nil then
+		equippedSlot = DeckDataUtil.findSlotByUnitId(activeDeck(data), selectedUnitId)
+	end
+	local replaceable: { [number]: boolean } = {}
+	if pickUnitId ~= nil then
+		for slotIndex = 1, DeckDataUtil.SLOT_COUNT do
+			replaceable[slotIndex] = true
+		end
+	end
+	UnitDeckEquipCue.sync(
+		ui,
+		ui.ScreenGui.Enabled,
+		SettingsController.getEffective().ReducedVFX,
+		pickUnitId ~= nil,
+		equipView.deckKey(),
+		selectedUnitId,
+		equippedSlot,
+		replaceable
+	)
+end
+
 local function render(data: PlayerData)
 	local ui = refs
 	local template = unitTemplate
@@ -1667,6 +1833,7 @@ local function render(data: PlayerData)
 	if ui == nil or template == nil or player == nil then
 		return
 	end
+	UnitDeckEquipCue.prepare(ui, ui.ScreenGui.Enabled, equipView.deckKey(), selectedUnitId)
 	ui.GoldAmount.Text = CurrencyUtil.format(data.Items.Gold)
 	raidInvalidCount = if isRaidEdit() then #DeckRules.raidInvalidSlots(data) else 0
 	renderRaidPresetButton(ui, player)
@@ -1675,6 +1842,8 @@ local function render(data: PlayerData)
 	renderCollection(data, player)
 	renderDeckSlots(ui, template, data)
 	renderDetail(ui, data, player)
+	UnitDeckLevelUpCue.syncArrow(ui, data, selectedUnitId)
+	equipView.sync(ui, data)
 end
 
 local function renderLatest()
@@ -1704,13 +1873,13 @@ local function finishAction()
 	end
 end
 
-local function sendAction(data: PlayerData, remoteName: string, ...: any)
+local function sendAction(data: PlayerData, remoteName: string, ...: any): number?
 	if actionPending then
-		return
+		return nil
 	end
 	local remote = getRemote(remoteName)
 	if remote == nil then
-		return
+		return nil
 	end
 	actionPending = true
 	notifySaveListeners()
@@ -1727,11 +1896,13 @@ local function sendAction(data: PlayerData, remoteName: string, ...: any)
 		if actionToken ~= token then
 			return
 		end
+		UnitDeckEquipCue.dropArmed(token)
 		saveFailed = true
 		SoundManager.playSfx("UIError")
 		finishAction()
 		renderLatest()
 	end)
+	return token
 end
 
 local function exitPick()
@@ -1960,10 +2131,14 @@ local function onLevelUp()
 		return
 	end
 	exitPick()
-	if view.Status ~= "Unowned" then
+	local levelBefore = if view.Status ~= "Unowned" then getRecordLevel(data, unitId) or 0 else nil
+	if levelBefore ~= nil then
 		capturePinnedOrder()
 	end
 	sendAction(data, "PurchaseOrLevelUpUnit", unitId)
+	if levelBefore ~= nil and actionPending then
+		UnitDeckLevelUpCue.arm(unitId, levelBefore)
+	end
 end
 
 local function onEquip()
@@ -1977,16 +2152,21 @@ local function onEquip()
 		render(data)
 		return
 	end
-	if actionPending or getRecordLevel(data, unitId) == nil then
+	if UnitDeckEquipCue.isBusy() or actionPending or getRecordLevel(data, unitId) == nil then
 		return
 	end
 	if DeckDataUtil.isUnitInDeck(activeDeck(data), unitId) then
 		sendAction(data, "RemoveDeckUnit", unitId)
 		return
 	end
-	local emptySlot = DeckDataUtil.findFirstEmptySlot(activeDeck(data))
+	local deck = activeDeck(data)
+	local emptySlot = DeckDataUtil.findFirstEmptySlot(deck)
 	if emptySlot ~= nil then
-		sendAction(data, "AssignDeckUnit", unitId, emptySlot)
+		local previousUnitId = DeckDataUtil.getSlotUnitId(deck, emptySlot)
+		local token = sendAction(data, "AssignDeckUnit", unitId, emptySlot)
+		if token ~= nil then
+			UnitDeckEquipCue.arm(token, unitId, emptySlot, previousUnitId, equipView.deckKey())
+		end
 		return
 	end
 	pickUnitId = unitId
@@ -2000,8 +2180,16 @@ local function onDeckSlot(slotIndex: number)
 	end
 	local unitId = pickUnitId
 	if unitId ~= nil then
+		if UnitDeckEquipCue.isBusy() or actionPending then
+			return
+		end
+		local deck = activeDeck(data)
+		local previousUnitId = DeckDataUtil.getSlotUnitId(deck, slotIndex)
 		exitPick()
-		sendAction(data, "AssignDeckUnit", unitId, slotIndex)
+		local token = sendAction(data, "AssignDeckUnit", unitId, slotIndex)
+		if token ~= nil then
+			UnitDeckEquipCue.arm(token, unitId, slotIndex, previousUnitId, equipView.deckKey())
+		end
 		return
 	end
 	local state = deckSlotStates[slotIndex]
@@ -2086,6 +2274,10 @@ local function buildCollection(ui: UnitDeckGuiRefs, template: Frame)
 end
 
 local function onPlayerData(data: PlayerData)
+	local ui = refs
+	if ui ~= nil then
+		UnitDeckLevelUpCue.noteResult(ui, data)
+	end
 	local granted: { number } = {}
 	for unitId in robuxAwaiting do
 		if data.Units[PlayerDataSchema.unitKey(unitId)] ~= nil then
@@ -2096,16 +2288,27 @@ local function onPlayerData(data: PlayerData)
 		robuxAwaiting[unitId] = nil
 	end
 	local deck = activeDeck(data)
+	local claimed = false
 	if actionPending and DeckScreenState.captureSnapshot(data, selectedUnitId, deck) ~= actionSnapshot then
+		claimed = UnitDeckEquipCue.claim(actionToken, equipView.deckKey(), function(slotIndex: number, unitId: number)
+			return DeckDataUtil.getSlotUnitId(deck, slotIndex) == unitId
+		end)
 		saveFailed = false
 		finishAction()
 	end
 	pickInitialSelection(data)
 	render(data)
+	if claimed and ui ~= nil and ui.ScreenGui.Enabled then
+		local arrivedUnitId = UnitDeckEquipCue.flightUnitId()
+		if arrivedUnitId ~= nil then
+			UnitDeckEquipCue.begin(ui, equipView.flySource(ui, arrivedUnitId), SettingsController.getEffective().ReducedVFX, renderLatest)
+		end
+	end
 end
 
 local function bindControls(ui: UnitDeckGuiRefs)
 	for slotIndex, slot in ui.DeckSlots do
+		UnitDeckEquipCue.bindSlot(slotIndex, slot)
 		slot.Button.Activated:Connect(function()
 			onDeckSlot(slotIndex)
 		end)
@@ -2117,6 +2320,23 @@ local function bindControls(ui: UnitDeckGuiRefs)
 	end
 	ui.SortButton.Activated:Connect(onSort)
 	ui.LevelUpButton.Activated:Connect(onLevelUp)
+	ui.SupportButton.Activated:Connect(function()
+		if actionPending or portraitExpanded then
+			return
+		end
+		local data = PlayerDataController.get()
+		local player = Players.LocalPlayer
+		local unitId = selectedUnitId
+		if data == nil or player == nil or unitId == nil then
+			return
+		end
+		UnitDeckLevelSupport.open(ui, data, unitId, player, function()
+			local latest = PlayerDataController.get()
+			if latest ~= nil then
+				render(latest)
+			end
+		end)
+	end)
 	ui.EquipButton.Activated:Connect(onEquip)
 	ui.ElementInfoButton.Activated:Connect(onElementInfo)
 	ui.DamageTypeButton.Activated:Connect(function()
@@ -2261,18 +2481,29 @@ function UnitDeckScreenController.init()
 			closeDeckMenu()
 			closeDamageHelp(ui)
 			resetPortraitExpand(ui)
+			UnitDeckLevelUpCue.clear(ui)
+			UnitDeckEquipCue.cancel(ui)
 			if pickUnitId ~= nil then
 				exitPick()
-				renderLatest()
 			end
+			renderLatest()
 		end)
 		-- 팝업이 떠 있는 동안 휠 입력으로 뒤쪽 컬렉션이 움직이지 않게 합니다. 스크롤 위치는 그대로 둡니다.
 		ElementInfoBridge.OpenChanged = function(isOpen: boolean)
 			ui.Collection.ScrollingEnabled = not isOpen
 		end
-		ui.SafeRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
+		ui.SafeRoot:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			local flying = UnitDeckEquipCue.hasFlight()
+			applyLayout()
+			if flying then
+				UnitDeckEquipCue.cancel(ui)
+				renderLatest()
+			end
+		end)
 		ui.ScreenGui.Destroying:Connect(function()
 			cancelPortraitTween()
+			UnitDeckLevelUpCue.clear(ui)
+			UnitDeckEquipCue.cancel(ui)
 		end)
 		ui.CloseButton.Activated:Connect(function()
 			closeDeckMenu()

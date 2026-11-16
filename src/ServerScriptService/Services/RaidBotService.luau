@@ -211,7 +211,7 @@ local function tryRandomSummon(bot: Bot)
 		return
 	end
 	bot.Energy = clampEnergy(bot, bot.Energy - stats.ReqEnergy)
-	local level = TowerTierUtil.getUnitLevel(bot.SourceData, unitId)
+	local level = TowerTierUtil.getEffectiveUnitLevel(bot.SourceData, unitId)
 	local placed = placementManager().spawnOwnedSummon(bot.UserId, bot.Slot, unitId, level)
 	if not placed then
 		bot.Energy = clampEnergy(bot, bot.Energy + stats.ReqEnergy)

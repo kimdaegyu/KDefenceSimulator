@@ -142,6 +142,15 @@ departed.State = "Departed"
 local duringDepart, duringReason = R.transferLeadership(departed, 83, 84, 5)
 check(not duringDepart and duringReason == Reason.Departed and departed.LeaderUserId == 83, "transfer during departure keeps the leader")
 
+-- 1인 파티: 파티장 접속 종료는 좌석을 보류하지 않고 파티를 제거합니다.
+local solo = R.newParty("Solo", input(7, 8), 10001, 1, "Public", now)
+check(R.markDisconnected(solo, 7, now + 5) and solo.State == "Closed" and #solo.Members == 0, "solo leader disconnect removes the party")
+check(solo.CloseReason == "Empty" and solo.ClosedMembers[1] == 7, "solo disconnect releases the only member")
+local soloStale = R.newParty("SoloStale", input(8, 8), 10001, 1, "Public", now)
+R.heartbeat(soloStale, { 8 }, now)
+local staleChanged, staleRemoved = R.normalize(soloStale, now + 26)
+check(staleChanged and #staleRemoved == 1 and soloStale.State == "Closed", "a solo party closes when its leader heartbeat is gone")
+
 -- 연결 끊김: 준비 해제 + 30초 보류, 방장은 즉시 위임, 복귀 시 일반 멤버
 local dcParty = R.newParty("P7", input(60, 8), 10001, 1, "Public", now)
 R.addMember(dcParty, input(61, 8), 5, now + 1)
@@ -359,6 +368,131 @@ check(R.arrivalDecision("Departed", true, false, false) == "Remove", "a normal d
 check(R.arrivalDecision("Departed", false, false, true) == "Remove", "someone outside the roster is not added")
 check(R.arrivalDecision("Waiting", true, false, true) == "Connect", "a restored party reconnects the next member")
 check(R.arrivalDecision("Waiting", true, false, false) == "RejectTransfer", "a wrong lobby transfer does not join a normal return")
+
+-- 방 제목: 글자 수, 기본 제목, 권한, 준비·정렬 유지, 구버전 방
+local blank, blankMode = R.normalizeTitle(nil)
+check(blank ~= nil and blank.Mode == "Default" and blankMode == nil, "missing title becomes the default")
+local spaces = R.normalizeTitle("  \t\n  ")
+check(spaces ~= nil and spaces.Mode == "Default", "blank title becomes the default")
+local korean = R.normalizeTitle("  함께\n레이드해요!  ")
+check(korean ~= nil and korean.Mode == "Custom" and korean.Text == "함께 레이드해요!", "Korean title is trimmed to one line and counted in characters")
+local exact = R.normalizeTitle(string.rep("가", 30))
+check(exact ~= nil and exact.Mode == "Custom" and utf8.len(exact.Text) == 30, "30 Korean characters are accepted")
+local tooLong, tooLongReason = R.normalizeTitle(string.rep("가", 31))
+check(tooLong == nil and tooLongReason == Reason.TitleTooLong, "31 characters are rejected without using byte length")
+local huge, hugeReason = R.normalizeTitle(string.rep("a", 600))
+check(huge == nil and hugeReason == Reason.BadValue, "an oversized title request is rejected")
+local broken, brokenReason = R.normalizeTitle(string.char(255))
+check(broken == nil and brokenReason == Reason.BadValue, "invalid UTF-8 is rejected")
+local badType = R.normalizeTitle(12)
+check(badType == nil, "a non-string title is rejected")
+check(R.clipTitle(string.rep("가", 31)) == string.rep("가", 30), "clip keeps the first 30 characters after input ends")
+local masked, maskedReason = R.acceptFilteredTitle("####")
+check(masked == nil and maskedReason == Reason.TitleBlocked, "a fully masked title is rejected")
+local partial, partialReason = R.acceptFilteredTitle("안녕#")
+check(partial == "안녕#" and partialReason == nil, "a partly masked title is kept as filtered")
+local filterFail = R.acceptFilteredTitle(nil)
+check(filterFail == nil, "a failed filter does not become a title")
+
+local titled = R.newParty("Title", input(1, 8), 10001, 1, "Public", now, "Custom", "같이 가자")
+R.setReady(titled, 1, true)
+local createdAt = titled.CreatedAt
+local readyBefore = (R.findMember(titled, 1) :: any).Ready
+local renamed, renameReason = R.setTitle(titled, 1, "Custom", "다른 제목", now + 1)
+check(renamed and renameReason == nil and titled.CustomTitle == "다른 제목", "the leader can rename a waiting party")
+check(titled.CreatedAt == createdAt and (R.findMember(titled, 1) :: any).Ready == readyBefore, "renaming keeps the created time and ready state")
+check(titled.LastActivityAt == now and titled.TitleRevision == 1, "renaming does not count as activity")
+local same = R.setTitle(titled, 1, "Custom", "다른 제목", now + 2)
+check(not same and titled.TitleRevision == 1, "saving the same title does not write again")
+local cooled, cooledReason = R.setTitle(titled, 1, "Custom", "세 번째", now + 2)
+check(not cooled and cooledReason == "Cooldown", "a title change waits 10 seconds")
+local later = R.setTitle(titled, 1, "Default", "", now + 12)
+check(later and titled.TitleMode == "Default" and titled.CustomTitle == nil, "the leader can return to the default title")
+R.addMember(titled, input(2, 8), 5, now + 13)
+local memberDenied, memberReason = R.setTitle(titled, 2, "Custom", "내 제목", now + 20)
+check(not memberDenied and memberReason == Reason.NotLeader and titled.TitleMode == "Default", "a member cannot rename the party")
+R.transferLeadership(titled, 1, 2, 5)
+local handed = R.setTitle(titled, 2, "Custom", "새 파티장", now + 23)
+check(handed and titled.LeaderUserId == 2 and titled.CustomTitle == "새 파티장", "the new leader can rename after a transfer")
+local oldDenied = R.setTitle(titled, 1, "Custom", "옛 파티장", now + 40)
+check(not oldDenied and titled.CustomTitle == "새 파티장", "the previous leader cannot rename")
+titled.State = "Departed"
+local departedTitle, departedTitleReason = R.setTitle(titled, 2, "Custom", "출발", now + 50)
+check(not departedTitle and departedTitleReason == Reason.Departed and titled.CustomTitle == "새 파티장", "a departed party keeps its title")
+
+local legacyTitle = R.newParty("LegacyTitle", input(3, 8), 10001, 1, "Public", now)
+legacyTitle.TitleMode = nil
+legacyTitle.CustomTitle = nil
+local legacyMode, legacyText = R.publicTitle(legacyTitle)
+check(legacyMode == "Default" and legacyText == "" and R.summary(legacyTitle).TitleMode == "Default", "a party without a title field uses the default title")
+local first = R.newParty("First", input(5, 8), 10001, 1, "Public", now - 5)
+local second = R.newParty("Second", input(6, 8), 10001, 1, "Public", now)
+R.setTitle(second, 6, "Custom", "나중 방", now + 1)
+local order = R.filterList({ R.summary(second), R.summary(first) }, { MyTier = 8 }, stageTier, now + 1)
+check(#order == 2 and order[1].Id == "First" and order[2].Id == "Second", "a title change does not move the room up the list")
+check(order[2].TitleMode == "Custom" and order[2].CustomTitle == "나중 방" and order[2].TitleReviewed == true, "the list summary carries the filtered title")
+
+local function titleFilterCases()
+	local reviewed = R.newParty("Reviewed", input(1, 8), 10001, 1, "Public", now, "Custom", "필터결과")
+	local reviewedMode, reviewedText = R.publicTitle(reviewed)
+	check(reviewed.TitleReviewed == true and reviewedMode == "Custom" and reviewedText == "필터결과", "a title stored for a new party is marked reviewed")
+
+	local stale = R.newParty("Stale", input(1, 8), 10001, 1, "Public", now)
+	stale.TitleMode = "Custom"
+	stale.CustomTitle = "원문"
+	stale.TitleReviewed = nil
+	local staleMode, staleText = R.publicTitle(stale)
+	local staleSummary = R.summary(stale)
+	check(staleMode == "Default" and staleText == "" and staleSummary.CustomTitle == nil, "an unreviewed custom title is not shared")
+	local concealed = { TitleMode = "Custom", CustomTitle = "원문" }
+	check(R.concealUnreviewedTitle(concealed) and concealed.CustomTitle == nil and concealed.TitleMode == "Default", "a list row drops an unreviewed title")
+	local kept = { TitleMode = "Custom", CustomTitle = "안녕#", TitleReviewed = true }
+	check(not R.concealUnreviewedTitle(kept) and kept.CustomTitle == "안녕#", "a reviewed partial mask stays on the list")
+	local scrubbed = R.normalize(stale, now)
+	check(scrubbed and stale.CustomTitle == nil and stale.TitleMode == "Default" and stale.TitleNeedsReview == true, "normalize removes an unreviewed title")
+	local saved = R.setTitle(stale, 1, "Custom", "새 제목", now + 1)
+	check(saved and stale.TitleReviewed == true and stale.TitleNeedsReview == nil and stale.CustomTitle == "새 제목", "the leader saves a new title after the old one is removed")
+	stale.State = "Departed"
+	local blockedSave = R.setTitle(stale, 1, "Custom", "출발후", now + 20)
+	check(not blockedSave and stale.CustomTitle == "새 제목", "a title is not saved after the party departs")
+
+	local calls = 0
+	local mode, text, reason, changed = R.resolveTitle("욕설", function(value)
+		calls += 1
+		check(value == "욕설", "the filter receives the normalized custom title")
+		return true, "욕##"
+	end)
+	check(calls == 1 and mode == "Custom" and text == "욕##" and reason == nil and changed == true, "only the filter result is returned")
+	local failMode, failText, failReason = R.resolveTitle("욕설", function()
+		return false, "욕설"
+	end)
+	check(failMode == nil and failText == nil and failReason == Reason.FilterFailed, "a failed filter does not return the original")
+	local missingMode, missingText = R.resolveTitle("욕설", function()
+		return true, nil
+	end)
+	check(missingMode == nil and missingText == nil, "a missing broadcast string does not return the original")
+	local blockedMode, blockedText, blockedReason = R.resolveTitle("욕설", function()
+		return true, "####"
+	end)
+	check(blockedMode == nil and blockedText == nil and blockedReason == Reason.TitleBlocked, "a fully masked broadcast result is rejected")
+	local filterCalls = 0
+	local defaultMode, defaultText = R.resolveTitle("  \n  ", function()
+		filterCalls += 1
+		return true, "우회"
+	end)
+	check(defaultMode == "Default" and defaultText == "" and filterCalls == 0, "a blank title does not call the filter")
+	local _, sameText, _, sameChanged = R.resolveTitle("안녕", function()
+		return true, "안녕"
+	end)
+	check(sameText == "안녕" and sameChanged == false, "an unchanged broadcast result is kept as returned")
+	local bypassCalls = 0
+	R.resolveTitle("욕설", function()
+		bypassCalls += 1
+		return true, "가림"
+	end)
+	check(bypassCalls == 1, "a custom title always goes through the filter")
+end
+titleFilterCases()
 
 print(`raid-party-rules: {passed} passed, {failures} failed`)
 if failures > 0 then

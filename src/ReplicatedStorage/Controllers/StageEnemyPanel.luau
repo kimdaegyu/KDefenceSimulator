@@ -3,7 +3,7 @@
 	StageEnemyPanel (Client)
 	역할: 입장창의 "Stage N · 출현 유닛" 패널입니다.
 	      일반·나이트 입장창과 속성 던전 입장창이 같은 패널·제목·4열 슬롯 배치를 씁니다.
-	      보스는 첫 칸, 보스 레벨은 TowerTier, 일반 유닛 레벨은 SummonUnits 의 Level 입니다.
+	      보스는 첫 칸입니다. 보스와 일반 소환 유닛의 레벨은 모두 TowerTier 입니다.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

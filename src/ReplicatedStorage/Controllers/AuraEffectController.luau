@@ -5,7 +5,8 @@
 
 	플레이어: 구버전 지면 글로우 + 내부 회전 링 + 궤도 광점(ceil(AuraPower/2) 개) +
 	          상승 기류와 코어 섬광. RenderStep 으로 캐릭터를 따라갑니다.
-	          같은 서버의 다른 플레이어와 Studio 레이드 봇도 같은 이펙트를 표시합니다.
+	          같은 서버의 다른 플레이어, Studio 레이드 봇, Studio 로비 부하 테스트 NPC 도
+	          같은 이펙트를 표시합니다. 테스트 NPC 는 RaidBot 이 아닙니다.
 	오오라는 색만 인지될 정도로 매우 투명하게 표시합니다.
 
 	반지름은 AuraPowerDataSheet.Radius, 색은 AuraDataSheet.ColorHex 를 따릅니다.
@@ -24,6 +25,7 @@ local IngameConstants = require(Shared:WaitForChild("IngameConstants"))
 local AreaData = require(Data:WaitForChild("AreaData"))
 local AuraData = require(Data:WaitForChild("AuraData"))
 local AuraPowerData = require(Data:WaitForChild("AuraPowerData"))
+local LobbyLoadTestRules = require(Shared:WaitForChild("LobbyLoadTestRules"))
 local MapLayoutUtil = require(Shared:WaitForChild("Util"):WaitForChild("MapLayoutUtil"))
 local PlayerDataController = require(script.Parent:WaitForChild("PlayerDataController"))
 
@@ -831,6 +833,10 @@ local function getGroundY(root: BasePart, visual: AuraVisual, now: number, ignor
 			table.insert(excluded, player.Character)
 		end
 	end
+	local loadTests = Workspace:FindFirstChild(LobbyLoadTestRules.FolderName)
+	if loadTests ~= nil then
+		table.insert(excluded, loadTests)
+	end
 	if ignore ~= nil then
 		table.insert(excluded, ignore)
 	end
@@ -933,14 +939,24 @@ local function updatePlayerVisual(player: Player, now: number)
 	)
 end
 
-local function updateBotVisual(model: Model, now: number)
+local function followerVisualName(model: Model): string
+	local slot = model:GetAttribute("RaidSlot")
+	if model:GetAttribute("RaidBot") == true and typeof(slot) == "number" then
+		return `AuraBot_{slot}`
+	end
+	local testIndex = model:GetAttribute(LobbyLoadTestRules.AttributeIndex)
+	if model:GetAttribute(LobbyLoadTestRules.AttributeBot) == true and typeof(testIndex) == "number" then
+		return `AuraLobbyTest_{testIndex}`
+	end
+	return `AuraBot_{model.Name}`
+end
+
+local function updateFollowerVisual(model: Model, now: number)
 	local root = model:FindFirstChild("HumanoidRootPart")
 	local auraType, auraPowerValue = resolveAuraAttributes(model)
-	local slot = model:GetAttribute("RaidSlot")
-	local visualName = if typeof(slot) == "number" then `AuraBot_{slot}` else `AuraBot_{model.Name}`
 	botVisuals[model] = updateFollowVisual(
 		botVisuals[model],
-		visualName,
+		followerVisualName(model),
 		if root ~= nil and root:IsA("BasePart") then root else nil,
 		auraType,
 		auraPowerValue,
@@ -968,7 +984,16 @@ local function onRenderStep()
 	for _, child in Workspace:GetChildren() do
 		if child:IsA("Model") and child:GetAttribute("RaidBot") == true then
 			seenBots[child] = true
-			updateBotVisual(child, now)
+			updateFollowerVisual(child, now)
+		end
+	end
+	local loadTests = Workspace:FindFirstChild(LobbyLoadTestRules.FolderName)
+	if loadTests ~= nil then
+		for _, child in loadTests:GetChildren() do
+			if child:IsA("Model") and child:GetAttribute(LobbyLoadTestRules.AttributeBot) == true then
+				seenBots[child] = true
+				updateFollowerVisual(child, now)
+			end
 		end
 	end
 	for model in botVisuals do

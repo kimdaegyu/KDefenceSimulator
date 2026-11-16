@@ -2,8 +2,10 @@
 --[[
 	AuraSwitchUIController (Client)
 	역할: HudGui.Right.Aura 버튼으로 AuraList 를 열고, 오오라 타입을 교체합니다.
+	      PC 에서는 해금된 오오라를 E/R/T/Y 로 바로 선택합니다.
 ]]
 
+local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -13,6 +15,8 @@ local Controllers = ReplicatedStorage:WaitForChild("Controllers")
 local Util = Shared:WaitForChild("Util")
 
 local Enums = require(Shared:WaitForChild("Enums"))
+local CombatHotkeys = require(Shared:WaitForChild("CombatHotkeys"))
+local LoadingInputLock = require(Shared:WaitForChild("LoadingInputLock"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
 local PlayerDataController = require(Controllers:WaitForChild("PlayerDataController"))
 local AuraUIUtil = require(Util:WaitForChild("AuraUIUtil"))
@@ -43,6 +47,8 @@ local AURA_OPTION_TYPES: { AuraType } = {
 	Enums.AuraType.AttackSpeedBonus,
 }
 
+local AURA_HOTKEY_ACTION = "GameAuraType"
+
 local AuraSwitchUIController = {}
 
 local auraOpenButton: ImageButton? = nil
@@ -53,6 +59,7 @@ local dismissConnection: RBXScriptConnection? = nil
 local isListOpen = false
 local isInitialized = false
 local isPlayerDataBound = false
+local hotkeysBound = false
 local currentAuraPower = 0
 
 local function getInputPosition(input: InputObject): Vector2
@@ -142,24 +149,127 @@ local function applyPlayerData(data: PlayerData)
 	refreshAuraOptions()
 end
 
-local function requestAuraType(auraType: AuraType)
+local function requestAuraType(auraType: AuraType): boolean
 	local remote = setAuraTypeRemote
 	if remote == nil then
 		warn(`[{CONTEXT_NAME}] {SET_AURA_TYPE_REMOTE_NAME} RemoteEvent 를 찾지 못했습니다.`)
-		return
+		return false
 	end
 
 	remote:FireServer(auraType)
+	return true
 end
 
-local function onAuraOptionActivated(option: AuraOptionRefs)
+local function onAuraOptionActivated(option: AuraOptionRefs): boolean
 	setAuraListVisible(false)
 
 	if not AuraPowerUtil.isAuraTypeAvailable(currentAuraPower, option.AuraType) then
-		return
+		return false
+	end
+	if not requestAuraType(option.AuraType) then
+		return false
 	end
 
-	requestAuraType(option.AuraType)
+	local auraUi = Controllers:FindFirstChild("AuraUIController")
+	if auraUi ~= nil and auraUi:IsA("ModuleScript") then
+		local playPress = require(auraUi).playPress
+		if typeof(playPress) == "function" then
+			playPress()
+		end
+	end
+	return true
+end
+
+local function isShortcutBlocked(): boolean
+	if LoadingInputLock.isLocked() or UserInputService:GetFocusedTextBox() ~= nil then
+		return true
+	end
+
+	local settingsModule = Controllers:FindFirstChild("SettingsController")
+	if settingsModule ~= nil and settingsModule:IsA("ModuleScript") and require(settingsModule).isModalOpen() then
+		return true
+	end
+
+	local uiModule = Controllers:FindFirstChild("UIController")
+	if uiModule ~= nil and uiModule:IsA("ModuleScript") and require(uiModule).isMatchInputLocked() then
+		return true
+	end
+
+	return false
+end
+
+local function isAuraHudShown(): boolean
+	local button = auraOpenButton
+	if button == nil then
+		return false
+	end
+
+	local current: Instance? = button
+	while current ~= nil do
+		if current:IsA("GuiObject") and not current.Visible then
+			return false
+		end
+		if current:IsA("LayerCollector") and not current.Enabled then
+			return false
+		end
+		current = current.Parent
+	end
+
+	local player = Players.LocalPlayer
+	return player ~= nil and button:IsDescendantOf(player)
+end
+
+local function findAuraOption(auraType: AuraType): AuraOptionRefs?
+	for _, option in auraOptions do
+		if option.AuraType == auraType then
+			return option
+		end
+	end
+	return nil
+end
+
+local function playButtonClick()
+	local soundModule = Controllers:FindFirstChild("SoundManager")
+	if soundModule ~= nil and soundModule:IsA("ModuleScript") then
+		require(soundModule).playSfx("UIClick")
+	end
+end
+
+local function onAuraHotkey(_actionName: string, state: Enum.UserInputState, input: InputObject)
+	if state ~= Enum.UserInputState.Begin then
+		return Enum.ContextActionResult.Pass
+	end
+
+	local auraType = CombatHotkeys.auraTypeForKey(input.KeyCode)
+	if auraType == nil or isShortcutBlocked() or not isAuraHudShown() then
+		return Enum.ContextActionResult.Pass
+	end
+
+	local option = findAuraOption(auraType)
+	if option == nil or not AuraPowerUtil.isAuraTypeAvailable(currentAuraPower, option.AuraType) then
+		return Enum.ContextActionResult.Pass
+	end
+
+	if not onAuraOptionActivated(option) then
+		return Enum.ContextActionResult.Pass
+	end
+	playButtonClick()
+	return Enum.ContextActionResult.Sink
+end
+
+local function bindHotkeys()
+	if hotkeysBound then
+		return
+	end
+	hotkeysBound = true
+
+	ContextActionService:BindActionAtPriority(
+		AURA_HOTKEY_ACTION,
+		onAuraHotkey,
+		false,
+		Enum.ContextActionPriority.High.Value,
+		table.unpack(CombatHotkeys.auraKeys())
+	)
 end
 
 local function onAuraOpenActivated()
@@ -250,6 +360,8 @@ local function bindHudAuraSwitch(playerGui: PlayerGui): boolean
 			onAuraOptionActivated(option)
 		end)
 	end
+
+	bindHotkeys()
 
 	return true
 end

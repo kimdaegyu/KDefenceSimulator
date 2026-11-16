@@ -235,7 +235,7 @@ local function isInAttackRange(
 	leeway: number?
 ): boolean
 	local centerDist = distanceXZ(attackerPos, target.Position)
-	local surfaceDist = centerDist - target.CollisionRadius
+	local surfaceDist = centerDist - BossRules.targetRadius(target.CollisionRadius, target.BossGradeId ~= nil)
 	return surfaceDist <= (range + (leeway or 0))
 end
 
@@ -290,8 +290,15 @@ local function aggroRadiusOf(unit: UnitManager.SpawnedUnit, sheetRadius: number)
 end
 
 -- 이동 후 충돌체 안으로 들어갔으면 바깥으로 밀어냅니다.
-local function clampOutsideCollision(position: Vector3, target: UnitManager.SpawnedUnit): Vector3
-	local stopAt = target.CollisionRadius + COLLISION_STANDOFF
+local function collisionBoundary(target: UnitManager.SpawnedUnit, previous: Vector3): number
+	-- A boss may spawn over existing allies. Let them leave naturally without teleporting.
+	return BossRules.collisionBoundary(
+		target.CollisionRadius, target.BossGradeId ~= nil, distanceXZ(previous, target.Position), COLLISION_STANDOFF
+	)
+end
+
+local function clampOutsideCollision(position: Vector3, target: UnitManager.SpawnedUnit, previous: Vector3): Vector3
+	local stopAt = collisionBoundary(target, previous)
 	if stopAt <= COLLISION_STANDOFF then
 		return position
 	end
@@ -538,6 +545,7 @@ dealDamageToUnit = function(request: DamageRequest)
 			Dangerous = request.Dangerous == true,
 			AreaStrike = request.AreaStrike == true,
 			AppliedDamage = applied,
+			TargetIsBoss = target.BossGradeId ~= nil,
 		})
 	end
 	-- Fire 지연 피해가 들어갈 때도 맞은 유닛에 Fire HitImpact 를 터뜨립니다.
@@ -957,12 +965,12 @@ local function applyContactPushes(
 
 		local applied = Vector3.new(pushedPosition.X, pushee.Position.Y, pushedPosition.Z)
 		if moverTarget ~= nil then
-			applied = clampOutsideCollision(applied, moverTarget)
+			applied = clampOutsideCollision(applied, moverTarget, pushee.Position)
 		end
 		if pushee.TargetId ~= nil then
 			local pusheeTarget = UnitManager.getUnit(pushee.TargetId)
 			if pusheeTarget ~= nil then
-				applied = clampOutsideCollision(applied, pusheeTarget)
+				applied = clampOutsideCollision(applied, pusheeTarget, pushee.Position)
 			end
 		end
 		-- 공격 중 밀림은 사거리 원으로 당기지 않습니다. 당기면 한 프레임에 순간이동합니다.
@@ -1467,7 +1475,9 @@ local function stepUnit(
 	local atAttackPosition = false
 	local attackInPlace = false
 	if target ~= nil then
-		if inAttackRange then
+		local bossTarget = target.BossGradeId ~= nil
+		local overlappingBoss = bossTarget and distanceXZ(unit.Position, target.Position) < target.CollisionRadius
+		if inAttackRange and (not bossTarget or overlappingBoss) then
 			MovementService.releaseAttackSlot(unit.Id)
 			attackInPlace = true
 		else
@@ -1482,8 +1492,12 @@ local function stepUnit(
 				attackRange,
 				occupants,
 				requireWalkable,
-				deltaTime
+				deltaTime,
+				bossTarget,
+				stats.RangeType == "Ranged"
 			)
+			atAttackPosition = MovementService.hasAttackSlot(unit.Id)
+				and MovementService.isAtAttackPosition(unit.Position, attackPosition, bossTarget)
 		end
 	else
 		MovementService.releaseAttackSlot(unit.Id)
@@ -1548,7 +1562,7 @@ local function stepUnit(
 				ignoreTargetId,
 				contactPushes,
 				if target ~= nil then target.Position else nil,
-				if target ~= nil then target.CollisionRadius + COLLISION_STANDOFF else nil
+				if target ~= nil then collisionBoundary(target, previousPosition) else nil
 			)
 		else
 			newPosition = MovementService.stepCombatWalk(
@@ -1568,7 +1582,7 @@ local function stepUnit(
 		end
 		applyContactPushes(contactPushes, occupants, target, deltaTime)
 		if target ~= nil then
-			newPosition = clampOutsideCollision(newPosition, target)
+			newPosition = clampOutsideCollision(newPosition, target, previousPosition)
 		end
 
 		local stepDelta = Vector3.new(
@@ -1582,7 +1596,7 @@ local function stepUnit(
 		end
 		if target ~= nil then
 			-- separation이 타겟 안쪽으로 밀어 넣는 경우를 최종 차단합니다.
-			newPosition = clampOutsideCollision(newPosition, target)
+			newPosition = clampOutsideCollision(newPosition, target, previousPosition)
 		end
 
 		local moveAmount = (newPosition - previousPosition).Magnitude
@@ -1627,21 +1641,21 @@ local function stepUnit(
 				ignoreTargetId,
 				contactPushes,
 				if target ~= nil then target.Position else nil,
-				if target ~= nil then target.CollisionRadius + COLLISION_STANDOFF else nil
+				if target ~= nil then collisionBoundary(target, previousPosition) else nil
 			)
 			if flankAllies then
 				MovementService.setSolidAllyDetour(unit.Id, false)
 			end
 			applyContactPushes(contactPushes, occupants, target, deltaTime)
 			if target ~= nil then
-				newPosition = clampOutsideCollision(newPosition, target)
+				newPosition = clampOutsideCollision(newPosition, target, previousPosition)
 			end
 			local flyStep = Vector3.new(newPosition.X - previousPosition.X, 0, newPosition.Z - previousPosition.Z)
 			if flyStep.Magnitude > 0.01 then
 				newPosition = MovementService.separatePosition(unit.Id, newPosition, occupants, false, flyStep)
 			end
 			if target ~= nil then
-				newPosition = clampOutsideCollision(newPosition, target)
+				newPosition = clampOutsideCollision(newPosition, target, previousPosition)
 			end
 			newPosition = MovementService.applyFlyAltitude(newPosition)
 			local moveAmount = (newPosition - previousPosition).Magnitude

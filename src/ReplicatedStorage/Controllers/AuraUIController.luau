@@ -7,6 +7,7 @@
 ]]
 
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -23,6 +24,9 @@ local PlayerDataController = require(Controllers:WaitForChild("PlayerDataControl
 local GuiController = require(Controllers:WaitForChild("GuiController"))
 local AuraPowerUtil = require(Util:WaitForChild("AuraPowerUtil"))
 local AuraUIUtil = require(Util:WaitForChild("AuraUIUtil"))
+local CombatHotkeys = require(Shared:WaitForChild("CombatHotkeys"))
+local HotkeyBadge = require(Util:WaitForChild("HotkeyBadge"))
+local InputMode = require(Util:WaitForChild("InputMode"))
 local NoticeBadgeUtil = require(Util:WaitForChild("NoticeBadgeUtil"))
 
 export type PlayerData = PlayerDataSchema.PlayerData
@@ -40,6 +44,9 @@ type BoundAuraUI = {
 	Refs: AuraUIUtil.AuraUIRefs,
 	Badge: NoticeBadgeUtil.BadgeRefs?,
 	EffectLabel: TextLabel?,
+	HotkeyBadge: TextLabel?,
+	PressScale: UIScale?,
+	PressToken: number,
 }
 
 local BINDINGS: { AuraBinding } = {
@@ -62,6 +69,7 @@ local EFFECT_TEXT_AT_REFERENCE = 16
 
 local AuraUIController = {}
 
+local AURA_HOTKEY_POSITION = UDim2.new(1, -3, 0.76, -2)
 local boundUIs: { BoundAuraUI } = {}
 local isInitialized = false
 local isPlayerDataBound = false
@@ -175,6 +183,12 @@ local function applyPlayerData(data: PlayerData)
 		if badge ~= nil and badge.Frame.Parent ~= nil then
 			NoticeBadgeUtil.apply(badge, auraNoticeCount(data))
 		end
+		local hotkey = bound.HotkeyBadge
+		if hotkey ~= nil and hotkey.Parent ~= nil then
+			local label = CombatHotkeys.auraLabel(account.AuraType)
+			hotkey.Text = if label ~= nil then label else ""
+			HotkeyBadge.setShown(hotkey, label ~= nil and InputMode.isKeyboard())
+		end
 	end
 end
 
@@ -186,7 +200,17 @@ local function disconnectPlayerData()
 	isPlayerDataBound = false
 end
 
+local function hudBound(): BoundAuraUI?
+	for _, bound in boundUIs do
+		if bound.ScreenName == "HudGui" and bound.Refs.Button.Parent ~= nil then
+			return bound
+		end
+	end
+	return nil
+end
+
 local function removeBound(bound: BoundAuraUI)
+	bound.PressToken += 1
 	local index = table.find(boundUIs, bound)
 	if index ~= nil then
 		table.remove(boundUIs, index)
@@ -219,8 +243,20 @@ local function bindAuraUI(playerGui: PlayerGui, binding: AuraBinding): boolean
 	end
 
 	local effectLabel: TextLabel? = nil
+	local hotkeyBadge: TextLabel? = nil
+	local pressScale: UIScale? = nil
 	if binding.screenGuiName == "HudGui" then
 		effectLabel = ensureEffectLabel(refs.Button)
+		hotkeyBadge = HotkeyBadge.ensure(refs.Button, "", AURA_HOTKEY_POSITION)
+		local existingScale = refs.Button:FindFirstChild("PressScale")
+		if existingScale ~= nil and existingScale:IsA("UIScale") then
+			pressScale = existingScale
+		else
+			local createdScale = Instance.new("UIScale")
+			createdScale.Name = "PressScale"
+			createdScale.Parent = refs.Button
+			pressScale = createdScale
+		end
 	end
 	local bound: BoundAuraUI = {
 		ContextName = binding.contextName,
@@ -228,6 +264,9 @@ local function bindAuraUI(playerGui: PlayerGui, binding: AuraBinding): boolean
 		Refs = refs,
 		Badge = badge,
 		EffectLabel = effectLabel,
+		HotkeyBadge = hotkeyBadge,
+		PressScale = pressScale,
+		PressToken = 0,
 	}
 	table.insert(boundUIs, bound)
 
@@ -282,12 +321,67 @@ local function layoutEffectLabels()
 	end
 end
 
+function AuraUIController.playPress()
+	local bound = hudBound()
+	local scale = if bound ~= nil then bound.PressScale else nil
+	if bound == nil or scale == nil or not bound.Refs.Button.Visible then
+		return
+	end
+
+	bound.PressToken += 1
+	local token = bound.PressToken
+	local half = 0.05
+	local shrink = TweenService:Create(scale, TweenInfo.new(half, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Scale = 0.92,
+	})
+	shrink.Completed:Connect(function(playbackState: Enum.PlaybackState)
+		if bound.PressToken ~= token or playbackState ~= Enum.PlaybackState.Completed or scale.Parent == nil then
+			return
+		end
+		local restore = TweenService:Create(
+			scale,
+			TweenInfo.new(half, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Scale = 1 }
+		)
+		restore.Completed:Connect(function()
+			if bound.PressToken ~= token or scale.Parent == nil then
+				return
+			end
+			scale.Scale = 1
+		end)
+		restore:Play()
+	end)
+	shrink:Play()
+end
+
+function AuraUIController.emphasizeHotkeyBadge()
+	local bound = hudBound()
+	local badge = if bound ~= nil then bound.HotkeyBadge else nil
+	if badge ~= nil then
+		HotkeyBadge.emphasize(badge)
+	end
+end
+
+local function refreshHotkeyVisibility()
+	local show = InputMode.isKeyboard()
+	for _, bound in boundUIs do
+		local badge = bound.HotkeyBadge
+		if badge ~= nil and badge.Parent ~= nil then
+			local label = badge.Text
+			HotkeyBadge.setShown(badge, show and label ~= "")
+		end
+	end
+end
+
 function AuraUIController.init()
 	if isInitialized then
 		return
 	end
 
 	isInitialized = true
+	InputMode.onChanged(function()
+		refreshHotkeyVisibility()
+	end)
 
 	local boundMatchState: Instance? = nil
 	local function refreshAppliedEffect()

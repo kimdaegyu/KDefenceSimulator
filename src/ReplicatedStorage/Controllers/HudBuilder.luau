@@ -23,6 +23,9 @@ local UnitTemplateUtil = require(Shared:WaitForChild("Util"):WaitForChild("UnitT
 local MintTextStyle = require(Shared:WaitForChild("Util"):WaitForChild("MintTextStyle"))
 local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabelUtil"))
 local BossRules = require(Shared:WaitForChild("Util"):WaitForChild("BossRules"))
+local CombatHotkeys = require(Shared:WaitForChild("CombatHotkeys"))
+local HotkeyBadge = require(Shared:WaitForChild("Util"):WaitForChild("HotkeyBadge"))
+local InputMode = require(Shared:WaitForChild("Util"):WaitForChild("InputMode"))
 local SoundManager = require(ReplicatedStorage:WaitForChild("Controllers"):WaitForChild("SoundManager"))
 local SummonFeedbackData = require(Shared:WaitForChild("Data"):WaitForChild("SummonFeedbackData"))
 
@@ -173,6 +176,8 @@ export type BattleHud = {
 	pulseEnergyLabel: () -> (),
 	pulseSummonCard: (index: number) -> (),
 	playSummonPress: (index: number) -> (),
+	playUpgradePress: () -> (),
+	emphasizeHotkeyBadges: () -> (),
 	pulseUpgradeButton: () -> (),
 	setSlotSummonable: (index: number, summonable: boolean) -> (),
 	getCardButton: (index: number) -> GuiButton?,
@@ -833,6 +838,24 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 		cardScales[index] = cardScale
 		table.insert(cards, card)
 	end
+
+	local hotkeyBadges: { TextLabel } = {}
+	for index, card in cards do
+		table.insert(hotkeyBadges, HotkeyBadge.ensure(card.Button, CombatHotkeys.summonSlotLabel(index)))
+	end
+	table.insert(hotkeyBadges, HotkeyBadge.ensure(upgradeButton, CombatHotkeys.EnergyUpgradeLabel))
+
+	local function refreshHotkeyBadges()
+		local show = InputMode.isKeyboard()
+		for _, badge in hotkeyBadges do
+			HotkeyBadge.setShown(badge, show)
+		end
+	end
+
+	local disconnectHotkeys = InputMode.onChanged(function()
+		refreshHotkeyBadges()
+	end)
+	refreshHotkeyBadges()
 
 	local energySection, energyRow, energyFill, energyChargeFill, energyCaptionLabel, energyCurrentLabel =
 		createEnergyBar(centerColumn)
@@ -2144,6 +2167,18 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 
 			playSummonPressScale(cardScale)
 		end,
+		playUpgradePress = function()
+			if not upgradeButton.Visible then
+				return
+			end
+
+			playSummonPressScale(upgradeScale)
+		end,
+		emphasizeHotkeyBadges = function()
+			for _, badge in hotkeyBadges do
+				HotkeyBadge.emphasize(badge)
+			end
+		end,
 		pulseUpgradeButton = function()
 			if not upgradeButton.Visible then
 				return
@@ -2242,6 +2277,7 @@ function HudBuilder.create(playerGui: PlayerGui): BattleHud
 			kickoffToken += 1
 			bossCalloutToken += 1
 			cancelSummonMoves()
+			disconnectHotkeys()
 			energyFillHeartbeat:Disconnect()
 			screenGui:Destroy()
 		end,

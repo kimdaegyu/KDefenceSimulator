@@ -2,7 +2,8 @@
 --[[
 	TitleService (Server)
 	역할: 타이틀 착용·해제·확인을 검증하고, 공개 착용 Id 만 Attribute 로 복제합니다.
-	      획득과 보상은 스테이지 정산만 지급합니다. 이 요청으로는 생기지 않습니다.
+	      획득과 보상은 스테이지 정산이 지급합니다. 이 요청으로는 생기지 않습니다.
+	      레이드 클리어 별은 있는데 타이틀이 없으면, 프로필을 열 때 그 타이틀만 메웁니다.
 	      요청 Id 가 같거나 오래된 응답은 적용하지 않고, 짧은 구간에 반복 요청을 막습니다.
 	      연결된 로블록스 배지는 보유가 확인될 때까지 같은 접속에서 간격을 두고 다시 요청합니다.
 ]]
@@ -88,6 +89,16 @@ local function sanitizeLoaded(player: Player)
 		end)
 		task.spawn(PlayerDataService.saveNow, player)
 		syncAttribute(player)
+	end
+	local loaded = PlayerDataService.get(player)
+	if loaded ~= nil and #TitleProgress.missedRaidStageIds(loaded) > 0 then
+		local repaired = false
+		PlayerDataService.update(player, function(draft)
+			repaired = TitleProgress.grantMissedRaidClears(draft)
+		end)
+		if repaired then
+			task.spawn(PlayerDataService.saveNow, player)
+		end
 	end
 	task.spawn(TitleService.awardLinkedBadges, player)
 end

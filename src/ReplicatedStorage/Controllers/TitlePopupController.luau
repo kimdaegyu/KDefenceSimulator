@@ -10,6 +10,7 @@ local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TextService = game:GetService("TextService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -47,6 +48,12 @@ local COLOR_CLOSE = Color3.fromRGB(196, 72, 104)
 local CLOSE_ACTION = "TitlePopupClose"
 local REMOTE_FOLDER_NAME = "TitleRemotes"
 local ACTION_REMOTE_NAME = "TitleAction"
+-- 기존 920×580 에서 세로는 유지하고, 세이프 에어리어 안에서 가로만 20% 넓힙니다.
+local PANEL_WIDTH = 1104
+local PANEL_HEIGHT = 580
+-- 맞춤 기준도 기존 960×600 과 같은 여백 비율로 가로만 넓혀, 좁은 화면에서는 잘리지 않게 줄입니다.
+local LAYOUT_WIDTH = 1152
+local LAYOUT_HEIGHT = 600
 
 local TitlePopupController = {}
 
@@ -59,6 +66,8 @@ local statusText = ""
 local requestSerial = 0
 local actionRemote: RemoteFunction? = nil
 local screenGui: ScreenGui? = nil
+local dimGui: ScreenGui? = nil
+local panelFrame: Frame? = nil
 local panelScale: UIScale? = nil
 local listContent: Frame? = nil
 local emptyLabel: TextLabel? = nil
@@ -256,15 +265,30 @@ end
 local function layout()
 	local scale = panelScale
 	local gui = screenGui
-	if scale == nil or gui == nil then
+	local panel = panelFrame
+	if scale == nil or gui == nil or panel == nil then
 		return
 	end
-	local camera = Workspace.CurrentCamera
-	local viewportSize = if camera ~= nil then camera.ViewportSize else Vector2.new(1280, 720)
-	local inset = GuiService:GetGuiInset()
-	local safeX = math.max(320, viewportSize.X - inset.X)
-	local safeY = math.max(240, viewportSize.Y - inset.Y)
-	scale.Scale = math.clamp(math.min(safeX / 960, safeY / 600), 0.55, 1)
+	local safeX = gui.AbsoluteSize.X
+	local safeY = gui.AbsoluteSize.Y
+	if safeX < 32 or safeY < 32 then
+		local camera = Workspace.CurrentCamera
+		local viewportSize = if camera ~= nil then camera.ViewportSize else Vector2.new(1280, 720)
+		local inset = GuiService:GetGuiInset()
+		safeX = math.max(320, viewportSize.X - inset.X)
+		safeY = math.max(240, viewportSize.Y - inset.Y)
+	end
+	-- 상단 바 아래 세이프 에어리어를 채우도록 맞춥니다. 상단 바를 한 번만 반영합니다.
+	local fitted = math.min(safeX / LAYOUT_WIDTH, safeY / LAYOUT_HEIGHT, 1)
+	if PANEL_WIDTH * fitted > safeX then
+		fitted = safeX / PANEL_WIDTH
+	end
+	if PANEL_HEIGHT * fitted > safeY then
+		fitted = math.min(fitted, safeY / PANEL_HEIGHT)
+	end
+	scale.Scale = math.max(fitted, 0.01)
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.5)
 end
 
 local function setButtonText(button: TextButton, value: string, onMint: boolean, enabled: boolean)
@@ -300,6 +324,21 @@ local function badge(parent: Instance, name: string, value: string, background: 
 		MintTextStyle.apply(created)
 	end
 	return created
+end
+
+local function enlargeStatusBadge(target: TextLabel)
+	if not UserInputService.TouchEnabled or UserInputService.KeyboardEnabled then
+		return
+	end
+	local textSize = 14
+	target.TextSize = textSize
+	local constraint = target:FindFirstChildOfClass("UITextSizeConstraint")
+	if constraint ~= nil then
+		constraint.MaxTextSize = textSize
+		constraint.MinTextSize = textSize
+	end
+	target.Size = UDim2.fromOffset(target.Size.X.Offset * 2, target.Size.Y.Offset * 2)
+	corner(target, 24)
 end
 
 local function rebuildList(data: PlayerData?, ids: { number })
@@ -405,12 +444,14 @@ local function rebuildList(data: PlayerData?, ids: { number })
 		end
 		if equipped then
 			local equippedBadge = badge(badges, "Equipped", text(Keys.Equipped), COLOR_MINT, true)
+			enlargeStatusBadge(equippedBadge)
 			equippedBadge.LayoutOrder = 2
 		elseif owned then
 			local ownedBadge = badge(badges, "Owned", text(Keys.Owned), COLOR_MINT, true)
 			ownedBadge.LayoutOrder = 2
 		else
 			local unownedBadge = badge(badges, "Unowned", text(Keys.Unowned), COLOR_BADGE, false)
+			enlargeStatusBadge(unownedBadge)
 			unownedBadge.LayoutOrder = 2
 		end
 
@@ -586,6 +627,9 @@ local function setOpen(open: boolean)
 	if gui ~= nil then
 		gui.Enabled = open
 	end
+	if dimGui ~= nil then
+		dimGui.Enabled = open
+	end
 	if open then
 		ContextActionService:BindActionAtPriority(CLOSE_ACTION, function(_name, state)
 			if state == Enum.UserInputState.Begin then
@@ -688,17 +732,17 @@ local function makeButton(name: string, parent: Instance): TextButton
 end
 
 local function build(parent: PlayerGui)
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "TitlePopupGui"
-	gui.ResetOnSpawn = false
-	gui.Enabled = false
-	gui.DisplayOrder = 42
-	gui.IgnoreGuiInset = false
-	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	gui.ClipToDeviceSafeArea = true
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.Parent = parent
-	screenGui = gui
+	local dimScreen = Instance.new("ScreenGui")
+	dimScreen.Name = "TitlePopupDimGui"
+	dimScreen.ResetOnSpawn = false
+	dimScreen.Enabled = false
+	dimScreen.DisplayOrder = 41
+	dimScreen.IgnoreGuiInset = true
+	dimScreen.ScreenInsets = Enum.ScreenInsets.None
+	dimScreen.ClipToDeviceSafeArea = false
+	dimScreen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	dimScreen.Parent = parent
+	dimGui = dimScreen
 
 	local dim = Instance.new("TextButton")
 	dim.Name = "Dimmer"
@@ -710,20 +754,33 @@ local function build(parent: PlayerGui)
 	dim.Size = UDim2.fromScale(1, 1)
 	dim.Modal = true
 	dim.Active = true
-	dim.Parent = gui
+	dim.Parent = dimScreen
 	dim.Activated:Connect(function()
 		TitlePopupController.close()
 	end)
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "TitlePopupGui"
+	gui.ResetOnSpawn = false
+	gui.Enabled = false
+	gui.DisplayOrder = 42
+	gui.IgnoreGuiInset = false
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	gui.ClipToDeviceSafeArea = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = parent
+	screenGui = gui
 
 	local panel = Instance.new("Frame")
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromOffset(920, 580)
+	panel.Size = UDim2.fromOffset(PANEL_WIDTH, PANEL_HEIGHT)
 	panel.BackgroundColor3 = COLOR_PANEL
 	panel.BorderSizePixel = 0
 	panel.Active = true
 	panel.Parent = gui
+	panelFrame = panel
 	corner(panel, 18)
 	stroke(panel, COLOR_EDGE, 2)
 	local scale = Instance.new("UIScale")

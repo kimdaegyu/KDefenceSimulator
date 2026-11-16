@@ -1,5 +1,5 @@
 Id,Value,Type,Desc
-DefaultFreeOrb,300,Number,계정 생성시 지급 하는 초기 구슬 수
+DefaultFreeOrb,600,Number,계정 생성시 지급 하는 초기 구슬 수
 AddFreeOrbPerMinute,1,Number,분당 회복 구슬
 ElementFireDelay,0.5,Number,Fire 추가 피해 발동 지연(초)
 ElementFireMaxStack,5,Number,대상에게 적용 가능한 Fire 최대 중첩
@@ -21,7 +21,7 @@ SUMMON_NEXT_MOVE_DURATION,0.2,Number,Next 유닛이 빈 소환 슬롯까지 이�
 ENERGY_LABEL_PULSE_SCALE,1.1,Number,에너지가 증가할 때 숫자 라벨이 커지는 배율
 AVAILABLE_BUTTON_PULSE_SCALE,1.03,Number,소환 또는 최대 에너지 버튼이 사용 가능해질 때 커지는 배율
 DAILY_REWARD_STEP_1,101,Number,일일 보상 1단계 보상. Value는 RewardDataSheet.Id
-DAILY_REWARD_STEP_2,1703,Number,일일 보상 2단계 보상. Value는 RewardDataSheet.Id
+DAILY_REWARD_STEP_2,1704,Number,일일 보상 2단계 보상. Value는 RewardDataSheet.Id
 DAILY_REWARD_STEP_3,103,Number,일일 보상 3단계 보상. Value는 RewardDataSheet.Id
 DAILY_REWARD_STEP_4,1801,Number,일일 보상 4단계 보상. Value는 RewardDataSheet.Id
 PASS_STAGE_CLEAR_XP,3,Number,스테이지 클리어 1회당 지급 패스 경험치

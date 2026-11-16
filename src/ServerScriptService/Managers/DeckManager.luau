@@ -3,6 +3,7 @@
 	DeckManager
 	역할: 매치 시작 때 검증한 덱을 한 번 섞어 손패 4칸과 Next 로 고정합니다.
 	      속성 던전은 입장한 지역의 전용 덱 8칸을 이 손패와 대기열에 고정합니다.
+	      Studio 에서 그 지역 덱이 비어 있으면 저장하지 않고 일반 덱으로 전투를 시작합니다.
 	      전투 중 덱이 바뀌어도 이 손패와 대기열은 바꾸지 않습니다.
 	      소환이 성공한 뒤에만 5종 이상 대기열을 돌립니다.
 ]]
@@ -90,13 +91,15 @@ function DeckManager.initMatchForPlayer(player: Player, areaId: number?)
 	end
 
 	local state = IngameDeckUtil.createMatchState(playerData, resolvedAreaId)
-	if
-		RunService:IsStudio()
-		and resolvedAreaId ~= nil
-		and RaidDeck.isRaidArea(resolvedAreaId)
-		and RaidDeck.isEmpty(playerData.RaidDeck)
-	then
-		state = IngameDeckUtil.createMatchStateFromUnits(DeckRules.collectStudioRaidFallbackUnits(playerData))
+	if RunService:IsStudio() and resolvedAreaId ~= nil then
+		if RaidDeck.isRaidArea(resolvedAreaId) and RaidDeck.isEmpty(playerData.RaidDeck) then
+			state = IngameDeckUtil.createMatchStateFromUnits(DeckRules.collectStudioRaidFallbackUnits(playerData))
+		else
+			local elementFallback = DeckRules.collectStudioElementFallbackUnits(playerData, resolvedAreaId)
+			if elementFallback ~= nil then
+				state = IngameDeckUtil.createMatchStateFromUnits(elementFallback)
+			end
+		end
 	end
 	playerStates[player] = {
 		Deck = state,

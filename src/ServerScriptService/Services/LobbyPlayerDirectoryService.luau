@@ -12,6 +12,7 @@
 	  클라이언트 인자는 받지 않으며 다른 서버·오프라인 UserId 조회 경로가 없습니다.
 ]]
 
+local Workspace = game:GetService("Workspace")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -20,7 +21,9 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local LobbyPlayerDirectory = require(Shared:WaitForChild("LobbyPlayerDirectory"))
+local LobbyLoadTestRules = require(Shared:WaitForChild("LobbyLoadTestRules"))
 local PlayerDataSchema = require(Shared:WaitForChild("PlayerDataSchema"))
+local DeckScreenState = require(Shared:WaitForChild("Util"):WaitForChild("DeckScreenState"))
 local TowerTierUtil = require(Shared:WaitForChild("Util"):WaitForChild("TowerTierUtil"))
 
 local Services = ServerScriptService:WaitForChild("Services")
@@ -32,6 +35,7 @@ type Snapshot = LobbyPlayerDirectory.Snapshot
 local BUILD_OPTIONS: LobbyPlayerDirectory.BuildOptions = {
 	SlotCount = Constants.Deck.SlotCount,
 	UnitKey = PlayerDataSchema.unitKey,
+	MaxLevel = DeckScreenState.getMaxLevel,
 }
 
 local LobbyPlayerDirectoryService = {}
@@ -74,6 +78,34 @@ local function buildEntry(player: Player): Entry
 	return LobbyPlayerDirectory.buildEntry(player.UserId, player.Name, state, nil, nil, BUILD_OPTIONS)
 end
 
+local function loadTestEntries(): { Entry }
+	local folder = Workspace:FindFirstChild(LobbyLoadTestRules.FolderName)
+	if folder == nil then
+		return {}
+	end
+	local list: { Entry } = {}
+	for _, child in folder:GetChildren() do
+		if child:IsA("Model") and child:GetAttribute(LobbyLoadTestRules.AttributeBot) == true then
+			local index = child:GetAttribute(LobbyLoadTestRules.AttributeIndex)
+			local tier = child:GetAttribute(LobbyLoadTestRules.AttributeTowerTier)
+			local power = child:GetAttribute(LobbyLoadTestRules.AttributeAuraPower)
+			if typeof(index) == "number" and typeof(tier) == "number" and typeof(power) == "number" then
+				table.insert(
+					list,
+					LobbyPlayerDirectory.loadTestEntry(
+						index,
+						LobbyLoadTestRules.formatName(math.floor(index)),
+						tier,
+						power,
+						BUILD_OPTIONS.SlotCount
+					)
+				)
+			end
+		end
+	end
+	return list
+end
+
 local function collect(): { Entry }
 	for player in departing do
 		if player.Parent ~= Players then
@@ -86,6 +118,9 @@ local function collect(): { Entry }
 		if not departing[player] then
 			table.insert(entries, buildEntry(player))
 		end
+	end
+	for _, entry in loadTestEntries() do
+		table.insert(entries, entry)
 	end
 	return entries
 end
@@ -131,6 +166,13 @@ local function warnCapacity()
 			`[LobbyPlayerDirectoryService] 서버 최대 인원 {Players.MaxPlayers} 이 로비 정원 {LobbyPlayerDirectory.Capacity} 과 다릅니다. Lobby Place 의 Server Size 설정을 확인하세요.`
 		)
 	end
+end
+
+function LobbyPlayerDirectoryService.refresh()
+	if not isInitialized then
+		return
+	end
+	refresh()
 end
 
 function LobbyPlayerDirectoryService.getSnapshot(): Snapshot
