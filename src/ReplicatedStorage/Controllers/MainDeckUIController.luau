@@ -35,13 +35,15 @@ local SLOT_PIXEL_SIZE = 74
 local SLOT_GAP = 8
 -- 양끝 슬롯과 프레임 외곽선 사이 여백.
 local FRAME_SIDE_PADDING = 14
--- 프리팹 LevelLabel 크기. 화면에는 가로 배율 후 20%를 더하고, 늘어난 픽셀만큼 게이지를 줄입니다.
+-- 프리팹 LevelLabel 크기. 화면에는 가로 배율 후 20%를 더하고, 그 결과를 다시 120%로 넓힙니다.
+-- 늘어난 픽셀만큼 경험치 게이지 시작점이 오른쪽으로 밀립니다.
 local TIER_BUTTON_WIDTH = 148
 local TIER_BUTTON_HEIGHT = 22
 local TIER_BUTTON_X = 8
 local TIER_GAUGE_GAP = 8
 local TIER_BUTTON_WIDTH_SCALE = 0.6
 local TIER_SIZE_SCALE = 1.2
+local TIER_BUTTON_EXTRA_SCALE = 1.2
 local TOWER_TIER_KEY = LocalizationKeys.UI.HUD.TowerTier
 local TOWER_TIER_FALLBACK = "Tower Tier"
 
@@ -232,7 +234,7 @@ layoutLobbyDeck = function(_screen: ScreenGui, refs: MainDeckUIRefs)
 	panel.Size = UDim2.fromOffset(panelWidth, gaugeHeight)
 
 	local baseTierWidth = math.floor(TIER_BUTTON_WIDTH * TIER_BUTTON_WIDTH_SCALE + 0.5)
-	local tierWidth = math.floor(baseTierWidth * TIER_SIZE_SCALE + 0.5)
+	local tierWidth = math.floor(math.floor(baseTierWidth * TIER_SIZE_SCALE + 0.5) * TIER_BUTTON_EXTRA_SCALE + 0.5)
 	local tierHeight = math.floor(TIER_BUTTON_HEIGHT * TIER_SIZE_SCALE + 0.5)
 	local barHeight = math.max(1, TIER_BUTTON_HEIGHT - (tierHeight - TIER_BUTTON_HEIGHT))
 	local gaugeX = TIER_BUTTON_X + tierWidth + TIER_GAUGE_GAP
@@ -375,6 +377,12 @@ function MainDeckUIController.init()
 
 		applyPlayerData(data)
 		PlayerDataController.onChanged(applyPlayerData)
+		Localization.onChanged(function()
+			local latest = PlayerDataController.get()
+			if latest ~= nil then
+				applyPlayerData(latest)
+			end
+		end)
 		task.spawn(function()
 			Localization.preloadAsync()
 			local latest = PlayerDataController.get()

@@ -333,6 +333,9 @@ end
 function PassProgress.buildPlan(data: PlayerData?, passId: number, request: ClaimRequest): ({ PlanEntry }, string?)
 	local plan: { PlanEntry } = {}
 	local kind = request.Kind
+	if not PassData.Available or not PassMainData.Available then
+		return {}, PassProgress.Reason.InvalidReward
+	end
 
 	if kind == "Step" then
 		local stepId = request.StepId
@@ -383,7 +386,10 @@ function PassProgress.buildPlan(data: PlayerData?, passId: number, request: Clai
 		end
 	end
 
-	local filtered = filterGrantable(plan, false)
+	local filtered, filterError = filterGrantable(plan, kind == "Settle")
+	if filterError ~= nil then
+		return {}, filterError
+	end
 	if lastFreeInPlan and lastStep ~= nil then
 		lastFreeInPlan = false
 		for _, entry in filtered do
@@ -396,7 +402,11 @@ function PassProgress.buildPlan(data: PlayerData?, passId: number, request: Clai
 	if kind == "Settle" or CLAIM_ALL_INCLUDES_REPEAT then
 		local repeatPlan: { PlanEntry } = {}
 		appendRepeat(repeatPlan, data, passId, lastFreeInPlan)
-		for _, entry in (filterGrantable(repeatPlan, false)) do
+		local filteredRepeat, repeatError = filterGrantable(repeatPlan, kind == "Settle")
+		if repeatError ~= nil then
+			return {}, repeatError
+		end
+		for _, entry in filteredRepeat do
 			table.insert(filtered, entry)
 		end
 	end

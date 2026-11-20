@@ -649,8 +649,7 @@ function AreaNameSignController.init()
 		syncAll()
 	end)
 
-	Players.LocalPlayer:GetPropertyChangedSignal("LocaleId"):Connect(function()
-		Localization.invalidate(Players.LocalPlayer)
+	Localization.onChanged(function()
 		for _, runtime in runtimes do
 			runtime.fetchFailed = false
 		end

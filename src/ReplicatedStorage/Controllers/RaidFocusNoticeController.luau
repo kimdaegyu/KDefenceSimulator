@@ -160,6 +160,23 @@ local function playFocusSound(kind: string)
 	SoundManager.playSfx(soundKey)
 end
 
+local function refreshLanguage()
+	local state = boundState
+	local notice = if state ~= nil then ensureLabel() else nil
+	if state == nil or notice == nil or not notice.Visible then
+		return
+	end
+	local kind = state:GetAttribute("RaidFocusNotice")
+	local focusLabel = state:GetAttribute("RaidFocusLabel")
+	renderSerial += 1
+	local serial = renderSerial
+	if kind == "Watch" and typeof(focusLabel) == "string" and focusLabel ~= "" then
+		showText(serial, KEY_WATCH, { userId = focusLabel }, false)
+	elseif kind == "Soon" then
+		showText(serial, KEY_SOON, nil, false)
+	end
+end
+
 local function render()
 	renderSerial += 1
 	local serial = renderSerial
@@ -202,6 +219,7 @@ function RaidFocusNoticeController.init()
 		return
 	end
 	isInitialized = true
+	Localization.onChanged(refreshLanguage)
 
 	local function watchCamera(camera: Camera)
 		if cameraConnection ~= nil then

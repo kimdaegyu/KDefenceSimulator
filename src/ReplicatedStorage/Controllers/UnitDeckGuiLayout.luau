@@ -71,15 +71,16 @@ UnitDeckGuiLayout.SCROLL_BAR = 6
 
 UnitDeckGuiLayout.ELEMENT_HEIGHT = 22
 UnitDeckGuiLayout.STAT_ROWS = 4
-UnitDeckGuiLayout.STAT_ROW_HEIGHT = 22
--- 1행은 공격력 숫자 바로 아래의 작은 피해 방식 배지만큼만 더 높다.
-UnitDeckGuiLayout.STAT_DAMAGE_ROW_HEIGHT = 29
+-- 짧은 화면에서 포트레이트가 보이도록 스탯 행을 한 줄 높이에 맞춥니다.
+UnitDeckGuiLayout.STAT_ROW_HEIGHT = 26
+UnitDeckGuiLayout.STAT_DAMAGE_ROW_HEIGHT = 26
 UnitDeckGuiLayout.STAT_GAP = 3
 UnitDeckGuiLayout.STATS_HEIGHT = UnitDeckGuiLayout.STAT_DAMAGE_ROW_HEIGHT
 	+ UnitDeckGuiLayout.STAT_ROW_HEIGHT * (UnitDeckGuiLayout.STAT_ROWS - 1)
 	+ UnitDeckGuiLayout.STAT_GAP * (UnitDeckGuiLayout.STAT_ROWS - 1)
-UnitDeckGuiLayout.BUTTON_HEIGHT = 44
-UnitDeckGuiLayout.SUPPORT_NOTE_HEIGHT = 16
+-- 기존 44의 80%.
+UnitDeckGuiLayout.BUTTON_HEIGHT = 35
+UnitDeckGuiLayout.SUPPORT_NOTE_HEIGHT = 0
 
 UnitDeckGuiLayout.TEXT_TITLE = 18
 UnitDeckGuiLayout.TEXT_BODY = 14
@@ -125,9 +126,8 @@ function UnitDeckGuiLayout.portraitHeight(panelHeight: number): number
 	return UnitDeckGuiLayout.bodyHeight(panelHeight)
 		- UnitDeckGuiLayout.ELEMENT_HEIGHT
 		- UnitDeckGuiLayout.STATS_HEIGHT
-		- UnitDeckGuiLayout.SUPPORT_NOTE_HEIGHT
 		- UnitDeckGuiLayout.BUTTON_HEIGHT
-		- UnitDeckGuiLayout.STACK_GAP * 4
+		- UnitDeckGuiLayout.STACK_GAP * 3
 end
 
 function UnitDeckGuiLayout.expandedPortraitHeight(panelHeight: number): number

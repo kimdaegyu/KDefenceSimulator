@@ -25,6 +25,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
+local EnvironmentConfig = require(Shared:WaitForChild("EnvironmentConfig"))
 local DailyReward = require(Shared:WaitForChild("DailyReward"))
 local ElementDungeonProgress = require(Shared:WaitForChild("ElementDungeonProgress"))
 local Orb = require(Shared:WaitForChild("Orb"))
@@ -926,6 +927,14 @@ function PlayerDataService.init()
 	end
 
 	isRunning = true
+	if not EnvironmentConfig.AllowsPersistentWrites() then
+		warn(string.format(
+			"[PlayerData] environment=%s universe=%s store=%s. This is not LIVE or DEV. Saves stay in this universe and are not copied elsewhere.",
+			EnvironmentConfig.GetEnvironment(),
+			tostring(EnvironmentConfig.GetUniverseId()),
+			Constants.PlayerData.DataStoreName
+		))
+	end
 
 	ensureSyncRemote()
 

@@ -679,14 +679,45 @@ function UnitMotionController.init()
 				receive(a, b, c, d, e)
 			end
 		end)
-		local motion = folder:WaitForChild(Config.RemoteName) :: UnreliableRemoteEvent
-		motion.OnClientEvent:Connect(function(packet, metadata)
+		local motionBound = false
+		local function onMotionPacket(packet: any, metadata: any?)
 			if typeof(packet) ~= "buffer" then
 				if Diagnostics.Enabled then Diagnostics.cancelCallback() end
 				return
 			end
 			ingest(packet, metadata)
-		end)
+		end
+		local function bindMotion(remote: Instance)
+			if motionBound or not remote:IsA("UnreliableRemoteEvent") then
+				return
+			end
+			motionBound = true
+			remote.OnClientEvent:Connect(onMotionPacket)
+		end
+
+		-- 실행 중에 만든 UnreliableRemoteEvent 는 클라이언트에 안 붙는 경우가 있습니다.
+		-- 그때는 신뢰 채널의 현재 자세로 화면을 따라가게 하고, 리모트가 생기면 그 채널로 바꿉니다.
+		local existing = folder:FindFirstChild(Config.RemoteName)
+		if existing ~= nil then
+			bindMotion(existing)
+		end
+		if motionBound then
+			control:FireServer("Snapshot")
+		else
+			warn("[UnitMotionController] UnitMotion is missing. Unit positions follow the reliable snapshot.")
+			task.spawn(function()
+				while not motionBound do
+					local found = folder:FindFirstChild(Config.RemoteName)
+					if found ~= nil then
+						bindMotion(found)
+						break
+					end
+					control:FireServer("Snapshot")
+					task.wait(0.5)
+				end
+				control:FireServer("Snapshot")
+			end)
+		end
 	end)
 end
 

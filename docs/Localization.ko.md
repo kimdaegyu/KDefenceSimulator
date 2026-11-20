@@ -28,6 +28,12 @@
 언어가 변경되면 이전 언어의 클라우드 Translator 캐시를 사용하지 않습니다.
 번역이 없는 언어/항목은 Roblox 번역으로 넘어갑니다.
 
+클라이언트는 계정 `Player.LocaleId`보다 경험 언어를 우선합니다.
+`GetTranslatorForPlayerAsync`가 돌려준 Translator의 `LocaleId`가 바뀌면
+`Localization.onChanged`가 한 번 호출되고, 열려 있는 GUI는 그 언어로 문구만 다시 그립니다.
+같은 연결을 언어가 바뀔 때마다 추가하지 않습니다. 닫혀 있는 화면은 다음에 열 때 같은 조회를 사용합니다.
+`AutoLocalize`가 켜진 라벨에 이미 번역된 문구를 다시 넣지 않도록, 직접 넣는 글자는 `AutoLocalize`를 끕니다.
+
 ## 배포
 
 1. 동기화 스크립트를 실행합니다.

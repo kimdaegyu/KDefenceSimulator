@@ -387,6 +387,14 @@ local function applyStaticText(gui: BuiltGui, player: Player)
 	local deckTitle = gui.DeckButton:FindFirstChild("Title")
 	if deckTitle ~= nil and deckTitle:IsA("TextLabel") then
 		deckTitle.Text = Localization.getTextAsync(keys.DeckSetup, player)
+		deckTitle.TextTruncate = Enum.TextTruncate.None
+		deckTitle.TextWrapped = false
+		local titleWidth = math.ceil(TextService:GetTextSize(deckTitle.Text, 14, Enum.Font.GothamBold, Vector2.new(4000, 22)).X)
+		deckTitle.Size = UDim2.fromOffset(titleWidth + 4, 18)
+		local buttonWidth = titleWidth + 58
+		gui.DeckButton.Size = UDim2.fromOffset(buttonWidth, 44)
+		gui.PlayButton.Position = UDim2.fromOffset(buttonWidth + 6, 0)
+		gui.PlayButton.Size = UDim2.new(1, -(buttonWidth + 6), 1, 0)
 	end
 	copyLobbyDeckIcon(gui.DeckIcon)
 end
@@ -565,6 +573,8 @@ local function buildRows(areaId: number, player: Player, playerData: PlayerData?
 		badge.BackgroundColor3 = COLOR_MINT
 		badge.BackgroundTransparency = 0
 		badge.Text = Localization.getTextAsync(LocalizationKeys.UI.AreaEntry.Selected, player)
+		badge.TextTruncate = Enum.TextTruncate.None
+		badge.TextWrapped = true
 		badge.Visible = false
 		badge.ZIndex = 2
 		corner(badge, 8)
@@ -896,7 +906,8 @@ function layout(gui: BuiltGui)
 		listPadding.PaddingTop = UDim.new(0, 4)
 		listPadding.PaddingBottom = UDim.new(0, 12)
 	end
-	local badgeWidth = 72
+	local badgeSample = if rows[1] ~= nil then rows[1].SelectedBadge.Text else ""
+	local badgeWidth = math.max(72, measureTextWidth(badgeSample, 14) + 18)
 	local goldIconSize = 22
 	local goldTextWidth = 64
 	local rewardIconSize = 26
@@ -925,7 +936,7 @@ function layout(gui: BuiltGui)
 	local used = pads + nameNeed + goldNeed + rewardNeed + badgeWidth
 	if used > contentWidth then
 		local overflow = used - contentWidth
-		badgeWidth = math.max(56, badgeWidth - overflow)
+		badgeWidth = math.max(measureTextWidth(badgeSample, 14) + 18, badgeWidth - overflow)
 		used = pads + nameNeed + goldNeed + rewardNeed + badgeWidth
 		if used > contentWidth then
 			nameNeed = math.max(56, nameNeed - (used - contentWidth))
@@ -942,7 +953,7 @@ function layout(gui: BuiltGui)
 		nameWidth = math.max(36, math.floor(nameWidth * fitted))
 		goldWidth = math.max(44, math.floor(goldWidth * fitted))
 		rewardWidth = math.max(44, math.floor(rewardWidth * fitted))
-		badgeWidth = math.max(44, innerWidth - nameWidth - goldWidth - rewardWidth)
+		badgeWidth = math.max(measureTextWidth(badgeSample, 14) + 18, innerWidth - nameWidth - goldWidth - rewardWidth)
 		if nameWidth + goldWidth + rewardWidth + badgeWidth > innerWidth then
 			rewardWidth = math.max(36, innerWidth - nameWidth - goldWidth - badgeWidth)
 		end
@@ -1953,15 +1964,6 @@ function ElementDungeonEntryUIController.open(areaId: number)
 			applyDeckAction(built, player, PlayerDataController.get())
 		end
 	end)
-	local localePlayer = Players.LocalPlayer
-	if localePlayer ~= nil then
-		track(localePlayer:GetPropertyChangedSignal("LocaleId"):Connect(function()
-			Localization.invalidate(localePlayer)
-			if built ~= nil and built.ScreenGui.Enabled then
-				refreshOpen()
-			end
-		end))
-	end
 	startTimer()
 	track(gui.CloseButton.Activated:Connect(function()
 		ElementDungeonEntryUIController.close()
@@ -2032,6 +2034,11 @@ function ElementDungeonEntryUIController.init()
 		local playerGui = player:WaitForChild("PlayerGui")
 		playerGui:WaitForChild(SCREEN_GUI_NAME, 30)
 		ensureGui()
+		Localization.onChanged(function()
+			if built ~= nil and built.ScreenGui.Enabled then
+				refreshOpen()
+			end
+		end)
 	end)
 end
 

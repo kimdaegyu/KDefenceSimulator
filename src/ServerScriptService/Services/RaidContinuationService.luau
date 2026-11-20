@@ -308,7 +308,7 @@ local function transferOptions(transfer, token)
 		AreaId = match.AreaId,
 		Stage = match.Stage,
 		RaidSpawnAreaId = match.AreaId,
-		ReturnPlaceId = if transfer.Action == "Lobby" and typeof(transfer.PlaceId) == "number" then transfer.PlaceId else Constants.PlaceId.Lobby,
+		ReturnPlaceId = Constants.PlaceId.Lobby,
 		GameSessionId = transfer.NextMatchId,
 	})
 	return options
@@ -599,7 +599,19 @@ sendTogether = function(onlyPlayers)
 		end
 		local options = transferOptions(latest, token)
 		logMove(latest, "Teleport", ids, nil, nil, false)
-		local ok, err = Teleport.teleportAsync(latest.PlaceId, waiting, options, 1)
+		-- 저장돼 있던 PlaceId 나 TeleportData 는 목적지로 쓰지 않습니다.
+		local destination = if latest.Action == "Retry" then Constants.PlaceId.Game else Constants.PlaceId.Lobby
+		if typeof(destination) ~= "number" or destination <= 0 then
+			for _, player in waiting do
+				if inflight[player] == token then
+					inflight[player] = nil
+				end
+			end
+			flight.Running = false
+			finishFlight("DestinationGone", userIdList(waiting))
+			return
+		end
+		local ok, err = Teleport.teleportAsync(destination, waiting, options, 1)
 		for _, player in waiting do
 			if inflight[player] == token then inflight[player] = nil end
 		end

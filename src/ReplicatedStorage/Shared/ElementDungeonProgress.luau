@@ -79,6 +79,25 @@ local function ensureArea(playerData: PlayerData, areaId: number, unix: number):
 	return record
 end
 
+-- 이번 주에 직접 클리어한 가장 높은 스테이지입니다. 한 번도 없으면 0입니다.
+function ElementDungeonProgress.getClearedStage(playerData: PlayerData?, areaId: number, unix: number): number
+	local record = areaRecord(playerData, areaId)
+	if record == nil or record.WeekId ~= TimeUtil.getUtcWeekId(unix) then
+		return 0
+	end
+	local highest = 0
+	for key, cleared in record.Cleared do
+		if cleared ~= true then
+			continue
+		end
+		local stageId = tonumber(key)
+		if stageId ~= nil and stageId > highest then
+			highest = stageId
+		end
+	end
+	return highest
+end
+
 function ElementDungeonProgress.isCleared(playerData: PlayerData?, areaId: number, stageId: number, unix: number): boolean
 	local key = stageKey(stageId)
 	local record = areaRecord(playerData, areaId)

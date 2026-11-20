@@ -598,6 +598,12 @@ local function hideFailure()
 	end
 end
 
+Localization.onChanged(function()
+	if screen ~= nil and screen.Enabled then
+		setPhrase(phaseName)
+	end
+end)
+
 function LoadingPresenter.show(phase: string, backgroundAssetId: string?)
 	showGeneration += 1
 	fadeStarted = false

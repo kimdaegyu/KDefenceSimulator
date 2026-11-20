@@ -81,10 +81,9 @@ function UnitDeckLevelSupport.syncButton(ui: GuiRefs, data: PlayerData, unitId: 
 	if stroke ~= nil and stroke:IsA("UIStroke") then
 		stroke.Color = if owned then MINT else MUTED
 	end
-	local showNote = supporting == true
-	ui.SupportNote.Text = if showNote then textOf(KEYS.LevelSupportLevelUpNote, player) else ""
-	ui.SupportNote.Visible = showNote
-	ui.SupportNote.Size = UDim2.fromOffset(ui.SupportNote.Size.X.Offset, if showNote then 16 else 0)
+	ui.SupportNote.Text = ""
+	ui.SupportNote.Visible = false
+	ui.SupportNote.Size = UDim2.fromOffset(ui.SupportNote.Size.X.Offset, 0)
 end
 
 local function ensurePopup(ui: GuiRefs): GuiObject

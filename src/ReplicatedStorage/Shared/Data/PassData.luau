@@ -17,40 +17,52 @@ local REPEAT_STEP_ID = 999
 local PassData = {}
 
 PassData.REPEAT_STEP_ID = REPEAT_STEP_ID
-PassData.Passes = DataLoader.loadPassRows()
+PassData.Passes = {} :: { [number]: { PassStep } }
 
 local normalStepsByPass: { [number]: { PassStep } } = {}
 local repeatStepByPass: { [number]: PassStep } = {}
 local stepByPass: { [number]: { [number]: PassStep } } = {}
 
-for passId, steps in PassData.Passes do
-	local normal: { PassStep } = {}
-	local byId: { [number]: PassStep } = {}
-	for _, step in steps do
-		if byId[step.StepId] ~= nil then
-			error(`[PassData] Pass {passId} has duplicate StepId {step.StepId}.`)
+local loaded, loadError = pcall(function()
+	PassData.Passes = DataLoader.loadPassRows()
+	for passId, steps in PassData.Passes do
+		local normal: { PassStep } = {}
+		local byId: { [number]: PassStep } = {}
+		for _, step in steps do
+			if byId[step.StepId] ~= nil then
+				error(`[PassData] Pass {passId} has duplicate StepId {step.StepId}.`)
+			end
+			byId[step.StepId] = step
+			if step.StepId == REPEAT_STEP_ID then
+				repeatStepByPass[passId] = step
+			else
+				table.insert(normal, step)
+			end
 		end
-		byId[step.StepId] = step
-		if step.StepId == REPEAT_STEP_ID then
-			repeatStepByPass[passId] = step
-		else
-			table.insert(normal, step)
-		end
-	end
 
-	local previousExp = -1
-	for _, step in normal do
-		if step.StepExp <= previousExp then
-			warn(
-				`[PassData] Pass {passId} StepId {step.StepId} StepExp({step.StepExp}) 가 이전 단계({previousExp}) 이하입니다. `
-					.. "누적 경험치 기준 데이터를 확인하세요."
-			)
+		local previousExp = -1
+		for _, step in normal do
+			if step.StepExp <= previousExp then
+				error(
+					`[PassData] Pass {passId} StepId {step.StepId} StepExp({step.StepExp}) 가 이전 단계({previousExp}) 이하입니다. `
+						.. "누적 경험치 기준 데이터를 확인하세요."
+				)
+			end
+			previousExp = math.max(previousExp, step.StepExp)
 		end
-		previousExp = math.max(previousExp, step.StepExp)
-	end
 
-	normalStepsByPass[passId] = normal
-	stepByPass[passId] = byId
+		normalStepsByPass[passId] = normal
+		stepByPass[passId] = byId
+	end
+end)
+PassData.Available = loaded
+if not loaded then
+	-- 잘못된 설정으로 지급하거나 접속 초기화를 중단하지 않습니다. 저장 데이터는 건드리지 않습니다.
+	PassData.Passes = {}
+	table.clear(normalStepsByPass)
+	table.clear(repeatStepByPass)
+	table.clear(stepByPass)
+	warn(`[PassData] 패스 기능 비활성화; 기존 기록 보존: {loadError}`)
 end
 
 function PassData.getPassSteps(passId: number): { PassStep }?

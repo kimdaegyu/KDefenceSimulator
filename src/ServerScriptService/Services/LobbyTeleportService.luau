@@ -83,10 +83,14 @@ local function ensureRequestRemote(): RemoteEvent
 	return remote
 end
 
-local function resolveLobbyPlaceId(player: Player): number?
+local function resolveLobbyPlaceId(_player: Player): number?
 	-- ReturnPlaceId may contain an obsolete address from an earlier raid/server build.
 	-- The server configuration is the authoritative lobby, not incoming teleport data.
-	return Constants.PlaceId.Lobby
+	local placeId = Constants.PlaceId.Lobby
+	if typeof(placeId) ~= "number" or placeId <= 0 then
+		return nil
+	end
+	return placeId
 end
 
 -- 재시도가 같은 이동 옵션을 쓰도록 빈 TeleportOptions 를 만듭니다.

@@ -2467,6 +2467,14 @@ function GachaSummonUIController.init()
 				added:Disconnect()
 			end
 		end
+		Localization.onChanged(function()
+			local current = uiRefs
+			if current == nil then
+				return
+			end
+			applyStaticText(current)
+			refresh(current)
+		end)
 		task.spawn(function()
 			Localization.preloadAsync()
 			if uiRefs ~= nil then

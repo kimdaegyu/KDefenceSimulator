@@ -54,7 +54,7 @@ local function flush() local pending=deferred; deferred={}; for _,fn in pending 
 local objectMeta, methods = {}, {}
 local Instance = {}
 function Instance.new(class)
-	return setmetatable({ClassName=class,Children={},Attributes={},ChildAdded=signal(),ChildRemoved=signal(),OnClientEvent=signal(),Sent={},Scale=1,Pose=CFrame.new(),Pivots=0},objectMeta)
+	return setmetatable({ClassName=class,Children={},Attributes={},ChildAdded=signal(),ChildRemoved=signal(),OnClientEvent=signal(),OnServerEvent=signal(),Sent={},Scale=1,Pose=CFrame.new(),Pivots=0},objectMeta)
 end
 function objectMeta.__index(a,k) return methods[k] or (if k=='Parent' then rawget(a,'_parent') else nil) end
 function objectMeta.__newindex(a,k,v)
@@ -75,6 +75,8 @@ function methods:GetScale() return self.Scale end
 function methods:ScaleTo(scale) self.Scale=scale end
 function methods:PivotTo(pose) self.Pose=pose; self.Pivots+=1 end
 function methods:FireAllClients(...) table.insert(self.Sent,{...}); self.OnClientEvent:Fire(...) end
+function methods:FireClient(...) table.insert(self.Sent,{...}) end
+function methods:FireServer(...) end
 local Workspace, ReplicatedStorage = Instance.new('Workspace'), Instance.new('ReplicatedStorage')
 function Workspace:GetServerTimeNow() return clock end
 local RunService = {Heartbeat=signal(),PreRender=signal()}

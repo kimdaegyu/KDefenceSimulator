@@ -13,8 +13,7 @@ local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local TeleportService = game:GetService("TeleportService")
 
 local SCREEN_NAME = "LoadingScreen"
-local LOBBY_PLACE_ID = 115588437539618
-local GAME_PLACE_ID = 71376658886423
+local statusBase = "준비하고 있습니다"
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -73,13 +72,7 @@ local function applyPlaceBackground(root: Instance)
 end
 
 local function fallbackText(): string
-	if game.PlaceId == LOBBY_PLACE_ID then
-		return "로비를 준비하고 있습니다"
-	end
-	if game.PlaceId == GAME_PLACE_ID then
-		return "지역을 준비하고 있습니다"
-	end
-	return "준비하고 있습니다"
+	return statusBase
 end
 
 local function prepareScreen(screen: ScreenGui)
@@ -141,13 +134,12 @@ local function createScreen(): ScreenGui
 	status.Text = fallbackText()
 	status.Parent = screen
 
-	local baseText = status.Text
 	task.spawn(function()
 		local step = 0
 		while screen.Parent ~= nil and screen:GetAttribute("PresenterOwned") ~= true do
 			step += 1
 			local dots = string.rep(".", (step % 3) + 1)
-			status.Text = baseText .. dots
+			status.Text = statusBase .. dots
 			task.wait(0.4)
 		end
 	end)
@@ -188,6 +180,19 @@ task.spawn(function()
 	local shared = replicated:WaitForChild("Shared", 8)
 	if shared == nil then
 		return
+	end
+	local configScript = shared:WaitForChild("EnvironmentConfig", 8)
+	if configScript ~= nil and configScript:IsA("ModuleScript") then
+		local loaded, config = pcall(require, configScript)
+		if loaded and typeof(config) == "table" then
+			local lobbyPlaceId = (config :: any).GetLobbyPlaceId()
+			local gamePlaceId = (config :: any).GetGamePlaceId()
+			if game.PlaceId == gamePlaceId then
+				statusBase = "지역을 준비하고 있습니다"
+			elseif game.PlaceId == lobbyPlaceId then
+				statusBase = "로비를 준비하고 있습니다"
+			end
+		end
 	end
 	local moduleScript = shared:WaitForChild("LoadingArt", 8)
 	if moduleScript == nil then

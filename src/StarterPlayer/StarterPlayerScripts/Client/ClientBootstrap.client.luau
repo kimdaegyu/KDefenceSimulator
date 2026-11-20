@@ -33,6 +33,9 @@ settingsUi.setLeaveEnabled(true)
 require(Controllers:WaitForChild("FreeOrbController")).init()
 require(Controllers:WaitForChild("PlayerDataDebugController")).init()
 require(Controllers:WaitForChild("StudioCheatUIController")).init()
+if game:GetService("RunService"):IsStudio() then
+	require(Controllers:WaitForChild("UILocalizationAuditController")).init()
+end
 require(Controllers:WaitForChild("MainDeckUIController")).init()
 require(Controllers:WaitForChild("DeckNoticeController")).init()
 require(Controllers:WaitForChild("LeftMenuUIController")).init()

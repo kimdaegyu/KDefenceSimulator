@@ -862,6 +862,15 @@ local function renderFooter(ui: ScreenRefs, data: PlayerData?, passId: number?)
 		ui.ClaimAllSubLabel.TextColor3 = TEXT_MUTED
 		MintTextStyle.showOnDark(ui.ClaimAllLabel)
 		MintTextStyle.showOnDark(ui.ClaimAllSubLabel)
+		-- Disabled labels need a clean silhouette rather than a bright text outline.
+		for _, label in { ui.ClaimAllLabel, ui.ClaimAllSubLabel } do
+			label.TextStrokeTransparency = 1
+			for _, child in label:GetChildren() do
+				if child:IsA("UIStroke") and child.ApplyStrokeMode == Enum.ApplyStrokeMode.Contextual then
+					child.Enabled = false
+				end
+			end
+		end
 	end
 	setText(
 		ui.ClaimAllSubLabel,
@@ -1194,6 +1203,11 @@ function SeasonPassUIController.init()
 
 		bind(ui)
 		scheduleRender()
+		Localization.onChanged(function()
+			if refs ~= nil then
+				scheduleRender()
+			end
+		end)
 
 		-- 기간 시작·종료를 화면에 반영합니다.
 		while true do

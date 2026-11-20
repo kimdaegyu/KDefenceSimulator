@@ -274,7 +274,7 @@ IngameConstants.UnitPresentation = {
 }
 
 -- Lobby Place 와 Game Place 화면 우하단에 표시하는 빌드 버전입니다.
-IngameConstants.Version = "0.9.1"
+IngameConstants.Version = "1.0.0"
 
 -- 서버 판정 주기와 별개인 화면 위치 전송/표시 설정 (초).
 IngameConstants.UnitMotion = {
@@ -306,7 +306,7 @@ IngameConstants.UnitMotion = {
 	PacketFormat = "Compact",
 	-- 압축 배치 1개: 헤더 16 + 유닛당 32바이트. 12유닛은 400바이트로 비신뢰 1000바이트 안에 있습니다.
 	-- 호출 횟수를 줄이려고 이 개수를 늘리지 않습니다.
-	MaxUnitsPerPacket = 20,
+	MaxUnitsPerPacket = 24,
 	RemoteName = "UnitMotion",
 	ControlRemoteName = "UnitMotionControl",
 }
@@ -492,8 +492,8 @@ IngameConstants.TowerCollapse = {
 -- Studio 단독 실행 시 Lobby TeleportData 대신 사용합니다.
 IngameConstants.StudioTest = {
 	Enabled = true,
-	AreaId = 12,
-	Stage = 3,
+	AreaId = 1001,
+	Stage = 11,
 	RaidMember = true,
 	RaidBotCount = 3,
 } :: StudioTestConstants

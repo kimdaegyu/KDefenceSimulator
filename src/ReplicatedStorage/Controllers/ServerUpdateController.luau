@@ -19,6 +19,12 @@ local ServerUpdateController = {}
 local started = false
 local gui: ScreenGui? = nil
 local bodyLabel: TextLabel? = nil
+local closeButton: TextButton? = nil
+local recoveryButton: TextButton? = nil
+local requestRemote: RemoteEvent? = nil
+local titleLabel: TextLabel? = nil
+local shownPhase: string? = nil
+local shownRecover = false
 
 local function text(key: string, fallback: string): string
 	local value = Localization.getText(key, Players.LocalPlayer)
@@ -97,8 +103,10 @@ local function ensureGui(): ScreenGui
 	title.TextWrapped = true
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.TextColor3 = Color3.fromRGB(245, 247, 251)
+	title.AutoLocalize = false
 	title.Text = text(Keys.Title, "버전 업데이트")
 	title.Parent = panel
+	titleLabel = title
 
 	local body = Instance.new("TextLabel")
 	body.BackgroundTransparency = 1
@@ -109,20 +117,62 @@ local function ensureGui(): ScreenGui
 	body.TextWrapped = true
 	body.TextXAlignment = Enum.TextXAlignment.Left
 	body.TextYAlignment = Enum.TextYAlignment.Top
+	body.AutoLocalize = false
 	body.TextColor3 = Color3.fromRGB(220, 224, 232)
 	body.Parent = panel
 	bodyLabel = body
+	local close = Instance.new("TextButton")
+	close.Size = UDim2.new(0.47, 0, 0, 40)
+	close.Position = UDim2.fromOffset(0, 124)
+	close.AutoLocalize = false
+	close.Text = text(LocalizationKeys.UI.Options.Close, "닫기")
+	close.TextSize = 16
+	close.Font = Enum.Font.GothamBold
+	close.TextColor3 = Color3.fromRGB(245, 247, 251)
+	close.BackgroundColor3 = Color3.fromRGB(66, 56, 86)
+	close.BorderSizePixel = 0
+	close.TextWrapped = true
+	close.Parent = panel
+	close.Visible = false
+	close.Activated:Connect(function() screen.Enabled = false end)
+	closeButton = close
+	local recover = close:Clone()
+	recover.Position = UDim2.new(0.53, 0, 0, 124)
+	recover.AutoLocalize = false
+	recover.Text = text(LocalizationKeys.UI.Loading.ReturnLobby, "로비로 돌아가기")
+	recover.Parent = panel
+	recover.BackgroundColor3 = Color3.fromRGB(38, 110, 100)
+	recover.Activated:Connect(function()
+		local request = requestRemote
+		if request ~= nil then request:FireServer("ReturnLobby") end
+	end)
+	recoveryButton = recover
 	gui = screen
 	return screen
 end
 
-local function show(phase: string?)
+local function show(phase: string?, canRecover: boolean?)
 	local screen = ensureGui()
 	if phase == nil or phase == "" then
+		shownPhase = nil
 		screen.Enabled = false
 		return
 	end
+	shownPhase = phase
+	shownRecover = canRecover == true
+	if titleLabel ~= nil then
+		titleLabel.Text = text(Keys.Title, "버전 업데이트")
+	end
+	if closeButton ~= nil then
+		closeButton.Text = text(LocalizationKeys.UI.Options.Close, "닫기")
+	end
+	if recoveryButton ~= nil then
+		recoveryButton.Text = text(LocalizationKeys.UI.Loading.ReturnLobby, "로비로 돌아가기")
+	end
 	local label = bodyLabel
+	local failed = phase == "Failed" or phase == "Held"
+	if closeButton ~= nil then closeButton.Visible = failed end
+	if recoveryButton ~= nil then recoveryButton.Visible = failed and canRecover == true end
 	if label ~= nil then
 		label.Text = bodyFor(phase)
 	end
@@ -134,6 +184,11 @@ function ServerUpdateController.init()
 		return
 	end
 	started = true
+	Localization.onChanged(function()
+		if gui ~= nil and gui.Enabled and shownPhase ~= nil then
+			show(shownPhase, shownRecover)
+		end
+	end)
 	task.spawn(function()
 		local folder = ReplicatedStorage:WaitForChild("ServerUpdateRemotes", 30)
 		if folder == nil then
@@ -153,8 +208,13 @@ function ServerUpdateController.init()
 				show(nil)
 				return
 			end
-			show(phase)
+			show(phase, payload.CanRecover == true)
 		end)
+		local request = folder:WaitForChild("Request", 10)
+		if request ~= nil and request:IsA("RemoteEvent") then
+			requestRemote = request
+			request:FireServer("State")
+		end
 	end)
 end
 

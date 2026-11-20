@@ -107,22 +107,9 @@ local function readPositiveInt(value: unknown): number?
 	return math.floor(value)
 end
 
-local function resolveReturnPlaceId(player: Player): number
-	local joinData = player:GetJoinData()
-	local teleportData = joinData.TeleportData
-	if typeof(teleportData) == "table" then
-		local incoming = (teleportData :: any) :: { [string]: unknown }
-		local returnPlaceId = readPositiveInt(incoming.ReturnPlaceId)
-		if returnPlaceId ~= nil then
-			return returnPlaceId
-		end
-	end
-
-	if game.PlaceId == Constants.PlaceId.Game then
-		return Constants.PlaceId.Lobby
-	end
-
-	return game.PlaceId
+local function resolveReturnPlaceId(_player: Player): number
+	-- TeleportData.ReturnPlaceId 는 목적지로 쓰지 않습니다. 이 서버의 환경 설정만 사용합니다.
+	return Constants.PlaceId.Lobby
 end
 
 local function buildTeleportOptions(player: Player, areaId: number, stage: number): TeleportOptions
@@ -258,6 +245,10 @@ local function teleportPlayer(player: Player, areaId: number, stage: number): (b
 	if ServerUpdateService.isDraining() then
 		teleportingPlayers[player] = nil
 		return false, LoadingPolicy.formatError("LD-TELEPORT", "서버를 최신 버전으로 옮기는 중이라 지금은 입장할 수 없습니다.")
+	end
+	if Constants.PlaceId.Game <= 0 then
+		teleportingPlayers[player] = nil
+		return false, LoadingPolicy.formatError("LD-TELEPORT", "이 환경에서는 Game Place로 이동할 수 없습니다.")
 	end
 	logTeleport(player, "TeleportRequested", { AreaId = areaId, Stage = stage })
 

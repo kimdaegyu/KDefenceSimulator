@@ -293,9 +293,11 @@ local function showGuide()
 	fadeInComplete = false
 	layoutWidth()
 	if titleLabel ~= nil then
+		titleLabel.AutoLocalize = false
 		titleLabel.Text = localized(LocalizationKeys.UI.HUD.KeyboardGuideTitle, TITLE_FALLBACK)
 	end
 	if bodyLabel ~= nil then
+		bodyLabel.AutoLocalize = false
 		bodyLabel.Text = localized(LocalizationKeys.UI.HUD.KeyboardGuideBody, BODY_FALLBACK)
 	end
 	group.Visible = true
@@ -367,6 +369,14 @@ function KeyboardGuideController.init()
 		return
 	end
 	started = true
+	Localization.onChanged(function()
+		if titleLabel ~= nil then
+			titleLabel.Text = localized(LocalizationKeys.UI.HUD.KeyboardGuideTitle, TITLE_FALLBACK)
+		end
+		if bodyLabel ~= nil then
+			bodyLabel.Text = localized(LocalizationKeys.UI.HUD.KeyboardGuideBody, BODY_FALLBACK)
+		end
+	end)
 
 	task.spawn(function()
 		local player = Players.LocalPlayer

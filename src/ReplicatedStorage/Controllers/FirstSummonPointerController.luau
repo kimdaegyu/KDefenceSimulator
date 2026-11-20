@@ -459,6 +459,18 @@ function FirstSummonPointerController.init()
 	end
 
 	task.spawn(loadTexts)
+	Localization.onChanged(function()
+		task.spawn(function()
+			loadTexts()
+			local pointer = visuals
+			if pointer ~= nil and pointer.Root.Visible and targetSlot ~= nil then
+				pointer.Message.Text = pointerText
+				local showHint = targetSlot >= 1 and targetSlot <= HOTKEY_SLOT_MAX and usesKeyboard()
+				pointer.Hint.Visible = showHint
+				pointer.Hint.Text = if showHint then hintBySlot[targetSlot] or "" else ""
+			end
+		end)
+	end)
 	ancestryConnection = playerGui.AncestryChanged:Connect(function()
 		if not playerGui:IsDescendantOf(game) then
 			shutdown()

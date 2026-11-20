@@ -17,6 +17,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Data = Shared:WaitForChild("Data")
 local OperationConfigRules = require(Shared:WaitForChild("OperationConfigRules"))
+local EnvironmentConfig = require(Shared:WaitForChild("EnvironmentConfig"))
 local LoadingPolicy = require(Shared:WaitForChild("LoadingPolicy"))
 local ShopData = require(Data:WaitForChild("ShopData"))
 local AreaStageData = require(Data:WaitForChild("AreaStageData"))
@@ -342,6 +343,10 @@ local function onPurchase(player: Player, payload: unknown): { [string]: any }
 	if PlayerDataService.isTestProfile(player) then
 		logEvent(player.UserId, "Purchase", `{kind}:{id}`, "TestMode")
 		return { Ok = false, Reason = "TestMode" }
+	end
+	if not EnvironmentConfig.AllowsOperations() then
+		logEvent(player.UserId, "Purchase", `{kind}:{id}`, "Environment")
+		return { Ok = false, Reason = "Environment" }
 	end
 	if PlayerDataService.get(player) == nil then
 		logEvent(player.UserId, "Purchase", `{kind}:{id}`, "DataNotLoaded")

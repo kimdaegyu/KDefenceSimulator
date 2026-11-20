@@ -414,7 +414,7 @@ local function rebuildList(data: PlayerData?, ids: { number })
 		name.Parent = textColumn
 
 		if not owned then
-			local condition = label("Condition", 13, COLOR_MUTED)
+			local condition = label("Condition", 15, COLOR_MUTED)
 			local conditionText = TitleProgress.conditionText(achievement.Stage, Players.LocalPlayer)
 			condition.Text = conditionText
 			condition.Size = UDim2.new(1, 0, 0, 0)
@@ -1051,6 +1051,11 @@ function TitlePopupController.init()
 	local playerGui = player:WaitForChild("PlayerGui")
 	build(playerGui :: PlayerGui)
 	PlayerDataController.onChanged(function()
+		if opened then
+			render()
+		end
+	end)
+	Localization.onChanged(function()
 		if opened then
 			render()
 		end

@@ -1358,8 +1358,10 @@ function TowerTierHudController.init()
 			end
 		end)
 
-		player:GetPropertyChangedSignal("LocaleId"):Connect(function()
-			Localization.invalidate(player)
+		Localization.onChanged(function()
+			if screen.Parent == nil then
+				return
+			end
 			refreshStaticLabels()
 			refreshDetail()
 			if showing ~= nil then

@@ -176,7 +176,7 @@ type Refs = {
 	DeckWarning: TextLabel,
 	EditDeckButton: TextButton,
 	DailyTitle: TextLabel,
-	DailySlots: { { Icon: ImageLabel, Count: TextLabel, Status: TextLabel, Edge: UIStroke } },
+	DailySlots: { { Icon: ImageLabel, Count: TextLabel, Overlay: Frame, Edge: UIStroke, DefaultStroke: Color3 } },
 	RoomFooter: Frame,
 	LeaveButton: TextButton,
 	CostNote: TextLabel,
@@ -355,7 +355,7 @@ local function applyFirstClearLine(label: TextLabel, entry: any, areaId: number,
 	end
 	label.Visible = true
 	label.TextColor3 = COLOR_TEXT
-	fitOneLine(label, body, math.max(40, columnWidth - (if claimed then 58 else 40)), 14)
+	fitOneLine(label, body, math.max(40, columnWidth - (if claimed then 58 else 40)), 15)
 	mark.Visible = claimed
 end
 
@@ -1373,13 +1373,13 @@ local function renderRoom(ui: Refs)
 			ui.CondCost,
 			t(LocalizationKeys.UI.AreaEntry.ClearOrbCost, { cost = tostring(entry.ReqOrb) }),
 			lineWidth,
-			14
+			15
 		)
 		fitOneLine(
 			ui.CondReward,
 			`{t(Keys.CondReward)}   {t(Keys.CondRewardValue, { gold = CurrencyUtil.format(entry.RewardGold) })}   {t(Keys.CondPassValue, { xp = PassProgress.getRaidClearXp() })}`,
 			lineWidth,
-			14
+			15
 		)
 		ui.CondReward.TextColor3 = COLOR_GOLD
 		local rewardPad = ui.CondReward:FindFirstChildOfClass("UIPadding")
@@ -1432,6 +1432,8 @@ local function renderRoom(ui: Refs)
 			row.Status.Text = status
 			row.Status.TextColor3 = color
 			row.Status.Visible = true
+			row.Status.TextTruncate = Enum.TextTruncate.None
+			row.Status.TextWrapped = true
 			if showTransfer then
 				row.Transfer:SetAttribute("UserId", member.UserId)
 				row.Transfer:SetAttribute("DisplayName", member.DisplayName)
@@ -1445,8 +1447,9 @@ local function renderRoom(ui: Refs)
 			else
 				row.Status.AnchorPoint = Vector2.new(1, 0.5)
 				row.Status.Position = UDim2.fromScale(1, 0.5)
-				row.Status.Size = UDim2.new(ACTION_WIDTH, 0, 0, 32)
 				row.Status.TextSize = 14
+				local statusWidth = math.clamp(math.ceil(textWidth(status, 14)) + 16, 88, 168)
+				row.Status.Size = UDim2.fromOffset(statusWidth, 36)
 			end
 			row.Tag.Text = table.concat(tags, " · ")
 			row.Tag.Visible = #tags > 0
@@ -1464,10 +1467,13 @@ local function renderRoom(ui: Refs)
 			row.Status.Visible = false
 			row.Transfer.Visible = false
 			row.Invite.Visible = inviteAllowed
-			row.Invite.Size = UDim2.new(ACTION_WIDTH, 0, 0, 34)
+			row.Invite.TextTruncate = Enum.TextTruncate.None
+			row.Invite.TextWrapped = false
 			row.Invite.AnchorPoint = Vector2.new(1, 0.5)
 			row.Invite.Position = UDim2.fromScale(1, 0.5)
 			row.Invite.Text = t(Keys.InviteFriend)
+			local inviteWidth = math.max(88, math.ceil(textWidth(row.Invite.Text, 14)) + 24)
+			row.Invite.Size = UDim2.fromOffset(inviteWidth, 34)
 		end
 	end
 
@@ -1493,16 +1499,26 @@ local function renderRoom(ui: Refs)
 	local deckOk = data ~= nil and DeckRules.canEnterRaid(data)
 	ui.DeckWarning.Text = if deckOk then "" else t(Keys.DeckNeedsFix)
 	ui.DeckWarning.TextColor3 = if deckOk then COLOR_MUTED else COLOR_CORAL
+	ui.DeckWarning.TextTruncate = Enum.TextTruncate.None
+	ui.DeckWarning.TextWrapped = true
+	ui.DeckWarning.Size = UDim2.new(0.5, 0, 0, 34)
 	ui.EditDeckButton.Text = t(Keys.EditDeck)
+	ui.EditDeckButton.TextTruncate = Enum.TextTruncate.None
+	ui.EditDeckButton.TextWrapped = false
+	local editWidth = math.max(104, math.ceil(textWidth(ui.EditDeckButton.Text, 14)) + 28)
+	ui.EditDeckButton.Size = UDim2.fromOffset(editWidth, 36)
+	local icons = ui.EditDeckButton.Parent
+	if icons ~= nil then
+		local iconRow = icons:FindFirstChild("Icons")
+		if iconRow ~= nil and iconRow:IsA("GuiObject") then
+			iconRow.Size = UDim2.new(1, -(editWidth + 8), 1, -24)
+		end
+	end
 	local claimed = RaidDailyReward.getClaimedCount(data, TimeUtil.getCurrentUnixTime())
 	ui.DailyTitle.Text = t("UI.RaidParty.DailyTitle", { count = claimed })
 	for index, slot in ui.DailySlots do
-		local done = index <= claimed
-		-- 수령 단계는 체크 문구로 구분하고, 아이콘과 수량은 RewardData 그대로 유지합니다.
-		DailyReward.applySlot(slot.Icon, slot.Count, RaidDailyReward.getRewardId(index), false)
-		slot.Status.Text = t(if done then "UI.RaidParty.DailyDone" elseif index == claimed + 1 then "UI.RaidParty.DailyNext" else "UI.RaidParty.DailyLater", { step = index })
-		slot.Status.TextColor3 = if done or index == claimed + 1 then COLOR_MINT else COLOR_MUTED
-		slot.Edge.Color = if index == claimed + 1 then COLOR_MINT else COLOR_PANEL_EDGE
+		DailyReward.applySlot(slot.Icon, slot.Count, RaidDailyReward.getRewardId(index), false, slot.Edge, slot.DefaultStroke)
+		slot.Overlay.Visible = index <= claimed
 	end
 	ui.LeaveButton.Text = t(Keys.Leave)
 	ui.RoomTitle.Text = displayTitle(party)
@@ -2503,14 +2519,53 @@ function layoutRoomWidth(ui: Refs, designWidth: number)
 	leftWidth = math.clamp(leftWidth, math.min(160, maxLeft), maxLeft)
 	local left = ui.Room:FindFirstChild("Destination")
 	local right = ui.Room:FindFirstChild("Right")
+	local roomBottom = 8
+	ui.Room.Size = UDim2.new(1, -40, 1, -(HEADER_HEIGHT + roomBottom))
+	local roomHeight = DESIGN_HEIGHT - HEADER_HEIGHT - roomBottom
+	local infoHeight = 214
 	if left ~= nil and left:IsA("GuiObject") then
 		left.Position = UDim2.fromOffset(0, titleHeight)
 		left.Size = UDim2.new(0, leftWidth, 1, -(titleHeight + 6))
+		local info = left:FindFirstChild("Info")
+		if info ~= nil and info:IsA("GuiObject") then
+			info.Size = UDim2.new(1, 0, 0, infoHeight)
+			local stage = info:FindFirstChild("Stage")
+			if stage ~= nil and stage:IsA("TextLabel") then
+				stage.TextSize = 20
+				stage.Size = UDim2.new(1, -24, 0, 30)
+			end
+			local bossName = info:FindFirstChild("BossName")
+			if bossName ~= nil and bossName:IsA("TextLabel") then
+				bossName.TextSize = 16
+				bossName.Position = UDim2.fromOffset(12, 32)
+				bossName.Size = UDim2.new(1, if ui.ChangeButton.Visible then -108 else -24, 0, 22)
+			end
+			ui.ChangeButton.Size = UDim2.fromOffset(92, 32)
+			ui.ChangeButton.Position = UDim2.new(1, -10, 0, 30)
+			-- Change 버튼 아래 1px 부터 조건, 클리어 보상, 첫 클리어를 겹치지 않게 쌓습니다.
+			local shown = 0
+			local lineTop = 30 + 32 + 1
+			local lineHeight = 32
+			local lineStep = lineHeight + 4
+			for _, lineName in { "Cond1", "Cond2", "Cond3", "CondPass" } do
+				local line = info:FindFirstChild(lineName)
+				if line ~= nil and line:IsA("TextLabel") and line.Visible then
+					line.TextSize = math.min(line.TextSize, 15)
+					line.Position = UDim2.fromOffset(10, lineTop + shown * lineStep)
+					line.Size = UDim2.new(1, -20, 0, lineHeight)
+					shown += 1
+				end
+			end
+			if shown > 0 then
+				infoHeight = math.max(infoHeight, lineTop + shown * lineHeight + (shown - 1) * 4 + 8)
+				info.Size = UDim2.new(1, 0, 0, infoHeight)
+			end
+		end
 		local boss = left:FindFirstChild("Boss")
 		if boss ~= nil and boss:IsA("GuiObject") then
-			local roomLeftHeight = DESIGN_HEIGHT - HEADER_HEIGHT - FOOTER_HEIGHT - titleHeight - 6
-			local portraitHeight = math.min(leftWidth, roomLeftHeight - ROOM_INFO_HEIGHT - ROOM_INFO_BOTTOM - 4)
-			boss.Size = UDim2.new(1, 0, 0, math.max(80, portraitHeight))
+			local portraitRoom = roomHeight - titleHeight - 6 - infoHeight - ROOM_INFO_BOTTOM
+			local portraitHeight = math.clamp(portraitRoom, 100, math.floor(leftWidth * 1.35))
+			boss.Size = UDim2.new(1, 0, 0, portraitHeight)
 		end
 	end
 	if right ~= nil and right:IsA("GuiObject") then
@@ -2518,13 +2573,195 @@ function layoutRoomWidth(ui: Refs, designWidth: number)
 		right.Position = UDim2.fromOffset(x, titleHeight)
 		right.Size = UDim2.new(1, -x, 1, -(titleHeight + 6))
 		local count = #ui.DeckIcons
-		if count > 0 then
-			local rowWidth = math.max(40, (designWidth - x) - 24 - 112)
-			local icon = math.floor((rowWidth - 4 * (count - 1)) / count)
-			icon = math.clamp(icon, 28, 52)
-			for _, image in ui.DeckIcons do
-				image.Size = UDim2.fromOffset(icon, icon)
+		local rightHeight = math.max(240, roomHeight - titleHeight - 6)
+		local rightWidth = math.max(220, (designWidth - 40) - x)
+		local slotGap = 8
+		local dailyPadX = 10
+		local minButtonBand = 220
+		local slotSize = 72
+		local slotsWidth = slotSize * RaidDailyReward.STEPS + slotGap * (RaidDailyReward.STEPS - 1)
+		local dailyWidth = dailyPadX * 2 + slotsWidth
+		if dailyWidth + 8 + minButtonBand > rightWidth then
+			local budget = rightWidth - 8 - minButtonBand - dailyPadX * 2 - slotGap * (RaidDailyReward.STEPS - 1)
+			slotSize = math.clamp(math.floor(budget / RaidDailyReward.STEPS), 52, 72)
+			slotsWidth = slotSize * RaidDailyReward.STEPS + slotGap * (RaidDailyReward.STEPS - 1)
+			dailyWidth = dailyPadX * 2 + slotsWidth
+		end
+		local dailyHeight = 8 + 22 + 6 + slotSize + 8
+		local deckHeight = 78
+		local sectionGap = 8
+		local listTop = 24
+		local rowGap = 6
+		local listBudget = rightHeight - listTop - sectionGap - deckHeight - sectionGap - dailyHeight
+		local rowHeight = math.floor((listBudget - rowGap * (MAX_MEMBERS - 1)) / MAX_MEMBERS)
+		rowHeight = math.clamp(rowHeight, 40, 76)
+		local listHeight = rowHeight * MAX_MEMBERS + rowGap * (MAX_MEMBERS - 1)
+		local deckY = listTop + listHeight + sectionGap
+		local dailyTop = rightHeight - dailyHeight
+		local membersTitle = right:FindFirstChild("MembersTitle")
+		if membersTitle ~= nil and membersTitle:IsA("TextLabel") then
+			membersTitle.TextSize = 17
+			membersTitle.Size = UDim2.new(1, 0, 0, 22)
+		end
+		local memberList = right:FindFirstChild("Members")
+		if memberList ~= nil and memberList:IsA("GuiObject") then
+			memberList.Position = UDim2.fromOffset(0, listTop)
+			memberList.Size = UDim2.new(1, 0, 0, rowHeight * MAX_MEMBERS + rowGap * (MAX_MEMBERS - 1))
+			local memberLayout = memberList:FindFirstChildOfClass("UIListLayout")
+			if memberLayout ~= nil then
+				memberLayout.Padding = UDim.new(0, rowGap)
 			end
+			local avatarSize = math.max(24, rowHeight - 8)
+			for _, child in memberList:GetChildren() do
+				if child:IsA("GuiObject") and string.sub(child.Name, 1, 6) == "Member" then
+					child.Size = UDim2.new(1, 0, 0, rowHeight)
+					local avatar = child:FindFirstChild("Avatar")
+					if avatar ~= nil and avatar:IsA("GuiObject") then
+						avatar.Size = UDim2.fromOffset(avatarSize, avatarSize)
+						avatar.Position = UDim2.new(0, 0, 0.5, -math.floor(avatarSize / 2))
+					end
+					local memberName = child:FindFirstChild("Name")
+					if memberName ~= nil and memberName:IsA("TextLabel") then
+						local nameLeft = 12
+						if avatar ~= nil and avatar:IsA("GuiObject") and avatar.Visible then
+							nameLeft = avatarSize + 8
+						end
+						memberName.Position = UDim2.fromOffset(nameLeft, 0)
+						memberName.Size = UDim2.new(0.42, -nameLeft, 1, 0)
+						memberName.TextSize = if rowHeight >= 60 then 18 else 16
+					end
+					for _, controlName in { "Status", "Transfer", "Invite" } do
+						local control = child:FindFirstChild(controlName)
+						if control ~= nil and control:IsA("GuiObject") then
+							control.Size = UDim2.new(control.Size.X.Scale, control.Size.X.Offset, 0, math.max(24, rowHeight - 10))
+						end
+					end
+				end
+			end
+		end
+		local deck = right:FindFirstChild("Deck")
+		if deck ~= nil and deck:IsA("GuiObject") then
+			deck.Position = UDim2.fromOffset(0, deckY)
+			deck.Size = UDim2.new(1, 0, 0, deckHeight)
+			local deckPad = deck:FindFirstChildOfClass("UIPadding")
+			if deckPad ~= nil then
+				deckPad.PaddingLeft = UDim.new(0, 0)
+				deckPad.PaddingRight = UDim.new(0, 0)
+				deckPad.PaddingTop = UDim.new(0, 0)
+				deckPad.PaddingBottom = UDim.new(0, 0)
+			end
+			local deckInset = 12
+			local titleLabel = deck:FindFirstChild("Title")
+			local titleWidth = 108
+			if titleLabel ~= nil and titleLabel:IsA("TextLabel") then
+				titleWidth = math.max(96, math.ceil(textWidth(titleLabel.Text, 15)) + 4)
+				titleLabel.TextSize = 15
+				titleLabel.AnchorPoint = Vector2.new(0, 0.5)
+				titleLabel.Position = UDim2.new(0, deckInset, 0.5, 0)
+				titleLabel.Size = UDim2.fromOffset(titleWidth, 22)
+			end
+			local editWidth = if ui.EditDeckButton.Size.X.Offset > 0 then ui.EditDeckButton.Size.X.Offset else 104
+			ui.EditDeckButton.AnchorPoint = Vector2.new(1, 0.5)
+			ui.EditDeckButton.Position = UDim2.new(1, -deckInset, 0.5, 0)
+			local iconRow = deck:FindFirstChild("Icons")
+			local rowLeft = deckInset + titleWidth + 8
+			local rowRight = deckInset + editWidth + 8
+			if iconRow ~= nil and iconRow:IsA("GuiObject") then
+				iconRow.Position = UDim2.fromOffset(rowLeft, 0)
+				iconRow.Size = UDim2.new(1, -(rowLeft + rowRight), 1, 0)
+				local iconLayout = iconRow:FindFirstChildOfClass("UIListLayout")
+				if iconLayout ~= nil then
+					iconLayout.FillDirection = Enum.FillDirection.Horizontal
+					iconLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+					iconLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+					iconLayout.Padding = UDim.new(0, 4)
+					iconLayout.Wraps = false
+				end
+			end
+			if ui.DeckWarning.Text ~= "" then
+				if titleLabel ~= nil and titleLabel:IsA("TextLabel") then
+					titleLabel.Position = UDim2.new(0, deckInset, 0.5, -12)
+				end
+				ui.DeckWarning.AnchorPoint = Vector2.new(0, 0)
+				ui.DeckWarning.Position = UDim2.new(0, deckInset, 0.5, 2)
+				ui.DeckWarning.Size = UDim2.fromOffset(titleWidth, 24)
+				ui.DeckWarning.TextXAlignment = Enum.TextXAlignment.Left
+			else
+				ui.DeckWarning.Size = UDim2.fromOffset(0, 0)
+			end
+			if count > 0 and iconRow ~= nil and iconRow:IsA("GuiObject") then
+				local rowWidth = math.max(40, rightWidth - rowLeft - rowRight)
+				local iconGap = 4
+				local icon = math.floor((rowWidth - iconGap * (count - 1)) / count)
+				local iconMax = math.clamp(deckHeight - 16, 28, 56)
+				icon = math.clamp(icon, 24, iconMax)
+				for _, image in ui.DeckIcons do
+					image.Size = UDim2.fromOffset(icon, icon)
+				end
+			end
+		end
+		local daily = right:FindFirstChild("DailyRewards")
+		if daily ~= nil and daily:IsA("GuiObject") then
+			daily.Position = UDim2.fromOffset(0, dailyTop)
+			daily.Size = UDim2.fromOffset(dailyWidth, dailyHeight)
+			local title = daily:FindFirstChild("Title")
+			if title ~= nil and title:IsA("TextLabel") then
+				title.Position = UDim2.fromOffset(dailyPadX, 6)
+				title.Size = UDim2.fromOffset(math.max(40, dailyWidth - dailyPadX * 2), 20)
+				title.TextSize = 14
+			end
+			local cardTop = 32
+			local steps = daily:FindFirstChild("Steps")
+			if steps ~= nil and steps:IsA("GuiObject") then
+				steps.AnchorPoint = Vector2.new(0.5, 0)
+				steps.Position = UDim2.new(0.5, 0, 0, cardTop)
+				steps.Size = UDim2.fromOffset(slotsWidth, slotSize)
+			end
+			local dailyPad = daily:FindFirstChildOfClass("UIPadding")
+			if dailyPad ~= nil then
+				dailyPad.PaddingLeft = UDim.new(0, 0)
+				dailyPad.PaddingRight = UDim.new(0, 0)
+				dailyPad.PaddingTop = UDim.new(0, 0)
+				dailyPad.PaddingBottom = UDim.new(0, 0)
+			end
+			for index = 1, RaidDailyReward.STEPS do
+				local card = if steps ~= nil then steps:FindFirstChild(`Step{index}`) else nil
+				if card ~= nil and card:IsA("GuiObject") then
+					card.Position = UDim2.fromOffset((index - 1) * (slotSize + slotGap), 0)
+					card.Size = UDim2.fromOffset(slotSize, slotSize)
+					local overlay = card:FindFirstChild("ClaimedOverlay")
+					local check = if overlay ~= nil then overlay:FindFirstChild("Check") else nil
+					if check ~= nil and check:IsA("GuiObject") then
+						local checkSize = math.clamp(math.floor(slotSize * 0.38), 16, 36)
+						check.Size = UDim2.fromOffset(checkSize, checkSize)
+					end
+				end
+			end
+			local note = daily:FindFirstChild("Note")
+			if note ~= nil and note:IsA("TextLabel") then
+				note.Visible = false
+				note.Text = ""
+			end
+			local buttonX = 20 + x + dailyWidth + 8
+			local buttonY = HEADER_HEIGHT + titleHeight + dailyTop
+			local buttonW = math.max(160, (designWidth - 20) - buttonX)
+			ui.RoomFooter.Position = UDim2.fromOffset(buttonX, buttonY)
+			ui.RoomFooter.Size = UDim2.fromOffset(buttonW, dailyHeight)
+			local buttonGap = 8
+			local leaveW = math.clamp(math.floor(buttonW * 0.4), 108, 168)
+			local actionW = math.max(120, buttonW - leaveW - buttonGap)
+			local buttonH = math.clamp(slotSize, 44, 56)
+			ui.LeaveButton.AnchorPoint = Vector2.new(0, 0.5)
+			ui.LeaveButton.Position = UDim2.new(0, 0, 0.5, 8)
+			ui.LeaveButton.Size = UDim2.fromOffset(leaveW, buttonH)
+			ui.LeaveButton.TextSize = if leaveW < 136 then 13 else 15
+			ui.ActionButton.AnchorPoint = Vector2.new(1, 0.5)
+			ui.ActionButton.Position = UDim2.new(1, 0, 0.5, 8)
+			ui.ActionButton.Size = UDim2.fromOffset(actionW, buttonH)
+			ui.ActionButton.TextSize = if actionW < 180 then 16 else 18
+			ui.CostNote.Visible = false
+			ui.OrbNote.Position = UDim2.fromOffset(0, 2)
+			ui.OrbNote.Size = UDim2.new(1, 0, 0, 16)
 		end
 	end
 end
@@ -2564,18 +2801,32 @@ function RaidPartyUIController.layoutRecruit(ui: Refs)
 		header.Size = UDim2.new(1, 0, 0, HEADER_HEIGHT)
 		ui.Title.TextSize = 24
 		ui.Title.Position = UDim2.fromOffset(0, 0)
-		ui.Title.Size = UDim2.new(0, 260, 1, 0)
+		ui.Title.TextTruncate = Enum.TextTruncate.None
+		ui.Title.TextWrapped = true
+		ui.Title.TextYAlignment = Enum.TextYAlignment.Center
+		ui.TierLabel.TextSize = 15
+		ui.TierLabel.TextTruncate = Enum.TextTruncate.None
+		ui.TierLabel.TextWrapped = true
+		ui.TierLabel.TextYAlignment = Enum.TextYAlignment.Center
+		ui.VisibilityButton.TextTruncate = Enum.TextTruncate.None
+		ui.VisibilityButton.TextWrapped = false
+		local closePad = 44
+		local tierW = math.clamp(math.ceil(textWidth(ui.TierLabel.Text, 15)) + 8, 80, math.floor(designWidth * 0.4))
+		ui.TierLabel.AnchorPoint = Vector2.new(1, 0)
+		ui.TierLabel.Position = UDim2.new(1, -closePad, 0, 0)
+		ui.TierLabel.Size = UDim2.fromOffset(tierW, HEADER_HEIGHT)
+		local visW = math.clamp(math.ceil(textWidth(ui.VisibilityButton.Text, ui.VisibilityButton.TextSize)) + 28, 72, 240)
+		ui.VisibilityButton.Size = UDim2.fromOffset(visW, 34)
+		local headerWidth = designWidth - 40 -- Header has 20px padding on each side.
+		local titleMax = math.max(96, headerWidth - closePad - tierW - visW - 52)
+		ui.Title.Size = UDim2.fromOffset(titleMax, HEADER_HEIGHT)
 		local info = header:FindFirstChild("RaidInfo")
 		if info ~= nil and info:IsA("GuiObject") then
 			info.Visible = true
-			info.Position = UDim2.new(0, 263, 0.5, -15)
+			info.Position = UDim2.fromOffset(titleMax + 4, math.floor((HEADER_HEIGHT - 30) / 2))
 			info.Size = UDim2.fromOffset(30, 30)
 		end
-		ui.VisibilityButton.Position = UDim2.new(0, 300, 0.5, -17)
-		ui.TierLabel.TextSize = 15
-		ui.TierLabel.AnchorPoint = Vector2.new(1, 0)
-		ui.TierLabel.Position = UDim2.new(1, -50, 0, 0)
-		ui.TierLabel.Size = UDim2.new(0, 220, 1, 0)
+		ui.VisibilityButton.Position = UDim2.fromOffset(titleMax + 36, math.floor((HEADER_HEIGHT - 34) / 2))
 		local close = header:FindFirstChild("Close")
 		if close ~= nil and close:IsA("GuiObject") then
 			close.Size = UDim2.fromOffset(36, 36)
@@ -2608,8 +2859,8 @@ function RaidPartyUIController.layoutRecruit(ui: Refs)
 	local compact = listScreen < 860
 	local closeSize = math.clamp(math.ceil(44 / heightScale), 36, 80)
 	local headerH = math.max(HEADER_HEIGHT, closeSize + 16)
-	-- 하단 버튼 높이는 모든 해상도에서 기존 터치 높이의 40%입니다. 글자 크기는 그대로 둡니다.
-	local footerInner = math.max(1, math.floor(math.clamp(math.max(FOOTER_HEIGHT - 12, math.ceil(48 / heightScale)), 48, 120) * 0.4))
+	-- 화면 크기에 관계없이 하단 버튼의 터치 높이를 확보합니다.
+	local footerInner = math.clamp(math.max(FOOTER_HEIGHT - 12, math.ceil(48 / heightScale)), 48, 120)
 	local footerH = footerInner + 12
 
 	if header ~= nil and header:IsA("GuiObject") then
@@ -3209,7 +3460,7 @@ local function build(playerGui: PlayerGui): Refs
 	roomTitleCluster.Active = false
 	roomTitleCluster.AnchorPoint = Vector2.new(0.5, 0)
 	roomTitleCluster.ZIndex = 5
-	local roomTitle = text(roomTitleCluster, "RoomTitle", 26, COLOR_TEXT, Enum.TextXAlignment.Center)
+	local roomTitle = text(roomTitleCluster, "RoomTitle", 20, COLOR_TEXT, Enum.TextXAlignment.Center)
 	roomTitle.FontFace = FONT_BLACK
 	roomTitle.RichText = false
 	roomTitle.TextWrapped = true
@@ -3374,38 +3625,83 @@ local function build(playerGui: PlayerGui): Refs
 	daily.ClipsDescendants = true
 	corner(daily, 12)
 	stroke(daily, COLOR_PANEL_EDGE, 1)
-	padding(daily, 10, 6)
 	local dailyTitle = text(daily, "Title", 15, COLOR_TEXT, Enum.TextXAlignment.Left)
 	dailyTitle.Size = UDim2.new(1, 0, 0, 22)
 	local dailySlots = {}
+	local templateFolder = Shared:FindFirstChild("ui")
+	local rewardTemplate = if templateFolder ~= nil then templateFolder:FindFirstChild("RewardTemplate") else nil
+	local steps = frame(daily, "Steps", UDim2.new(0.5, 0, 0, 30), UDim2.fromOffset(232, 72))
+	steps.AnchorPoint = Vector2.new(0.5, 0)
 	for index = 1, RaidDailyReward.STEPS do
-		local card = frame(daily, `Step{index}`, UDim2.new((index - 1) / 3, 2, 0, 28), UDim2.new(1 / 3, -6, 0, 70), COLOR_CARD)
-		corner(card, 8)
-		local edge = stroke(card, COLOR_PANEL_EDGE, 1)
-		local iconHost = frame(card, "IconHost", UDim2.fromOffset(6, 6), UDim2.fromOffset(34, 34))
-		iconHost.BackgroundTransparency = 1
-		local icon = Instance.new("ImageLabel")
-		icon.Name = "Icon"
-		icon.BackgroundTransparency = 1
-		icon.Size = UDim2.fromScale(1, 1)
-		icon.Parent = iconHost
-		local count = text(card, "Count", 14, COLOR_GOLD, Enum.TextXAlignment.Left)
-		count.Position = UDim2.fromOffset(44, 6)
-		count.Size = UDim2.new(1, -48, 0, 32)
-		count.TextTruncate = Enum.TextTruncate.None
-		local status = text(card, "Status", 12, COLOR_MUTED, Enum.TextXAlignment.Center)
-		status.Position = UDim2.fromOffset(2, 44)
-		status.Size = UDim2.new(1, -4, 0, 22)
-		status.TextTruncate = Enum.TextTruncate.None
-		status.TextWrapped = true
-		table.insert(dailySlots, { Icon = icon, Count = count, Status = status, Edge = edge })
+		local card: Frame
+		if rewardTemplate ~= nil and rewardTemplate:IsA("Frame") then
+			card = rewardTemplate:Clone()
+			card.Name = `Step{index}`
+			card.Visible = true
+			card.Parent = steps
+		else
+			card = frame(steps, `Step{index}`, UDim2.fromOffset((index - 1) * 80, 0), UDim2.fromOffset(72, 72), COLOR_CARD)
+			corner(card, 10)
+			stroke(card, Color3.fromRGB(105, 130, 200), 2)
+			local fallbackIcon = Instance.new("ImageLabel")
+			fallbackIcon.Name = "Icon"
+			fallbackIcon.BackgroundTransparency = 1
+			fallbackIcon.AnchorPoint = Vector2.new(0.5, 0)
+			fallbackIcon.Position = UDim2.fromScale(0.5, 0)
+			fallbackIcon.Size = UDim2.fromScale(1, 1)
+			fallbackIcon.ScaleType = Enum.ScaleType.Fit
+			fallbackIcon.ZIndex = 2
+			fallbackIcon.Parent = card
+			local fallbackCount = text(card, "Count", 14, COLOR_TEXT, Enum.TextXAlignment.Center)
+			fallbackCount.Position = UDim2.fromScale(0, 0.65)
+			fallbackCount.Size = UDim2.fromScale(1, 0.3)
+			fallbackCount.TextScaled = true
+			fallbackCount.ZIndex = 3
+		end
+		card.LayoutOrder = index
+		card.Position = UDim2.fromOffset((index - 1) * 80, 0)
+		card.Size = UDim2.fromOffset(72, 72)
+		local icon = card:FindFirstChild("Icon")
+		local count = card:FindFirstChild("Count")
+		local edge = card:FindFirstChildOfClass("UIStroke")
+		if icon == nil or not icon:IsA("ImageLabel") or count == nil or not count:IsA("TextLabel") or edge == nil then
+			card:Destroy()
+			continue
+		end
+		local overlay = Instance.new("Frame")
+		overlay.Name = "ClaimedOverlay"
+		overlay.BackgroundColor3 = Color3.new(0, 0, 0)
+		overlay.BackgroundTransparency = 0.45
+		overlay.BorderSizePixel = 0
+		overlay.Size = UDim2.fromScale(1, 1)
+		overlay.Visible = false
+		overlay.Active = false
+		overlay.ZIndex = 10
+		overlay.Parent = card
+		local overlayCorner = Instance.new("UICorner")
+		overlayCorner.CornerRadius = UDim.new(0, 10)
+		overlayCorner.Parent = overlay
+		local check = Instance.new("ImageLabel")
+		check.Name = "Check"
+		check.BackgroundTransparency = 1
+		check.AnchorPoint = Vector2.new(0.5, 0.5)
+		check.Position = UDim2.fromScale(0.5, 0.5)
+		check.Size = UDim2.fromOffset(28, 28)
+		check.ScaleType = Enum.ScaleType.Fit
+		check.ZIndex = 11
+		check.Parent = overlay
+		ItemIconUtil.apply(check, DailyReward.ItemIdClaimed)
+		table.insert(dailySlots, {
+			Icon = icon,
+			Count = count,
+			Overlay = overlay,
+			Edge = edge,
+			DefaultStroke = edge.Color,
+		})
 	end
 	local dailyNote = text(daily, "Note", 11, COLOR_MUTED, Enum.TextXAlignment.Center)
-	dailyNote.Position = UDim2.fromOffset(0, 102)
-	dailyNote.Size = UDim2.new(1, 0, 0, 32)
-	dailyNote.TextTruncate = Enum.TextTruncate.None
-	dailyNote.TextWrapped = true
-	dailyNote.Text = t("UI.RaidParty.DailyNote")
+	dailyNote.Visible = false
+	dailyNote.Text = ""
 
 	local roomFooter = frame(panel, "RoomFooter", footerPosition, footerSize)
 	local leave = button(roomFooter, "Leave", UDim2.new(0, 150, 1, 0), "Dark", 15)
@@ -3899,6 +4195,11 @@ function RaidPartyUIController.init()
 		local player = localPlayer()
 		local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
 		refs = build(playerGui)
+		Localization.onChanged(function()
+			if refs ~= nil then
+				renderAll()
+			end
+		end)
 		Localization.preloadAsync()
 
 		local folder = ReplicatedStorage:WaitForChild(REMOTE_FOLDER_NAME, 60)

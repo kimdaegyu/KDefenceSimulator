@@ -28,6 +28,16 @@
       "ProjectileAssets": {
         "$className": "Folder",
         "$path": "../../src/ReplicatedStorage/ProjectileAssets"
+      },
+      "CombatRemotes": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "UnitMotion": {
+          "$className": "UnreliableRemoteEvent"
+        },
+        "UnitMotionControl": {
+          "$className": "RemoteEvent"
+        }
       }
     },
 

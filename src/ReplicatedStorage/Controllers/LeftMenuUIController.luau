@@ -84,6 +84,7 @@ local isInitialized = false
 local disconnectChanged: (() -> ())? = nil
 local goldOverride: number? = nil
 local goldBaseline: number? = nil
+local partyState: any = nil
 
 local function resolveIcon(parent: Instance, contextName: string): ImageLabel?
 	local icon = parent:FindFirstChild("Icon", true)
@@ -135,6 +136,7 @@ local function resolveMenuButton(button: Instance, key: string, fallback: string
 	end
 
 	label.AutoLocalize = false
+	Localization.bind(label, key, nil, fallback)
 	return {
 		Button = button,
 		Icon = icon,
@@ -162,6 +164,7 @@ local function resolveShortcutButton(button: Instance, key: string, fallback: st
 	end
 
 	label.AutoLocalize = false
+	Localization.bind(label, key, nil, fallback)
 	label.TextTruncate = Enum.TextTruncate.None
 	label.TextWrapped = false
 	label.TextScaled = false
@@ -494,6 +497,7 @@ end
 local function bindPartyHud(refs: LeftMenuUIRefs)
 	local RaidPartyUIController = require(Controllers:WaitForChild("RaidPartyUIController"))
 	RaidPartyUIController.onStateChanged(function(party: any)
+		partyState = party
 		if uiRefs == refs then
 			applyPartyHud(refs, party)
 		end
@@ -581,13 +585,29 @@ function LeftMenuUIController.init()
 		end
 
 		uiRefs = refs
-		applyStaticSection(refs)
 		bindInteractions(refs)
+		local function refreshLanguage()
+			local current = uiRefs
+			if current == nil then
+				return
+			end
+			applyStaticSection(current)
+			applyPartyHud(current, partyState)
+			local data = PlayerDataController.get()
+			if data ~= nil then
+				applyPlayerData(data)
+			end
+		end
+		Localization.onChanged(refreshLanguage)
 		task.spawn(function()
+			-- 계정 로캘로 영어를 먼저 찍으면 AutoLocalize 가 꺼진 라벨에 영어가 남는다.
 			Localization.preloadAsync()
+			refreshLanguage()
 			if uiRefs ~= nil then
-				applyStaticSection(uiRefs)
 				bindPartyHud(uiRefs)
+			end
+			if typeof(task) == "table" and typeof(task.delay) == "function" then
+				task.delay(0.2, refreshLanguage)
 			end
 		end)
 

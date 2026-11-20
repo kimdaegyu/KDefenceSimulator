@@ -2761,6 +2761,15 @@ function LobbyPlayerListUIController.init()
 			end
 		end
 	end)
+	Localization.onChanged(function()
+		if not alive then
+			return
+		end
+		applyStaticCopy()
+		if chrome.ProfileOpen and chrome.Expanded then
+			renderProfile()
+		end
+	end)
 	task.spawn(function()
 		Localization.preloadAsync()
 		if alive then

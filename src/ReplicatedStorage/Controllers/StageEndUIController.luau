@@ -68,8 +68,8 @@ local COLOR_INK = Color3.fromRGB(33, 28, 48)
 local COLOR_RAISED = Color3.fromRGB(48, 38, 63)
 local COLOR_TEXT = Color3.fromRGB(245, 247, 251)
 local RESULT_DISPLAY_ORDER = 30
-local REWARD_CELL_WIDTH = 92
-local REWARD_CELL_HEIGHT = 105
+local REWARD_CELL_WIDTH = ResultRewardCells.CellWidth
+local REWARD_CELL_HEIGHT = ResultRewardCells.CellHeight
 local REWARD_CELL_PADDING = 8
 local REWARD_COLUMNS = 5
 local REWARD_FRAME_PADDING = 10
@@ -1594,11 +1594,11 @@ local function populateButtons(isVictory: boolean, player: Player)
 		local canChoose = player:GetAttribute("RaidPartyActive") == true
 			and player:GetAttribute("RaidPartyLeader") == player.UserId
 			and player:GetAttribute("RaidPartyBusy") == false
-		createResultButton(refs, "Leave", "나가기", COLOR_PURPLE, 1, function()
+		createResultButton(refs, "Leave", Localization.getTextAsync(LocalizationKeys.UI.Options.Leave, player), COLOR_PURPLE, 1, function()
 			teleportToLobby()
 		end, true)
-		createResultButton(refs, "Retry", "재도전", COLOR_MINT, 2, function() continuation.request("Retry") end, canChoose)
-		createResultButton(refs, "Lobby", "로비로", COLOR_PURPLE, 3, function()
+		createResultButton(refs, "Retry", Localization.getTextAsync(LocalizationKeys.UI.Result.PlayAgain, player), COLOR_MINT, 2, function() continuation.request("Retry") end, canChoose)
+		createResultButton(refs, "Lobby", Localization.getTextAsync(LocalizationKeys.UI.Loading.ReturnLobby, player), COLOR_PURPLE, 3, function()
 			continuation.request("Lobby")
 		end, canChoose)
 		layoutResult(refs)
@@ -1755,11 +1755,31 @@ local function bindRewardRefresh(player: Player)
 	end)
 end
 
+local function refreshLanguage()
+	local refs = uiRefs
+	local player = Players.LocalPlayer
+	if refs == nil or player == nil or not refs.ScreenGui.Enabled or shownVictory == nil then
+		return
+	end
+	local victory = shownVictory
+	refs.TitleLabel.Text = if victory
+		then Localization.getTextAsync(LocalizationKeys.UI.Result.StageClear, player)
+		else Localization.getTextAsync(LocalizationKeys.UI.Result.Defeated, player)
+	applyInfoLabel(player)
+	applyClearRewardFrame(victory, player)
+	applyTitleRewardFrame(victory, player)
+	applyStarFrame(victory, player)
+	applyElementGuide(victory, player)
+	populateButtons(victory, player)
+	layoutResult(refs)
+end
+
 function StageEndUIController.init()
 	if isInitialized then
 		return
 	end
 	isInitialized = true
+	Localization.onChanged(refreshLanguage)
 
 	task.spawn(function()
 		local restartFolder = ReplicatedStorage:WaitForChild(PERSONAL_RESTART_FOLDER_NAME, 30)

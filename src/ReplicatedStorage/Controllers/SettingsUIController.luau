@@ -86,6 +86,7 @@ local function setTextAsync(target: TextLabel | TextButton, key: string, token: 
 			return
 		end
 		if target.Parent ~= nil then
+			target.AutoLocalize = false
 			target.Text = text
 		end
 	end)
@@ -998,10 +999,11 @@ function SettingsUIController.init()
 		table.insert(connections, connection)
 	end
 
-	bind(player:GetPropertyChangedSignal("LocaleId"):Connect(function()
-		Localization.invalidate(player)
-		refreshCopy()
-	end))
+	Localization.onChanged(function()
+		if refs ~= nil then
+			refreshCopy()
+		end
+	end)
 	bind(built.Gear.Activated:Connect(function()
 		if suspended then
 			return

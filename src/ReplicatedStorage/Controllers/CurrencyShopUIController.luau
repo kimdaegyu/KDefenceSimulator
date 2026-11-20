@@ -547,6 +547,11 @@ local function bind(ui: ScreenRefs)
 			scheduleRender()
 		end
 	end)
+	Localization.onChanged(function()
+		if refs ~= nil then
+			scheduleRender()
+		end
+	end)
 end
 
 function CurrencyShopUIController.init()

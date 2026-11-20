@@ -110,7 +110,7 @@ end
 	종료된 패스의 달성·미수령 보상(무료, 프리미엄 권한이 있으면 프리미엄, 반복)을 한 번에 지급하고
 	Settled 로 표시합니다. 여러 시즌이 밀려 있어도 패스마다 따로 처리합니다.
 ]]
-function PassService.settleEnded(player: Player): number
+local function settleEnded(player: Player): number
 	local data = PlayerDataService.get(player)
 	if data == nil then
 		return 0
@@ -123,7 +123,11 @@ function PassService.settleEnded(player: Player): number
 	local settledCount = 0
 	local updated = PlayerDataService.update(player, function(draft)
 		for _, passId in PassProgress.getUnsettledEndedPassIds(draft, now) do
-			local plan = PassProgress.buildPlan(draft, passId, { Kind = "Settle" })
+			local plan, reason = PassProgress.buildPlan(draft, passId, { Kind = "Settle" })
+			if reason ~= nil and reason ~= PassProgress.Reason.NothingToClaim then
+				-- update 의 사본 전체를 폐기합니다. 지급/수령/정산 기록 중 일부만 저장하지 않습니다.
+				error(`Pass {passId} settlement deferred: {reason}`)
+			end
 			local entries = PassProgress.applyPlan(draft, passId, plan)
 			PassProgress.ensureRecord(draft, passId).Settled = true
 			pushNotice(draft, passId, NOTICE_REASON_SETTLEMENT, entries)
@@ -136,8 +140,20 @@ function PassService.settleEnded(player: Player): number
 	end
 
 	print(`[PassService] {player.Name} 종료 패스 {settledCount}개 정산`)
-	PlayerDataService.saveNow(player)
+	if not PlayerDataService.saveNow(player) then
+		-- 캐시를 되돌리면 이미 진행된 다른 갱신을 잃을 수 있습니다. 기존 저장 재시도 경로에 맡깁니다.
+		warn(`[PassService] {player.Name} 정산 캐시 반영; 영구 저장 미확정 (기존 저장 경로에서 재시도)`)
+	end
 	return settledCount
+end
+
+function PassService.settleEnded(player: Player): number
+	local ok, result = pcall(settleEnded, player)
+	if not ok then
+		warn(`[PassService] {player.Name} 정산 보류; 접속 유지: {result}`)
+		return 0
+	end
+	return result
 end
 
 type ClaimResponse = {
@@ -270,6 +286,9 @@ end
 ]]
 local function registerPremiumProducts(): number
 	local registered = 0
+	if not PassMainData.Available then
+		return 0
+	end
 	for _, passId in PassMainData.getAllPassIds() do
 		local schedule = PassMainData.getSchedule(passId)
 		if schedule == nil or schedule.PremiumProductId <= 0 then

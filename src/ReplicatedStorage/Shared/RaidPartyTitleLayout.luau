@@ -11,7 +11,7 @@ RaidPartyTitleLayout.TouchTarget = 44
 RaidPartyTitleLayout.TitleMaxWidth = 640
 RaidPartyTitleLayout.SectionGap = 10
 RaidPartyTitleLayout.RoomGap = 10
-RaidPartyTitleLayout.RoomTitleDesign = 26
+RaidPartyTitleLayout.RoomTitleDesign = 20
 RaidPartyTitleLayout.TitleLabelDesign = 20
 RaidPartyTitleLayout.TitleInputDesign = 22
 RaidPartyTitleLayout.TitleCountDesign = 16
@@ -178,7 +178,7 @@ function RaidPartyTitleLayout.roomChrome(
 		Gap = gap,
 		ClusterWidth = clusterWidth,
 		RowHeight = rowHeight,
-		BodyOffset = rowHeight + 12,
+		BodyOffset = rowHeight + 4,
 	}
 end
 

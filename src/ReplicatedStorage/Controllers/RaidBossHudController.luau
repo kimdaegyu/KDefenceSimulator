@@ -623,6 +623,23 @@ function RaidBossHudController.init()
 		return
 	end
 	started = true
+	Localization.onChanged(function()
+		local owner = Players.LocalPlayer
+		if owner == nil or boardTitle == nil then
+			return
+		end
+		titleToken += 1
+		local token = titleToken
+		task.spawn(function()
+			local title = Localization.getTextAsync(LocalizationKeys.UI.Raid.DamageBoard, owner)
+			if token ~= titleToken or boardTitle == nil then
+				return
+			end
+			boardTitle.AutoLocalize = false
+			boardTitle.Text = title
+		end)
+		refresh()
+	end)
 	local player = Players.LocalPlayer
 	local playerGui = player:WaitForChild("PlayerGui")
 	if not playerGui:IsA("PlayerGui") then

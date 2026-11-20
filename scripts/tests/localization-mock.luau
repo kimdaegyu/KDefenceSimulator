@@ -6,12 +6,12 @@ local players = {
 	LocalPlayer = nil,
 	PlayerRemoving = { Connect = function(_, callback) table.insert(removingCallbacks, callback) end },
 }
-local function makeTable(prefix)
+local function makeTable(prefix, suppliedEntries)
 	local values = {}
-	for _, language in { "ko", "ja", "id", "vi", "th", "hi", "es" } do
+	for _, language in { "ko", "ja", "id", "vi", "th", "hi", "es", "pt" } do
 		values[language] = (if prefix then prefix .. "-" else "") .. language .. " {count}"
 	end
-	local entries = {
+	local entries = suppliedEntries or {
 		{ Key = "Sample.Text", Source = "Source {count}", Values = values },
 		{ Key = "Sample.Partial", Source = "Partial source", Values = { ja = "manual-ja", vi = "" } },
 	}

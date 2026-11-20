@@ -3,12 +3,15 @@
 	ServerUpdateService
 	역할: 이 Place 의 PlaceVersion 과 Normal/Drain 설정으로 Active/Draining 을 정합니다.
 	      이동은 기존 저장·Teleport 경로만 호출합니다. Immediate 와 전투 강제 종료는 하지 않습니다.
+	      최소 버전과 모드는 이 Experience 의 ConfigService 만 읽습니다. 다른 Universe 설정으로 바꾸지 않고,
+	      설정이 없거나 잘못되면 Active 를 유지합니다.
 ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
@@ -32,6 +35,7 @@ type Travel = {
 	Options: TeleportOptions?,
 	SessionId: string?,
 	OnFinished: ((string?) -> ())?,
+	AttemptId: string?,
 }
 
 local ServerUpdateService = {}
@@ -47,10 +51,13 @@ local loggedState = ""
 local restartNoted = false
 local restartKnown = false
 local restartUnix: number? = nil
-local restartReturns: { [Player]: boolean } = {}
+local TELEPORT_TIMEOUT = 45
+local lobbyDestination: string? = nil
 local stateRemote: RemoteEvent? = nil
 local travels: { [Player]: Travel } = {}
 local saveTries: { [Player]: number } = {}
+local recoveryAt: { [Player]: number } = {}
+local phases: { [Player]: string } = {}
 local enqueueLobby: (Player) -> ()
 
 local function updateOf(config: any): any
@@ -70,6 +77,7 @@ local function logEvent(action: string, result: string, userId: number?)
 end
 
 local function push(player: Player, phase: string?)
+	phases[player] = phase
 	local remote = stateRemote
 	if remote == nil or player.Parent == nil then
 		return
@@ -78,7 +86,11 @@ local function push(player: Player, phase: string?)
 		remote:FireClient(player, nil)
 		return
 	end
-	remote:FireClient(player, { Phase = phase })
+	local travel = travels[player]
+	remote:FireClient(player, {
+		Phase = phase,
+		CanRecover = travel ~= nil and (travel.State == "Held" or travel.State == "Idle"),
+	})
 end
 
 local function finish(travel: Travel, message: string?)
@@ -100,6 +112,7 @@ local function retire(travel: Travel)
 end
 
 local function hold(player: Player, travel: Travel, reason: string, message: string)
+	travel.AttemptId = nil
 	travel.State = "Held"
 	travel.RetryQueued = false
 	retire(travel)
@@ -109,6 +122,7 @@ local function hold(player: Player, travel: Travel, reason: string, message: str
 end
 
 local function release(player: Player, travel: Travel)
+	travel.AttemptId = nil
 	travel.Token += 1
 	travel.State = "Idle"
 	travel.RetryQueued = false
@@ -193,7 +207,9 @@ local function joinHint(player: Player): (number, number)
 end
 
 local function still(player: Player, travel: Travel, token: number): boolean
-	return player.Parent ~= nil and travels[player] == travel and travel.Token == token and serverState == "Draining"
+	return player.Parent ~= nil and travels[player] == travel and travel.Token == token
+		and travel.State == "Migrating"
+		and (serverState == "Draining" or travel.Kind == "Recovery" or (travel.Kind == "Restart" and restartKnown))
 end
 
 local function scheduleNetworkRetry(player: Player, travel: Travel, token: number, err: string, send: (Player, Travel, number) -> ())
@@ -201,6 +217,7 @@ local function scheduleNetworkRetry(player: Player, travel: Travel, token: numbe
 		return
 	end
 	travel.NetworkFailures += 1
+	travel.AttemptId = nil
 	local flooded = string.find(string.lower(err), "flood", 1, true) ~= nil
 	local delaySeconds = ServerUpdateRules.retryDelay(travel.NetworkFailures, flooded)
 	if delaySeconds == nil then
@@ -225,14 +242,28 @@ local function scheduleNetworkRetry(player: Player, travel: Travel, token: numbe
 	end)
 end
 
-local function sendLobby(player: Player, travel: Travel, token: number)
+local function sendTravel(player: Player, travel: Travel, token: number)
 	local options = travel.Options
 	if options == nil or not still(player, travel, token) then
 		return
 	end
+	local attemptId = HttpService:GenerateGUID(false)
+	travel.AttemptId = attemptId
+	local data = options:GetTeleportData() or {}
+	data.UpdateAttemptId = attemptId
+	options:SetTeleportData(data)
+	local target = if travel.Kind == "Personal" then Constants.PlaceId.Game else Constants.PlaceId.Lobby
 	push(player, "Teleporting")
-	local ok, err = PlaceTeleportUtil.teleportAsync(Constants.PlaceId.Lobby, { player }, options, 1)
-	if not still(player, travel, token) then
+	-- Register the deadline before the yielding API call. A timeout does not prove
+	-- non-arrival, so preserve any personal admission record until its normal TTL.
+	task.delay(TELEPORT_TIMEOUT, function()
+		if still(player, travel, token) and travel.AttemptId == attemptId then
+			travel.Accepted = true
+			scheduleNetworkRetry(player, travel, token, "Timeout", sendTravel)
+		end
+	end)
+	local ok, err = PlaceTeleportUtil.teleportAsync(target, { player }, options, 1)
+	if not still(player, travel, token) or travel.AttemptId ~= attemptId then
 		return
 	end
 	if ok then
@@ -240,31 +271,23 @@ local function sendLobby(player: Player, travel: Travel, token: number)
 		logEvent("Teleport", "ok", player.UserId)
 		return
 	end
-	scheduleNetworkRetry(player, travel, token, tostring(err), sendLobby)
+	scheduleNetworkRetry(player, travel, token, tostring(err), sendTravel)
 end
 
-local function sendPersonal(player: Player, travel: Travel, token: number)
-	local options = travel.Options
-	if options == nil or not still(player, travel, token) then
-		return
+local function newLobbyOptions(): TeleportOptions
+	-- One fresh destination per source server, shared by its migrating players.
+	if lobbyDestination == nil then
+		lobbyDestination = HttpService:GenerateGUID(false)
 	end
-	push(player, "Teleporting")
-	local ok, err = PlaceTeleportUtil.teleportAsync(Constants.PlaceId.Game, { player }, options, 1)
-	if not still(player, travel, token) then
-		return
-	end
-	if ok then
-		travel.Accepted = true
-		logEvent("Teleport", "ok", player.UserId)
-		return
-	end
-	scheduleNetworkRetry(player, travel, token, tostring(err), sendPersonal)
+	local options = Instance.new("TeleportOptions")
+	options.ReservedServerId = lobbyDestination :: string
+	return options
 end
 
 local function beginTravel(player: Player, kind: string, onFinished: ((string?) -> ())?): Travel?
 	local current = travels[player]
 	local now = os.clock()
-	if current ~= nil and not ServerUpdateRules.mayStart(current.State, current.Started, now) then
+	if current ~= nil and current.State ~= "Idle" then
 		if onFinished ~= nil then
 			local message = if current.State == "Held"
 				then "자동 이동을 완료하지 못했습니다. 게임을 다시 실행해 주세요."
@@ -284,6 +307,7 @@ local function beginTravel(player: Player, kind: string, onFinished: ((string?) 
 		Options = nil,
 		SessionId = nil,
 		OnFinished = onFinished,
+		AttemptId = nil,
 	}
 	travels[player] = travel
 	return travel
@@ -338,7 +362,7 @@ local function savedForMove(player: Player, travel: Travel, token: number): bool
 		end
 		travel.State = "Idle"
 		travel.RetryQueued = false
-		push(player, "Failed")
+		push(player, if travel.Kind == "Personal" and travel.OnFinished ~= nil then nil else "Failed")
 		finish(travel, message)
 		if travel.Kind == "Lobby" then
 			task.delay(8, function()
@@ -392,13 +416,13 @@ enqueueLobby = function(player: Player)
 			hold(player, travel, reason, "자동 이동을 완료하지 못했습니다. 게임을 다시 실행해 주세요.")
 			return
 		end
-		local options = Instance.new("TeleportOptions")
+		local options = newLobbyOptions()
 		options:SetTeleportData({
 			UpdateHops = hops + 1,
 			UpdateSourceVersion = game.PlaceVersion,
 		})
 		travel.Options = options
-		sendLobby(player, travel, token)
+		sendTravel(player, travel, token)
 	end)
 end
 
@@ -449,7 +473,7 @@ local function enqueuePersonal(player: Player, areaId: number, stage: number, on
 		end
 		travel.Options = reservation.Options
 		travel.SessionId = reservation.SessionId
-		sendPersonal(player, travel, token)
+		sendTravel(player, travel, token)
 	end)
 end
 
@@ -461,11 +485,11 @@ function ServerUpdateService.tryPersonalMigration(player: Player, areaId: number
 	return true
 end
 
-function ServerUpdateService.redirectPersonalArrival(player: Player, areaId: number, stage: number)
+function ServerUpdateService.redirectPersonalArrival(player: Player, areaId: number, stage: number, onFinished: ((string?) -> ())?)
 	if serverState ~= "Draining" or player.Parent == nil then
 		return
 	end
-	enqueuePersonal(player, areaId, stage, nil)
+	enqueuePersonal(player, areaId, stage, onFinished)
 end
 
 local function applyPolicy()
@@ -476,6 +500,9 @@ local function applyPolicy()
 		return
 	end
 	local previous = serverState
+	if previous ~= "Draining" and nextState == "Draining" then
+		lobbyDestination = nil
+	end
 	serverState = nextState
 	seenMode = update.Mode
 	seenMin = update.MinPlaceVersion
@@ -497,60 +524,45 @@ local function applyPolicy()
 		end
 	elseif nextState ~= "Draining" then
 		for player, travel in travels do
-			if player.Parent ~= nil then
+			if player.Parent ~= nil and travel.Kind ~= "Restart" and travel.Kind ~= "Recovery" then
 				release(player, travel)
 			end
 		end
 	end
 end
 
-function ServerUpdateService.returnAfterRestart(player: Player)
-	if not restartKnown or player.Parent == nil or restartReturns[player] == true then
-		return
-	end
-	local current = travels[player]
-	if current ~= nil and current.State == "Migrating" then
-		return
-	end
-	restartReturns[player] = true
+local function startLobbyReturn(player: Player, kind: string)
+	if player.Parent == nil then return end
+	local travel = beginTravel(player, kind, nil)
+	if travel == nil then return end
+	local token = travel.Token
 	task.spawn(function()
-		local failures = 0
-		while player.Parent ~= nil do
+		for attempt = 1, 3 do
+			if not still(player, travel, token) then return end
 			push(player, "Saving")
 			local status = PlayerDataService.saveNowAwaitStatus(player, 20)
+			if not still(player, travel, token) then return end
 			logEvent("Save", `Restart:{status}`, player.UserId)
-			if status ~= "Saved" then
-				failures += 1
-				local delaySeconds = ServerUpdateRules.retryDelay(failures, false)
-				if delaySeconds == nil then
-					break
-				end
-				push(player, "Failed")
-				task.wait(delaySeconds)
-				continue
-			end
-			push(player, "Teleporting")
-			local options = Instance.new("TeleportOptions")
-			options:SetTeleportData({ RestartReturn = true })
-			local ok, err = PlaceTeleportUtil.teleportAsync(Constants.PlaceId.Lobby, { player }, options, 1)
-			if ok or player.Parent == nil then
-				logEvent("Teleport", "Restart", player.UserId)
+			if status == "Saved" then
+				local options = newLobbyOptions()
+				options:SetTeleportData({ RestartReturn = true })
+				travel.Options = options
+				sendTravel(player, travel, token)
 				return
 			end
-			failures += 1
-			logEvent("TeleportFailed", "Restart", player.UserId)
-			local flooded = string.find(string.lower(tostring(err)), "flood", 1, true) ~= nil
-			local delaySeconds = ServerUpdateRules.retryDelay(failures, flooded)
-			if delaySeconds == nil then
-				break
-			end
+			local delaySeconds = ServerUpdateRules.retryDelay(attempt, false)
+			if delaySeconds == nil then break end
 			push(player, "Failed")
 			task.wait(delaySeconds)
 		end
-		restartReturns[player] = nil
-		push(player, "Failed")
-		logEvent("Held", "RestartReturn", player.UserId)
+		if still(player, travel, token) then
+			hold(player, travel, "RestartSave", "게임 데이터를 저장하지 못했습니다. 게임을 다시 실행해 주세요.")
+		end
 	end)
+end
+
+function ServerUpdateService.returnAfterRestart(player: Player)
+	if restartKnown then startLobbyReturn(player, "Restart") end
 end
 
 local function combatStillRunning(): boolean
@@ -662,6 +674,25 @@ function ServerUpdateService.init(place: string)
 		remote.Parent = folder
 		stateRemote = remote
 	end
+	local request = Instance.new("RemoteEvent")
+	request.Name = "Request"
+	request.Parent = folder
+	request.OnServerEvent:Connect(function(player: Player, action: any)
+		local now = os.clock()
+		if now - (recoveryAt[player] or -math.huge) < 3 then return end
+		recoveryAt[player] = now
+		if action == "State" then push(player, phases[player]); return end
+		local travel = travels[player]
+		if action ~= "ReturnLobby" or travel == nil or (travel.State ~= "Held" and travel.State ~= "Idle") then return end
+		if phases[player] ~= "Held" and phases[player] ~= "Failed" then return end
+		if placeKind == "Game" and combatStillRunning() then return end
+		-- Re-save before recovery. Clients cannot choose a destination or user.
+		finish(travel, "로비로 돌아갑니다.")
+		release(player, travel)
+		saveTries[player] = nil
+		lobbyDestination = nil
+		startLobbyReturn(player, "Recovery")
+	end)
 
 	if placeKind == "Lobby" then
 		OperationConfigService.setActivityBlock(function(_player: Player): boolean
@@ -683,7 +714,8 @@ function ServerUpdateService.init(place: string)
 		local travel = travels[player]
 		travels[player] = nil
 		saveTries[player] = nil
-		restartReturns[player] = nil
+		recoveryAt[player] = nil
+		phases[player] = nil
 		if travel ~= nil then
 			if not travel.Accepted then
 				retire(travel)
@@ -692,17 +724,21 @@ function ServerUpdateService.init(place: string)
 		end
 	end)
 
-	TeleportService.TeleportInitFailed:Connect(function(player: Player, teleportResult: Enum.TeleportResult, _errorMessage: string, _placeId: number, teleportOptions: Instance)
+	TeleportService.TeleportInitFailed:Connect(function(player: Player, teleportResult: Enum.TeleportResult, _errorMessage: string, targetPlaceId: number, teleportOptions: Instance)
 		local travel = travels[player]
 		if travel == nil or travel.State ~= "Migrating" or travel.Options == nil then
 			return
 		end
-		if teleportOptions ~= travel.Options then
+		local expectedPlace = if travel.Kind == "Personal" then Constants.PlaceId.Game else Constants.PlaceId.Lobby
+		if targetPlaceId ~= expectedPlace or not teleportOptions:IsA("TeleportOptions") then
 			return
 		end
+		local data = teleportOptions:GetTeleportData()
+		if travel.AttemptId == nil or typeof(data) ~= "table" or data.UpdateAttemptId ~= travel.AttemptId then return end
+		-- Roblox supplies a NEW object; use the request stamp, not Instance identity.
+		travel.Options = teleportOptions :: TeleportOptions
 		local token = travel.Token
-		local send = if travel.Kind == "Personal" then sendPersonal else sendLobby
-		scheduleNetworkRetry(player, travel, token, teleportResult.Name, send)
+		scheduleNetworkRetry(player, travel, token, teleportResult.Name, sendTravel)
 	end)
 
 	bindRestart()

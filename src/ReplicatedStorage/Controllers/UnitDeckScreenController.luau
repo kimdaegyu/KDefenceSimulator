@@ -2525,6 +2525,13 @@ function UnitDeckScreenController.init()
 		end)
 
 		applyStaticText(ui, player)
+		Localization.onChanged(function()
+			if ui.ScreenGui.Parent == nil then
+				return
+			end
+			applyStaticText(ui, player)
+			renderLatest()
+		end)
 		clearDetail(ui)
 		applyLayout()
 

@@ -15,6 +15,7 @@ local Data = Shared:WaitForChild("Data")
 
 local AchievementData = require(Data:WaitForChild("AchievementData"))
 local Constants = require(Shared:WaitForChild("Constants"))
+local Localization = require(Shared:WaitForChild("Localization"))
 local LobbyLoadTestRules = require(Shared:WaitForChild("LobbyLoadTestRules"))
 local TitleRules = require(Shared:WaitForChild("TitleRules"))
 
@@ -31,7 +32,6 @@ local NAME_HEIGHT = 0.72
 local TitleOverheadController = {}
 
 local isInitialized = false
-local localLocaleConnection: RBXScriptConnection? = nil
 
 type Watch = {
 	Attribute: RBXScriptConnection,
@@ -438,10 +438,7 @@ function TitleOverheadController.init()
 	Players.PlayerAdded:Connect(watch)
 	Players.PlayerRemoving:Connect(unwatch)
 
-	local localPlayer = Players.LocalPlayer
-	if localPlayer ~= nil then
-		localLocaleConnection = localPlayer:GetPropertyChangedSignal("LocaleId"):Connect(refreshAll)
-	end
+	Localization.onChanged(refreshAll)
 	-- 데이터보다 캐릭터가 먼저 나와 첫 장착을 놓쳐도, 입장 직후 한 번 더 붙입니다.
 	task.delay(2, refreshAll)
 	watchLoadTestFolders()

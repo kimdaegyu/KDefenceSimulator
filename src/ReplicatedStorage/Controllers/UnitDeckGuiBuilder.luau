@@ -725,6 +725,8 @@ local function buildStatCell(
 		textAlign
 	)
 	value.RichText = true
+	value.TextTruncate = Enum.TextTruncate.None
+	value.TextWrapped = true
 	return cell, statIcon, value
 end
 
@@ -738,7 +740,7 @@ local function buildDamageBadge(cell: Frame): (TextButton, TextLabel)
 	)
 	hit.BackgroundTransparency = 1
 	hit.AnchorPoint = Vector2.new(0.5, 0)
-	hit.Position = UDim2.new(0.5, 0, 0, 16)
+	hit.Position = UDim2.new(0.5, 0, 0, 14)
 	hit.AutomaticSize = Enum.AutomaticSize.X
 	hit.Text = ""
 	hit.AutoButtonColor = false
@@ -858,7 +860,7 @@ local function buildStats(right: Frame): ( { StatCellRefs }, ImageLabel, TextLab
 			if index == 1 or index == 2 then
 				statIcon.Position = UDim2.fromOffset(3, 2)
 				value.Position = UDim2.fromOffset(Layout.STAT_ROW_HEIGHT, 2)
-				value.Size = UDim2.fromOffset(cellWidth - Layout.STAT_ROW_HEIGHT - 4, 14)
+				value.Size = UDim2.fromOffset(cellWidth - Layout.STAT_ROW_HEIGHT - 4, if index == 1 then 12 else 14)
 			end
 			if index == 1 then
 				cell.ClipsDescendants = true
@@ -949,6 +951,7 @@ local function buildButtons(right: Frame): (TextLabel, TextButton, TextLabel, Te
 		Enum.TextXAlignment.Left
 	)
 	note.LayoutOrder = 4
+	note.Visible = false
 	note.AutoLocalize = false
 	note.TextTruncate = Enum.TextTruncate.AtEnd
 	note.TextColor3 = COLOR.Cost
@@ -974,16 +977,16 @@ local function buildButtons(right: Frame): (TextLabel, TextButton, TextLabel, Te
 	local levelUpLabel = label(
 		levelUp,
 		"Label",
-		UDim2.fromOffset(4, 6),
-		UDim2.fromOffset(levelUpWidth - 8, 16),
+		UDim2.fromOffset(4, 2),
+		UDim2.fromOffset(levelUpWidth - 8, 14),
 		Layout.TEXT_SMALL,
 		Enum.TextXAlignment.Center
 	)
 	local levelUpPrice = label(
 		levelUp,
 		"Price",
-		UDim2.fromOffset(2, 24),
-		UDim2.fromOffset(levelUpWidth - 4, 16),
+		UDim2.fromOffset(2, Layout.BUTTON_HEIGHT - 16),
+		UDim2.fromOffset(levelUpWidth - 4, 14),
 		Layout.TEXT_SMALL,
 		Enum.TextXAlignment.Center
 	)
@@ -991,8 +994,8 @@ local function buildButtons(right: Frame): (TextLabel, TextButton, TextLabel, Te
 	local robuxRow = frame(
 		levelUp,
 		"RobuxPrice",
-		UDim2.fromOffset(2, 24),
-		UDim2.fromOffset(levelUpWidth - 4, 16)
+		UDim2.fromOffset(2, Layout.BUTTON_HEIGHT - 16),
+		UDim2.fromOffset(levelUpWidth - 4, 14)
 	)
 	robuxRow.Visible = false
 	robuxRow.Active = false
@@ -1008,7 +1011,7 @@ local function buildButtons(right: Frame): (TextLabel, TextButton, TextLabel, Te
 		robuxRow,
 		"Amount",
 		UDim2.fromOffset(0, 0),
-		UDim2.fromOffset(0, 16),
+		UDim2.fromOffset(0, 14),
 		Layout.TEXT_SMALL,
 		Enum.TextXAlignment.Left
 	)

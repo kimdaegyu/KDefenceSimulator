@@ -13,8 +13,8 @@ local TextLabelUtil = require(Shared:WaitForChild("Util"):WaitForChild("TextLabe
 local ResultRewardCells = {}
 
 ResultRewardCells.PassXpItemId = 10069
-ResultRewardCells.CellWidth = 92
-ResultRewardCells.CellHeight = 105
+ResultRewardCells.CellWidth = 112
+ResultRewardCells.CellHeight = 124
 
 export type Fill = (ImageLabel, TextLabel, UIStroke?) -> ()
 
@@ -48,7 +48,7 @@ function ResultRewardCells.mount(
 	captionLabel.BackgroundTransparency = 1
 	captionLabel.AnchorPoint = Vector2.new(0.5, 0)
 	captionLabel.Position = UDim2.new(0.5, 0, 0, 6)
-	captionLabel.Size = UDim2.new(1, -8, 0, 22)
+	captionLabel.Size = UDim2.new(1, -8, 0, 34)
 	captionLabel.Font = Enum.Font.GothamBold
 	captionLabel.Text = caption
 	captionLabel.TextColor3 = Color3.fromRGB(245, 247, 251)
@@ -59,8 +59,8 @@ function ResultRewardCells.mount(
 	captionLabel.ZIndex = 2
 	captionLabel.Parent = cell
 	local captionSize = Instance.new("UITextSizeConstraint")
-	captionSize.MaxTextSize = 13
-	captionSize.MinTextSize = 9
+	captionSize.MaxTextSize = 15
+	captionSize.MinTextSize = 12
 	captionSize.Parent = captionLabel
 
 	local slot = template:Clone()
@@ -68,7 +68,7 @@ function ResultRewardCells.mount(
 	slot.Visible = true
 	slot.AnchorPoint = Vector2.new(0.5, 1)
 	slot.Position = UDim2.new(0.5, 0, 1, -8)
-	slot.Size = UDim2.new(1, -16, 1, -36)
+	slot.Size = UDim2.new(1, -16, 1, -48)
 	slot.Parent = cell
 
 	local count = slot:FindFirstChild("Count")

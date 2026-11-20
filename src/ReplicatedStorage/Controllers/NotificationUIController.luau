@@ -751,8 +751,7 @@ function NotificationUIController.init()
 		if pendingManual then
 			NotificationUIController.openManual()
 		end
-		connect(player:GetPropertyChangedSignal("LocaleId"):Connect(function()
-			Localization.invalidate(player)
+		Localization.onChanged(function()
 			if not isOpen then
 				return
 			end
@@ -764,7 +763,7 @@ function NotificationUIController.init()
 			elseif selectedId == nil then
 				showEmpty()
 			end
-		end))
+		end)
 		watchAuto()
 	end)
 end

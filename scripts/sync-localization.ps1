@@ -451,6 +451,7 @@ $noticeUi = @(
 		th = "ประกาศ"
 		hi = "सूचना"
 		es = "Avisos"
+		pt = "Avisos"
 	},
 	@{
 		Key = "UI.Notification.History"
@@ -463,6 +464,7 @@ $noticeUi = @(
 		th = "ประวัติการอัปเดต"
 		hi = "अपडेट इतिहास"
 		es = "Historial de actualizaciones"
+		pt = "Histórico de atualizações"
 	},
 	@{
 		Key = "UI.Notification.Empty"
@@ -475,6 +477,7 @@ $noticeUi = @(
 		th = "ยังไม่มีประกาศ"
 		hi = "कोई सूचना दर्ज नहीं है."
 		es = "No hay avisos."
+		pt = "Nenhum aviso por enquanto."
 	}
 )
 foreach ($entry in $noticeUi) {
@@ -483,7 +486,7 @@ foreach ($entry in $noticeUi) {
 		continue
 	}
 	$row = New-PlaceholderRow $header $key
-	foreach ($column in @("Source", "Context", "ko", "ja", "id", "vi", "th", "hi", "es")) {
+	foreach ($column in @("Source", "Context", "ko", "ja", "id", "vi", "th", "hi", "es", "pt")) {
 		if ($row.Contains($column)) {
 			$row[$column] = [string]$entry[$column]
 		}

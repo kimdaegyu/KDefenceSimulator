@@ -304,14 +304,14 @@ placeDetail = function()
 
 	local origin = screen.AbsolutePosition
 	local size = screen.AbsoluteSize
-	local width = math.min(math.clamp(size.X * 0.46, 260, 360), math.max(160, size.X - 16))
+	local width = math.min(math.clamp(size.X * 0.46, 300, 440), math.max(160, size.X - 16))
 	local side = 16
 	local inner = math.max(40, width - (side * 2))
 	local chargeBottom = 164
 	local footerHeight = 28
 	local titleHeight = 18
 	local bodyText = usageBodyText()
-	local textSize = 13
+	local textSize = 15
 	local function measuredBody(sizePx: number): number
 		if bodyText == "" then
 			return 0
@@ -324,7 +324,7 @@ placeDetail = function()
 	local height = chargeBottom + gap + titleHeight + 4 + bodyHeight + gap + footerHeight
 	local maxHeight = math.max(220, size.Y - 16)
 	if height > maxHeight then
-		textSize = 12
+		textSize = 14
 		bodyHeight = measuredBody(textSize)
 		height = chargeBottom + gap + titleHeight + 4 + bodyHeight + gap + footerHeight
 	end
@@ -913,13 +913,13 @@ local function bindHud(screen: ScreenGui)
 	end)
 	applyStaticDetail()
 	refreshOrb()
-	local owner = Players.LocalPlayer
-	if owner ~= nil then
-		owner:GetPropertyChangedSignal("LocaleId"):Connect(function()
-			Localization.invalidate(owner)
-			applyStaticDetail()
-		end)
-	end
+	Localization.onChanged(function()
+		if screen.Parent == nil then
+			return
+		end
+		applyStaticDetail()
+		refreshOrb()
+	end)
 	task.spawn(function()
 		Localization.preloadAsync()
 		if screen.Parent == nil then

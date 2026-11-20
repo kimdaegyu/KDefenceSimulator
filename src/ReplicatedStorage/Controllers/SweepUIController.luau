@@ -59,6 +59,7 @@ local picker: Frame? = nil
 local resultPanel: Frame? = nil
 local rewardTemplate: Frame? = nil
 local pickerOpen = false
+local localeRefreshBound = false
 local resultOpen = false
 local busy = false
 local selectedCount = 1
@@ -1017,6 +1018,12 @@ function SweepUIController.attach(playButton: TextButton)
 			refresh(false)
 		end
 	end)
+	if not localeRefreshBound then
+		localeRefreshBound = true
+		Localization.onChanged(function()
+			refresh(false)
+		end)
+	end
 end
 
 function SweepUIController.layout(height: number)

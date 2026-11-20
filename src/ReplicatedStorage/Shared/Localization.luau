@@ -2,6 +2,7 @@
 --[[
 	Localization
 	역할: LocalizationTable 키를 통해 플레이어 언어에 맞는 문자열을 조회합니다.
+	      클라이언트는 계정 LocaleId보다 경험 언어 Translator.LocaleId를 먼저 사용합니다.
 ]]
 
 local LocalizationService = game:GetService("LocalizationService")
@@ -19,9 +20,37 @@ local englishTranslator: Translator? = nil
 local localTable: LocalizationTable? = nil
 local localEntries: { [string]: any } = {}
 local localTranslators: { [string]: Translator } = {}
+local activeLocale: string? = nil
+local localeWatchStarted = false
+local watchedTranslator: Translator? = nil
+local translatorLocaleConnection: RBXScriptConnection? = nil
+local listeners: { () -> () } = {}
+
+type TextBinding = {
+	object: TextLabel | TextButton | TextBox,
+	key: string,
+	args: TextArgs?,
+	fallback: string?,
+}
+
+local bindings: { TextBinding } = {}
+
+local function normalizeLocale(locale: string): string
+	return string.lower((string.gsub(locale, "_", "-")))
+end
+
+local function accountLocale(player: Player?): string
+	return if player then normalizeLocale(player.LocaleId) else "en-us"
+end
 
 local function playerLocale(player: Player?): string
-	return if player then string.lower((string.gsub(player.LocaleId, "_", "-"))) else "en-us"
+	if not IS_SERVER and activeLocale ~= nil then
+		local localPlayer = Players.LocalPlayer
+		if player == nil or player == localPlayer then
+			return activeLocale
+		end
+	end
+	return accountLocale(player)
 end
 
 local function cachedPlayerTranslator(player: Player): Translator?
@@ -44,6 +73,10 @@ local function resolvePlayer(player: Player?): Player?
 	return nil
 end
 
+local watchPlayerLocale: (Player) -> ()
+local watchTranslator: (Player, Translator) -> ()
+local adoptLocale: (string) -> ()
+
 local function fetchTranslator(player: Player): Translator?
 	local cached = cachedPlayerTranslator(player)
 	if cached then
@@ -63,8 +96,17 @@ local function fetchTranslator(player: Player): Translator?
 	if playerLocale(player) ~= locale then
 		return nil
 	end
+	local reported = (translator :: any).LocaleId
+	local translatorLocale = if typeof(reported) == "string" and reported ~= "" then normalizeLocale(reported) else locale
 	translatorCache[player] = translator
-	translatorLocales[player] = locale
+	translatorLocales[player] = translatorLocale
+	if not IS_SERVER and player == Players.LocalPlayer then
+		watchPlayerLocale(player)
+		watchTranslator(player, translator)
+		if typeof(reported) == "string" and reported ~= "" then
+			adoptLocale(translatorLocale)
+		end
+	end
 	return translator
 end
 
@@ -146,7 +188,8 @@ local function readLocal(key: string, locale: string, args: { [string]: string }
 		targetLocale = locale
 	elseif typeof(values[language]) == "string" and values[language] ~= "" then
 		-- ja-jp -> ja, id-id -> id, vi-vn -> vi, th-th -> th,
-		-- hi-in -> hi, es-es/es-mx -> es, ko-kr -> ko.
+		-- hi-in -> hi, es-es/es-mx -> es, ko-kr -> ko, pt-br/pt-pt -> pt.
+		-- The pt column is authored in Brazilian Portuguese.
 		targetLocale = language
 	elseif language == "en" and typeof(entry.Source) == "string" and entry.Source ~= "" then
 		targetLocale = candidate.SourceLocaleId
@@ -208,6 +251,166 @@ function Localization.invalidate(player: Player?)
 		translatorCache[targetPlayer] = nil
 		translatorLocales[targetPlayer] = nil
 	end
+end
+
+function Localization.currentLocale(player: Player?): string
+	return playerLocale(resolvePlayer(player))
+end
+
+local function copyArgs(args: TextArgs?): TextArgs?
+	if args == nil then
+		return nil
+	end
+	local copy: TextArgs = {}
+	for name, value in args do
+		copy[name] = value
+	end
+	return copy
+end
+
+local function removeBinding(binding: TextBinding)
+	local index = table.find(bindings, binding)
+	if index ~= nil then
+		table.remove(bindings, index)
+	end
+end
+
+local function applyBinding(binding: TextBinding)
+	local object = binding.object
+	if object.Parent == nil then
+		removeBinding(binding)
+		return
+	end
+	local text = Localization.getText(binding.key, nil, binding.args)
+	if (text == binding.key or text == "") and binding.fallback ~= nil then
+		text = binding.fallback
+	end
+	object.AutoLocalize = false
+	object.Text = text
+end
+
+local function defer(callback: () -> ())
+	if typeof(task) == "table" and typeof(task.spawn) == "function" then
+		task.spawn(callback)
+		return
+	end
+	callback()
+end
+
+local function fireChanged()
+	for _, callback in table.clone(listeners) do
+		defer(callback)
+	end
+end
+
+adoptLocale = function(locale: string)
+	local normalized = normalizeLocale(locale)
+	if normalized == "" or normalized == activeLocale then
+		return
+	end
+	activeLocale = normalized
+	table.clear(translatorCache)
+	table.clear(translatorLocales)
+	local stale: { TextBinding } = {}
+	for _, binding in bindings do
+		table.insert(stale, binding)
+	end
+	for _, binding in stale do
+		applyBinding(binding)
+	end
+	fireChanged()
+end
+
+watchTranslator = function(player: Player, translator: Translator)
+	if watchedTranslator == translator then
+		return
+	end
+	if translatorLocaleConnection ~= nil then
+		translatorLocaleConnection:Disconnect()
+		translatorLocaleConnection = nil
+	end
+	watchedTranslator = translator
+	local signalSource = translator :: any
+	if typeof(signalSource.GetPropertyChangedSignal) ~= "function" then
+		return
+	end
+	translatorLocaleConnection = signalSource:GetPropertyChangedSignal("LocaleId"):Connect(function()
+		local reported = signalSource.LocaleId
+		if typeof(reported) ~= "string" or reported == "" then
+			return
+		end
+		translatorCache[player] = nil
+		translatorLocales[player] = nil
+		adoptLocale(reported)
+	end)
+end
+
+watchPlayerLocale = function(player: Player)
+	if localeWatchStarted or typeof(player.GetPropertyChangedSignal) ~= "function" then
+		return
+	end
+	localeWatchStarted = true
+	player:GetPropertyChangedSignal("LocaleId"):Connect(function()
+		translatorCache[player] = nil
+		translatorLocales[player] = nil
+		defer(function()
+			local translator = fetchTranslator(player)
+			local reported = if translator ~= nil then (translator :: any).LocaleId else nil
+			if typeof(reported) ~= "string" or reported == "" then
+				adoptLocale(accountLocale(player))
+			end
+		end)
+	end)
+	if typeof(task) ~= "table" or typeof(task.wait) ~= "function" then
+		return
+	end
+	defer(function()
+		while player.Parent ~= nil do
+			task.wait(0.5)
+			local current = translatorCache[player]
+			if current == nil then
+				current = watchedTranslator
+			end
+			local reported = if current ~= nil then (current :: any).LocaleId else nil
+			if typeof(reported) == "string" and reported ~= "" then
+				local nextLocale = normalizeLocale(reported)
+				if nextLocale ~= activeLocale then
+					translatorCache[player] = nil
+					translatorLocales[player] = nil
+					adoptLocale(nextLocale)
+				end
+			end
+		end
+	end)
+end
+
+function Localization.onChanged(callback: () -> ()): () -> ()
+	table.insert(listeners, callback)
+	return function()
+		local index = table.find(listeners, callback)
+		if index ~= nil then
+			table.remove(listeners, index)
+		end
+	end
+end
+
+function Localization.bind(object: TextLabel | TextButton | TextBox, key: string, args: TextArgs?, fallback: string?): () -> ()
+	local binding: TextBinding = {
+		object = object,
+		key = key,
+		args = copyArgs(args),
+		fallback = fallback,
+	}
+	table.insert(bindings, binding)
+	applyBinding(binding)
+	local function remove()
+		removeBinding(binding)
+	end
+	local destroying = (object :: any).Destroying
+	if typeof(destroying) == "RBXScriptSignal" or (typeof(destroying) == "table" and typeof(destroying.Connect) == "function") then
+		destroying:Connect(remove)
+	end
+	return remove
 end
 
 function Localization.getTextAsync(key: string, player: Player?, args: TextArgs?): string

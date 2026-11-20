@@ -1199,6 +1199,12 @@ local function applyChoiceSection(refs: AuraGuiUIRefs, data: PlayerData, player:
 		option.Button.Active = not cardsLocked
 		if option.NameLabel ~= nil then
 			option.NameLabel.Text = getAuraTypeName(player, option.AuraType)
+			option.NameLabel.TextTruncate = Enum.TextTruncate.None
+			option.NameLabel.TextWrapped = true
+			option.NameLabel.TextSize = 14
+			option.NameLabel.TextYAlignment = Enum.TextYAlignment.Top
+			option.NameLabel.Position = UDim2.fromOffset(6, 46)
+			option.NameLabel.Size = UDim2.new(1, -12, 1, -68)
 		end
 		if option.InUseLabel ~= nil then
 			option.InUseLabel.Text = if option.AuraType == equippedType then inUseText else previewText
@@ -1651,6 +1657,18 @@ function AuraGuiUIController.init()
 
 		uiRefs = refs
 		applyStaticSection(refs, player)
+		Localization.onChanged(function()
+			local current = uiRefs
+			local owner = localPlayer
+			if current == nil or owner == nil then
+				return
+			end
+			applyStaticSection(current, owner)
+			local data = PlayerDataController.get()
+			if data ~= nil then
+				applyPlayerData(data)
+			end
+		end)
 		bindLayout(refs)
 		bindInteractions(refs)
 		bindGuiVisibility()

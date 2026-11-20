@@ -54,7 +54,7 @@ check(member.ClusterWidth == member.TextWidth, "member title is centered alone")
 local longTitle = Layout.roomChrome(420, 1, true, 5000, 96)
 check(longTitle.TextWidth + longTitle.Gap + longTitle.Hit <= 420, "long title keeps the pencil inside")
 check(longTitle.TextHeight >= 96 and longTitle.RowHeight >= 96, "a title past two lines grows the row")
-check(longTitle.BodyOffset == longTitle.RowHeight + 12, "the body moves down with the title row")
+check(longTitle.BodyOffset == longTitle.RowHeight + 4, "the body moves down with the title row")
 
 -- 모바일에서 측정이 첫 단어에서 끊겨도 한국어 제목은 한 줄로 남습니다.
 check(Layout.estimateUnwrappedWidth("함께 레이드해요!", 32) > 32 * 7, "korean title estimate covers every syllable")

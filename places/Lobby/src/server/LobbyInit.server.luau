@@ -10,6 +10,9 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Util = Shared:WaitForChild("Util")
 local TimeUtil = require(Util:WaitForChild("TimeUtil"))
+local EnvironmentConfig = require(Shared:WaitForChild("EnvironmentConfig"))
+
+EnvironmentConfig.logServerIdentity()
 
 local Services = ServerScriptService:WaitForChild("Services")
 local PlayerDataService = require(Services:WaitForChild("PlayerDataService"))
@@ -22,13 +25,19 @@ local OperationConfigService = require(Services:WaitForChild("OperationConfigSer
 
 local DeckService = require(Services:WaitForChild("DeckService"))
 local GachaService = require(Services:WaitForChild("GachaService"))
-local PassService = require(Services:WaitForChild("PassService"))
 
 PlayerDataService.setApplyDefaultAuraOnLoad(true)
 -- 레이드 보상 수령 기한은 로비 접속 순간 기준입니다. 첫 유저 PlayerAdded 보다 먼저 등록합니다.
 require(Services:WaitForChild("RaidSettlementService")).init("Lobby")
 -- 로드 직후 종료 패스 정산이 빠지지 않도록 PlayerDataService 보다 먼저 콜백을 등록합니다.
-PassService.init()
+local passOk, passError = pcall(function()
+	local module = Services:WaitForChild("PassService", 10)
+	assert(module ~= nil, "PassService missing")
+	require(module).init()
+end)
+if not passOk then
+	warn(`[Lobby] 패스 초기화 실패; 접속 초기화 계속: {passError}`)
+end
 -- 데이터 로드 콜백이 첫 유저보다 먼저 등록되어야 스폰이 빠지지 않습니다.
 require(Services:WaitForChild("LobbySpawnService")).init()
 require(Services:WaitForChild("PlayerMoveSpeedService")).init()

@@ -3102,6 +3102,9 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 	if refs.RewardsTitle ~= nil then
 		refs.RewardsTitle.TextScaled = false
 		refs.RewardsTitle.TextSize = sectionSize
+		refs.RewardsTitle.TextWrapped = true
+		refs.RewardsTitle.AutomaticSize = Enum.AutomaticSize.Y
+		refs.RewardsTitle.Size = UDim2.new(1, -32, 0, sectionSize + 4)
 	end
 	if refs.StarProgress ~= nil then
 		refs.StarProgress.TextScaled = false
@@ -3111,6 +3114,9 @@ layoutEntry = function(refs: AreaEntryUIRefs)
 	if refs.DailyTitle ~= nil then
 		refs.DailyTitle.TextScaled = false
 		refs.DailyTitle.TextSize = sectionSize
+		refs.DailyTitle.TextWrapped = true
+		refs.DailyTitle.AutomaticSize = Enum.AutomaticSize.Y
+		refs.DailyTitle.Size = UDim2.new(1, -32, 0, sectionSize + 4)
 	end
 	if refs.AutoGrant ~= nil then
 		refs.AutoGrant.TextScaled = false
@@ -3443,8 +3449,7 @@ function AreaEntryUIController.init()
 			end
 		end)
 
-		Players.LocalPlayer:GetPropertyChangedSignal("LocaleId"):Connect(function()
-			Localization.invalidate(Players.LocalPlayer)
+		Localization.onChanged(function()
 			if GuiController.getCurrent() == "AreaEntry" then
 				refreshOpenArea()
 			end

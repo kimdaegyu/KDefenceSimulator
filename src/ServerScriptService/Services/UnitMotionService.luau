@@ -126,6 +126,22 @@ function UnitMotionService.snapshotPlayer(player: Player)
 	flush()
 end
 
+-- 비신뢰 채널이 아직 없을 때 클라이언트가 현재 자세를 다시 받습니다.
+local snapshotCooldown = 0.4
+local snapshotAt: { [Player]: number } = setmetatable({}, { __mode = "k" })
+
+control.OnServerEvent:Connect(function(player: Player, action: any)
+	if action ~= "Snapshot" then
+		return
+	end
+	local now = os.clock()
+	if now - (snapshotAt[player] or 0) < snapshotCooldown then
+		return
+	end
+	snapshotAt[player] = now
+	UnitMotionService.snapshotPlayer(player)
+end)
+
 function UnitMotionService.teleport(id: number)
 	local record = records[id]
 	if record == nil then return end

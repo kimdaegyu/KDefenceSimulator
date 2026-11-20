@@ -296,9 +296,13 @@ function Constants.isStoredItemId(itemId: number): boolean
 end
 
 -- Play 버튼·결과창 OK 가 오가는 Place ID.
+-- 값은 EnvironmentConfig 가 현재 Universe 로 정합니다. 등록되지 않은 Universe 는 0 이라 이동하지 않습니다.
+local EnvironmentConfig = require(script.Parent:WaitForChild("EnvironmentConfig"))
+local lobbyPlaceId = EnvironmentConfig.GetLobbyPlaceId()
+local gamePlaceId = EnvironmentConfig.GetGamePlaceId()
 Constants.PlaceId = {
-	Lobby = 115588437539618,
-	Game = 71376658886423,
+	Lobby = if typeof(lobbyPlaceId) == "number" then lobbyPlaceId else 0,
+	Game = if typeof(gamePlaceId) == "number" then gamePlaceId else 0,
 } :: PlaceIdConstants
 
 return Constants

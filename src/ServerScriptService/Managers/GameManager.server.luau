@@ -288,7 +288,14 @@ function GameManager.init()
 			local ServerUpdateService = require(Services:WaitForChild("ServerUpdateService"))
 			if ServerUpdateService.isDraining() then
 				-- 구버전 서버에서 새 개인전을 시작하지 않습니다. 진행 중 전투는 이 함수에 다시 들어오지 않습니다.
-				task.spawn(ServerUpdateService.redirectPersonalArrival, owner, areaId, stage)
+				task.spawn(ServerUpdateService.redirectPersonalArrival, owner, areaId, stage, function(message: string?)
+					if owner.Parent == nil then return end
+					if message == nil and not ServerUpdateService.isDraining() then
+						task.spawn(confirmAndStart, areaId, stage)
+					elseif message ~= nil then
+						LoadingGateService.fail(entryToken, "LD-TELEPORT", message)
+					end
+				end)
 				return false
 			end
 			local area = AreaData.getArea(areaId)

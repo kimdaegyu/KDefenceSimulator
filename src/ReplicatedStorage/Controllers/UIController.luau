@@ -1116,6 +1116,42 @@ function UIController.registerHudDeckBridge(bridge: HudDeckBridge)
 	hudDeckBridge = bridge
 end
 
+local localeRefreshBound = false
+
+local function refreshLocalizedText(player: Player)
+	local currentHud = hud
+	if currentHud == nil then
+		return
+	end
+	local function localizedCaption(key: string, fallback: string): string
+		local text = Localization.getTextAsync(key, player)
+		if text == "" or text == key or string.find(text, "{", 1, true) ~= nil then
+			return fallback
+		end
+		return text
+	end
+	currentHud.setCaptions(
+		localizedCaption(LocalizationKeys.UI.HUD.Next, "Next"),
+		localizedCaption(LocalizationKeys.UI.HUD.Energy, "Energy"),
+		localizedCaption(LocalizationKeys.UI.HUD.Upgrade, "Upgrade")
+	)
+	refreshStage(player)
+	refreshCards(player)
+	local guide = cycleGuide
+	if guide ~= nil and guide.Visible then
+		local body = guide:FindFirstChild("Body")
+		local confirm = guide:FindFirstChild("Confirm")
+		if body ~= nil and body:IsA("TextLabel") then
+			body.AutoLocalize = false
+			body.Text = Localization.getText(LocalizationKeys.UI.Deck.CycleGuide, player)
+		end
+		if confirm ~= nil and confirm:IsA("TextButton") then
+			confirm.AutoLocalize = false
+			confirm.Text = Localization.getText(LocalizationKeys.UI.Deck.CycleConfirm, player)
+		end
+	end
+end
+
 function UIController.init()
 	local player = Players.LocalPlayer
 	local playerGui = player:WaitForChild("PlayerGui")
@@ -1177,6 +1213,15 @@ function UIController.init()
 	refreshStage(player)
 	refreshCards(player)
 	refreshTimer()
+	if not localeRefreshBound then
+		localeRefreshBound = true
+		Localization.onChanged(function()
+			local owner = Players.LocalPlayer
+			if owner ~= nil and hud ~= nil then
+				refreshLocalizedText(owner)
+			end
+		end)
+	end
 
 	seenMaxEnergy = readMaxEnergy(player)
 	lastSeenEnergy = getCurrentEnergy(player)
